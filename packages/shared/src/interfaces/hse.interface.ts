@@ -16,6 +16,12 @@ export const HSE_LIMITS = {
   occurredDaysMax: 7,
   /** The phone warns before sending past this many days (docs/36 §4). */
   occurredWarnDays: 5,
+  /**
+   * A phone a few minutes ahead must not see « now » refused for good: an
+   * `occurredAt` up to this far past the API's clock is taken, and kept as the
+   * API's now (`hseOccurredAt`). Beyond it: `occurredInFuture`.
+   */
+  clockSkewMs: 10 * 60_000,
   reasonMax: 500,
   actionTextMax: 500,
   talkTopicTextMax: 120,
@@ -30,7 +36,7 @@ export interface ICreateHseEvent {
   /** Chosen by the phone: a resend after a cut makes no duplicate. */
   requestId: string;
   kind: HseEventKind;
-  /** ISO instant, said by the foreman: never ahead of the API's clock, at most `occurredDaysMax` days before the sending. */
+  /** ISO instant, said by the foreman: never ahead of the API's clock (`clockSkewMs` aside), at most `occurredDaysMax` days before the sending. */
   occurredAt: string;
   taskId?: string | null;
   place?: string | null;
@@ -66,7 +72,8 @@ export interface IHseChange {
 
 export interface IHseAction {
   id: string;
-  text: string;
+  /** Null once the report is anonymised (docs/36 §7.1). */
+  text: string | null;
   dueOn: string | null;
   /** Who takes care of it, as the directory names them; null: nobody, or an account deleted. */
   ownerLabel: string | null;
@@ -94,7 +101,8 @@ export interface IHseEvent {
   occurredAt: string;
   taskId: string | null;
   place: string | null;
-  description: string;
+  /** Null once the report is anonymised at the end of its keeping (docs/36 §8), as `place` and `immediateActions`. */
+  description: string | null;
   /** Null without `hse:read`. */
   victims: { workerId: string; name: string }[] | null;
   severity: HseSeverity | null;
@@ -131,8 +139,9 @@ export interface ISafetyTalk {
   id: string;
   worksiteId: string;
   date: string;
-  topic: { code: SafetyTalkTopic } | { text: string };
-  /** Null without `timesheet:read` nor `hse:read`. */
+  /** A free topic's text is emptied by the anonymisation: `null` then — a code stays. */
+  topic: { code: SafetyTalkTopic } | { text: string } | null;
+  /** Null without `timesheet:read` nor `hse:read` — and empty once anonymised. */
   participants: { workerId: string; name: string }[] | null;
   participantCount: number;
   notes: string | null;
@@ -174,22 +183,27 @@ const DAY_MS = 86_400_000;
  * What the API would refuse in a report, checked before it goes — the phone
  * keeps a report in its queue, and a refusal for good is better said before
  * the sending (docs/36 §4). The worksite's team and the photos' kind are the
- * API's alone. `now`: the clock of the sending.
+ * API's alone. `now`: the clock of the sending — for a correction, the
+ * report's `reportedAt`, never the correction's: a report corrected ten days
+ * on is not too old, and its `occurredAt` never moves after its reporting.
  */
 export function hseEventProblems(event: ICreateHseEvent, now: Date): { field: string; code: HseErrorCode }[] {
   const problems: { field: string; code: HseErrorCode }[] = [];
   const at = Date.parse(event.occurredAt);
   if (Number.isNaN(at)) {
     problems.push({ field: 'occurredAt', code: HSE_ERRORS.invalid });
-  } else if (at > now.getTime()) {
+  } else if (at > now.getTime() + HSE_LIMITS.clockSkewMs) {
     problems.push({ field: 'occurredAt', code: HSE_ERRORS.occurredInFuture });
   } else if (now.getTime() - at > HSE_LIMITS.occurredDaysMax * DAY_MS) {
     problems.push({ field: 'occurredAt', code: HSE_ERRORS.occurredTooLongAgo });
   }
   const victims = event.victims ?? [];
   if (event.kind === HseEventKind.ACCIDENT) {
-    if (victims.length === 0 || victims.length > HSE_LIMITS.victimsMax || new Set(victims).size !== victims.length) {
+    if (victims.length === 0 || victims.length > HSE_LIMITS.victimsMax) {
       problems.push({ field: 'victims', code: HSE_ERRORS.victimsRequired });
+    } else if (new Set(victims).size !== victims.length) {
+      // A worker twice is a wrong body, not a missing victim.
+      problems.push({ field: 'victims', code: HSE_ERRORS.invalid });
     }
     if (event.severity === undefined) {
       problems.push({ field: 'severity', code: HSE_ERRORS.severityRequired });
@@ -207,6 +221,12 @@ export function hseEventProblems(event: ICreateHseEvent, now: Date): { field: st
     problems.push({ field: 'photoIds', code: HSE_ERRORS.tooManyPhotos });
   }
   return problems;
+}
+
+/** The `occurredAt` the API keeps: a time ahead of its clock, within `clockSkewMs`, becomes its now — never a report dated in the future. */
+export function hseOccurredAt(occurredAt: string, now: Date): string {
+  const at = Date.parse(occurredAt);
+  return new Date(Math.min(at, now.getTime())).toISOString();
 }
 
 /** Whether the phone warns before sending: older than `occurredWarnDays`, still taken. */

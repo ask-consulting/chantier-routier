@@ -49,9 +49,17 @@ export function uploadPermissionsOf(kind: FileKind): readonly Permission[] {
 /** Kept only by the validation of a tender file, never sent through `POST /files`. */
 const ATTACHED_ONLY_FILE_KINDS: ReadonlySet<FileKind> = new Set(['dao_document']);
 
-/** Whether `POST /files` takes this kind at all: a kind that only a validation attaches, never. */
+/**
+ * Known, not taken yet by `POST /files`: no business row claims them so far,
+ * and the daily purge only removes the kinds the API claims — sent now, such
+ * a file would stay for good. `hse_photo` leaves this set with the API's first
+ * safety PR (docs/36 §9, step 2), which claims it and purges it.
+ */
+const NOT_YET_CLAIMED_FILE_KINDS: ReadonlySet<FileKind> = new Set(['hse_photo']);
+
+/** Whether `POST /files` takes this kind at all: never a kind only a validation attaches, nor one nothing claims yet. */
 export function isUploadableFileKind(kind: FileKind): boolean {
-  return !ATTACHED_ONLY_FILE_KINDS.has(kind);
+  return !ATTACHED_ONLY_FILE_KINDS.has(kind) && !NOT_YET_CLAIMED_FILE_KINDS.has(kind);
 }
 
 /** Read through `GET /files/:id`: belongs to no business document. */

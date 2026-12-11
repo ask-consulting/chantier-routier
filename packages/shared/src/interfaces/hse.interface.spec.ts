@@ -5,8 +5,8 @@ import { permissionsForRole } from '../access/role-permissions';
 import { HseEventKind, HseSeverity, isSafetyTalkTopic, SAFETY_TALK_TOPICS } from '../enums/hse.enums';
 import { Permission } from '../enums/permission.enums';
 import { UserRole } from '../enums/user.enums';
-import { fileKindAccepts, isFreeFileKind, uploadPermissionsOf } from '../files/file-kinds';
-import { HSE_ERRORS, HSE_LIMITS, hseEventIsLate, hseEventProblems, type ICreateHseEvent } from './hse.interface';
+import { fileKindAccepts, isFreeFileKind, isUploadableFileKind, uploadPermissionsOf } from '../files/file-kinds';
+import { HSE_ERRORS, HSE_LIMITS, hseEventIsLate, hseEventProblems, hseOccurredAt, type ICreateHseEvent } from './hse.interface';
 
 const HSE = [Permission.HSE_REPORT, Permission.HSE_READ, Permission.HSE_MANAGE];
 const NOW = new Date('2026-12-11T10:00:00.000Z');
@@ -48,6 +48,11 @@ describe('the photo of a report (docs/36 §5, point 6)', () => {
     expect(isFreeFileKind('hse_photo')).toBe(false);
   });
 
+  it('is not taken by POST /files until the API claims it: nothing would ever purge it (docs/36 §9, step 2)', () => {
+    expect(isUploadableFileKind('hse_photo')).toBe(false);
+    expect(isUploadableFileKind('control_photo')).toBe(true);
+  });
+
   it('is sent under hse:report, and is an image or nothing', () => {
     expect(uploadPermissionsOf('hse_photo')).toEqual([Permission.HSE_REPORT]);
     expect(fileKindAccepts('hse_photo', 'image/jpeg')).toBe(true);
@@ -64,7 +69,7 @@ describe('hseEventProblems — what the API would refuse, said before the sendin
   it('asks an accident for 1 to 10 workers, each once, and its severity', () => {
     expect(hseEventProblems(accident({ victims: [] }), NOW)).toEqual([{ field: 'victims', code: HSE_ERRORS.victimsRequired }]);
     expect(hseEventProblems(accident({ victims: undefined }), NOW)).toEqual([{ field: 'victims', code: HSE_ERRORS.victimsRequired }]);
-    expect(hseEventProblems(accident({ victims: ['w1', 'w1'] }), NOW)).toEqual([{ field: 'victims', code: HSE_ERRORS.victimsRequired }]);
+    expect(hseEventProblems(accident({ victims: ['w1', 'w1'] }), NOW)).toEqual([{ field: 'victims', code: HSE_ERRORS.invalid }]);
     const eleven = Array.from({ length: HSE_LIMITS.victimsMax + 1 }, (_, i) => `w${i}`);
     expect(hseEventProblems(accident({ victims: eleven }), NOW)).toEqual([{ field: 'victims', code: HSE_ERRORS.victimsRequired }]);
     expect(hseEventProblems(accident({ victims: eleven.slice(1) }), NOW)).toEqual([]);
@@ -77,8 +82,10 @@ describe('hseEventProblems — what the API would refuse, said before the sendin
     expect(hseEventProblems(nearMiss({ severity: HseSeverity.MEDICAL }), NOW)).toEqual([{ field: 'severity', code: HSE_ERRORS.invalid }]);
   });
 
-  it('refuses a time ahead of now, or more than 7 days before the sending — to the millisecond', () => {
-    expect(hseEventProblems(accident({ occurredAt: new Date(NOW.getTime() + 1).toISOString() }), NOW)).toEqual([{ field: 'occurredAt', code: HSE_ERRORS.occurredInFuture }]);
+  it('refuses a time more than 10 minutes ahead — a phone a little ahead is taken — or more than 7 days before the sending, to the millisecond', () => {
+    const ahead = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
+    expect(hseEventProblems(accident({ occurredAt: ahead(HSE_LIMITS.clockSkewMs) }), NOW)).toEqual([]);
+    expect(hseEventProblems(accident({ occurredAt: ahead(HSE_LIMITS.clockSkewMs + 1) }), NOW)).toEqual([{ field: 'occurredAt', code: HSE_ERRORS.occurredInFuture }]);
     expect(hseEventProblems(accident({ occurredAt: NOW.toISOString() }), NOW)).toEqual([]);
     expect(hseEventProblems(accident({ occurredAt: hoursAgo(7 * 24) }), NOW)).toEqual([]);
     expect(hseEventProblems(accident({ occurredAt: new Date(NOW.getTime() - 7 * 86_400_000 - 1).toISOString() }), NOW)).toEqual([{ field: 'occurredAt', code: HSE_ERRORS.occurredTooLongAgo }]);
@@ -89,6 +96,19 @@ describe('hseEventProblems — what the API would refuse, said before the sendin
     const photos = (count: number) => Array.from({ length: count }, (_, i) => `f${i}`);
     expect(hseEventProblems(accident({ photoIds: photos(HSE_LIMITS.photosMax) }), NOW)).toEqual([]);
     expect(hseEventProblems(accident({ photoIds: photos(HSE_LIMITS.photosMax + 1) }), NOW)).toEqual([{ field: 'photoIds', code: HSE_ERRORS.tooManyPhotos }]);
+  });
+
+  it('keeps a time a little ahead as the API’s now, and any other as it was said', () => {
+    expect(hseOccurredAt(new Date(NOW.getTime() + 120_000).toISOString(), NOW)).toBe(NOW.toISOString());
+    expect(hseOccurredAt(hoursAgo(2), NOW)).toBe(hoursAgo(2));
+    expect(hseOccurredAt(NOW.toISOString(), NOW)).toBe(NOW.toISOString());
+  });
+
+  it('checks a correction against its reporting, not its own day: corrected ten days on, still taken', () => {
+    const reportedAt = new Date(NOW.getTime() - 10 * 86_400_000);
+    const corrected = accident({ occurredAt: new Date(reportedAt.getTime() - 3_600_000).toISOString() });
+    expect(hseEventProblems(corrected, reportedAt)).toEqual([]);
+    expect(hseEventProblems(corrected, NOW)).toEqual([{ field: 'occurredAt', code: HSE_ERRORS.occurredTooLongAgo }]);
   });
 
   it('warns past 5 days, before the refusal at 7', () => {
