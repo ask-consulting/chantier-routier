@@ -26,12 +26,15 @@ describe('formatAmount', () => {
     expect(formatAmount(0, 'fr')).toMatch(/0/);
   });
 
-  it('formats in dinars, without millimes', () => {
+  it('formats in dinars, the millimes always written (shared formatMoney, provisional)', () => {
     const formatted = formatAmount(12500400, 'fr');
 
-    expect(formatted).toMatch(/12\s?500/);
-    expect(formatted).toMatch(/TND/);
-    expect(formatted).not.toMatch(/,4|\.4/);
+    expect(formatted).toBe('\u2068\u206612\u202f500,400\u2069\u00a0DT\u2069');
+  });
+
+  it('rounds a fraction of a millime once, as the API rounds — never a crash on a computed preview', () => {
+    expect(formatAmount(1500.6, 'fr')).toBe(formatAmount(1501, 'fr'));
+    expect(formatAmount(Number.NaN, 'fr')).toBe('—');
   });
 
   it('keeps Latin digits in Arabic', () => {
@@ -65,16 +68,16 @@ describe('formatDate', () => {
   it('reads an amount in the organization’s currency', () => {
     setCurrency('EUR');
     try {
-      const formatted = formatAmount(1250, 'fr', 2);
+      const formatted = formatAmount(1250, 'fr');
 
       expect(formatted).toMatch(/12,50/);
-      expect(formatted).toMatch(/€/);
+      expect(formatted).toMatch(/EUR/);
     } finally {
       setCurrency(null);
     }
   });
 
   it('shows the millimes of a rate when asked to', () => {
-    expect(formatAmount(6500, 'fr', 3)).toMatch(/6,500/);
+    expect(formatAmount(6500, 'fr')).toMatch(/6,500/);
   });
 });

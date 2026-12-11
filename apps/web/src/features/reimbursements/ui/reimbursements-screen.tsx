@@ -22,10 +22,10 @@ function Owed({ value }: { value: number }) {
   const t = useTranslations('reimbursements');
   return value < 0 ? (
     <span className="text-danger" title={t('overpaidHint')}>
-      {`\u2066−\u00a0${formatAmount(-value, locale, 3)}\u2069`}
+      {`\u2066−\u00a0${formatAmount(-value, locale)}\u2069`}
     </span>
   ) : (
-    <span>{formatAmount(value, locale, 3)}</span>
+    <span>{formatAmount(value, locale)}</span>
   );
 }
 
@@ -42,7 +42,7 @@ function Balances({ onPerson }: { onPerson: (userId: string) => void }) {
   const { balances: people, unattributed } = balances.data;
   return (
     <div className="flex flex-col gap-3">
-      {unattributed > 0 && <Alert tone="info">{t('unattributed', { amount: formatAmount(unattributed, locale, 3) })}</Alert>}
+      {unattributed > 0 && <Alert tone="info">{t('unattributed', { amount: formatAmount(unattributed, locale) })}</Alert>}
       {people.length === 0 ? (
         <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />
       ) : (
@@ -64,8 +64,8 @@ function Balances({ onPerson }: { onPerson: (userId: string) => void }) {
                     {person.name}
                   </Button>
                 </TD>
-                <TD className="text-end tabular-nums">{formatAmount(person.ownPocketTotal, locale, 3)}</TD>
-                <TD className="text-end tabular-nums">{formatAmount(person.reimbursedTotal, locale, 3)}</TD>
+                <TD className="text-end tabular-nums">{formatAmount(person.ownPocketTotal, locale)}</TD>
+                <TD className="text-end tabular-nums">{formatAmount(person.reimbursedTotal, locale)}</TD>
                 <TD className="text-end font-semibold tabular-nums">
                   <Owed value={person.owed} />
                 </TD>
@@ -92,7 +92,7 @@ function History({ reimbursements, canManage, onCancel }: { reimbursements: IRei
           <span className={one.cancelledAt ? 'text-fg-muted line-through' : undefined}>
             {t(one.via === 'payroll' ? 'paidPayroll' : 'paidHand', {
               date: formatDate(one.paidOn, locale),
-              amount: formatAmount(one.amount, locale, 3),
+              amount: formatAmount(one.amount, locale),
               by: isolate(one.byLabel),
             })}
           </span>
@@ -183,7 +183,7 @@ function Person({ userId, onBack }: { userId: string; onBack: () => void }) {
                   <TD>{formatDate(expense.spentOn, locale)}</TD>
                   <TD>{expense.worksiteName ?? '—'}</TD>
                   <TD>{expense.label ?? '—'}</TD>
-                  <TD className="text-end tabular-nums">{formatAmount(expense.amount, locale, 3)}</TD>
+                  <TD className="text-end tabular-nums">{formatAmount(expense.amount, locale)}</TD>
                 </TRow>
               ))}
             </tbody>
