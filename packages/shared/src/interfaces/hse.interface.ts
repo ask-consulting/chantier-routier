@@ -81,12 +81,54 @@ export interface IHseAction {
   doneByLabel: string | null;
 }
 
-/** An action decided after a report, under `hse:manage`. `ownerId` is sent, never read back: `ownerLabel` is. */
+/**
+ * An action decided after a report (docs/36 §2.2), under `hse:manage`:
+ * `POST /worksites/:worksiteId/hse-events/:eventId/actions` — 201, the whole
+ * `IHseEvent` read again, `actions` and `state` worked out anew. `ownerId` is
+ * sent, never read back: `ownerLabel` is. An owner outside
+ * `GET …/hse-events/owners`: 400 `ownerNotOnWorksite`, field `ownerId`.
+ *
+ * Done: `POST …/hse-events/:eventId/actions/:actionId/done`, no body, under
+ * `hse:manage` — 200, the `IHseEvent`; already done: 409 `actionAlreadyDone`;
+ * an action of another report: 404.
+ */
 export interface ICreateHseAction {
   text: string;
   ownerId?: string | null;
   dueOn?: string | null;
 }
+
+/**
+ * Close an accident with no action, with why (docs/36 §2.2), under
+ * `hse:manage`: `POST /worksites/:worksiteId/hse-events/:eventId/close`.
+ * Only an accident without any action, not closed yet: else 409
+ * `notClosable`, field `eventId`. `reason` is plain text, required
+ * (`reasonRequired`), `actionTextMax` at most (`reasonTooLong`, `params.max`).
+ * The state stays worked out: such an accident counts as `closed`, until an
+ * action added later opens it again.
+ */
+export interface ICloseHseEvent {
+  reason: string;
+}
+
+/**
+ * Who may take an action: `GET /worksites/:worksiteId/hse-events/owners`,
+ * under `hse:manage` — the company's active accounts whose access covers this
+ * worksite, by name. The name alone, as the directory says it: never an
+ * e-mail nor anything else.
+ */
+export interface IHseOwner {
+  id: string;
+  label: string;
+}
+
+/**
+ * The answer to a report's creation. `replayed`: the same `requestId` sent
+ * again — the report kept the first time, given back (200 rather than 201),
+ * never a second one; a screen says « already recorded » and shows that
+ * report, not the draft. A report read back never carries it.
+ */
+export type IHseEventCreated = IHseEvent & { replayed: boolean };
 
 /**
  * A report as read. Under `hse:read`: everything. Its author without
@@ -114,6 +156,8 @@ export interface IHseEvent {
   reportedByLabel: string | null;
   reportedAt: string;
   cancelled: IHseChange | null;
+  /** Closed with no action (`ICloseHseEvent`): when, by whom, and why — why under `hse:read` only, as a correction's. */
+  closing: IHseChange | null;
   corrections: IHseChange[];
   actions: IHseAction[];
   state: HseEventState;
@@ -169,6 +213,16 @@ export const HSE_ERRORS = {
   participantNotOnWorksite: 'hse.errors.participantNotOnWorksite',
   /** 400, field `reason`: cancelling says why. */
   cancelNeedsReason: 'hse.errors.cancelNeedsReason',
+  /** 409, field `actionId`: the action is already done. */
+  actionAlreadyDone: 'hse.errors.actionAlreadyDone',
+  /** 409, field `eventId`: not an accident without any action, or closed already. */
+  notClosable: 'hse.errors.notClosable',
+  /** 400, field `ownerId`: not one of `GET …/hse-events/owners`. */
+  ownerNotOnWorksite: 'hse.errors.ownerNotOnWorksite',
+  /** 400, field `reason`: the closing says why. */
+  reasonRequired: 'hse.errors.reasonRequired',
+  /** 400, field `reason`: longer than allowed — `params.max` says how long. */
+  reasonTooLong: 'hse.errors.reasonTooLong',
   /** 409, field `requestId`: the key is another author's, or another worksite's — never that row's id. */
   requestIdTaken: 'hse.errors.requestIdTaken',
   /** 409: changed in between (`updatedAt`). */

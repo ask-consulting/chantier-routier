@@ -77,6 +77,16 @@ export interface ICreateSubcontract {
   taskIds: string[];
 }
 
+/**
+ * The answer to a creation keyed by `requestId` — a contract (201 `{ id }`)
+ * or a statement. `replayed`: the same `requestId` sent again — what was kept
+ * the first time, given back (200 rather than 201), never a second one.
+ */
+export interface ISubcontractCreated {
+  id: string;
+  replayed: boolean;
+}
+
 /** `PATCH /subcontracts/:id`. `amount` needs `amendmentReason`, and `budget:read` — 403 before any comparison without it. Never `null` on `amount` nor `taskIds`. */
 export interface IUpdateSubcontract {
   version: number;
