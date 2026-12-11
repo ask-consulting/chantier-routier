@@ -224,7 +224,7 @@ describe('closing a month of pay, through HTTP', () => {
     await c.advance('2026-10-06', 400_000n);
     const repository = new PayrollRepository(h.prisma);
     const closing = (month: string, seenLast: string | null, lumpSums: LumpSumPaid[] = []) =>
-      h.as(c.organizationId, () => repository.close(month, { organizationId: c.organizationId, by: { id: c.worker.id, label: 'x' }, at: new Date(), seenLast, lines: [], lumpSums, regularizations: [] }));
+      h.as(c.organizationId, () => repository.close(month, { organizationId: c.organizationId, by: { id: c.worker.id }, at: new Date(), seenLast, lines: [], lumpSums, regularizations: [] }));
 
     // November worked out while nothing was closed; October closed before its lock — what October
     // leaves owed was not in November's reading: refused, never frozen without it.
@@ -352,7 +352,7 @@ describe('closing a month of pay, through HTTP', () => {
       // Frozen on a reading from before the day was validated: what the lock let through.
       const repository = new PayrollRepository(h.prisma);
       await h.as(c.organizationId, () =>
-        repository.close('2026-10', { organizationId: c.organizationId, by: { id: c.worker.id, label: 'x' }, at: new Date(), seenLast: null, lines: [], lumpSums: [], regularizations: [] }),
+        repository.close('2026-10', { organizationId: c.organizationId, by: { id: c.worker.id }, at: new Date(), seenLast: null, lines: [], lumpSums: [], regularizations: [] }),
       );
       expect(lineOf(await month(c.reader, '2026-11'), c.worker.id)).toMatchObject({ workerName: 'Zied', regularization: 40_000 });
     });
@@ -374,7 +374,7 @@ describe('closing a month of pay, through HTTP', () => {
       // August frozen without it: done as August closed.
       const repository = new PayrollRepository(h.prisma);
       await h.as(c.organizationId, () =>
-        repository.close('2026-08', { organizationId: c.organizationId, by: { id: c.worker.id, label: 'x' }, at: new Date(), seenLast: null, lines: [], lumpSums: [], regularizations: [] }),
+        repository.close('2026-08', { organizationId: c.organizationId, by: { id: c.worker.id }, at: new Date(), seenLast: null, lines: [], lumpSums: [], regularizations: [] }),
       );
       expect(lineOf(await month(c.reader, '2026-09'), c.worker.id)).toMatchObject({ lumpSums: 300_000, regularization: 0, net: 300_000 });
       expect((await close(c.manager, '2026-09')).statusCode).toBe(200);

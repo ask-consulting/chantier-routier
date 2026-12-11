@@ -188,6 +188,7 @@ export interface IPayrollMonth {
   /** `YYYY-MM`. */
   month: string;
   closedAt: string | null;
+  /** Who closed it, named when read: `null` while open, or once their account is erased. */
   closedByLabel: string | null;
   lines: IPayrollLine[];
   /** Advances of the month entered with no worker — the old ones (docs/21): out of the pay, said, and led to the expenses. */

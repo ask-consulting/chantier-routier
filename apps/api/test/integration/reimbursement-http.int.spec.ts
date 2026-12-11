@@ -337,7 +337,7 @@ describe('paying people back, through HTTP', () => {
       const token = await tokenOf(c.organizationId, c.sami);
       expect((await mine(token)).advances).toEqual([{ date: today, amount: 30_000, worksiteName: 'RN7' }]);
 
-      await h.base.payrollMonth.create({ data: { organizationId: c.organizationId, month: today.slice(0, 7), closedAt: new Date(), closedById: c.accounts[0]!.id, closedByLabel: 'Admin' } });
+      await h.base.payrollMonth.create({ data: { organizationId: c.organizationId, month: today.slice(0, 7), closedAt: new Date(), closedById: c.accounts[0]!.id } });
       expect((await mine(token)).advances).toEqual([]);
     });
 
