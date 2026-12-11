@@ -121,7 +121,10 @@ Trois permissions nouvelles, par chantier comme les autres :
 Les règles qui comptent :
 
 1. **L'auteur relit sa déclaration** sans `hse:read` : le chef qui a déclaré voit ce qu'il a
-   envoyé, et l'état des suites. Il ne voit pas les déclarations des autres.
+   envoyé, et l'état des suites. Il ne voit pas les déclarations des autres. « L'auteur » se
+   lit par `hse_events.reported_by_id` (§7) : **un compte supprimé perd cet accès**, puisque
+   la colonne passe à NULL. Sans `hse:read`, l'auteur ne voit ni les photos (point 6) ni les
+   versions d'avant une correction (§7, point 3).
 2. **Le nom d'une victime** n'apparaît que pour `hse:read`. Partout ailleurs, on écrit « un
    ouvrier » (« 1 accident, 1 blessé »).
 3. **Le fil d'activité** (docs/26) dit « Accident déclaré » ou « Presqu'accident déclaré »,
@@ -131,8 +134,13 @@ Les règles qui comptent :
    propre déclaration est une question au PO (§8).
 5. **Un intervenant extérieur** (§3.17) ne voit jamais un événement HSE dans le MVP. Si un
    maître d'ouvrage exige des chiffres, ce seront des comptes, sans nom, dans une note à part.
-6. **Les photos** `hse_photo` se lisent avec les mêmes droits que l'événement. Elles passent
-   par le même nettoyage des métadonnées que les autres (`files/domain/image-metadata.ts`).
+6. **Les photos.** Une photo de victime peut montrer une blessure : c'est alors une donnée de
+   santé. Les photos `hse_photo` se lisent donc **sous `hse:read` seulement**. L'auteur, une fois
+   la déclaration envoyée, voit seulement combien il en a jointes (« 3 photos »), sans les
+   ouvrir : il les a prises, il n'a pas besoin de les relire dans l'app, et le téléphone
+   n'en garde aucune copie après l'envoi (la file les efface). Elles passent par le même
+   nettoyage des métadonnées que les autres (`files/domain/image-metadata.ts`), et leur
+   conservation suit la décision du PO (§8).
 7. **La causerie** : les participants sont lisibles avec `timesheet:read` ou `hse:read`.
    Ce n'est pas une donnée de santé, mais c'est une liste de personnes.
 
@@ -204,11 +212,37 @@ export interface ICreateSafetyTalk {
 - `safety_talks` et `safety_talk_participants`, avec les mêmes clés composées.
 - Tout passe par `TENANT_PRISMA` ; tests d'isolation A/B sur chaque route, comme docs/31.
 
+Quatre règles en plus (tech lead, 11 décembre 2026) :
+
+1. **Aucun nom dans une table figée.** Le motif a déjà été bloqué trois fois (#590, #614,
+   #615). `hse_events.reported_by_id`, `hse_events.cancelled_by_id`, `hse_event_versions.by_id`
+   et `safety_talks.led_by_id` sont **nullables**, avec une clé étrangère vers
+   `identity.app_users(id)` en `ON DELETE SET NULL`. Le nom se lit par l'annuaire, jamais
+   recopié dans la ligne. Les déclencheurs des lignes figées (chaque version, et l'événement
+   une fois annulé) n'admettent que deux changements : la purge (§8), et la mise à NULL de
+   l'auteur. Ils le vérifient en comparant `to_jsonb(NEW) - '<colonne>'` à
+   `to_jsonb(OLD) - '<colonne>'`, comme la #617.
+2. **Un ouvrier victime ne se supprime pas.** Une déclaration d'accident est une pièce que
+   l'entreprise doit garder : `hse_event_victims.worker_id` est en **`ON DELETE RESTRICT`**.
+   L'ouvrier se désactive (il ne paraît plus dans l'équipe), mais sa ligne reste tant qu'il
+   est victime d'une déclaration gardée. À la fin de la conservation (§8), l'anonymisation
+   **supprime les lignes de `hse_event_victims`** de la déclaration, et l'ouvrier redevient
+   supprimable. On garde la sorte, la date, le chantier et la gravité, plus aucune personne.
+   Je préfère RESTRICT à une anonymisation au moment de la suppression : celle-ci ferait
+   perdre la pièce avant la fin de sa durée de garde, par un geste qui n'a rien à voir.
+3. **Les versions.** `hse_event_versions` garde la description, et les victimes, d'avant
+   chaque correction. Elle se lit sous les mêmes droits que la déclaration, **`hse:read`**.
+   Elle ne va jamais au fil d'activité, ni dans un export, sans une décision écrite. Elle
+   suit la même purge.
+4. **Les photos** (§5, point 6) : `hse_event_photos` se lit sous `hse:read` seulement, et le
+   fichier aussi (la route des fichiers vérifie ce droit pour la sorte `hse_photo`, et pas
+   seulement `worksite:read`). La purge de §8 les supprime avec la description.
+
 ## 8. Questions au PO, et décisions provisoires
 
 | Question | Décision provisoire |
 |---|---|
-| Combien de temps garder une déclaration d'accident ? La règle générale est « 3 ans après la fin de l'utilisation, puis anonymisé ». Mais un accident du travail peut être contesté plus longtemps. | La règle générale, jusqu'à la réponse. **L'anonymisation retire les victimes et la description**, et garde la date, le chantier, la sorte et la gravité, pour les statistiques. |
+| Combien de temps garder une déclaration d'accident ? La règle générale est « 3 ans après la fin de l'utilisation, puis anonymisé ». Mais un accident du travail peut être contesté plus longtemps. | La règle générale, jusqu'à la réponse. **L'anonymisation retire les victimes, la description, les versions et les photos**, et garde la date, le chantier, la sorte et la gravité, pour les statistiques (§7, points 2 à 4). |
 | La gravité est-elle une donnée de santé au sens de la loi 2004-63 ? Faut-il une déclaration à l'INPDP ? | À poser avec l'avis juridique déjà demandé pour la position au pointage (docs/31). En attendant, **le drapeau `HSE_READY` reste fermé en production**, comme celui du GPS. |
 | Une victime peut-elle lire sa propre déclaration dans l'app ? | Non dans le MVP. Le rôle `WORKER` ne voit rien de la HSE. |
 | Faut-il prévenir quelqu'un tout de suite pour un accident `serious` ? | Une notification au conducteur et à l'admin du chantier, sans nom de victime. La seule notification de la note. |
