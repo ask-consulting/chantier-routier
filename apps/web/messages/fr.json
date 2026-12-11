@@ -1195,6 +1195,15 @@
     "send": "Envoyer"
   },
   "team": {
+    "likeYesterday": {
+      "button": "Comme le {day}",
+      "ask": "{count, plural, one {Pointer # présent comme le {day} ?} other {Pointer # présents comme le {day} ?}}",
+      "note": "Seuls ceux qui ne sont pas encore pointés aujourd'hui le seront. Les absents restent à pointer.",
+      "yes": "Pointer",
+      "no": "Annuler",
+      "done": "{count, plural, one {# présent pointé.} other {# présents pointés.}}",
+      "failed": "{failed, plural, one {# n'a pas pu être pointé} other {# n'ont pas pu être pointés}}, {done, plural, =0 {aucun autre ne l'a été} one {# l'a été} other {# l'ont été}}. Pointez les restants à la main."
+    },
     "absence": {
       "of": "Motif de l’absence de {name}",
       "halfOf": "Demi-journée d’absence de {name}",

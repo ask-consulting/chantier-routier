@@ -5,6 +5,8 @@
 export const attendanceKeys = {
   all: ['attendance'] as const,
   day: (worksiteId: string, date: string) => [...attendanceKeys.all, worksiteId, date] as const,
+  /** « Comme hier »: the last worked day before `date`, looked for once. */
+  sourceDay: (worksiteId: string, date: string) => [...attendanceKeys.all, worksiteId, 'likeYesterday', date] as const,
   workerMonth: (worksiteId: string, workerId: string, month: string) =>
     [...attendanceKeys.all, worksiteId, 'worker', workerId, month] as const,
 };
