@@ -71,9 +71,13 @@ describe('who sees the reports (docs/36 §5)', () => {
     const detail = screen.getByText('Chute depuis le marchepied du camion.').closest('div') as HTMLElement;
     expect(within(detail).getByText('3 photos')).toBeTruthy();
     expect(within(detail).queryByText(/Blessés/)).toBeNull();
-    expect(within(detail).getByText(/^Corrigé le .*\.$/)).toBeTruthy();
-    // Withheld, the severity is left out — never a guess in its place.
-    expect(screen.queryByText('Soins sur place')).toBeNull();
+    // Of a correction, the day alone: no reason drawn, not even empty.
+    const correction = within(detail).getByText(/^Corrigé le .*\.$/);
+    expect(correction.querySelector('bdi')).toBeNull();
+    // Withheld, the severity is left out — never a guess in its place: the row says its kind and its state, nothing more.
+    const row = screen.getByRole('button', { name: /PK 2\+300/ });
+    expect(Array.from(row.querySelectorAll('span')).map((badge) => badge.textContent).filter((text) => text === 'Accident' || text === 'Suites en cours' || text?.startsWith('severity'))).toEqual(['Accident', 'Suites en cours']);
+    expect(row.textContent).not.toMatch(/severity|Soins|médecin|Arrêt|Hospitalisation/);
   });
 
   it('names the hurt, the severity and why it was corrected under hse:read', async () => {
@@ -192,7 +196,10 @@ describe('reporting from the web (docs/36 §2)', () => {
     fireEvent.click(screen.getByLabelText('Karim Benali'));
     fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'first_aid' } });
     send();
-    expect(await screen.findByText('Une des personnes choisies n’est pas sur ce chantier.')).toBeTruthy();
+    const said = await screen.findByText('Une des personnes choisies n’est pas sur ce chantier.');
+    // Under the field it is about, announced with it — not in a general alert.
+    expect(said.id).toBe('hse-victims-error');
+    expect(said.closest('fieldset')?.getAttribute('aria-describedby')).toBe('hse-victims-error');
     expect(screen.queryByText('La déclaration n’a pas été envoyée. Réessayez.')).toBeNull();
   });
 
