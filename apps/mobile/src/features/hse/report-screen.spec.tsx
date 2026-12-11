@@ -135,7 +135,7 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     await describeIt('Coupure à la main.');
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
     expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
-    await fireEvent.press(await screen.findByText('Sami Gharbi'));
+    await fireEvent.press(await screen.findByText('\u2068Sami Gharbi\u2069'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
     expect(await screen.findByText('Dites la gravité.')).toBeTruthy();
     expect(posted()).toEqual([]);
@@ -220,7 +220,7 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
         </SessionProvider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText('Sami Gharbi')).toBeTruthy();
+    expect(await screen.findByText('\u2068Sami Gharbi\u2069')).toBeTruthy();
     expect(teamAsked().map((request) => request.params as unknown)).toEqual([{ date: siteDay() }]);
     expect(api.history.get.filter((request) => request.url?.includes('/attendance/'))).toEqual([]);
     await view.unmount();
@@ -255,15 +255,15 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     api.onGet(`${BASE}/worksites/${WS2}/hse-events/team`).reply(200, [{ workerId: W3, name: 'Nabil Trabelsi' }]);
     const view = await open();
     await fireEvent.press(screen.getByText('RN7 nord'));
-    await fireEvent.press(await screen.findByText('Sami Gharbi'));
+    await fireEvent.press(await screen.findByText('\u2068Sami Gharbi\u2069'));
     await fireEvent.press(screen.getByText('Villa Gammarth'));
-    expect(await screen.findByText('Nabil Trabelsi')).toBeTruthy();
+    expect(await screen.findByText('\u2068Nabil Trabelsi\u2069')).toBeTruthy();
     await describeIt('Chute dans la fouille.');
     await fireEvent.press(screen.getByText('Soins sur place'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
     expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
     expect(posted()).toEqual([]);
-    await fireEvent.press(screen.getByText('Nabil Trabelsi'));
+    await fireEvent.press(screen.getByText('\u2068Nabil Trabelsi\u2069'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(api.history.post[0]!.url).toContain(WS2);
@@ -276,7 +276,7 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     api.onGet(`${BASE}/my-worksites`).reply(200, [worksite, villa]);
     const view = await open();
     await fireEvent.press(screen.getByText('RN7 nord'));
-    await fireEvent.press(await screen.findByText('Sami Gharbi'));
+    await fireEvent.press(await screen.findByText('\u2068Sami Gharbi\u2069'));
     await fireEvent.press(screen.getByText('RN7 nord'));
     await fireEvent.press(screen.getByText(formatDay(siteDay(), 'fr')));
     await describeIt('Chute dans la fouille.');
@@ -291,10 +291,10 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     // The route's team is the assigned one; the day only bounds the asking — here, another answer to tell the two apart.
     api.onGet(TEAM_URL).reply((config) => [200, (config.params as { date: string }).date === yesterday ? [{ workerId: W3, name: 'Nabil Trabelsi' }] : TEAM]);
     const view = await open();
-    await fireEvent.press(await screen.findByText('Sami Gharbi'));
+    await fireEvent.press(await screen.findByText('\u2068Sami Gharbi\u2069'));
     await fireEvent.press(screen.getByText(formatDay(yesterday, 'fr')));
-    expect(await screen.findByText('Nabil Trabelsi')).toBeTruthy();
-    expect(screen.queryByText('Sami Gharbi')).toBeNull();
+    expect(await screen.findByText('\u2068Nabil Trabelsi\u2069')).toBeTruthy();
+    expect(screen.queryByText('\u2068Sami Gharbi\u2069')).toBeNull();
     await describeIt('Chute dans la fouille.');
     await fireEvent.press(screen.getByText('Soins sur place'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
@@ -305,7 +305,7 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
 
   it('opening the screen writes nothing of the team on the phone; offline, the day the roll call kept is read, not written', async () => {
     const view = await open();
-    expect(await screen.findByText('Sami Gharbi')).toBeTruthy();
+    expect(await screen.findByText('\u2068Sami Gharbi\u2069')).toBeTruthy();
     const raw = JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
     expect(raw).not.toMatch(/Sami|Hedi|attendance|hse-events/);
     await view.unmount();
@@ -315,7 +315,7 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     const before = await AsyncStorage.multiGet(await dayKeys());
     api.onGet(TEAM_URL).networkError();
     const offline = await open();
-    expect(await screen.findByText('Hedi Jaziri')).toBeTruthy();
+    expect(await screen.findByText('\u2068Hedi Jaziri\u2069')).toBeTruthy();
     // The kept day read as it was — not written again, nothing added.
     expect(await AsyncStorage.multiGet(await dayKeys())).toEqual(before);
     expect(api.history.get.filter((request) => request.url?.includes('/attendance/'))).toEqual([]);
@@ -328,7 +328,7 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     api.onGet(TEAM_URL).networkError();
     const view = await open();
     expect(await screen.findByText('Hors réseau, sans pointage de ce jour gardé sur le téléphone : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.')).toBeTruthy();
-    expect(screen.queryByText('Hedi Jaziri')).toBeNull();
+    expect(screen.queryByText('\u2068Hedi Jaziri\u2069')).toBeNull();
     await view.unmount();
   });
 
@@ -347,7 +347,7 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     api.onGet(TEAM_URL).networkError();
     const view = await open();
     expect(await screen.findByText(/^Hors réseau, sans pointage de ce jour/)).toBeTruthy();
-    expect(screen.queryByText('Hedi Jaziri')).toBeNull();
+    expect(screen.queryByText('\u2068Hedi Jaziri\u2069')).toBeNull();
     await view.unmount();
   });
 
@@ -381,6 +381,15 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
       expect(teamAsked()).toEqual([]);
       await view.unmount();
     });
+  });
+
+  it('an Arabic name on a French screen: isolated on its chip — read and said as one piece', async () => {
+    api.onGet(TEAM_URL).reply(200, [{ workerId: W1, name: 'هادي الجزيري' }]);
+    const view = await open();
+    expect(await screen.findByText('\u2068هادي الجزيري\u2069')).toBeTruthy();
+    expect(screen.getByLabelText('\u2068هادي الجزيري\u2069')).toBeTruthy();
+    expect(screen.queryByText('هادي الجزيري')).toBeNull();
+    await view.unmount();
   });
 
   it('the answer holds more than a name: nothing else goes further than the reading', async () => {
