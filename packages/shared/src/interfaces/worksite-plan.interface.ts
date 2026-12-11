@@ -38,7 +38,60 @@ export interface IWorksiteTask {
   doneByLabel?: string | null;
   /** The latest event of the box (`done` or `reopened`), `null` with none: the `basedOn` to send back. */
   completionId?: string | null;
+  /*
+   * Dependencies, milestones, actual dates (docs/33). Optional until the API
+   * sends them, then required — the same path as `progressBy`.
+   */
+  /** A one-day line, its progress by the « done » box; never a control (docs/33 §3.2). */
+  isMilestone?: boolean;
+  /** The first day of a fact on the line, on the site's day; `null`: not started. Worked out, never entered. A date, nothing more. */
+  actualStart?: string | null;
+  /** The day it reached 100 %, on the site's day; `null`: not finished. */
+  actualEnd?: string | null;
   children: IWorksiteTask[];
+}
+
+/** The kinds of dependency (docs/33 §3.1): finish to start only, for the MVP. */
+export enum TaskLinkKind {
+  FINISH_START = 'finish_start',
+}
+
+/** « B starts `lagDays` after A ends »: between lowest lines of one worksite (docs/33). */
+export interface ITaskLink {
+  id: string;
+  predecessorId: string;
+  successorId: string;
+  kind: TaskLinkKind;
+  /** Calendar days; negative: an overlap. Within `TASK_LINK_LAG_MIN`..`TASK_LINK_LAG_MAX`. */
+  lagDays: number;
+}
+
+/** The lag's bounds, in calendar days — the database's CHECK says the same. */
+export const TASK_LINK_LAG_MIN = -60;
+export const TASK_LINK_LAG_MAX = 365;
+/** The most links a worksite holds (409 `linkLimit`): it also bounds the cycle check. */
+export const TASK_LINKS_MAX = 2000;
+/** How many labels a `linkCycle` refusal names, then `truncated: true`. */
+export const TASK_LINK_CYCLE_PATH_MAX = 20;
+
+/** `POST /worksites/:worksiteId/plan/links` (`worksite:manage`): 201 `{ id }`. */
+export interface ICreateTaskLink {
+  predecessorId: string;
+  successorId: string;
+  lagDays: number;
+  /** `finish_start` when absent. */
+  kind?: TaskLinkKind;
+}
+
+/** `PATCH /task-links/:id` (`worksite:manage`): 204. */
+export interface IUpdateTaskLink {
+  lagDays: number;
+}
+
+/** The `params` of a `linkCycle` refusal: the loop's labels, the first `TASK_LINK_CYCLE_PATH_MAX`. */
+export interface ILinkCycleParams {
+  path: string[];
+  truncated?: true;
 }
 
 /**
@@ -139,6 +192,8 @@ export type IUpdateTaskOwnMeasure = Partial<ITaskOwnMeasure>;
 
 export interface IWorksitePlan {
   tasks: IWorksiteTask[];
+  /** The worksite's dependencies (docs/33). Optional until the API sends them. */
+  links?: ITaskLink[];
 }
 
 /** Names exactly one source: a reference plan or one of the organization's. */
@@ -210,6 +265,8 @@ export interface IUpdateWorksiteTask {
   label?: string;
   plannedStart?: string;
   plannedEnd?: string;
+  /** docs/33 §3.2: one day, the « done » box, never a control. */
+  isMilestone?: boolean;
 }
 
 /** The longest label of a planning line. */
@@ -245,6 +302,27 @@ export const PLAN_EDIT_ERRORS = {
   taskEndBeforeStart: 'form.errors.taskEndBeforeStart',
   /** 400: dates on a line with children — it takes theirs. */
   taskDatesFromChildren: 'form.errors.taskDatesFromChildren',
+  /* Dependencies and milestones (docs/33 §4.3). */
+  /** 400: a line linked to itself. */
+  linkSelf: 'form.errors.linkSelf',
+  /** 400, field `lagDays`: outside `TASK_LINK_LAG_MIN`..`TASK_LINK_LAG_MAX`. */
+  linkLagRange: 'form.errors.linkLagRange',
+  /** 409: one of the two lines has lines under it — links join lowest lines only. */
+  linkNotLeaf: 'form.errors.linkNotLeaf',
+  /** 409: this link exists already. */
+  linkExists: 'form.errors.linkExists',
+  /** 409: the link would close a loop; `params`: `ILinkCycleParams`. */
+  linkCycle: 'form.errors.linkCycle',
+  /** 409: the worksite holds `TASK_LINKS_MAX` links already. */
+  linkLimit: 'form.errors.linkLimit',
+  /** 409: a line under a linked line — add it beside. */
+  taskHasLinks: 'form.errors.taskHasLinks',
+  /** 400: a milestone with two different dates. */
+  milestoneHasDuration: 'form.errors.milestoneHasDuration',
+  /** 409: a milestone and a control at once. */
+  milestoneIsControl: 'form.errors.milestoneIsControl',
+  /** 409: a milestone with a quantity or contract items. */
+  milestoneMeasured: 'form.errors.milestoneMeasured',
 } as const;
 
 export interface IUpdateTaskProgress {
