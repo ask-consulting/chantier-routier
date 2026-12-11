@@ -18,8 +18,8 @@ import { getCurrency } from './currency';
 
 /**
  * `value` is an amount as the API stores it, in the currency's smallest unit.
- * Written by shared's `formatMoney`, the phone's format too (PROVISIONAL —
- * tech lead 2026-12-11, until the PO's opinion): « 1 234,567 DT », the
+ * Written by shared's `formatMoney`, the phone's format too (decided by the
+ * PO, 2026-12-11): « 1 234,567 DT », the
  * millimes always shown — a rounded cost is a choice the reader cannot see.
  * Isolated: it keeps its place in a sentence of either direction.
  */
