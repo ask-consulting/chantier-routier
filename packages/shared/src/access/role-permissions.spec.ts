@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Permission } from '../enums/permission.enums';
 import { UserRole } from '../enums/user.enums';
-import { EXTERNAL_PERMISSIONS } from './external-access';
+import { EXTERNAL_PERMISSIONS, EXTERNAL_PERMISSIONS_BY_ROLE } from './external-access';
 import { PERMISSION_CATALOG } from './permission-catalog';
 import {
   ROLE_PERMISSIONS,
@@ -96,6 +96,27 @@ describe('equipment permissions', () => {
       expect(roleHasPermission(role, Permission.EQUIPMENT_CORRECT_HISTORY)).toBe(
         role === UserRole.ADMIN,
       );
+    }
+  });
+});
+
+describe('safety permissions (docs/36 §5)', () => {
+  const HSE = [Permission.HSE_REPORT, Permission.HSE_READ, Permission.HSE_MANAGE];
+  const held = (role: UserRole) => HSE.filter((permission) => ROLE_PERMISSIONS[role].includes(permission));
+
+  it('lets the foreman report, the site manager and the admin report, read and manage — a worker nothing', () => {
+    expect(held(UserRole.ADMIN)).toEqual(HSE);
+    expect(held(UserRole.SITE_MANAGER)).toEqual(HSE);
+    expect(held(UserRole.FOREMAN)).toEqual([Permission.HSE_REPORT]);
+    expect(held(UserRole.WORKER)).toEqual([]);
+  });
+
+  it('never opens a safety report to an outside party, whatever its role', () => {
+    for (const permission of HSE) {
+      expect(EXTERNAL_PERMISSIONS.has(permission)).toBe(false);
+      for (const allowed of Object.values(EXTERNAL_PERMISSIONS_BY_ROLE)) {
+        expect(allowed.has(permission)).toBe(false);
+      }
     }
   });
 });
