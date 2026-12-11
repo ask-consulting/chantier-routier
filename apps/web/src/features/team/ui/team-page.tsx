@@ -15,7 +15,7 @@ import { Alert, Avatar, Button, ButtonLink, Card, Dialog, EmptyState, Skeleton, 
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, SuccessIcon } from '@/shared/lib/icons';
 import { formatDate } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
-import { intlLocale, type Locale } from '@/shared/i18n/config';
+import { directionOf, intlLocale, type Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 import { usePermission } from '@/features/auth';
 import {
@@ -48,6 +48,8 @@ export interface TeamPageProps {
 export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   const t = useTranslations('team');
   const locale = useLocale() as Locale;
+  // A name in the other script keeps the screen's side (see the roll-call row).
+  const screenSide = directionOf(locale) === 'rtl' ? 'text-right' : 'text-left';
   // The site's day (Africa/Tunis), as the API and a worker's month read it — not the browser's.
   const today = siteToday(new Date());
   const [date, setDate] = useState(() => (isCalendarDay(initialDate) && initialDate <= today ? initialDate : today));
@@ -190,11 +192,13 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                           className="max-sm:hidden"
                         />
                         <span className="flex min-w-0 flex-1 flex-col max-sm:w-full">
-                          {/* `dir="auto"`: a Latin name in Arabic, or an Arabic one in French, is cut at its own end — its first name stays. */}
-                          <span dir="auto" className="truncate font-semibold" title={entry.workerName}>
+                          {/* `dir="auto"`: a Latin name in Arabic, or an Arabic one in French, is cut at its own end — its first name stays.
+                              Aligned on the screen's side, not the name's: the column stays straight beside the avatar. Not `rtl:` —
+                              it matches `:dir(rtl)` of the span itself, an Arabic name in French would go right. */}
+                          <span dir="auto" className={cn('truncate font-semibold', screenSide)} title={entry.workerName}>
                             {entry.workerName}
                           </span>
-                          <span dir="auto" className="truncate text-sm text-fg-muted">
+                          <span dir="auto" className={cn('truncate text-sm text-fg-muted', screenSide)}>
                             {here && placement.kind === 'task'
                               ? placement.label
                               : here && placement.kind === 'worksite'

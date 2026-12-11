@@ -1,9 +1,14 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NextIntlClientProvider } from 'next-intl';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { siteToday, type IAttendanceEntry } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
+import { ToastProvider } from '@/shared/ui/toast';
+import ar from '../../../../messages/ar.json';
+import fr from '../../../../messages/fr.json';
 import { TeamPage } from './team-page';
 
 vi.mock('@/features/auth', () => ({ usePermission: () => false }));
@@ -56,6 +61,32 @@ describe('a roll-call row on a phone', () => {
     renderWithProviders(<TeamPage worksiteId={WS} />);
     expect((await screen.findByText(NAME)).getAttribute('dir')).toBe('auto');
     expect(screen.getByText('Chef d’équipe').getAttribute('dir')).toBe('auto');
+    api.restore();
+  });
+
+  // `dir="auto"` alone aligns the name on its own side: the column went jagged beside the avatar (tester, #616).
+  it.each([
+    ['ar', 'Ali Ammar', 'text-right', 'text-left'],
+    ['fr', 'علي عمّار', 'text-left', 'text-right'],
+  ] as const)('in %s, keeps a name in the other script, and its qualification, on the screen’s side', async (locale, name, side, other) => {
+    const api = new MockAdapter(apiClient);
+    api.onGet(`/worksites/${WS}/attendance/${TODAY}`).reply(200, { worksiteId: WS, date: TODAY, validatedAt: null, validatedBy: null, entries: [{ ...entry, workerName: name }] });
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <NextIntlClientProvider locale={locale} messages={locale === 'ar' ? ar : fr}>
+        <QueryClientProvider client={queries}>
+          <ToastProvider>
+            <TeamPage worksiteId={WS} />
+          </ToastProvider>
+        </QueryClientProvider>
+      </NextIntlClientProvider>,
+    );
+    const shown = await screen.findByText(name);
+    for (const span of [shown, screen.getByText('Chef d’équipe')]) {
+      const classes = span.className.split(' ');
+      expect(classes).toContain(side);
+      expect(classes).not.toContain(other);
+    }
     api.restore();
   });
 });
