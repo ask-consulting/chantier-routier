@@ -127,6 +127,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     rights.held = new Set(['hse:report']);
     api.onGet(URL).reply(200, []);
   });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
   const describeIt = (text: string) => fireEvent.change(screen.getByLabelText('Ce qui s’est passé'), { target: { value: text } });
   const send = () => fireEvent.click(screen.getByRole('button', { name: 'Envoyer la déclaration' }));
 
@@ -174,18 +175,39 @@ describe('reporting from the web (docs/36 §2)', () => {
     expect('severity' in body!).toBe(false);
   });
 
-  it('keeps one requestId while the form is open: sent again after a failure, it is the same report', async () => {
-    api.onPost(URL).replyOnce(500).onPost(URL).replyOnce(201, event({ kind: HseEventKind.NEAR_MISS }));
+  it('keeps the requestId after a 5xx or a cut, even with the draft changed — the server may have kept the first send', async () => {
+    api.onPost(URL).replyOnce(500).onPost(URL).networkErrorOnce().onPost(URL).replyOnce(201, event({ kind: HseEventKind.NEAR_MISS }));
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
     fireEvent.click(screen.getByLabelText('Presqu’accident'));
     describeIt('Le godet est passé près du piéton.');
     send();
     expect(await screen.findByText('La déclaration n’a pas été envoyée. Réessayez.')).toBeTruthy();
+    describeIt('Le godet est passé tout près du piéton.');
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(2));
+    await settle();
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(3));
+    const [first, second, third] = posted();
+    expect(second!.requestId).toBe(first!.requestId);
+    expect(third!.requestId).toBe(first!.requestId);
+  });
+
+  it('takes a new requestId after a refusal (4xx): nothing was kept, the corrected draft is a new report', async () => {
+    api.onPost(URL).replyOnce(400, { statusCode: 400, message: 'invalid', errors: [{ field: 'description', code: 'form.errors.invalid' }] }).onPost(URL).replyOnce(201, event({ kind: HseEventKind.NEAR_MISS }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    fireEvent.click(screen.getByLabelText('Presqu’accident'));
+    describeIt('Le godet est passé près du piéton.');
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    await settle();
+    describeIt('Le godet est passé tout près du piéton.');
     send();
     await waitFor(() => expect(api.history.post).toHaveLength(2));
     const [first, second] = posted();
-    expect(second!.requestId).toBe(first!.requestId);
+    expect(second!.requestId).not.toBe(first!.requestId);
   });
 
   it('says the API’s refusal under its field', async () => {

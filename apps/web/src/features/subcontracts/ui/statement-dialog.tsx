@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { useRequestId } from '@/shared/lib/request-id';
 import { useTranslations } from 'next-intl';
 import { SUBCONTRACT_REASON_MAX, type ISubcontract } from '@chantia/shared';
 import { today } from '@/shared/lib/typed';
@@ -24,15 +25,10 @@ const FIELDS: readonly StatementField[] = ['percent', 'on', 'reason'];
 export function StatementDialog({ subcontract, basedOn, onClose }: { subcontract: ISubcontract; basedOn: string | null; onClose: () => void }) {
   const t = useTranslations('subcontracts');
   const create = useCreateStatement(subcontract.id);
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const { requestId, afterFailure } = useRequestId();
   const [tried, setTried] = useState(false);
   const [draft, setDraft] = useState<StatementDraft>({ percent: '', on: today(), reason: '' });
-  const set = (patch: Partial<StatementDraft>) => {
-    if (create.isError) {
-      setRequestId(crypto.randomUUID());
-    }
-    setDraft((current) => ({ ...current, ...patch }));
-  };
+  const set = (patch: Partial<StatementDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const todayIs = today();
   const local = statementProblems(draft, subcontract.lastStatement, todayIs);
@@ -49,7 +45,7 @@ export function StatementDialog({ subcontract, basedOn, onClose }: { subcontract
     if (local.length > 0) {
       return;
     }
-    create.mutate(statementBody(draft, basedOn, requestId), { onSuccess: onClose });
+    create.mutate(statementBody(draft, basedOn, requestId), { onSuccess: onClose, onError: afterFailure });
   };
 
   return (

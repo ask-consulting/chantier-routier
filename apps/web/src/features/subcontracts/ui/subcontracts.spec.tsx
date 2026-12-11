@@ -173,23 +173,71 @@ describe('Subcontracts', () => {
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
-  it('keeps the request id for a send retried as it was — and takes a new one once the draft changed after a failure', async () => {
-    api.onPost('/subcontracts/sc-1/statements').reply(500);
+  it('keeps a statement’s request id after a 5xx or a cut, even with the draft changed; renews it after a refusal', async () => {
+    api
+      .onPost('/subcontracts/sc-1/statements')
+      .replyOnce(500)
+      .onPost('/subcontracts/sc-1/statements')
+      .networkErrorOnce()
+      .onPost('/subcontracts/sc-1/statements')
+      .replyOnce(400, { message: 'x', errors: [{ field: 'percent', code: SUBCONTRACT_ERRORS.percentRange, message: 'x' }] })
+      .onPost('/subcontracts/sc-1/statements')
+      .replyOnce(201, {});
     renderWithProviders(<Subcontracts worksiteId="ws-1" tasks={PLAN} />);
     fireEvent.click(within(await card()).getByRole('button', { name: 'Constater' }));
     const dialog = await screen.findByRole('dialog');
     const submit = () => fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le constat' }));
+    const percent = (value: string) => fireEvent.change(within(dialog).getByLabelText(/Avancement/), { target: { value } });
     const ids = () => api.history.post.map((call) => (JSON.parse(call.data as string) as { requestId: string }).requestId);
-    fireEvent.change(within(dialog).getByLabelText(/Avancement/), { target: { value: '70' } });
+    percent('70');
     submit();
     expect(await within(dialog).findByText('L’enregistrement n’a pas abouti. Réessayez.')).toBeTruthy();
+    percent('75');
     submit();
     await waitFor(() => expect(ids()).toHaveLength(2));
-    fireEvent.change(within(dialog).getByLabelText(/Avancement/), { target: { value: '75' } });
+    await settle();
     submit();
     await waitFor(() => expect(ids()).toHaveLength(3));
-    expect(ids()[1]).toBe(ids()[0]);
-    expect(ids()[2]).not.toBe(ids()[0]);
+    await settle();
+    percent('80');
+    submit();
+    await waitFor(() => expect(ids()).toHaveLength(4));
+    const [first, second, third, fourth] = ids();
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+    expect(fourth).not.toBe(first);
+  });
+
+  it('keeps a contract’s request id after a 5xx, even with the draft changed; renews it after a refusal', async () => {
+    api
+      .onPost('/worksites/ws-1/subcontracts')
+      .replyOnce(503)
+      .onPost('/worksites/ws-1/subcontracts')
+      .replyOnce(404, { message: 'x', errors: [{ field: 'supplierId', code: SUBCONTRACT_ERRORS.supplierUnknown, message: 'x' }] })
+      .onPost('/worksites/ws-1/subcontracts')
+      .replyOnce(201, { id: 'sc-2' });
+    renderWithProviders(<Subcontracts worksiteId="ws-1" tasks={PLAN} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Nouveau contrat' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('option', { name: 'Société Bordures du Sahel' });
+    fireEvent.change(within(dialog).getByLabelText(/Entreprise/), { target: { value: 's-1' } });
+    fireEvent.change(within(dialog).getByLabelText(/Intitulé/), { target: { value: 'Bordures' } });
+    fireEvent.change(within(dialog).getByLabelText(/Montant du contrat/), { target: { value: '1000' } });
+    fireEvent.click(within(dialog).getByLabelText('Chaussée › Bordures'));
+    const submit = () => fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le contrat' }));
+    const ids = () => api.history.post.map((call) => (JSON.parse(call.data as string) as { requestId: string }).requestId);
+    submit();
+    await waitFor(() => expect(ids()).toHaveLength(1));
+    await settle();
+    fireEvent.change(within(dialog).getByLabelText(/Intitulé/), { target: { value: 'Bordures PK 2' } });
+    submit();
+    await waitFor(() => expect(ids()).toHaveLength(2));
+    await settle();
+    submit();
+    await waitFor(() => expect(ids()).toHaveLength(3));
+    const [first, second, third] = ids();
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
   });
 
   it('puts the API refusal under its own field — `amendmentReason` under the reason', async () => {
