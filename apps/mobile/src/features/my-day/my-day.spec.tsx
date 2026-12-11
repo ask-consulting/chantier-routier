@@ -42,13 +42,13 @@ const FOREMAN = [
 const site = (id: string, name: string) =>
   ({ id, code: id.toUpperCase(), name, client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 40, plannedProgress: 40, delayDays: 0, phases: [], nextSteps: [], memberCount: 3 }) as IMyWorksite;
 const worker = (id: string, present: boolean | null) => ({ workerId: id, workerName: id, qualification: null, present, hours: null, taskId: null, tasks: [], corrections: [] });
-const ROLL: IAttendanceDay = { worksiteId: 'rn7', date: TODAY, validatedAt: null, validatedBy: null, entries: [worker('a', true), worker('b', true), worker('c', false), worker('d', null)] };
+const ROLL: IAttendanceDay = { worksiteId: '00000000-0000-4000-8000-0000000007a7', date: TODAY, validatedAt: null, validatedBy: null, entries: [worker('a', true), worker('b', true), worker('c', false), worker('d', null)] };
 const order = (id: string, expectedOn: string | null, status = PurchaseOrderStatus.ORDERED) =>
   ({ id, reference: `BC-${id}`, supplierName: 'Carrière Ben Arous', status, expectedOn, receiptStatus: 'pending', lines: [], total: 12_500_000 }) as unknown as IPurchaseOrder;
 const entry = (id: string, withdrawnAt: string | null) => ({ id, withdrawnAt }) as unknown as IJournalDay['entries'][number];
-const PAGE = { worksiteId: 'rn7', date: TODAY, entries: [entry('n1', null), entry('n2', null), entry('n3', '2026-12-07T08:00:00.000Z')], closedAt: null } as unknown as IJournalDay;
+const PAGE = { worksiteId: '00000000-0000-4000-8000-0000000007a7', date: TODAY, entries: [entry('n1', null), entry('n2', null), entry('n3', '2026-12-07T08:00:00.000Z')], closedAt: null } as unknown as IJournalDay;
 const FIGURES = {
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   asOf: TODAY,
   gaps: { unvalidatedDays: 0, unassignedDays: 0, unassignedExpenses: 0 },
   plan: {
@@ -78,18 +78,18 @@ beforeEach(async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
-  api.onGet(`${BASE}/my-worksites`).reply(200, [site('rn7', 'RN7 nord')]);
-  api.onGet(`${BASE}/worksites/rn7/attendance/${TODAY}`).reply(200, ROLL);
-  api.onGet(`${BASE}/worksites/rn7/purchase-orders`).reply(200, [order('1', YESTERDAY), order('2', TODAY), order('3', TOMORROW), order('4', null), order('5', YESTERDAY, PurchaseOrderStatus.CLOSED)]);
-  api.onGet(`${BASE}/worksites/rn7/journal/${TODAY}`).reply(200, PAGE);
-  api.onGet(`${BASE}/worksites/rn7/figures`).reply(200, FIGURES);
+  api.onGet(`${BASE}/my-worksites`).reply(200, [site('00000000-0000-4000-8000-0000000007a7', 'RN7 nord')]);
+  api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/attendance/${TODAY}`).reply(200, ROLL);
+  api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/purchase-orders`).reply(200, [order('1', YESTERDAY), order('2', TODAY), order('3', TOMORROW), order('4', null), order('5', YESTERDAY, PurchaseOrderStatus.CLOSED)]);
+  api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/journal/${TODAY}`).reply(200, PAGE);
+  api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/figures`).reply(200, FIGURES);
 });
 afterEach(() => {
   api.restore();
   renewals.restore();
 });
 
-async function open(permissions: Permission[] = FOREMAN, worksiteIds = ['rn7']) {
+async function open(permissions: Permission[] = FOREMAN, worksiteIds = ['00000000-0000-4000-8000-0000000007a7']) {
   api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds }] });
   await render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -121,13 +121,13 @@ describe('my day, on the home', () => {
     expect(screen.queryByText(/12[  ]?500|DT|د\.ت/)).toBeNull();
 
     await fireEvent.press(screen.getByText('Pointer'));
-    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/team', params: { worksite: 'rn7' } });
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/team', params: { worksite: '00000000-0000-4000-8000-0000000007a7' } });
     await fireEvent.press(screen.getByText('Réceptionner'));
-    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/delivery', params: { worksite: 'rn7' } });
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/delivery', params: { worksite: '00000000-0000-4000-8000-0000000007a7' } });
     await fireEvent.press(screen.getByText('Voir la page du jour'));
-    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/journal-day', params: { worksiteId: 'rn7' } });
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/journal-day', params: { worksiteId: '00000000-0000-4000-8000-0000000007a7' } });
     await fireEvent.press(screen.getByText('Avancement et contrôles'));
-    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/progress', params: { worksite: 'rn7' } });
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/progress', params: { worksite: '00000000-0000-4000-8000-0000000007a7' } });
   });
 
   it('the day’s safety talk: under hse:report, once the flag is open — never before', async () => {
@@ -141,7 +141,7 @@ describe('my day, on the home', () => {
     mockHse = true;
     await open([Permission.WORKSITE_READ, Permission.HSE_REPORT]);
     await fireEvent.press(await screen.findByText('Tenir la causerie'));
-    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/safety-talk', params: { worksite: 'rn7' } });
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/safety-talk', params: { worksite: '00000000-0000-4000-8000-0000000007a7' } });
     mockHse = false;
   });
 
@@ -168,12 +168,12 @@ describe('my day, on the home', () => {
   });
 
   it('keeps the rights of another worksite to that one', async () => {
-    api.onGet(`${BASE}/my-worksites`).reply(200, [site('rn7', 'RN7 nord'), site('villa', 'Villa Gammarth')]);
+    api.onGet(`${BASE}/my-worksites`).reply(200, [site('00000000-0000-4000-8000-0000000007a7', 'RN7 nord'), site('villa', 'Villa Gammarth')]);
     api.onGet(`${BASE}/worksites/villa/figures`).reply(200, { ...FIGURES, worksiteId: 'villa', plan: { ...FIGURES.plan!, alerts: [] } });
     // The rights are held on RN7 only; the villa is read with worksite:read alone.
     api.onGet(`${BASE}/me/access`).reply(200, {
       accesses: [
-        { profileId: 'p1', profileName: 'Chef', permissions: FOREMAN, allWorksites: false, worksiteIds: ['rn7'] },
+        { profileId: 'p1', profileName: 'Chef', permissions: FOREMAN, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] },
         { profileId: 'p2', profileName: 'Lecteur', permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['villa'] },
       ],
     });
@@ -196,8 +196,8 @@ describe('my day, on the home', () => {
 
   it('offline, says what is read online, and what was never kept', async () => {
     // No network: the API does not answer; the worksites list, kept from yesterday, stands for itself here.
-    api.onGet(`${BASE}/worksites/rn7/attendance/${TODAY}`).networkError();
-    api.onGet(`${BASE}/worksites/rn7/purchase-orders`).networkError();
+    api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/attendance/${TODAY}`).networkError();
+    api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/purchase-orders`).networkError();
     goOffline();
     await open();
     await act(async () => undefined);

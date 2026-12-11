@@ -10,6 +10,7 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { forgetAccount, keep, reopen } from '@/shared/offline/device-store';
+import { keptRaw } from '@/test/kept-raw';
 import { dayOf } from '@/shared/lib/site-day';
 import { resetMocks, router, searchParams } from '@/test/mocks';
 import { goOnline } from '@/test/network';
@@ -179,7 +180,8 @@ describe('the machines on the worksite (docs/02 §3.9), read only', () => {
     await keepMachines(ME.id, bad, { machines: [], cut: false });
     expect(await raw()).not.toContain('site-equipment');
     // Kept under that name some other way: still never read back.
-    await keep(ME.id, `site-equipment.${bad}`, { machines: [], cut: false });
+    await expect(keep(ME.id, `site-equipment.${bad}`, { machines: [], cut: false })).rejects.toThrow('no purge knows of');
+    await keptRaw(ME.id, `site-equipment.${bad}`, { machines: [], cut: false });
     expect(await readMachines(ME.id, bad)).toBeNull();
     await view.unmount();
   });

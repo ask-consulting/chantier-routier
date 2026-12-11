@@ -1,3 +1,5 @@
+import { isUuid } from '@/shared/lib/uuid';
+
 /**
  * Every shelf the phone keeps for one worksite under a right — its name,
  * `<prefix><worksiteId>` or `<prefix><worksiteId>.<more>`. A screen takes its
@@ -62,4 +64,7 @@ export const EXCEPTIONS: Record<string, string> = {
  * write queue) are checked there, where reading the sources cannot.
  */
 export const isKnownName = (name: string): boolean =>
-  name in EXCEPTIONS || (Object.values(LISTS) as string[]).includes(name) || Object.values(SHELVES).some((prefix) => name.startsWith(prefix));
+  name in EXCEPTIONS ||
+  (Object.values(LISTS) as string[]).includes(name) ||
+  // `<prefix><worksite id>` or `<prefix><worksite id>.<more>`: exactly what the purge reads — nothing else under a prefix.
+  Object.values(SHELVES).some((prefix) => name.startsWith(prefix) && isUuid(name.slice(prefix.length).split('.')[0]));

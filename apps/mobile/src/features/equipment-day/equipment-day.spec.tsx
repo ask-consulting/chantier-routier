@@ -30,7 +30,7 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
-const DAY_URL = `${BASE}/worksites/rn7/equipment-day`;
+const DAY_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/equipment-day`;
 const LOG_URL = `${BASE}/equipment-logs`;
 const FOREMAN = [Permission.WORKSITE_READ, Permission.EQUIPMENT_LOG];
 const today = siteDay();
@@ -55,7 +55,7 @@ const DAY = {
       fleetNumber: null,
       previousMeter: null,
       nextMeter: null,
-      log: { id: 'l1', worksiteId: 'rn7', equipmentId: 'cyl-1', date: today, meterReading: null, runningHours: 6, breakdownHours: 0, fuelLiters: null, note: null, byLabel: 'Amel B.', clockAdjusted: false, updatedAt: '2026-12-10T17:00:00.000Z' },
+      log: { id: 'l1', worksiteId: '00000000-0000-4000-8000-0000000007a7', equipmentId: 'cyl-1', date: today, meterReading: null, runningHours: 6, breakdownHours: 0, fuelLiters: null, note: null, byLabel: 'Amel B.', clockAdjusted: false, updatedAt: '2026-12-10T17:00:00.000Z' },
     },
   ],
 } as unknown as IEquipmentDay;
@@ -81,14 +81,14 @@ afterEach(() => {
 });
 
 async function open(permissions: string[] = FOREMAN, locale: string | null = null) {
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: ['rn7'] }] });
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <SessionProvider>
         <I18nProvider accountLocale={locale} known>
           <EquipmentDayQueueProvider>
-            <EquipmentDayScreen worksiteId="rn7" />
+            <EquipmentDayScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />
           </EquipmentDayQueueProvider>
         </I18nProvider>
       </SessionProvider>
@@ -112,7 +112,7 @@ describe('the machines of the day (docs/30 §6)', () => {
     await open();
     expect(await screen.findByText('À relever')).toBeTruthy();
     expect(screen.getByText('Relevé : 6 heures de marche')).toBeTruthy();
-    await waitFor(async () => expect((await readDay('u1', 'rn7', today))?.value).toHaveLength(2));
+    await waitFor(async () => expect((await readDay('u1', '00000000-0000-4000-8000-0000000007a7', today))?.value).toHaveLength(2));
     expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toMatch(/dailyRate|120000|byLabel|Amel B/);
     await screen.unmount();
   });
@@ -128,7 +128,7 @@ describe('the machines of the day (docs/30 §6)', () => {
     await open();
     await screen.findByText('À relever');
     await fireEvent.press(screen.getByText('Hier'));
-    await waitFor(() => expect(api.history.get.some((call) => call.url?.endsWith('/worksites/rn7/equipment-day') && call.params?.date === yesterday)).toBe(true));
+    await waitFor(() => expect(api.history.get.some((call) => call.url?.endsWith('/worksites/00000000-0000-4000-8000-0000000007a7/equipment-day') && call.params?.date === yesterday)).toBe(true));
     await screen.unmount();
   });
 });
@@ -161,7 +161,7 @@ describe('sending', () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]).toEqual({
       clientId: expect.stringMatching(/^00000000-0000-4000-8000-\d{12}$/),
-      worksiteId: 'rn7',
+      worksiteId: '00000000-0000-4000-8000-0000000007a7',
       equipmentId: 'niv-1',
       date: today,
       meterReading: 4512,
@@ -224,7 +224,7 @@ describe('what the phone keeps', () => {
   });
 
   it('a queued entry with a field more is never sent', async () => {
-    const entry: QueuedLog = { key: 'k1', worksiteId: 'rn7', equipmentId: 'niv-1', designation: 'Niveleuse', date: today, meterReading: null, runningHours: 7, breakdownHours: 0, fuelLiters: null, note: null, queuedAt: Date.now(), attempts: 0, nextTryAt: Date.now() };
+    const entry: QueuedLog = { key: 'k1', worksiteId: '00000000-0000-4000-8000-0000000007a7', equipmentId: 'niv-1', designation: 'Niveleuse', date: today, meterReading: null, runningHours: 7, breakdownHours: 0, fuelLiters: null, note: null, queuedAt: Date.now(), attempts: 0, nextTryAt: Date.now() };
     await keepQueue('u1', [entry, { ...entry, key: 'k2', cost: 5 } as QueuedLog]);
     expect((await readQueue('u1')).queue.map((one) => one.key)).toEqual(['k1']);
   });
@@ -232,10 +232,10 @@ describe('what the phone keeps', () => {
   it('is gone when the account signs out', async () => {
     await open();
     await screen.findByText('À relever');
-    await waitFor(async () => expect(await readDay('u1', 'rn7', today)).not.toBeNull());
+    await waitFor(async () => expect(await readDay('u1', '00000000-0000-4000-8000-0000000007a7', today)).not.toBeNull());
     await screen.unmount();
     sessionEnded('signed-out', 'u1', () => undefined);
-    await waitFor(async () => expect(await readDay('u1', 'rn7', today)).toBeNull());
+    await waitFor(async () => expect(await readDay('u1', '00000000-0000-4000-8000-0000000007a7', today)).toBeNull());
     reopen('u1');
   });
 });
@@ -282,14 +282,14 @@ describe('logs entered day after day without network', () => {
 describe('the switch', () => {
   it('stays closed until the API serves the routes: the worksite offers no way in, even with equipment:log', async () => {
     expect(jest.requireActual<typeof import('./ready')>('./ready').EQUIPMENT_DAY_READY).toBe(false);
-    const RN7: IMyWorksite = { id: 'rn7', code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 40, plannedProgress: 45, delayDays: 0, phases: [], nextSteps: [], memberCount: 6 };
-    api.onGet(`${BASE}/my-worksites/rn7`).reply(200, RN7);
-    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: FOREMAN, allWorksites: false, worksiteIds: ['rn7'] }] });
+    const RN7: IMyWorksite = { id: '00000000-0000-4000-8000-0000000007a7', code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 40, plannedProgress: 45, delayDays: 0, phases: [], nextSteps: [], memberCount: 6 };
+    api.onGet(`${BASE}/my-worksites/00000000-0000-4000-8000-0000000007a7`).reply(200, RN7);
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: FOREMAN, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
     await render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <SessionProvider>
           <I18nProvider accountLocale={null} known>
-            <WorksiteScreen id="rn7" />
+            <WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />
           </I18nProvider>
         </SessionProvider>
       </QueryClientProvider>,
