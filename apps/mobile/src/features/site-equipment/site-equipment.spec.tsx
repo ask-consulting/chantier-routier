@@ -90,6 +90,7 @@ beforeEach(async () => {
 afterEach(() => {
   api.restore();
   renewals.restore();
+  jest.restoreAllMocks();
 });
 
 async function open(node: ReactElement = <SiteEquipmentScreen worksiteId={WS} />) {
@@ -122,12 +123,15 @@ describe('the machines on the worksite (docs/02 §3.9), read only', () => {
   });
 
   it('never an amount: under budget:read the API sends cost, pricing and notes — none is shown, none is kept', async () => {
+    // A clock whose `savedAt` holds « 850 »: the amount is matched as a whole number, never inside one.
+    jest.spyOn(Date, 'now').mockReturnValue(1796998628503);
     const view = await open();
     expect(await screen.findByText('Niveleuse CAT 140')).toBeTruthy();
     expect(screen.queryByText(/98765|4321|Sotumat|DT/)).toBeNull();
     const kept = await raw();
     expect(kept).toContain('Niveleuse CAT 140');
-    expect(kept).not.toMatch(/98765|4321|Sotumat|850|cost|pricing|notes|dailyRate|org-1/);
+    // Whole numbers only: a `savedAt` like 1796998628503 holds « 850 » and is no amount.
+    expect(kept).not.toMatch(/(?<!\d)(?:98765|4321|850)(?!\d)|Sotumat|cost|pricing|notes|dailyRate|org-1/);
     await view.unmount();
   });
 
