@@ -150,8 +150,12 @@ describe('the worksite on screen 2', () => {
     expect(screen.getByRole('button', { name: 'Créer le chantier' })).toBeTruthy();
   });
 
-  it('shows the worksite a draft made, with the way to it, to any reader — and never a second « Créer »', () => {
+  it('shows the worksite a draft made, with the way to it, to any reader — and never a second « Créer », even to whoever could make one', () => {
     state.held = new Set();
+    renderWithProviders(<DaoProposalReview draft={{ ...draft, worksiteId: 'w-9', validatedAt: '2026-12-10T10:00:00.000Z' }} proposal={proposal} ClientPicker={StubClientPicker} />);
+    expect(screen.getByRole('link', { name: 'Ouvrir le chantier' })).toBeTruthy();
+    cleanup();
+    state.held = new Set([Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE]);
     renderWithProviders(<DaoProposalReview draft={{ ...draft, worksiteId: 'w-9', validatedAt: '2026-12-10T10:00:00.000Z' }} proposal={proposal} ClientPicker={StubClientPicker} />);
     expect(screen.getByRole('link', { name: 'Ouvrir le chantier' }).getAttribute('href')).toBe('/worksites/w-9');
     expect(screen.queryByRole('button', { name: 'Créer le chantier' })).toBeNull();
