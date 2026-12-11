@@ -1437,7 +1437,7 @@ export const ar = {
       discard: 'نحّيه من التليفون',
       descriptionRequired: 'اكتب شنوّة صار.',
       problem: {
-        victimsRequired: 'اختار شكون تجرح: من واحد لـ10.',
+        victimsRequired: 'اختار شكون تجرح: من واحد لـ{max}.',
         severityRequired: 'قول قدّاش خطير.',
         occurredInFuture: 'الوقت هذا مازال ما جاش.',
         occurredTooLongAgo: 'فات أكثر من 7 أيّام: قديم برشا للتطبيقة، عطيه للمسؤول.',
