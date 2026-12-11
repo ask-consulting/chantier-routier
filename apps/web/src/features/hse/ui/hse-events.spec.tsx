@@ -583,3 +583,26 @@ describe('what follows a report (docs/36 §2.2), under hse:manage', () => {
     expect(screen.queryByRole('button', { name: /Ajouter une suite|Marquer faite|Clore sans suite/ })).toBeNull();
   });
 });
+
+describe('a report as a newer API may send it', () => {
+  it('a severity this screen does not know: no badge, never a raw key — the report still shown', async () => {
+    rights.held = new Set(['hse:read']);
+    api.onGet(URL).reply(200, [event({ severity: 'fatal' as never })]);
+    show();
+    expect(await screen.findByRole('button', { name: /PK 2\+300/ })).toBeTruthy();
+    expect(screen.queryByText(/fatal|severity\./)).toBeNull();
+  });
+
+  it('two corrections at the same instant: both said, each with its own key', async () => {
+    rights.held = new Set(['hse:read']);
+    const at = '2026-12-10T11:00:00.000Z';
+    api.onGet(URL).reply(200, [event({ corrections: [{ at, byLabel: 'Amel B.', reason: 'Mauvais PK' }, { at, byLabel: 'Amel B.', reason: 'Mauvaise heure' }] })]);
+    const warned = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    show();
+    await open();
+    expect(screen.getByText('Mauvais PK')).toBeTruthy();
+    expect(screen.getByText('Mauvaise heure')).toBeTruthy();
+    expect(warned.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+    warned.mockRestore();
+  });
+});

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { HseEventKind, Permission, type IHseAction, type IHseEvent } from '@chantia/shared';
+import { HseEventKind, HseSeverity, Permission, type IHseAction, type IHseEvent } from '@chantia/shared';
 import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { formatDate } from '@/shared/lib/format';
@@ -14,6 +14,9 @@ import { HseActionForm } from './hse-action-form';
 import { HseCancelForm } from './hse-cancel-form';
 import { HseCloseForm } from './hse-close-form';
 import { HseReportForm } from './hse-report-form';
+
+/** A severity this screen knows: one sent by a newer API is left out, never shown as a raw key. */
+const SEVERITIES: readonly string[] = Object.values(HseSeverity);
 
 const when = (iso: string, locale: Locale) =>
   new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Tunis' }).format(new Date(iso));
@@ -110,7 +113,7 @@ function HseEventRow({
             <bdi>{event.place}</bdi>
           </span>
         )}
-        {event.severity && <Badge tone="neutral">{t(`severity.${event.severity}`)}</Badge>}
+        {event.severity && SEVERITIES.includes(event.severity) && <Badge tone="neutral">{t(`severity.${event.severity}`)}</Badge>}
         {event.cancelled ? <Badge tone="neutral">{t('cancelled')}</Badge> : <Badge tone={event.state === 'open' ? 'info' : 'success'}>{t(`state.${event.state}`)}</Badge>}
       </button>
       {open && (
@@ -171,8 +174,9 @@ function HseEventRow({
           )}
           {event.corrections.length > 0 && (
             <ul className="flex flex-col gap-1 text-fg-muted">
-              {event.corrections.map((correction) => (
-                <li key={correction.at}>
+              {event.corrections.map((correction, index) => (
+                // Two corrections may share an instant: the place in the list keeps each its own.
+                <li key={`${correction.at}-${index}`}>
                   {t('correctedOn', { date: formatDate(correction.at, locale) })}
                   {/* Why, under hse:read only: the author sees the day alone (docs/36 §7.1). */}
                   {correction.reason && (
