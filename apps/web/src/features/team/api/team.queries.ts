@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, type IAttendanceDay, type IRecordAttendance } from '@chantia/shared';
+import { ApiError, daysBefore, worked, type IAttendanceDay, type IRecordAttendance, type LikeYesterdayTap } from '@chantia/shared';
 import {
   fetchAttendanceDay,
   fetchRateHistory,
@@ -48,6 +48,57 @@ export function useRecordAttendance(worksiteId: string, date: string) {
         void queryClient.invalidateQueries({ queryKey: attendanceKeys.day(worksiteId, date) });
       }
     },
+  });
+}
+
+/**
+ * « Comme hier »: the last day someone was present on, among the seven before
+ * `date` (docs/02 §3.4) — read one day at a time, nearest first, and no
+ * further once found. `null`: none worked. Asked only while the day is open.
+ */
+export function useSourceDay(worksiteId: string, date: string, enabled: boolean) {
+  return useQuery({
+    queryKey: attendanceKeys.sourceDay(worksiteId, date),
+    queryFn: async (): Promise<IAttendanceDay | null> => {
+      for (const day of daysBefore(date)) {
+        const read = await fetchAttendanceDay(worksiteId, day);
+        if (worked(read)) {
+          return read;
+        }
+      }
+      return null;
+    },
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** How « comme hier » went: how many were tapped present, how many refused. */
+export interface LikeYesterdayResult {
+  done: number;
+  failed: number;
+}
+
+/**
+ * Fills in « comme hier »: one PUT per worker, one after the other — the
+ * route takes one row. A refusal leaves the others: the ones sent stay
+ * tapped, and the screen says how many failed. The day is read again after.
+ */
+export function useFillLikeYesterday(worksiteId: string, date: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (taps: readonly LikeYesterdayTap[]): Promise<LikeYesterdayResult> => {
+      let failed = 0;
+      for (const tap of taps) {
+        try {
+          await recordAttendance(worksiteId, date, tap.workerId, { present: true, ...(tap.taskId ? { taskId: tap.taskId } : {}) });
+        } catch {
+          failed += 1;
+        }
+      }
+      return { done: taps.length - failed, failed };
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: attendanceKeys.day(worksiteId, date) }),
   });
 }
 
