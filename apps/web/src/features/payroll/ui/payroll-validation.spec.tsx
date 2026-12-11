@@ -175,6 +175,9 @@ describe('validating a line', () => {
   it.each([
     [refusal(409, 'payroll.errors.monthClosed', 'month'), 'Le mois a été clos entre-temps : la ligne ne peut plus être validée.'],
     [[403, { message: 'x' }] as const, 'Vous n’avez plus le droit de valider la paie.'],
+    // A 403 of its own: the right is held, the line is the caller's own pay.
+    [refusal(403, 'payroll.errors.ownLine', 'workerId'), 'Vous ne validez pas votre propre paie : quelqu’un d’autre qui en a le droit doit la valider.'],
+    [refusal(400, 'payroll.errors.retainedAmountInvalid', 'retainedAmount'), 'Le montant retenu n’est pas valable : écrivez un montant en dinars, à partir de zéro.'],
     [[500, { message: 'x' }] as const, 'La validation a échoué. Réessayez.'],
   ])('says a refusal by its code (%#)', async (answer, said) => {
     api.onGet(MONTH_URL).reply(200, month([line()]));
@@ -217,8 +220,15 @@ describe('what a line says of its validation', () => {
   it('counts the absences without a reason, leading to the worker', async () => {
     api.onGet(MONTH_URL).reply(200, month([line({ untypedAbsences: 2 })]));
     render();
-    const badge = await screen.findByText('2 absences sans motif');
+    const badge = await screen.findByText('2 absences pas encore qualifiées');
     expect(badge.closest('a')?.getAttribute('href')).toBe('/team/k-1');
+  });
+
+  it('counts the whole days absent a « present » took off, for the accountant to check — none, nothing said', async () => {
+    api.onGet(MONTH_URL).reply(200, month([line({ absencesRemovedByPresence: 1 }), line({ workerId: 'k-2', workerName: 'Sami', absencesRemovedByPresence: 0 })]));
+    render();
+    expect(await screen.findByText('1 absence retirée par un « présent »')).toBeTruthy();
+    expect(screen.queryAllByText(/retirées? par un « présent »/)).toHaveLength(1);
   });
 });
 

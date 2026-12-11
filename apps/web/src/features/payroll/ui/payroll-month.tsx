@@ -268,6 +268,10 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
                         <Badge tone="signal" className="whitespace-nowrap">{t('validation.untypedAbsences', { count: checked.untypedAbsences })}</Badge>
                       </Link>
                     )}
+                    {/* A whole day absent taken off by a « present » tap (docs/21): traced, shown for the accountant to check. */}
+                    {checked && checked.absencesRemovedByPresence > 0 && (
+                      <Badge tone="signal" className="whitespace-nowrap">{t('validation.absencesRemovedByPresence', { count: checked.absencesRemovedByPresence })}</Badge>
+                    )}
                   </div>
                 </TD>
               </TRow>
