@@ -9,7 +9,7 @@ import { formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
 import { useHseEvents, useMarkHseActionDone } from '../api/hse.queries';
-import { closable, correctable, hseErrorKey, isolate } from '../model/hse-form';
+import { closable, correctable, hseRefusals, isolate } from '../model/hse-form';
 import { HseActionForm } from './hse-action-form';
 import { HseCancelForm } from './hse-cancel-form';
 import { HseCloseForm } from './hse-close-form';
@@ -262,13 +262,13 @@ function HseEventRow({
 function MarkDone({ worksiteId, eventId, action }: { worksiteId: string; eventId: string; action: IHseAction }) {
   const t = useTranslations('hse');
   const done = useMarkHseActionDone(worksiteId, eventId);
-  const code = done.error instanceof ApiError ? done.error.fields?.[0]?.code : undefined;
+  const key = hseRefusals(done.error)[0]?.key;
   return (
     <>
       <Button variant="secondary" size="sm" loading={done.isPending} onClick={() => done.mutate(action.id)}>
         {t('markDone')}
       </Button>
-      {done.isError && <span className="text-danger">{code ? t(`form.errors.${hseErrorKey(code)}`) : t('form.failed')}</span>}
+      {done.isError && <span className="text-danger">{key ? t(`form.errors.${key}`) : t('form.failed')}</span>}
     </>
   );
 }

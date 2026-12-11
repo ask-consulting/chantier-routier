@@ -1,4 +1,5 @@
 import {
+  ApiError,
   HSE_ERRORS,
   HSE_LIMITS,
   HseEventKind,
@@ -82,6 +83,25 @@ const SHARED_CODE_KEYS: Record<string, string> = {
 
 /** A refusal's code as a message key; one this screen does not know says the form is wrong, never the raw code. */
 export const hseErrorKey = (code: string) => SHARED_CODE_KEYS[code] ?? 'invalid';
+
+/**
+ * What the API refused, each with its message key and the field it named
+ * (`undefined`: the form as a whole). A 409 is a conflict with what was read:
+ * one with a code this screen does not know yet (a future `alreadyCancelled`),
+ * or with none, reads as `stale` — read again, then retry — never « a field is
+ * not valid », which no field could fix (as the phone, #705).
+ */
+export function hseRefusals(error: unknown): { field: string | undefined; key: string }[] {
+  if (!(error instanceof ApiError)) {
+    return [];
+  }
+  const keyOf = (code: string) => (error.status === 409 && !(code in SHARED_CODE_KEYS) ? 'stale' : hseErrorKey(code));
+  const fields = error.fields ?? [];
+  if (error.status === 409 && fields.length === 0) {
+    return [{ field: undefined, key: 'stale' }];
+  }
+  return fields.map((field) => ({ field: field.field, key: keyOf(field.code) }));
+}
 
 /** What would be refused, said before sending: the lengths here, the rest by shared's `hseEventProblems` — the API's own rule. */
 export function hseDraftProblems(draft: HseDraft, now: Date): HseFormProblem[] {

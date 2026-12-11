@@ -9,6 +9,7 @@ import { renderWithProviders } from '@/test/render';
 let granted = new Set<Permission>();
 vi.mock('@/features/auth', () => ({
   usePermission: (permission: Permission, worksiteId?: string) => worksiteId === 'ws-1' && granted.has(permission),
+  useAccessGrant: () => ({}),
 }));
 import { contractKeys } from '../api/contract.api';
 import { useForgetContractWhenDenied } from '../api/contract.queries';
