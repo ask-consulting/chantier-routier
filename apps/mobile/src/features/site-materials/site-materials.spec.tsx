@@ -72,6 +72,7 @@ beforeEach(async () => {
 afterEach(() => {
   api.restore();
   renewals.restore();
+  jest.restoreAllMocks();
 });
 
 async function open(node: ReactElement = <SiteMaterialsScreen worksiteId={WS} />) {
@@ -88,7 +89,8 @@ async function open(node: ReactElement = <SiteMaterialsScreen worksiteId={WS} />
 }
 const asked = () => api.history.get.filter((request) => request.url?.includes('/task-materials'));
 const raw = async () => JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
-const PRICES = /98765|11851800|4321|1728400|777|4662|unitPrice|plannedCost/;
+// Whole numbers only: a `savedAt` may hold « 777 » or « 4321 » and be no price.
+const PRICES = /(?<!\d)(?:98765|11851800|4321|1728400|777|4662)(?!\d)|unitPrice|plannedCost/;
 
 describe('the worksite’s planned materials, read only', () => {
   it('by task, named from the planning — each material with its quantity and unit', async () => {
@@ -104,6 +106,8 @@ describe('the worksite’s planned materials, read only', () => {
   });
 
   it('never a price: under budget:read the API sends them — not in the query’s cache, not on the phone, not on the screen', async () => {
+    // A clock whose `savedAt` holds « 4321 »: a price is matched as a whole number, never inside one.
+    jest.spyOn(Date, 'now').mockReturnValue(1796994321000);
     const view = await open();
     expect(await screen.findByText('\u2068Ciment\u2069 : \u20666 sacs\u2069')).toBeTruthy();
     expect(JSON.stringify(queries.getQueryData(siteMaterialsKey(ME.id, WS)))).not.toMatch(PRICES);
