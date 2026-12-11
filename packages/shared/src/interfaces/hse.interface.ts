@@ -31,7 +31,15 @@ export const HSE_LIMITS = {
   talkDaysMax: 7,
 } as const;
 
-/** `POST /worksites/:id/hse-events`, under `hse:report`. Replayed with the same `requestId`, by the same author on the same worksite, it gives the same report. */
+/**
+ * `POST /worksites/:id/hse-events`, under `hse:report`. Replayed with the
+ * same `requestId`, by the same author on the same worksite, it gives the same
+ * report (`IHseEventCreated`, `replayed: true`). The key is looked up after
+ * authentication and the route's permission (`hse:report` on this worksite),
+ * and before every business rule (dates, victims, photos). The report given
+ * back goes through the reader's filter, as `IHseEventCreated` says.
+ * `request_id` is unique per organization in `hse_events`.
+ */
 export interface ICreateHseEvent {
   /** Chosen by the phone: a resend after a cut makes no duplicate. */
   requestId: string;
@@ -84,16 +92,29 @@ export interface IHseAction {
 /**
  * An action decided after a report (docs/36 §2.2), under `hse:manage`:
  * `POST /worksites/:worksiteId/hse-events/:eventId/actions` — 201, the whole
- * `IHseEvent` read again, `actions` and `state` worked out anew. `ownerId` —
+ * report read again as `IHseEventCreated` (`replayed: false`), `actions` and
+ * `state` worked out anew. `ownerId` —
  * an account's id from `IHseOwner` — only names who takes the action: never
  * shown, never kept on the client, never read back; `ownerLabel` is read. An owner outside
  * `GET …/hse-events/owners`: 400 `ownerNotOnWorksite`, field `ownerId`.
+ *
+ * Idempotent by `requestId`: the same key sent again by the same author on
+ * the same report — a resend after an answer lost — gives 200 and the report
+ * as kept, `replayed: true`, never a second action, even if the report was
+ * closed since. Sent by anyone else, or on another report: 409
+ * `requestIdTaken`, field `requestId`, with no id. Looked up after
+ * authentication and the route's permission (`hse:manage` on this worksite,
+ * event of this worksite — else 404), and before every business rule (event
+ * state, owner, dates). The report given back goes through the reader's
+ * filter, as `IHseEventCreated` says. `request_id` is unique per organization
+ * in `hse_actions`, a namespace apart from `hse_events`.
  *
  * Done: `POST …/hse-events/:eventId/actions/:actionId/done`, no body, under
  * `hse:manage` — 200, the `IHseEvent`; already done: 409 `actionAlreadyDone`;
  * an action of another report: 404.
  */
 export interface ICreateHseAction {
+  requestId: string;
   text: string;
   ownerId?: string | null;
   dueOn?: string | null;
@@ -169,7 +190,16 @@ export interface IHseEvent {
   updatedAt: string;
 }
 
-/** `POST /worksites/:id/safety-talks`, under `hse:report`. Nothing is written to the roll call: it is only read, to offer the day's present. */
+/**
+ * `POST /worksites/:id/safety-talks`, under `hse:report`. Nothing is written
+ * to the roll call: it is only read, to offer the day's present. Replayed
+ * with the same `requestId`, by the same author on the same worksite, it
+ * gives the talk kept, never a second one; any other case: 409
+ * `requestIdTaken`, field `requestId`, with no id. The key is looked up after
+ * authentication and the route's permission (`hse:report` on this worksite),
+ * and before every business rule (date, topic, participants). `request_id` is
+ * unique per organization in the talks' table, a namespace of its own.
+ */
 export interface ICreateSafetyTalk {
   requestId: string;
   /** The site's day, `YYYY-MM-DD`: from `talkDaysMax` days before the site's today to today (`talkDateInRange`); else 400 `talkDateOutOfRange`. */
@@ -229,7 +259,7 @@ export const HSE_ERRORS = {
   reasonRequired: 'hse.errors.reasonRequired',
   /** 400, field `reason`: longer than allowed — `params.max` says how long. */
   reasonTooLong: 'hse.errors.reasonTooLong',
-  /** 409, field `requestId`: the key is another author's, or another worksite's — never that row's id. */
+  /** 409, field `requestId`: the key is another author's, or another worksite's — for an action, another report's — never that row's id. */
   requestIdTaken: 'hse.errors.requestIdTaken',
   /** 409: changed in between (`updatedAt`). */
   stale: 'form.errors.stale',
