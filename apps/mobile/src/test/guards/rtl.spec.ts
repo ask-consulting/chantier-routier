@@ -49,6 +49,7 @@ export function namesSide(text: string): boolean {
 const ALLOWED: { file: string; line: RegExp; why: string }[] = [
   { file: 'features/my-day/my-day.tsx', line: /t\('myDay\.marked'.*\bleft: count\(null\)/, why: 'A message’s value « left » (those not yet marked), not a style.' },
   { file: 'features/quantities/ui/quantity-screen.tsx', line: /t\('quantities\.planned'.*\bleft: leftToRight\(`\$\{formatQuantity\(left\)\}/, why: 'A message’s value « left » (the quantity still to do), not a style.' },
+  { file: 'features/attendance/ui/roll-call-screen.tsx', line: /<AppText (variant="muted" )?style=\{\{ (fontWeight: '700', )?textAlign: 'left' \}\}>/, why: 'A name in either script, and its qualification, on the screen’s side: `left` is the start in React Native, swapped under RTL; `auto` would follow the name’s script (#616).' },
   { file: 'shared/i18n/direction.ts', line: /I18nManager\.isRTL === rightToLeft/, why: 'Where the app sets its direction: it must read the one in force.' },
 ];
 

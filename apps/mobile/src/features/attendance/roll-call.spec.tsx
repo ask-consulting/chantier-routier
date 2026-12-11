@@ -1,6 +1,6 @@
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { PixelRatio } from 'react-native';
+import { PixelRatio, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { ApiError, Locale, Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
@@ -147,6 +147,10 @@ describe('the roll call, on the API', () => {
     expect(screen.getByText('صادق على الحضور')).toBeTruthy();
     expect(screen.getAllByText('باش يتسجّل')).toHaveLength(2);
     expect(screen.getByLabelText('بطاقة Hedi Jaziri')).toBeTruthy();
+    // A Latin name in the Arabic screen, and its qualification: on the screen's side, against the avatar — `left`, swapped under RTL (#616).
+    for (const shown of [screen.getByText('Hedi Jaziri'), screen.getAllByText('Manœuvre')[0]!]) {
+      expect(StyleSheet.flatten(shown.props.style)).toMatchObject({ textAlign: 'left' });
+    }
 
     await fireEvent.press(screen.getByLabelText('Hedi Jaziri, مازال ما تسجّلش'));
     // Refused: said in Arabic under the row, from the key the queue keeps.

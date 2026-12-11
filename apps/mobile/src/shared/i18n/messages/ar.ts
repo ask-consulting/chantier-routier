@@ -50,7 +50,7 @@ export const ar = {
     slipSaid: { zero: 'في وقتها', one: 'تكمل نهار بعد الوقت اللي كان مقرّر', two: 'تكمل يومين بعد الوقت اللي كان مقرّر', few: 'تكمل {count} أيام بعد الوقت اللي كان مقرّر', many: 'تكمل {count} نهار بعد الوقت اللي كان مقرّر', other: 'تكمل {count} نهار بعد الوقت اللي كان مقرّر' },
     after: 'بعد {tasks}',
     afterMore: { zero: '{tasks}', one: '{tasks} وحاجة أخرى', two: '{tasks} وزوز أخرين', few: '{tasks} و{count} أخرين', many: '{tasks} و{count} أخرين', other: '{tasks} و{count} أخرين' },
-    critical: 'هي اللي تقرّر وقتاش يكمل الحضيرة',
+    critical: 'هي اللي تقرّر وقتاش تكمل الحضيرة',
     late: 'متأخّر',
     coming: 'السبعة أيام الجايين',
     all: 'التخطيط الكل',
