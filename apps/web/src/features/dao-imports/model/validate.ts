@@ -12,7 +12,7 @@ export const WORKSITE_CODE_MAX = 50;
  */
 export const cutTo = (text: string, max: number): string => fitPlainText(text.trim(), max);
 
-/** What the form proposes: the market's label (up to 500) as the worksite's name, its tender number as its code, each cut to its bound. */
+/** What the form proposes: the market's title (up to 500) as the worksite's name, its tender number as its code, each cut to its bound. */
 export function validationDefaults(proposal: IDaoProposal): { worksiteName: string; worksiteCode: string } {
   return {
     worksiteName: cutTo(proposal.facts.label?.value ?? '', WORKSITE_NAME_MAX),
