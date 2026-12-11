@@ -18,6 +18,16 @@ export function siteToday(now: Date): string {
 }
 
 const later = (a: string | null, b: string | null): string | null => (a === null ? b : b === null ? a : a > b ? a : b);
+const earlier = (a: string | null, b: string | null): string | null => (a === null ? b : b === null ? a : a < b ? a : b);
+
+/**
+ * When a line really started (docs/33 §3.3): its own first fact, or the
+ * earliest of the lines under it — a phase starts with its first task.
+ * `null`: nothing done yet, or no dated fact (a percentage taken over).
+ */
+function firstActualStart(line: IWorksiteTask): string | null {
+  return line.children.reduce<string | null>((first, child) => earlier(first, firstActualStart(child)), line.actualStart ?? null);
+}
 
 /**
  * The plan block: every line with its progress rolled up and its forecast at
@@ -30,8 +40,9 @@ export function planFigures(tree: readonly IWorksiteTask[], today: string): IPla
   const alerts: IFigureAlert[] = [];
   const walk = (lines: readonly IWorksiteTask[], parentId: string | null) => {
     for (const line of lines) {
+      // From when it really started; its planned start without a dated fact (docs/33 §3.3).
       const { forecastEnd, fragile } = taskForecast({
-        start: line.plannedStart,
+        start: firstActualStart(line) ?? line.plannedStart,
         plannedEnd: line.plannedEnd,
         progress: line.progress,
         costToDate: 0,
