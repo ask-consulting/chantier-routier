@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { COMPANY_PRIVILEGES } from '../access/permission-catalog';
 import { AbsencePart, AbsenceKind, PayBasis } from '../enums/plan.enums';
 import { Permission } from '../enums/permission.enums';
-import { absenceAfter, absenceOverwriteNeedsVersion, absenceProblem, ATTENDANCE_ABSENCE_ERRORS } from '../interfaces/attendance.interface';
+import { absenceAfter, absenceOverwriteNeedsVersion, absenceProblem, ATTENDANCE_ABSENCE_ERRORS, leaveChangeNeedsVersion } from '../interfaces/attendance.interface';
 import { PAYROLL_AMOUNT_MAX, PAYROLL_ERRORS, PAYROLL_REASON_MAX } from '../interfaces/payroll.interface';
-import { isPayrollAmount, payrollValidationProblem, retainedBase, workerPayProblem } from './payroll-validation';
+import { isPayrollAmount, parsePayrollAmount, payrollValidationProblem, retainedBase, workerPayProblem } from './payroll-validation';
 
 describe('a line of pay validated', () => {
   it('keeps the amount worked out with no reason, a corrected one only with its reason', () => {
@@ -24,17 +24,41 @@ describe('a line of pay validated', () => {
     expect(payrollValidationProblem(bricks(PAYROLL_REASON_MAX + 1))?.code).toBe(PAYROLL_ERRORS.reasonTooLong);
   });
 
-  it('keeps whole millimes from 0 to the bound, nothing else — before any reason', () => {
+  it('keeps whole millimes from minus the bound to the bound, nothing else — before any reason', () => {
     const kept = (retainedAmount: number) => payrollValidationProblem({ computedAmount: 5, retainedAmount, reason: 'x' });
-    for (const amount of [0, PAYROLL_AMOUNT_MAX]) {
+    for (const amount of [-PAYROLL_AMOUNT_MAX, -1, 0, PAYROLL_AMOUNT_MAX]) {
       expect(kept(amount)).toBeNull();
     }
-    for (const amount of [-1, 1.5, PAYROLL_AMOUNT_MAX + 1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    for (const amount of [-PAYROLL_AMOUNT_MAX - 1, -1.5, 1.5, PAYROLL_AMOUNT_MAX + 1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
       expect(kept(amount)).toEqual({ field: 'retainedAmount', code: PAYROLL_ERRORS.retainedAmountInvalid, params: { max: PAYROLL_AMOUNT_MAX } });
     }
-    expect(payrollValidationProblem({ computedAmount: 5, retainedAmount: -1 })?.code).toBe(PAYROLL_ERRORS.retainedAmountInvalid);
+    // A rate and a worker's pay stay above 0: only a month's base goes below.
+    expect(isPayrollAmount(-1)).toBe(false);
     expect(isPayrollAmount(0, { aboveZero: true })).toBe(false);
     expect(isPayrollAmount('5')).toBe(false);
+  });
+
+  it('a base below 0 — the advances past what was earned: kept as worked out with no reason, any other amount with one', () => {
+    expect(payrollValidationProblem({ computedAmount: -60_000, retainedAmount: -60_000 })).toBeNull();
+    for (const retainedAmount of [-70_000, 0, 60_000]) {
+      expect(payrollValidationProblem({ computedAmount: -60_000, retainedAmount })).toEqual({ field: 'reason', code: PAYROLL_ERRORS.reasonRequired });
+      expect(payrollValidationProblem({ computedAmount: -60_000, retainedAmount, reason: 'avance rendue en espèces' })).toBeNull();
+    }
+    // Below the base worked out, a positive one: still a reason.
+    expect(payrollValidationProblem({ computedAmount: 40_000, retainedAmount: -60_000 })).toEqual({ field: 'reason', code: PAYROLL_ERRORS.reasonRequired });
+  });
+
+  it('reads a base typed with its sign, in millimes, as far as the API takes it', () => {
+    expect(parsePayrollAmount('-60')).toBe(-60_000);
+    expect(parsePayrollAmount(' \u221260,5 ')).toBe(-60_500);
+    expect(parsePayrollAmount('12.345')).toBe(12_345);
+    expect(parsePayrollAmount('0')).toBe(0);
+    expect(Object.is(parsePayrollAmount('-0'), 0)).toBe(true);
+    expect(parsePayrollAmount(String(PAYROLL_AMOUNT_MAX / 1000))).toBe(PAYROLL_AMOUNT_MAX);
+    expect(parsePayrollAmount(`-${PAYROLL_AMOUNT_MAX / 1000}`)).toBe(-PAYROLL_AMOUNT_MAX);
+    for (const typed of [`-${PAYROLL_AMOUNT_MAX / 1000},001`, `${PAYROLL_AMOUNT_MAX / 1000},001`, '+5', '--5', '5-', '- 5', '1 234', '1.234,5', '5,1234', '', '-']) {
+      expect(parsePayrollAmount(typed)).toBeNull();
+    }
   });
 
   it('starts the net from the amount kept once validated, from the one worked out otherwise — even after coming back to proposed', () => {
@@ -141,5 +165,28 @@ describe('the absence a PUT of the roll call leaves', () => {
     expect(absenceOverwriteNeedsVersion(full, unpaid)).toBe(false);
     expect(absenceOverwriteNeedsVersion(unjustified, null)).toBe(false);
     expect(absenceOverwriteNeedsVersion(null, unjustified)).toBe(false);
+  });
+
+  it('asks the version read for a leave changed in any way — judged on what the day becomes', () => {
+    const paidFull = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL };
+    const paidHalf = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.HALF };
+    const unpaidFull = { kind: AbsenceKind.UNPAID_LEAVE, part: AbsencePart.FULL };
+    const unjustified = { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL };
+    // Another kind, another part, taken off, or turned to « not justified »: the version.
+    expect(leaveChangeNeedsVersion(paidFull, { present: false, absence: unpaidFull })).toBe(true);
+    expect(leaveChangeNeedsVersion(unpaidFull, { present: false, absence: paidFull })).toBe(true);
+    expect(leaveChangeNeedsVersion(paidFull, { present: false, absence: paidHalf })).toBe(true);
+    expect(leaveChangeNeedsVersion(paidFull, { present: false, absence: null })).toBe(true);
+    expect(leaveChangeNeedsVersion(paidFull, { present: false, absence: unjustified })).toBe(true);
+    // A « present » without absence takes a whole day of leave off: the version too.
+    expect(leaveChangeNeedsVersion(paidFull, { present: true })).toBe(true);
+    // The same leave sent again, or a PUT that leaves it as it was: nothing.
+    expect(leaveChangeNeedsVersion(paidFull, { present: false, absence: { ...paidFull } })).toBe(false);
+    expect(leaveChangeNeedsVersion(paidFull, { present: false })).toBe(false);
+    expect(leaveChangeNeedsVersion(paidHalf, { present: true })).toBe(false);
+    // Not a leave kept: never.
+    expect(leaveChangeNeedsVersion(unjustified, { present: true })).toBe(false);
+    expect(leaveChangeNeedsVersion(unjustified, { present: false, absence: null })).toBe(false);
+    expect(leaveChangeNeedsVersion(null, { present: false, absence: paidFull })).toBe(false);
   });
 });

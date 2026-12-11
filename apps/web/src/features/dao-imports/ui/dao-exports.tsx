@@ -2,27 +2,10 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { saveBlob } from '@/shared/lib/save-blob';
 import { Alert, Button } from '@/shared/ui';
 import { fetchDaoExport } from '../api/dao-imports.api';
 import { DAO_EXPORTS, exportFailure, exportFileName, type DaoExport, type ExportFailure } from '../model/exports';
-
-/**
- * The browser saves a blob under a name: through a link made and clicked. The
- * address is let go one tick later — some browsers start the download only
- * after the click returns, and would find it gone.
- */
-function save(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name;
-    link.rel = 'noopener';
-    link.click();
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  }
-}
 
 /**
  * What a read draft exports (docs/29): the schedule as CSV, the sheet as
@@ -39,7 +22,7 @@ export function DaoExports({ draftId }: { draftId: string }) {
     setPending(which);
     setFailure(null);
     try {
-      save(await fetchDaoExport(draftId, which), exportFileName(draftId, which));
+      saveBlob(await fetchDaoExport(draftId, which), exportFileName(draftId, which));
     } catch (error) {
       setFailure(exportFailure(error));
     } finally {

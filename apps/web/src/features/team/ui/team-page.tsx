@@ -15,7 +15,7 @@ import { Alert, Avatar, Button, ButtonLink, Card, Dialog, EmptyState, Skeleton, 
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, SuccessIcon } from '@/shared/lib/icons';
 import { formatDate } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
-import { intlLocale, type Locale } from '@/shared/i18n/config';
+import { directionOf, intlLocale, type Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 import { usePermission } from '@/features/auth';
 import {
@@ -24,8 +24,9 @@ import {
   useValidateAttendanceDay,
 } from '../api/team.queries';
 import { describeState, nextPresence, placementOf, shiftDay, isCalendarDay } from '../model/team';
-import { absencePayload, ATTENDANCE_ABSENCE_READY } from '../model/absence';
+import { absencePayload, ATTENDANCE_ABSENCE_READY, tapPayload } from '../model/absence';
 import { AbsenceChoice } from './absence-choice';
+import { LikeYesterday } from './like-yesterday';
 
 export interface TeamPageProps {
   /** The current worksite — chosen in the switcher, handed in by the route. */
@@ -47,6 +48,8 @@ export interface TeamPageProps {
 export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   const t = useTranslations('team');
   const locale = useLocale() as Locale;
+  // A name in the other script keeps the screen's side (see the roll-call row).
+  const screenSide = directionOf(locale) === 'rtl' ? 'text-right' : 'text-left';
   // The site's day (Africa/Tunis), as the API and a worker's month read it — not the browser's.
   const today = siteToday(new Date());
   const [date, setDate] = useState(() => (isCalendarDay(initialDate) && initialDate <= today ? initialDate : today));
@@ -62,6 +65,8 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   // On this worksite: a right on another one validates or corrects nothing here.
   const mayValidate = usePermission(Permission.TIMESHEET_MANAGE, worksiteId);
   const mayCorrect = usePermission(Permission.TIMESHEET_CORRECT, worksiteId);
+  // « Comme hier » writes: offered, and its days read, only to who records here.
+  const mayRecord = usePermission(Permission.TIMESHEET_RECORD, worksiteId);
   // Who puts people on this worksite: sent to where that is done, the home page's « Tâches ».
   const mayStaff = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
 
@@ -73,7 +78,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
 
   // On a validated day, a change waits here for its reason.
   const tap = (entry: IAttendanceEntry, taskId?: string | null) =>
-    send(entry, taskId === undefined ? { present: nextPresence(entry) } : { present: true, taskId });
+    send(entry, taskId === undefined ? tapPayload(entry, nextPresence(entry)) : tapPayload(entry, true, taskId));
   const send = (entry: IAttendanceEntry, payload: IRecordAttendance) => {
     if (locked) {
       setCorrecting({ entry, payload });
@@ -155,6 +160,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
           />
         ) : (
           <>
+            {!locked && mayRecord && day.data && <LikeYesterday worksiteId={worksiteId} today={day.data} />}
             {editable && <p className="text-sm text-fg-muted">{t('hint')}</p>}
             <ul className="flex flex-col gap-2">
               {entries.map((entry) => {
@@ -169,22 +175,30 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                         disabled={!editable || record.isPending}
                         onClick={() => tap(entry)}
                         className={cn(
-                          'flex min-w-0 flex-1 items-center gap-3 rounded-xl border-2 p-2.5 text-start transition-colors',
+                          // On a phone (375 px) the badge goes under the name: the name and the qualification get the row's width.
+                          'flex min-w-0 flex-1 items-center gap-3 rounded-xl border-2 p-2.5 text-start transition-colors max-sm:flex-col max-sm:items-start max-sm:gap-1.5',
                           'disabled:cursor-not-allowed',
                           here
                             ? 'border-success bg-success-subtle'
                             : 'border-border bg-surface-raised enabled:hover:bg-surface-muted',
                         )}
                       >
+                        {/* On a phone (375 px), the name needs the room: the initials go. */}
                         <Avatar
                           name={entry.workerName}
                           tone={toneFor(entry.workerId)}
                           size="lg"
                           decorative
+                          className="max-sm:hidden"
                         />
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="font-semibold">{entry.workerName}</span>
-                          <span className="truncate text-sm text-fg-muted">
+                        <span className="flex min-w-0 flex-1 flex-col max-sm:w-full">
+                          {/* `dir="auto"`: a Latin name in Arabic, or an Arabic one in French, is cut at its own end — its first name stays.
+                              Aligned on the screen's side, not the name's: the column stays straight beside the avatar. Not `rtl:` —
+                              it matches `:dir(rtl)` of the span itself, an Arabic name in French would go right. */}
+                          <span dir="auto" className={cn('truncate font-semibold', screenSide)} title={entry.workerName}>
+                            {entry.workerName}
+                          </span>
+                          <span dir="auto" className={cn('truncate text-sm text-fg-muted', screenSide)}>
                             {here && placement.kind === 'task'
                               ? placement.label
                               : here && placement.kind === 'worksite'
@@ -194,7 +208,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                         </span>
                         <span
                           className={cn(
-                            'inline-flex h-8 shrink-0 items-center rounded-full px-3 text-sm font-semibold',
+                            'inline-flex h-8 shrink-0 items-center rounded-full px-2.5 text-sm font-semibold sm:px-3',
                             here
                               ? 'bg-success text-fg-on-accent'
                               : entry.present === false

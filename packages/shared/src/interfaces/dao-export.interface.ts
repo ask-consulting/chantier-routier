@@ -15,7 +15,9 @@ import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite
  * Seen as `GET /dao-imports/:id` sees the draft (`contract:manage` on every
  * worksite, else 404), once `ready` — validated or not; before, 409
  * `DAO_IMPORT_ERRORS.notReady`. Prices and amounts only with `budget:read` on
- * every worksite, as the reading. Sent `Cache-Control: no-store`.
+ * every worksite, as the reading. Sent `Cache-Control: no-store`. A line the
+ * CSV cannot write (`csvNumber` or `csvDinars` throws): 422
+ * `DAO_IMPORT_ERRORS.notExportable`, the whole file refused, never cut short.
  */
 
 /** The CSV's columns, in order: fixed keys, never translated. */
@@ -51,6 +53,30 @@ export function csvTextCell(text: string): string {
   const head = text.normalize('NFKC').replace(IGNORED_HEAD, '');
   const safe = FORMULA_START.test(text) || FORMULA_START.test(head) ? `'${text}` : text;
   return /[;"\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/**
+ * A number as a French spreadsheet reads it: the decimal comma, no thousands
+ * separator, never an exponent — `1200.5` is `1200,5`. A number is never a
+ * text cell: no formula can start one, and a negative stays a number.
+ */
+export function csvNumber(value: number): string {
+  // NaN or Infinity would be written as a word in a number column: a bug upstream, never a figure.
+  if (!Number.isFinite(value)) {
+    throw new RangeError('csvNumber: not a finite number');
+  }
+  return value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 }).replace('.', DAO_EXPORT_CSV.decimal);
+}
+
+/** Millimes as dinars, three decimals: `1234567` is `1234,567`, `-1500` is `-1,500`. */
+export function csvDinars(millimes: number): string {
+  // Money is a count of millimes: a fraction, NaN or a value past 2^53 is a bug upstream, never written.
+  if (!Number.isSafeInteger(millimes)) {
+    throw new RangeError('csvDinars: not a safe integer of millimes');
+  }
+  const sign = millimes < 0 ? '-' : '';
+  const whole = Math.abs(millimes);
+  return `${sign}${Math.trunc(whole / 1000)}${DAO_EXPORT_CSV.decimal}${String(whole % 1000).padStart(3, '0')}`;
 }
 
 /** Where a value was read, for a reader of the file alone: the draft file's name with its id, and what `page` counts. */

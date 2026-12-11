@@ -123,6 +123,7 @@ function ProposalEditor({
   onCompleted: () => void;
 }) {
   const t = useTranslations('planning.proposal');
+  const planning = useTranslations('planning');
   const families = useTranslations('planning.proposal.families');
   const create = useCreatePlanFromProposal(worksiteId);
   const [draft, setDraft] = useState<ProposalDraft>(() =>
@@ -170,6 +171,8 @@ function ProposalEditor({
   return (
     <div className="flex flex-col gap-section">
       <p className="text-sm text-fg-muted">{t('hint')}</p>
+      {/* Each line names the work: its name stays in the activity feed, frozen (docs/26 §1). */}
+      <p className="text-sm text-fg-muted">{planning('nameHint')}</p>
       {draft.phases.map((phase, index) => (
         <section key={phase.key} aria-label={phase.label.trim() || t('unnamed')} className="flex flex-col gap-3 rounded-card border border-border p-3">
           <div className="flex flex-wrap items-end gap-2">

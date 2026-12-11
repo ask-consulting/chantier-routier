@@ -43,3 +43,47 @@ export function toMinorUnits(amount: number, currency: string): number {
 export function fromMinorUnits(amount: number, currency: string): number {
   return Number(`${amount}e-${currencyDigits(currency)}`);
 }
+
+/** What a screen writes after an amount, per language: the dinar as Tunisians write it, any other by its ISO code. */
+const CURRENCY_SIGNS: Readonly<Record<string, Readonly<Record<'fr' | 'ar', string>>>> = {
+  TND: { fr: 'DT', ar: '\u062f.\u062a' },
+};
+
+/** First-strong isolate … pop: the amount keeps its place in a sentence of either direction. */
+const FSI = '\u2068';
+/** Left-to-right isolate: the signed number reads left to right even in an Arabic sentence. */
+const LRI = '\u2066';
+const PDI = '\u2069';
+/** Between groups of three digits: a narrow no-break space. */
+const GROUP = '\u202f';
+/** Between the number and its currency: a no-break space. */
+const BEFORE_SIGN = '\u00a0';
+
+/**
+ * An amount for a screen, the same on the web and on the phone
+ * (PROVISIONAL — tech lead 2026-12-11, until the PO's opinion):
+ * « 1 234,567 DT » in French, « 1 234,567 د.ت » in Arabic — a narrow
+ * no-break space between thousands, a comma before the decimals, the
+ * currency's decimals **always** written (millimes for the dinar), Latin
+ * digits in both languages. No `Intl` with a currency: the same output
+ * everywhere, whatever ICU the runtime carries.
+ *
+ * The whole is wrapped in an isolate (U+2068 … U+2069), the signed number
+ * inside in a left-to-right one (U+2066 … U+2069): a minus sign never
+ * drifts to the far side of a number in an Arabic sentence.
+ *
+ * `minor` is a whole count of the currency's smallest unit, as stored.
+ */
+export function formatMoney(minor: number, locale: 'fr' | 'ar', currency: string = DEFAULT_CURRENCY): string {
+  // Money is a count of the smallest unit: a fraction, NaN or a value past 2^53 is a bug upstream, never shown.
+  if (!Number.isSafeInteger(minor)) {
+    throw new RangeError('formatMoney: not a safe integer of the smallest unit');
+  }
+  const digits = currencyDigits(currency);
+  const unit = 10 ** digits;
+  const whole = Math.abs(minor);
+  const integer = String(Math.trunc(whole / unit)).replace(/\B(?=(\d{3})+(?!\d))/g, GROUP);
+  const fraction = digits > 0 ? `,${String(whole % unit).padStart(digits, '0')}` : '';
+  const sign = CURRENCY_SIGNS[currency]?.[locale] ?? currency;
+  return `${FSI}${LRI}${minor < 0 ? '-' : ''}${integer}${fraction}${PDI}${BEFORE_SIGN}${sign}${PDI}`;
+}

@@ -53,6 +53,7 @@ describe('the exports of a read draft (docs/29)', () => {
   it.each([
     [409, 'La lecture n’est pas terminée : l’export viendra après.'],
     [404, 'Ce DAO n’est plus là, ou vous n’y avez plus accès.'],
+    [422, 'Une ligne du bordereau a une quantité ou un montant qui ne s’écrit pas : corrigez-la dans la proposition, puis exportez.'],
     [500, 'L’export n’a pas pu être fait. Réessayez.'],
   ])('a %i: said, nothing saved', async (status, said) => {
     api.onGet(`/dao-imports/${ID}/exports/bordereau.csv`).reply(status, new Blob(['{}']));

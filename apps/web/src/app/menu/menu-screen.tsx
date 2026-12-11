@@ -6,8 +6,8 @@ import { Avatar, Button, Card } from '@/shared/ui';
 import { LogoutIcon } from '@/shared/lib/icons';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
-import { Can, CompanySwitcher, useAccountTitle, useSession } from '@/features/auth';
-import { SETTINGS_LINK, shownNav } from '../nav';
+import { CompanySwitcher, useAccountTitle, useSession } from '@/features/auth';
+import { NavGate, SETTINGS_LINK, shownNav } from '../nav';
 
 /**
  * The « Menu » tab: who you are, the current worksite's other sections as
@@ -53,23 +53,16 @@ export function MenuScreen() {
       <CompanySwitcher />
 
       <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-        {sections.map(({ href, key, Icon, ...rest }) => {
-          const tile = (
-            <li key={href}>
-              <Link href={href} className={TILE}>
-                <Icon className="size-6 text-primary" aria-hidden />
-                {t(key)}
+        {sections.map((entry) => (
+          <NavGate key={entry.href} entry={entry}>
+            <li>
+              <Link href={entry.href} className={TILE}>
+                <entry.Icon className="size-6 text-primary" aria-hidden />
+                {t(entry.key)}
               </Link>
             </li>
-          );
-          return 'permission' in rest ? (
-            <Can key={href} permission={rest.permission}>
-              {tile}
-            </Can>
-          ) : (
-            tile
-          );
-        })}
+          </NavGate>
+        ))}
       </ul>
 
       <Card className="flex flex-col gap-4 p-4">

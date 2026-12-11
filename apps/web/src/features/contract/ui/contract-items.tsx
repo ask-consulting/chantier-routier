@@ -116,8 +116,8 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
                   </div>
                 </TD>
                 <TD numeric className="whitespace-nowrap">{formatQuantity(item.done, locale)}</TD>
-                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.unitPrice, locale, 3)}</TD>}
-                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.contractValue, locale, 3)}</TD>}
+                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.unitPrice, locale)}</TD>}
+                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.contractValue, locale)}</TD>}
                 {canManage && (
                   <TD className="whitespace-nowrap text-end">
                     <Button variant="ghost" size="sm" aria-label={t('editItem', { number: item.number })} title={t('edit')} onClick={() => setEditing(item)}>

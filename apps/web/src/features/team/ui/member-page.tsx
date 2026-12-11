@@ -74,7 +74,7 @@ export function MemberPage({ memberId }: { memberId: string }) {
           <Badge tone={member.active ? 'success' : 'neutral'} dot>
             {member.active ? t('active') : t('inactive')}
           </Badge>
-          {seesMoney && rate != null && <Badge tone="info">{t('hourlyRate', { rate: formatAmount(rate, locale, 3) })}</Badge>}
+          {seesMoney && rate != null && <Badge tone="info">{t('hourlyRate', { rate: formatAmount(rate, locale) })}</Badge>}
         </div>
       </Card>
 
@@ -103,10 +103,10 @@ export function MemberPage({ memberId }: { memberId: string }) {
                     <span className="text-fg-muted">{t('started')} </span>
                   ) : (
                     <span className="text-fg-muted line-through">
-                      {formatAmount(line.previousRate, locale, 3)}
+                      {formatAmount(line.previousRate, locale)}
                     </span>
                   )}{' '}
-                  <span className="font-semibold">{formatAmount(line.rate, locale, 3)}</span>{' '}
+                  <span className="font-semibold">{formatAmount(line.rate, locale)}</span>{' '}
                   <span className="text-fg-muted">{t(`per.${line.payMode}`)}</span>
                 </p>
                 {line.reason && <p className="text-sm text-fg-muted">« {line.reason} »</p>}

@@ -74,7 +74,7 @@ export function RecordDialog({ person, onClose }: { person: IReimbursementBalanc
       }
     >
       <div className="flex flex-col gap-stack">
-        <p className="text-sm text-fg-muted">{t('owedNow', { amount: formatAmount(person.owed, locale, 3) })}</p>
+        <p className="text-sm text-fg-muted">{t('owedNow', { amount: formatAmount(person.owed, locale) })}</p>
         <Field
           label={t('amount')}
           inputMode="decimal"
@@ -83,7 +83,7 @@ export function RecordDialog({ person, onClose }: { person: IReimbursementBalanc
           value={amount}
           onChange={(event) => setAmount(event.target.value)}
           error={above ? t('aboveOwed') : undefined}
-          hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale, 3) }) : t('amountHint')}
+          hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale) }) : t('amountHint')}
         />
         <Field label={t('paidOn')} type="date" required min={REIMBURSEMENT_EARLIEST_DAY} max={today} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} />
         <fieldset className="flex flex-col gap-1.5">

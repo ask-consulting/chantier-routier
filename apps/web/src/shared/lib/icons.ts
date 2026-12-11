@@ -27,6 +27,7 @@ export {
   Route as LinearIcon,
   StickyNote as NoteIcon,
   ShoppingCart as PurchaseIcon,
+  Handshake as SubcontractIcon,
   BrickWall as MaterialIcon,
   Receipt as ExpenseIcon,
   NotebookPen as JournalIcon,
@@ -79,6 +80,7 @@ export {
 
   // --- Feedback -------------------------------------------------------------
   TriangleAlert as WarningIcon,
+  ShieldAlert as SafetyIcon,
   CircleAlert as ErrorIcon,
   CircleCheck as SuccessIcon,
   Info as InfoIcon,

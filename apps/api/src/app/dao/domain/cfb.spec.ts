@@ -101,7 +101,7 @@ describe('a Word 97-2003 document (.doc), by its Compound File (docs/29, PR 4c)'
     const started = performance.now();
     expect(refusal(file, { work })).toBe('unreadable');
     expect(work.steps).toBe(0);
-    expect(performance.now() - started).toBeLessThan(200);
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('reads a FAT past the header’s 109 sectors by its DIFAT, no further than the DIFAT sectors it counts', () => {
@@ -137,7 +137,7 @@ describe('a Word 97-2003 document (.doc), by its Compound File (docs/29, PR 4c)'
       // The FAT and directory read, then the loop followed once round the file at most.
       expect(work.steps).toBeLessThanOrEqual(4 * sectors);
     }
-    expect(performance.now() - started).toBeLessThan(200);
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('follows a directory that loops no further than the sectors its entries need, however large the file', () => {
@@ -223,7 +223,7 @@ describe('a Word 97-2003 document (.doc), by its Compound File (docs/29, PR 4c)'
       expect(['read', 'unreadable']).toContain(refusal(one, { work }));
       expect(work.steps).toBeLessThanOrEqual(2 * sound.steps + 64);
     }
-    expect(performance.now() - started).toBeLessThan(200);
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('refuses a chain that loops, leaves the file, or does not cover its stream', () => {

@@ -37,14 +37,14 @@ describe('from the pay to « À rembourser »', () => {
   it('leads from a worker’s statement to what the person is owed, by the account linked to the worker', async () => {
     api.onGet('/reimbursements/balances').reply(200, balances(35_000));
     renderWithProviders(<OwedLink workerId="w-1" />);
-    const link = await screen.findByRole('link', { name: /^Dû hors paie : 35,000.TND$/ });
+    const link = await screen.findByRole('link', { name: /^Dû hors paie : \W*35,000\W*DT\W*$/ });
     expect(link.getAttribute('href')).toBe(`/settings/reimbursements?person=${SAMI}`);
   });
 
   it('says an overpaid balance with its own words', async () => {
     api.onGet('/reimbursements/balances').reply(200, balances(-5_000));
     renderWithProviders(<OwedLink workerId="w-1" />);
-    expect(await screen.findByRole('link', { name: /^Trop remboursé : 5,000.TND$/ })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: /^Trop remboursé : \W*5,000\W*DT\W*$/ })).toBeTruthy();
   });
 
   it('shows nothing for a worker owed nothing, or with no account', async () => {

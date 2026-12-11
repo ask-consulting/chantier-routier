@@ -77,7 +77,7 @@ const worksite = (id: string, name: string): IMyWorksite => ({
   nextSteps: [],
   memberCount: 3,
 });
-const RN7 = worksite('rn7', 'RN7 nord');
+const RN7 = worksite('00000000-0000-4000-8000-0000000007a7', 'RN7 nord');
 const VILLA = worksite('villa', 'Villa Gammarth');
 
 const line = (id: string, over: Partial<IPurchaseOrderLine>): IPurchaseOrderLine => ({
@@ -94,7 +94,7 @@ const line = (id: string, over: Partial<IPurchaseOrderLine>): IPurchaseOrderLine
 });
 const order = (id: string, over: Partial<IPurchaseOrder>): IPurchaseOrder => ({
   id,
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   supplierId: 's1',
   supplierName: 'Carrière Ben Arous',
   reference: `BC-2026-${id}`,
@@ -118,14 +118,14 @@ const BITUMEN = order('0009', {
   lines: [line('l3', { label: 'Émulsion maison', labels: {}, receipt: { ordered: 12, delivered: 0, remaining: 12, status: 'pending' } })],
 });
 const CANCELLED = order('0004', { status: PurchaseOrderStatus.CANCELLED, supplierName: 'Ancien fournisseur' });
-const ORDERS_URL = `${BASE}/worksites/rn7/purchase-orders`;
-const DELIVERIES_URL = `${BASE}/worksites/rn7/deliveries`;
-const FILES_URL = `${BASE}/worksites/rn7/files`;
+const ORDERS_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/purchase-orders`;
+const DELIVERIES_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/deliveries`;
+const FILES_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`;
 const RECORD_URL = `${BASE}/purchase-orders/0007/deliveries`;
 
 const delivered = (id: string, over: Partial<IDelivery> = {}): IDelivery => ({
   id,
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   purchaseOrderId: '0007',
   orderReference: 'BC-2026-0007',
   supplierName: 'Carrière Ben Arous',
@@ -137,15 +137,15 @@ const delivered = (id: string, over: Partial<IDelivery> = {}): IDelivery => ({
   ...over,
 });
 
-/** Receives on rn7 and reads its orders; on villa, only sees the worksite. */
+/** Receives on 00000000-0000-4000-8000-0000000007a7 and reads its orders; on villa, only sees the worksite. */
 const RECEIVER = {
   accesses: [
-    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.PURCHASE_READ, Permission.DELIVERY_RECORD, Permission.FILE_UPLOAD], allWorksites: false, worksiteIds: ['rn7'] },
+    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.PURCHASE_READ, Permission.DELIVERY_RECORD, Permission.FILE_UPLOAD], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] },
     { profileId: 'p2', profileName: 'Lecture', permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['villa'] },
   ],
 };
 const RECEIVER_BLIND = {
-  accesses: [{ profileId: 'p1', profileName: 'Pointeur', permissions: [Permission.WORKSITE_READ, Permission.DELIVERY_RECORD], allWorksites: false, worksiteIds: ['rn7'] }],
+  accesses: [{ profileId: 'p1', profileName: 'Pointeur', permissions: [Permission.WORKSITE_READ, Permission.DELIVERY_RECORD], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }],
 };
 
 let api: MockAdapter;
@@ -160,7 +160,7 @@ beforeEach(async () => {
   renewals = new MockAdapter(sessionClient);
   mockStore.clear();
   mockStore.set('chantia.session.refresh', 'refresh-0');
-  mockStore.set('chantia.attendance.worksite', JSON.stringify({ accountId: 'u1', worksiteId: 'rn7' }));
+  mockStore.set('chantia.attendance.worksite', JSON.stringify({ accountId: 'u1', worksiteId: '00000000-0000-4000-8000-0000000007a7' }));
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   answers();
   api.onGet(ORDERS_URL).reply(200, [BITUMEN, CANCELLED, GRAVEL]);
@@ -347,9 +347,9 @@ describe('DeliveryScreen, on the API', () => {
     await open();
     expect(await screen.findByText('BC-2026-0007 · Carrière Ben Arous')).toBeTruthy();
     await waitFor(async () => expect(await kept()).toContain('BC-2026-0007'));
-    expect(await kept()).not.toMatch(/deliveredValue|98765/);
+    expect(await kept()).not.toMatch(/(?<!\d)(?:98765)(?!\d)|deliveredValue/);
     const held = JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data));
-    expect(held).not.toMatch(/deliveredValue|98765/);
+    expect(held).not.toMatch(/(?<!\d)(?:98765)(?!\d)|deliveredValue/);
   });
 
   it('offers only the worksites where the person receives', async () => {
@@ -360,7 +360,7 @@ describe('DeliveryScreen, on the API', () => {
 
   it('opens on the worksite it was sent from', async () => {
     mockStore.delete('chantia.attendance.worksite');
-    searchParams.worksite = 'rn7';
+    searchParams.worksite = '00000000-0000-4000-8000-0000000007a7';
     await open();
     expect(await screen.findByText('BC-2026-0007 · Carrière Ben Arous')).toBeTruthy();
   });
@@ -530,7 +530,7 @@ describe('DeliveryScreen, on the API', () => {
     expect(screen.getByText(`${siteDay()} · BC-2026-0007 · Carrière Ben Arous`)).toBeTruthy();
     const onPhone = await kept();
     expect(onPhone).toContain('key-1');
-    expect(onPhone).not.toMatch(/unitPrice|lineTotal|"total"|45000/);
+    expect(onPhone).not.toMatch(/(?<!\d)(?:45000)(?!\d)|unitPrice|lineTotal|"total"/);
 
     goOnline();
     expect(await screen.findByText(/reçue contre BC-2026-0007/)).toBeTruthy();
@@ -814,7 +814,7 @@ describe('DeliveryScreen, on the API', () => {
 describe('the reception queue', () => {
   const reception = (over: Partial<QueuedReception> = {}): QueuedReception => ({
     key: 'k1',
-    worksiteId: 'rn7',
+    worksiteId: '00000000-0000-4000-8000-0000000007a7',
     orderId: '0007',
     orderReference: 'BC-2026-0007',
     supplierName: 'Carrière Ben Arous',

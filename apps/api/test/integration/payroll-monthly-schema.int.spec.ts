@@ -49,6 +49,20 @@ describe('the monthly pay tables', () => {
     expect(await h.base.worker.findUniqueOrThrow({ where: { id: unrated.id } })).toMatchObject({ payBasis: null, rate: null });
   });
 
+  it('leaves a file whose rate is out of bounds without a basis, and runs to the end', async () => {
+    const c = await aCompany();
+    const above = await c.worker({ hourlyRate: 2_000_000_000n });
+    const zero = await c.worker({ hourlyRate: 0n });
+    const rated = await c.worker({ hourlyRate: 18_500n });
+
+    await h.base.$executeRawUnsafe(statement('UPDATE "public"."workers"'));
+
+    const file = (id: string) => h.base.worker.findUniqueOrThrow({ where: { id } });
+    expect(await file(above.id)).toMatchObject({ payBasis: null, rate: null, hourlyRate: 2_000_000_000n });
+    expect(await file(zero.id)).toMatchObject({ payBasis: null, rate: null, hourlyRate: 0n });
+    expect(await file(rated.id)).toMatchObject({ payBasis: 'hour', rate: 18_500n });
+  });
+
   it('gives payroll:validate to whoever manages the pay, once, and to nobody else', async () => {
     const c = await aCompany();
     const profile = (permissions: string[]) => h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions } });

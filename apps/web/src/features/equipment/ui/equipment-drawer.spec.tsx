@@ -224,7 +224,7 @@ describe('EquipmentDrawer, the money', () => {
     change('Tarif journalier HT', '450.5');
 
     // A regex: the currency format separates with a narrow no-break space.
-    expect(screen.getByText(/Coût aujourd’hui : 450,50.*par jour/)).toBeTruthy();
+    expect(screen.getByText(/Coût aujourd’hui : \W*450,50.*par jour/)).toBeTruthy();
     fireEvent.click(save());
 
     await waitFor(() => {

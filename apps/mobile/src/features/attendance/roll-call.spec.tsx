@@ -1,6 +1,6 @@
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { PixelRatio } from 'react-native';
+import { PixelRatio, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { ApiError, Locale, Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
@@ -29,8 +29,8 @@ jest.mock('expo-secure-store', () => ({
 
 const BASE = 'https://api.test';
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn' };
-const WS1 = { id: 'ws-1', code: 'RN7', name: 'RN7 nord' };
-const WS2 = { id: 'ws-2', code: 'RR117', name: 'RR117 Sousse' };
+const WS1 = { id: '00000000-0000-4000-8000-0000000007a1', code: 'RN7', name: 'RN7 nord' };
+const WS2 = { id: '00000000-0000-4000-8000-0000000007a2', code: 'RR117', name: 'RR117 Sousse' };
 const TODAY = siteDay();
 
 /** A name in a sentence shown: isolated, first strong. */
@@ -147,10 +147,14 @@ describe('the roll call, on the API', () => {
     expect(screen.getByText('صادق على الحضور')).toBeTruthy();
     expect(screen.getAllByText('باش يتسجّل')).toHaveLength(2);
     expect(screen.getByLabelText('بطاقة Hedi Jaziri')).toBeTruthy();
+    // A Latin name in the Arabic screen, and its qualification: on the screen's side, against the avatar — `left`, swapped under RTL (#616).
+    for (const shown of [screen.getByText('Hedi Jaziri'), screen.getAllByText('Manœuvre')[0]!]) {
+      expect(StyleSheet.flatten(shown.props.style)).toMatchObject({ textAlign: 'left' });
+    }
 
     await fireEvent.press(screen.getByLabelText('Hedi Jaziri, مازال ما تسجّلش'));
     // Refused: said in Arabic under the row, from the key the queue keeps.
-    expect(await screen.findByText('الحضور هذا ما يتبدّلش من الكونت متاعك.')).toBeTruthy();
+    expect(await screen.findByText('الحضور هذا ما يتبدّلش من حسابك.')).toBeTruthy();
     for (const french of [/présent/i, /pointage/i, /Tous/, /À pointer/, /Fiche de/, /modifiable/]) {
       expect(screen.queryAllByText(french)).toEqual([]);
     }
@@ -205,7 +209,7 @@ describe('the roll call, on the API', () => {
   });
 
   it('keeps the worksite chosen by this account, and forgets one the account is no longer on', async () => {
-    api.onGet(new RegExp(`${BASE}/worksites/ws-\\d/attendance/`)).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
+    api.onGet(new RegExp(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a\\d/attendance/`)).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
     await open(FOREMAN, [WS1, WS2]);
 
     expect(await screen.findByText('Choisissez le chantier à pointer.')).toBeTruthy();
@@ -328,7 +332,7 @@ describe('the roll call, on the API', () => {
     expect(await screen.findByText('Ce pointage n’est pas modifiable depuis votre compte.')).toBeTruthy();
 
     await view.rerender(tree('ar'));
-    expect(await screen.findByText('الحضور هذا ما يتبدّلش من الكونت متاعك.')).toBeTruthy();
+    expect(await screen.findByText('الحضور هذا ما يتبدّلش من حسابك.')).toBeTruthy();
     expect(screen.queryByText('Ce pointage n’est pas modifiable depuis votre compte.')).toBeNull();
   });
 

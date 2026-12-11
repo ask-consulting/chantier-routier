@@ -150,6 +150,16 @@ export enum Permission {
    */
   PAYROLL_VALIDATE = 'payroll:validate',
 
+  /**
+   * Safety on the worksite (docs/36): report an accident or a near miss, hold
+   * a safety talk — and read back one's own reports, never another's.
+   */
+  HSE_REPORT = 'hse:report',
+  /** Read the worksite's reports, with the victims' names and the photos: health data, maybe (docs/36 §5). */
+  HSE_READ = 'hse:read',
+  /** Correct and cancel a report, with why; decide and close its actions. */
+  HSE_MANAGE = 'hse:manage',
+
   /** Send a photo or a document to a worksite. Reading one needs only `worksite:read`. */
   FILE_UPLOAD = 'file:upload',
 }

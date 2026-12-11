@@ -72,7 +72,7 @@ describe('entering an expense', () => {
   it('says what amount it understood before anything is sent — and sends nothing it did not understand', async () => {
     renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
     fill('12,500');
-    expect(screen.getByText(/Compris : 12,5/)).toBeTruthy();
+    expect(screen.getByText(/Compris : \W*12,5/)).toBeTruthy();
 
     fill('1 234');
     send();
@@ -87,7 +87,7 @@ describe('entering an expense', () => {
     fill('12,500', photo());
     send();
 
-    expect(await screen.findByText(/Dépense de 12,5.* enregistrée sur RN7 nord/)).toBeTruthy();
+    expect(await screen.findByText(/Dépense de \W*12,5.* enregistrée sur RN7 nord/)).toBeTruthy();
     expect(uploads()).toHaveLength(1);
     expect(posted()).toEqual([
       {
