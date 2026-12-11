@@ -84,3 +84,51 @@ describe('the repository', () => {
     }
   });
 });
+
+describe('the repository, statements', () => {
+  const open = [{ status: 'in_progress' }];
+  const held = [{ version: 1, amount: 80_000_000n }];
+  const statement = { organizationId: 'org', worksiteId: SITE, subcontractId: 'sc-1', requestId: 'r-1', basedOn: 'st-1' as string | null, percent: 50, on: '2026-12-11', reason: null as string | null, byId: 'u-1' };
+  function prisma(raw: unknown[][], last: { id: string; percent: number; receivedAt: Date } | null, keyed = 0, over: Record<string, unknown> = {}) {
+    const tx = {
+      $queryRaw: vi.fn(async () => raw.shift() ?? []),
+      subcontractStatement: { count: vi.fn(async () => keyed), findFirst: vi.fn(async () => last), create: vi.fn(async () => ({ id: 'st-new' })) },
+      ...over,
+    };
+    const client = { $transaction: vi.fn(async (work: (t: typeof tx) => unknown) => work(tx)) };
+    return { tx, client: client as unknown as TenantPrismaClient };
+  }
+  const before = { id: 'st-1', percent: 60, receivedAt: new Date('2026-12-11T09:00:00.000Z') };
+
+  it('works its amount out from the amount locked, received after the last to the millisecond', async () => {
+    const late = prisma([open, held, [{ now: new Date('2026-12-11T08:59:00.000Z') }]], before);
+    expect(await new SubcontractRepository(late.client).state({ ...statement, reason: 'Reprise' })).toBe('st-new');
+    expect(late.tx.subcontractStatement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ amount: 40_000_000n, percent: 50, statedOn: new Date('2026-12-11T00:00:00Z'), reason: 'Reprise', receivedAt: new Date('2026-12-11T09:00:00.001Z') }),
+      select: { id: true },
+    });
+    const now = new Date('2026-12-11T09:05:00.000Z');
+    const onTime = prisma([open, held, [{ now }]], null);
+    await new SubcontractRepository(onTime.client).state({ ...statement, basedOn: null });
+    expect(onTime.tx.subcontractStatement.create).toHaveBeenCalledWith({ data: expect.objectContaining({ receivedAt: now }), select: { id: true } });
+  });
+
+  it('refuses under the lock: the key taken, overtaken, lower without a reason; null without the contract', async () => {
+    expect(await new SubcontractRepository(prisma([open, []], before).client).state(statement)).toBeNull();
+    await expect(new SubcontractRepository(prisma([open, held], before, 1).client).state(statement)).rejects.toMatchObject({ fieldErrors: [{ code: SUBCONTRACT_ERRORS.requestIdTaken }] });
+    await expect(new SubcontractRepository(prisma([open, held], before).client).state({ ...statement, basedOn: null })).rejects.toMatchObject({ fieldErrors: [{ code: SUBCONTRACT_ERRORS.statementChanged }] });
+    await expect(new SubcontractRepository(prisma([open, held], null).client).state(statement)).rejects.toMatchObject({ fieldErrors: [{ code: SUBCONTRACT_ERRORS.statementChanged }] });
+    await expect(new SubcontractRepository(prisma([open, held], before).client).state(statement)).rejects.toMatchObject({ fieldErrors: [{ code: SUBCONTRACT_ERRORS.percentDownNeedsReason }] });
+    const same = prisma([open, held, [{ now: new Date() }]], before);
+    expect(await new SubcontractRepository(same.client).state({ ...statement, percent: 60 })).toBe('st-new');
+  });
+
+  it('turns the key’s unique violation into requestIdTaken, and passes on anything else', async () => {
+    const unique = new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'x' });
+    const failing = (error: Error) =>
+      prisma([open, held, [{ now: new Date() }]], null, 0, { subcontractStatement: { count: vi.fn(async () => 0), findFirst: vi.fn(async () => null), create: vi.fn(async () => Promise.reject(error)) } });
+    await expect(new SubcontractRepository(failing(unique).client).state({ ...statement, basedOn: null })).rejects.toMatchObject({ fieldErrors: [{ code: SUBCONTRACT_ERRORS.requestIdTaken }] });
+    const other = new Error('down');
+    await expect(new SubcontractRepository(failing(other).client).state({ ...statement, basedOn: null })).rejects.toBe(other);
+  });
+});

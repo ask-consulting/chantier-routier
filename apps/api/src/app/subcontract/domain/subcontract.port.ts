@@ -41,6 +41,44 @@ export interface SubcontractChange {
   taskIds?: string[];
 }
 
+export interface SubcontractAmendmentRow {
+  id: string;
+  previousAmount: number;
+  amount: number;
+  reason: string;
+  at: Date;
+  byId: string | null;
+}
+
+export interface NewSubcontractStatement {
+  organizationId: string;
+  worksiteId: string;
+  subcontractId: string;
+  requestId: string;
+  /** The last statement read; null for the first. */
+  basedOn: string | null;
+  percent: number;
+  on: string;
+  reason: string | null;
+  byId: string;
+}
+
+export interface SubcontractStatementRow {
+  id: string;
+  percent: number;
+  statedOn: string;
+  reason: string | null;
+  byId: string | null;
+  amount: number;
+}
+
+export interface SubcontractStatementKey {
+  id: string;
+  worksiteId: string;
+  subcontractId: string;
+  byId: string | null;
+}
+
 export interface SubcontractKey {
   id: string;
   worksiteId: string;
@@ -64,4 +102,11 @@ export interface SubcontractPort {
   change(change: SubcontractChange): Promise<'changed' | null>;
   /** Under the contract's lock; null: none of this worksite. */
   remove(organizationId: string, worksiteId: string, id: string): Promise<'removed' | null>;
+  amendments(id: string): Promise<SubcontractAmendmentRow[]>;
+  /** The statement kept under this key in the caller's company, whoever wrote it. */
+  statementByRequestId(requestId: string): Promise<SubcontractStatementKey | null>;
+  /** Under the contract's lock; refusals thrown; null: no contract of this worksite. */
+  state(statement: NewSubcontractStatement): Promise<string | null>;
+  /** Newest first. */
+  statements(id: string): Promise<SubcontractStatementRow[]>;
 }

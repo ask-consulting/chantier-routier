@@ -19,7 +19,10 @@ import {
   SUBCONTRACT_RETENTION_MAX_BP,
   UserRole,
   type ISubcontract,
+  type ISubcontractAmendment,
   type ISubcontractCreated,
+  type ISubcontractStatement,
+  siteToday,
 } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetSubcontractsHandler, GetSubcontractsQuery, SUBCONTRACT_HANDLERS } from '../../src/app/subcontract/application/subcontract.handlers';
@@ -138,6 +141,11 @@ describe('the subcontracts of a worksite, through HTTP', () => {
   const create = (token: string, worksiteId: string, payload: object) => send(token, 'POST', `/worksites/${worksiteId}/subcontracts`, payload);
   const patch = (token: string, id: string, payload: object) => send(token, 'PATCH', `/subcontracts/${id}`, payload);
   const remove = (token: string, id: string) => send(token, 'DELETE', `/subcontracts/${id}`);
+  const amendments = (token: string, id: string) => send(token, 'GET', `/subcontracts/${id}/amendments`);
+  const state = (token: string, id: string, payload: object) => send(token, 'POST', `/subcontracts/${id}/statements`, payload);
+  const statementsOf = (token: string, id: string) => send(token, 'GET', `/subcontracts/${id}/statements`);
+  const today = () => siteToday(new Date());
+  const statement = (over: Record<string, unknown> = {}) => ({ requestId: randomUUID(), basedOn: null, percent: 40, on: today(), ...over });
   const contract = async (c: Company, over: Record<string, unknown> = {}) => ({
     requestId: randomUUID(),
     supplierId: c.supplier.id,
@@ -202,6 +210,10 @@ describe('the subcontracts of a worksite, through HTTP', () => {
         expect(Object.keys(read!).sort()).toEqual([...SUBCONTRACT_FIELDS_WITHOUT_BUDGET].sort());
         expect(keysOf(reply.json()).filter((key) => MONEY_KEYS.includes(key))).toEqual([]);
         expect(read!.lastStatement).toEqual({ percent: 10, on: '2026-12-10', byLabel: expect.any(String) });
+      }
+      // The amendments are all money: refused, never emptied.
+      for (const token of [c.orderer.token, c.reader.token, c.elsewhere.token]) {
+        expect((await amendments(token, id)).statusCode).toBe(403);
       }
     });
 
@@ -377,6 +389,7 @@ describe('the subcontracts of a worksite, through HTTP', () => {
         for (const reply of [
           await patch(c.orderer.token, id, { version: 1, label: 'x' }),
           await remove(c.orderer.token, id),
+          await amendments(c.orderer.token, id),
         ]) {
           expect(reply.statusCode).toBe(404);
           expect(reply.json()).toMatchObject({ message: `Subcontract with id ${id} not found` });
@@ -390,7 +403,7 @@ describe('the subcontracts of a worksite, through HTTP', () => {
       const c = await aCompany();
       const id = await created(c);
       await h.base.worksite.update({ where: { id: c.first.id }, data: { deletedAt: new Date() } });
-      for (const reply of [await patch(c.buyer.token, id, { version: 1, label: 'x' }), await remove(c.buyer.token, id)]) {
+      for (const reply of [await patch(c.buyer.token, id, { version: 1, label: 'x' }), await remove(c.buyer.token, id), await amendments(c.buyer.token, id)]) {
         expect(reply.statusCode).toBe(404);
         expect(reply.json()).toMatchObject({ message: `Subcontract with id ${id} not found` });
       }
@@ -438,6 +451,7 @@ describe('the subcontracts of a worksite, through HTTP', () => {
         await create(token, c.first.id, await contract(c)),
         await patch(token, id, { version: 1, label: 'x' }),
         await remove(token, id),
+        await amendments(token, id),
       ]) {
         expect([403, 404]).toContain(reply.statusCode);
         expect(reply.body).not.toContain('Bordures');
@@ -454,10 +468,8 @@ describe('the subcontracts of a worksite, through HTTP', () => {
       expect((await patch(c.buyer.token, id, { version: 1, amount: 90_000_000, amendmentReason: '  Tronçon prolongé  ', label: 'Bordures PK 2+000 – 5+000', taskIds: [other] })).statusCode).toBe(204);
       const [read] = (await list(c.buyer.token, c.first.id)).json() as ISubcontract[];
       expect(read).toMatchObject({ amount: 90_000_000, label: 'Bordures PK 2+000 – 5+000', taskIds: [other], version: 2 });
-      // Kept, read by the amendments' route (next PR): before, after, why, who.
-      expect(await h.base.subcontractAmendment.findMany({ where: { subcontractId: id }, select: { previousAmount: true, amount: true, reason: true, byId: true } })).toEqual([
-        { previousAmount: 80_000_000n, amount: 90_000_000n, reason: 'Tronçon prolongé', byId: c.buyer.id },
-      ]);
+      const [amendment] = (await amendments(c.buyer.token, id)).json() as ISubcontractAmendment[];
+      expect(amendment).toEqual({ id: expect.any(String), previousAmount: 80_000_000, amount: 90_000_000, reason: 'Tronçon prolongé', at: expect.any(String), byLabel: expect.any(String) });
       // The same amount again: nothing amended.
       expect((await patch(c.buyer.token, id, { version: 2, amount: 90_000_000, amendmentReason: 'Rien' })).statusCode).toBe(204);
       expect(await h.base.subcontractAmendment.count({ where: { subcontractId: id } })).toBe(1);
@@ -513,6 +525,143 @@ describe('the subcontracts of a worksite, through HTTP', () => {
     });
   });
 
+  describe('statements (docs/35 §3.3)', () => {
+    it('states, its amount worked out once and kept: an amendment later never rewrites it; read newest first', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const first = await state(c.orderer.token, id, statement({ percent: 40 }));
+      expect(first.statusCode).toBe(201);
+      // Written without budget:read: the answer says nothing of the money.
+      expect(Object.keys(first.json()).sort()).toEqual(['id', 'replayed']);
+      const firstId = (first.json() as ISubcontractCreated).id;
+      expect((await patch(c.buyer.token, id, { version: 1, amount: 100_000_000, amendmentReason: 'Prolongé' })).statusCode).toBe(204);
+      const second = await state(c.buyer.token, id, statement({ basedOn: firstId, percent: 50, reason: '  Tronçon 2 posé  ' }));
+      expect(second.statusCode).toBe(201);
+      const read = (await statementsOf(c.buyer.token, id)).json() as ISubcontractStatement[];
+      expect(read).toEqual([
+        { id: (second.json() as ISubcontractCreated).id, percent: 50, on: today(), reason: 'Tronçon 2 posé', byLabel: expect.any(String), amount: 50_000_000 },
+        { id: firstId, percent: 40, on: today(), reason: null, byLabel: expect.any(String), amount: 32_000_000 },
+      ]);
+      const [contract] = (await list(c.buyer.token, c.first.id)).json() as ISubcontract[];
+      expect(contract).toMatchObject({ certified: 50_000_000, lastStatement: { percent: 50 } });
+      // Without budget:read, here or elsewhere: the percent, never the amount.
+      for (const token of [c.reader.token, c.elsewhere.token]) {
+        const plain = await statementsOf(token, id);
+        expect(plain.statusCode).toBe(200);
+        expect(keysOf(plain.json()).filter((key) => MONEY_KEYS.includes(key))).toEqual([]);
+        expect((plain.json() as ISubcontractStatement[]).map((one) => one.percent)).toEqual([50, 40]);
+      }
+    });
+
+    it('refuses a statement overtaken, a percent out of range or lower without a reason, a day ahead', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const first = (await state(c.buyer.token, id, statement({ percent: 60 }))).json() as ISubcontractCreated;
+      const overtaken = await state(c.buyer.token, id, statement({ basedOn: null, percent: 70 }));
+      expect(overtaken.statusCode).toBe(409);
+      expect(fields(overtaken.json())).toEqual([`basedOn:${SUBCONTRACT_ERRORS.statementChanged}`]);
+      expect(fields((await state(c.buyer.token, id, statement({ basedOn: randomUUID() }))).json())).toEqual([`basedOn:${SUBCONTRACT_ERRORS.statementChanged}`]);
+      for (const percent of [-1, 101]) {
+        expect(fields((await state(c.buyer.token, id, statement({ basedOn: first.id, percent }))).json())).toEqual([`percent:${SUBCONTRACT_ERRORS.percentRange}`]);
+      }
+      for (const reason of [undefined, null]) {
+        const down = await state(c.buyer.token, id, statement({ basedOn: first.id, percent: 50, reason }));
+        expect(down.statusCode).toBe(400);
+        expect(fields(down.json())).toEqual([`reason:${SUBCONTRACT_ERRORS.percentDownNeedsReason}`]);
+      }
+      expect(fields((await state(c.buyer.token, id, statement({ basedOn: first.id, percent: 50, reason: '   ' }))).json())).toEqual([`reason:${SUBCONTRACT_ERRORS.invalid}`]);
+      // Plain text, over lines if need be: a character that hides or turns the text is refused.
+      const hidden = await state(c.buyer.token, id, statement({ basedOn: first.id, percent: 50, reason: `a${String.fromCharCode(0x202e)}b` }));
+      expect(hidden.statusCode).toBe(400);
+      expect((hidden.json() as { errors: { field: string }[] }).errors.map((error) => error.field)).toEqual(['reason']);
+      for (const on of ['2026-02-30', 'hier', siteToday(new Date(Date.now() + 86_400_000))]) {
+        expect(fields((await state(c.buyer.token, id, statement({ basedOn: first.id, percent: 70, on }))).json())).toEqual([`on:${SUBCONTRACT_ERRORS.invalid}`]);
+      }
+      expect((await state(c.buyer.token, id, statement({ basedOn: first.id, percent: 50, reason: 'Bordures reprises\nsur 40 m' }))).statusCode).toBe(201);
+      expect(await h.base.subcontractStatement.count({ where: { subcontractId: id } })).toBe(2);
+      await h.base.worksite.update({ where: { id: c.first.id }, data: { status: 'completed' } });
+      expect(fields((await state(c.buyer.token, id, statement({ basedOn: null }))).json())).toEqual([`worksiteId:${SUBCONTRACT_ERRORS.worksiteCompleted}`]);
+    });
+
+    it('gives the same author’s statement back on this contract before any rule; any other use of the key 409', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const otherContract = await created(c);
+      const sent = statement();
+      const kept = (await state(c.buyer.token, id, sent)).json() as ISubcontractCreated;
+      const again = await state(c.buyer.token, id, { ...sent, percent: 500 });
+      expect(again.statusCode).toBe(200);
+      expect(again.json()).toEqual({ id: kept.id, replayed: true });
+      for (const reply of [await state(c.orderer.token, id, sent), await state(c.buyer.token, otherContract, sent)]) {
+        expect(reply.statusCode).toBe(409);
+        expect(fields(reply.json())).toEqual([`requestId:${SUBCONTRACT_ERRORS.requestIdTaken}`]);
+        expect(reply.body).not.toContain(kept.id);
+      }
+      // Without the right: the first sending's answer, the key not read.
+      const fresh = await state(c.reader.token, id, statement());
+      const replayed = await state(c.reader.token, id, sent);
+      expect([fresh.statusCode, replayed.statusCode]).toEqual([403, 403]);
+      expect(replayed.json()).toEqual(fresh.json());
+      // A contract keyed alike: another namespace, no conflict.
+      expect((await create(c.buyer.token, c.first.id, await contract(c, { requestId: sent.requestId }))).statusCode).toBe(201);
+    });
+
+    it('takes one of two statements based on the same last one, sent at once; and one of the same sent twice', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const both = await atOnce([() => state(c.buyer.token, id, statement({ percent: 30 })), () => state(c.orderer.token, id, statement({ percent: 35 }))]);
+      expect(both.map((reply) => (reply.status === 'fulfilled' ? reply.value.statusCode : 0)).sort()).toEqual([201, 409]);
+      const last = ((await statementsOf(c.buyer.token, id)).json() as ISubcontractStatement[])[0]!;
+      const sent = statement({ basedOn: last.id, percent: 45 });
+      const twice = await atOnce([() => state(c.buyer.token, id, sent), () => state(c.buyer.token, id, sent)]);
+      expect(twice.map((reply) => (reply.status === 'fulfilled' ? reply.value.statusCode : 0)).sort()).toEqual([200, 201]);
+      expect(await h.base.subcontractStatement.count({ where: { subcontractId: id } })).toBe(2);
+    });
+
+    it('never lets an amendment go below a statement written at the same time', async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const c = await aCompany();
+        const id = await created(c);
+        await atOnce([
+          () => patch(c.buyer.token, id, { version: 1, amount: 10_000_000, amendmentReason: 'Réduit' }),
+          () => state(c.buyer.token, id, statement({ percent: 50 })),
+        ]);
+        const { amount } = await h.base.subcontract.findUniqueOrThrow({ where: { id } });
+        const stated = await h.base.subcontractStatement.findMany({ where: { subcontractId: id } });
+        expect(stated.every((one) => one.amount <= amount)).toBe(true);
+      }
+    });
+
+    it('orders the statements by their writing, to the millisecond, whatever the clock', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      let basedOn: string | null = null;
+      for (const percent of [10, 20, 30, 40, 50, 60]) {
+        const reply = await state(c.buyer.token, id, statement({ basedOn, percent }));
+        expect(reply.statusCode).toBe(201);
+        basedOn = (reply.json() as ISubcontractCreated).id;
+      }
+      const read = (await statementsOf(c.buyer.token, id)).json() as ISubcontractStatement[];
+      expect(read.map((one) => one.percent)).toEqual([60, 50, 40, 30, 20, 10]);
+      const times = (await h.base.subcontractStatement.findMany({ where: { subcontractId: id }, orderBy: { receivedAt: 'asc' } })).map((one) => one.receivedAt.getTime());
+      expect(new Set(times).size).toBe(times.length);
+    });
+
+    it('answers 404 on both routes for a contract unknown, another company’s or out of reach', async () => {
+      const c = await aCompany();
+      const b = await aCompany();
+      const theirs = await created(b);
+      const ours = (await create(c.buyer.token, c.second.id, await contract(c, { taskIds: [(await c.task(c.second.id)).id] }))).json() as ISubcontractCreated;
+      for (const id of [randomUUID(), theirs, ours.id]) {
+        for (const reply of [await state(c.orderer.token, id, statement()), await statementsOf(c.orderer.token, id)]) {
+          expect(reply.statusCode).toBe(404);
+          expect(reply.json()).toMatchObject({ message: `Subcontract with id ${id} not found` });
+        }
+      }
+      expect(await h.base.subcontractStatement.count({ where: { subcontractId: { in: [theirs, ours.id] } } })).toBe(0);
+    });
+  });
+
   describe('deleting a contract', () => {
     it('deletes one with nothing on it; refuses one with a statement, an amendment, a payment even cancelled', async () => {
       const c = await aCompany();
@@ -536,14 +685,17 @@ describe('the subcontracts of a worksite, through HTTP', () => {
   });
 
   describe('an author erased', () => {
-    it('reads a statement back unnamed once its author is erased — the statement kept', async () => {
+    it('reads a statement and an amendment back unnamed once their author is erased — both kept', async () => {
       const c = await aCompany();
       const id = await created(c);
       await stated(c, id, 10, 8_000_000, c.accounts[2]!.id);
+      await h.base.subcontractAmendment.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, subcontractId: id, previousAmount: 80_000_000n, amount: 90_000_000n, reason: 'Prolongé', byId: c.accounts[2]!.id } });
       await h.base.userAccess.deleteMany({ where: { userId: c.accounts[2]!.id } });
       await h.base.user.delete({ where: { id: c.accounts[2]!.id } });
       const [read] = (await list(c.buyer.token, c.first.id)).json() as ISubcontract[];
       expect(read!.lastStatement).toEqual({ percent: 10, on: '2026-12-10', byLabel: null });
+      const [amendment] = (await amendments(c.buyer.token, id)).json() as ISubcontractAmendment[];
+      expect(amendment).toMatchObject({ amount: 90_000_000, byLabel: null });
     });
   });
 });
