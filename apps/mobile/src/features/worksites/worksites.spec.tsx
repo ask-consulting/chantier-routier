@@ -326,6 +326,15 @@ describe('a worksite’s quantities, on the API', () => {
     },
   };
 
+  it('worksite:read no longer held on this worksite: no « Activité » tab, the feed never asked', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    await open(<WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />, FOREMAN.filter((one) => one !== Permission.WORKSITE_READ));
+    await screen.findByText('RN7 nord');
+    expect(screen.queryByText('Activité')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.history.get.filter((call) => call.url?.includes('/activity'))).toEqual([]);
+  });
+
   it('shows what is missing, in numbers, and nothing of a block the API left out — online, never on the phone', async () => {
     api.onGet(`${BASE}${ONE}`).reply(200, RN7);
     api.onGet(`${BASE}${FIGURES_URL}`).reply(200, GAPS_ONLY);
