@@ -9,10 +9,10 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
-import { offeredDays } from '../model/occurred';
+import { talkDays } from '../model/occurred';
 import { useHseQueue } from '../offline/queue-provider';
-import { useHseTeam } from '../team';
-import { useNotKnown } from './not-known';
+import { useHseTeam, useReadsRollCall } from '../team';
+import { useNotKnown } from '@/features/session/ui/not-known';
 
 /**
  * From the « + », no worksite given: the talk on the worksite chosen among
@@ -68,7 +68,7 @@ export function TalkScreen({
   const { user } = useSession();
   const allows = useAllows();
   const queue = useHseQueue();
-  const days = offeredDays(new Date());
+  const days = talkDays(new Date());
   const [day, setDay] = useState(days[0]!);
   const [topic, setTopic] = useState<SafetyTalkTopic | 'other' | null>(null);
   const [own, setOwn] = useState('');
@@ -80,6 +80,7 @@ export function TalkScreen({
   const reports = allows(Permission.HSE_REPORT, worksiteId);
   // Without hse:report — a deep link — nothing is asked of the API.
   const team = useHseTeam(user?.id ?? '', worksiteId, day, reports);
+  const readsRollCall = useReadsRollCall(worksiteId);
   const pending = queue.talks.filter((talk) => talk.worksiteId === worksiteId);
   const notKnown = useNotKnown();
 
@@ -164,7 +165,7 @@ export function TalkScreen({
           </View>
         )
       ) : (
-        <AppText variant="muted">{t(team.isError ? 'hse.talk.teamUnreadable' : 'hse.talk.teamLoading')}</AppText>
+        <AppText variant="muted">{t(!readsRollCall ? 'hse.talk.teamNotAllowed' : team.isError ? 'hse.talk.teamUnreadable' : 'hse.talk.teamLoading')}</AppText>
       )}
       <TextInput accessibilityLabel={t('hse.talk.notes')} placeholder={t('hse.talk.notes')} placeholderTextColor={colors.fgSubtle} value={notes} onChangeText={setNotes} maxLength={HSE_LIMITS.talkNotesMax} multiline style={field} />
       {problem && <AppText style={{ color: colors.dangerOnSubtle }}>{t(problem)}</AppText>}

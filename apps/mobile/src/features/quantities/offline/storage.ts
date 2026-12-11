@@ -1,10 +1,12 @@
 import { keep, read, whenExpired } from '@/shared/offline/device-store';
+import { SHELVES } from '@/shared/offline/kept-under-rights';
 import { givenUpList } from '@/shared/offline/given-up';
 import type { TaskItem } from '../api';
 import { isQueuedQuantity, splitByAge, type QueuedQuantity } from './queue';
 
 const QUEUE = 'quantities.queue';
-const itemsName = (taskId: string) => `quantities.items.${taskId}`;
+/** Under its worksite, so a right lost there purges it; a copy kept under the task alone, before, is never read again. */
+const itemsName = (worksiteId: string, taskId: string) => `${SHELVES.taskItems}${worksiteId}.${taskId}`;
 
 /** The keys of the entries given up, until the person has read so. */
 const dropped = givenUpList('quantities.dropped', /^[A-Za-z0-9-]{1,64}$/);
@@ -32,10 +34,10 @@ export const acknowledgeDropped = (accountId: string) => dropped.acknowledge(acc
 export const keepQueue = (accountId: string, queue: readonly QueuedQuantity[], now: number = Date.now()) => keep(accountId, QUEUE, queue, now);
 
 /** A task's items as the entry reads them — numbers, names, units, quantities; never a price. */
-export const keepItems = (accountId: string, taskId: string, items: readonly TaskItem[]) => keep(accountId, itemsName(taskId), items);
+export const keepItems = (accountId: string, worksiteId: string, taskId: string, items: readonly TaskItem[]) => keep(accountId, itemsName(worksiteId, taskId), items);
 
-export async function readItems(accountId: string, taskId: string): Promise<{ value: TaskItem[]; savedAt: number } | null> {
-  const stored = await read<unknown>(accountId, itemsName(taskId));
+export async function readItems(accountId: string, worksiteId: string, taskId: string): Promise<{ value: TaskItem[]; savedAt: number } | null> {
+  const stored = await read<unknown>(accountId, itemsName(worksiteId, taskId));
   return stored && Array.isArray(stored.value) && stored.value.every(isKeptItem) ? { value: stored.value, savedAt: stored.savedAt } : null;
 }
 

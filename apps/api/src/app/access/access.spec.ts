@@ -226,27 +226,27 @@ describe('AccessRepository', () => {
   });
 
   it('gives a new role its base profile, keeping the worksites the account had', async () => {
-    tx.accessProfile.findFirstOrThrow.mockResolvedValue({ id: 'worker-profile' });
+    tx.accessProfile.findFirstOrThrow.mockResolvedValue({ id: 'foreman-profile' });
     tx.userAccess.findMany.mockResolvedValue([
       { worksites: [{ worksiteId: 'A' }, { worksiteId: 'B' }] },
       { worksites: [{ worksiteId: 'A' }] },
     ]);
 
-    await repository.syncFromRole({ id: 'u', organizationId: 'org', role: UserRole.WORKER });
+    await repository.syncFromRole({ id: 'u', organizationId: 'org', role: UserRole.FOREMAN });
 
     // The base profiles exist first — a company registered after the migration —
     // all of it on the transaction's one connection.
     expect(tx.accessProfile.createMany.mock.calls[0]?.[0]).toMatchObject({ skipDuplicates: true });
-    expect(tx.accessProfile.createMany.mock.calls[0]?.[0].data).toHaveLength(4);
+    expect(tx.accessProfile.createMany.mock.calls[0]?.[0].data).toHaveLength(3);
     expect(tx.accessProfile.findFirstOrThrow).toHaveBeenCalledWith({
-      where: { organizationId: 'org', baseKey: UserRole.WORKER },
+      where: { organizationId: 'org', baseKey: UserRole.FOREMAN },
     });
     expect(tx.userAccess.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u' } });
     expect(tx.userAccess.create).toHaveBeenCalledWith({
       data: {
         organizationId: 'org',
         userId: 'u',
-        profileId: 'worker-profile',
+        profileId: 'foreman-profile',
         allWorksites: false,
         worksites: {
           create: [
@@ -256,6 +256,22 @@ describe('AccessRepository', () => {
         },
       },
     });
+  });
+
+  it('gives worker no access from its role — no Ouvrier profile, never another one in its place', async () => {
+    tx.userAccess.findMany.mockResolvedValue([{ worksites: [{ worksiteId: 'A' }] }]);
+
+    await repository.syncFromRole({ id: 'u', organizationId: 'org', role: UserRole.WORKER });
+
+    // New companies get the three base profiles only.
+    expect(tx.accessProfile.createMany.mock.calls[0]?.[0].data.map((profile: { baseKey: string }) => profile.baseKey)).toEqual([
+      UserRole.ADMIN,
+      UserRole.SITE_MANAGER,
+      UserRole.FOREMAN,
+    ]);
+    expect(tx.accessProfile.findFirstOrThrow).not.toHaveBeenCalled();
+    expect(tx.userAccess.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u' } });
+    expect(tx.userAccess.create).not.toHaveBeenCalled();
   });
 
   it('gives an administrator every worksite', async () => {
@@ -564,7 +580,9 @@ describe('AccessController', () => {
       setUserAccesses: vi.fn(),
     };
     const controller = new AccessController(service as unknown as AccessService);
-    const grant: IAccessGrant = baseGrant(UserRole.WORKER, ['A']);
+    const grant: IAccessGrant = {
+      accesses: [{ permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD], allWorksites: false, worksiteIds: ['A'] }],
+    };
     const data = { name: 'Secrétaire', permissions: [Permission.CLIENT_READ] };
     const caller = { id: 'me', organizationId: 'org', role: UserRole.ADMIN, email: 'a@b.tn', grant, external: false, externalRole: null };
 

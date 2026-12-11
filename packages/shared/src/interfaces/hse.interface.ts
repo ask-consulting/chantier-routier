@@ -29,6 +29,9 @@ export const HSE_LIMITS = {
   talkNotesMax: 1_000,
   /** A safety talk's day: the site's, this many days back at most — never ahead of the site's today (`talkDateInRange`). */
   talkDaysMax: 7,
+  /** `GET …/safety-talks`: talks a page, by default and at most (`?limit`). */
+  talkPageDefault: 50,
+  talkPageMax: 100,
 } as const;
 
 /**
@@ -59,7 +62,18 @@ export interface ICreateHseEvent {
   photoIds?: string[];
 }
 
-/** `PUT …/hse-events/:eventId`, under `hse:manage`: the whole report again, with why — what it said before stays readable under `hse:read`. */
+/**
+ * `PUT …/hse-events/:eventId`, under `hse:manage`: the whole report again, with why — what it said before stays readable under `hse:read`.
+ *
+ * `photoIds`: a correction never takes a photo off. It sends every photo
+ * already attached and any new ones, in any order, within `photosMax`; the
+ * API keeps the attached ones first and puts the new ones after them. All on
+ * field `photoIds`:
+ * - one attached left out: 400 `photoRemoved`;
+ * - `form.errors.invalid` for one sent twice, one the caller did not send,
+ *   one of another worksite or another company, one of another kind than
+ *   `hse_photo`, or one already attached elsewhere.
+ */
 export interface ICorrectHseEvent extends Omit<ICreateHseEvent, 'requestId'> {
   reason: string;
   /** The `updatedAt` read: another change in between gives 409 `form.errors.stale`. */
@@ -146,6 +160,48 @@ export interface IHseOwner {
 }
 
 /**
+ * Whom an accident may name as hurt: `GET /worksites/:worksiteId/hse-events/team?date=YYYY-MM-DD`.
+ *
+ * **Why it exists.** A report names its victims among the worksite's
+ * workers. The day's roll call (`GET …/attendance/:date`) asks
+ * `timesheet:read`: without this route, a profile holding `hse:report`
+ * alone could never report an accident. It serves that choice **and
+ * nothing else** — never a team list, never a presence, never a source for
+ * another screen: one needing workers reads their own route, under their
+ * own right.
+ *
+ * - **Right**: `hse:report` on this worksite, by the grant alone. The base
+ *   WORKER profile does not hold it, so it gets 403 by that right — no rule
+ *   is written on a profile's name. An outside party's account: 403 too.
+ * - **Answers, in this order**: a worksite out of the account's reach, or
+ *   another company's, 404; then the right, 403; then `date`, 400.
+ * - **Source**: the workers **assigned to the worksite when it is read** —
+ *   the same source as the `victimNotOnWorksite` check of a report. An
+ *   assignment is deleted for good, with no history: who was assigned on a
+ *   past day cannot be told, and nothing here claims it. Not the roll call
+ *   either: one assigned but absent is listed, nothing says who was there.
+ * - **Content**: `IHseTeamMember[]`, ordered by name — those two fields and
+ *   no other: no rate, no position, no phone, no presence. The API builds
+ *   each item field by field, never by spreading a row. Served with
+ *   `Cache-Control: no-store`.
+ * - **`date`**: the site's day — in practice today: the date only bounds
+ *   the asking, as a report is bounded (`reportDateInRange`), and picks no
+ *   other team. Today, never the accident's day, so correcting an old
+ *   accident meets no 400. Missing or not a day, 400 `form.errors.invalid`;
+ *   out of range, 400 `reportDateOutOfRange` — both on field `date`.
+ * - **A corrector with `hse:manage` only** (PROVISIONAL, tech lead
+ *   2026-12-11): the route stays under `hse:report` alone; such a corrector
+ *   is offered only the victims already on the report.
+ *
+ * A screen keeping it offline adds it to the phone's rights table under
+ * `hse:report` on the worksite, like any shelf kept under a right.
+ */
+export interface IHseTeamMember {
+  workerId: string;
+  name: string;
+}
+
+/**
  * The answer to a report's creation. `replayed`: the same `requestId` sent
  * again — the report kept the first time, given back (200 rather than 201),
  * never a second one; a screen says « already recorded » and shows that
@@ -212,7 +268,16 @@ export interface ICreateSafetyTalk {
   photoId?: string | null;
 }
 
-/** A safety talk as read: its participants under `timesheet:read` or `hse:read` only — a list of people. */
+/**
+ * A safety talk as read: its participants under `timesheet:read` or
+ * `hse:read` only — a list of people.
+ *
+ * `GET /worksites/:worksiteId/safety-talks` (docs/36 §3, §5.7), as the reports:
+ * under `hse:read`, every talk of the worksite; under `hse:report` alone, the
+ * caller's own (the ones they led) — an erased account loses them; with
+ * neither, 403, and 403 to an outside party whatever their profile. A
+ * worksite of another company or out of reach: 404. Answers `ISafetyTalkPage`.
+ */
 export interface ISafetyTalk {
   id: string;
   worksiteId: string;
@@ -226,6 +291,28 @@ export interface ISafetyTalk {
   ledByLabel: string | null;
   createdAt: string;
 }
+
+/**
+ * A page of a worksite's talks, newest first — by `date`, then `createdAt`,
+ * then `id`, all three descending. `?cursor=` (opaque: the previous page's
+ * `nextCursor`, never read nor built by a client) and `?limit` from 1 to
+ * `talkPageMax`, `talkPageDefault` without it. A cursor unreadable, or a
+ * limit out of range: 400 `form.errors.invalid`, field `cursor` or `limit`.
+ * `nextCursor` null: nothing more. A page ending inside a day loses nothing
+ * of it: the cursor carries the three keys, not the day.
+ */
+export interface ISafetyTalkPage {
+  items: ISafetyTalk[];
+  nextCursor: string | null;
+}
+
+/**
+ * The answer to a talk's creation: 201 and `replayed: false` the first time;
+ * the same `requestId` sent again by the same author on the same worksite,
+ * 200 and the talk kept, `replayed: true` — never a second one (see
+ * `ICreateSafetyTalk`). Its `participants` as the caller reads them.
+ */
+export type ISafetyTalkCreated = ISafetyTalk & { replayed: boolean };
 
 /** The refusals of the safety routes (docs/36 §6). Words on the clients; none is kept in a column. */
 export const HSE_ERRORS = {
@@ -243,6 +330,10 @@ export const HSE_ERRORS = {
   occurredTooLongAgo: 'hse.errors.occurredTooLongAgo',
   /** 400, field `photoIds`: more than `photosMax`. */
   tooManyPhotos: 'hse.errors.tooManyPhotos',
+  /** 400, field `photoIds` of a correction: a photo already attached is missing — a correction never takes one off (`ICorrectHseEvent`). */
+  photoRemoved: 'hse.errors.photoRemoved',
+  /** 400, field `date` of `GET …/hse-events/team`: before `occurredDaysMax` days back, or after the site's today — `params.max` says how far back (`reportDateInRange`). */
+  reportDateOutOfRange: 'hse.errors.reportDateOutOfRange',
   /** 400, field `date`: a safety talk's day before `talkDaysMax` days back, or after the site's today — `params.max` says how far back (`talkDateInRange`). */
   talkDateOutOfRange: 'hse.errors.talkDateOutOfRange',
   /** 400, field `participants`: a worker not on this worksite at the writing. */
@@ -255,7 +346,7 @@ export const HSE_ERRORS = {
   notClosable: 'hse.errors.notClosable',
   /** 400, field `ownerId`: not one of `GET …/hse-events/owners`. */
   ownerNotOnWorksite: 'hse.errors.ownerNotOnWorksite',
-  /** 400, field `reason`: the closing says why. */
+  /** 400, field `reason`: a correction or a closing says why (cancelling: `cancelNeedsReason`). */
   reasonRequired: 'hse.errors.reasonRequired',
   /** 400, field `reason`: longer than allowed — `params.max` says how long. */
   reasonTooLong: 'hse.errors.reasonTooLong',
@@ -287,13 +378,29 @@ function utcDay(day: string): number | null {
  * `talkDateOutOfRange`.
  */
 export function talkDateInRange(date: string, today: string): boolean {
+  return dayWithin(date, today, HSE_LIMITS.talkDaysMax);
+}
+
+/**
+ * Whether a day is one `GET …/hse-events/team` takes, the same on the
+ * screens and the API: from `occurredDaysMax` days before `today` — the
+ * site's (`siteToday`) — to `today`, both included, as far back as a report
+ * may go. A day that is not one is `false` too: the API says it `invalid`,
+ * a day out of this range `reportDateOutOfRange`.
+ */
+export function reportDateInRange(date: string, today: string): boolean {
+  return dayWithin(date, today, HSE_LIMITS.occurredDaysMax);
+}
+
+/** `date` from `max` days before `today` to `today`, both real days written `YYYY-MM-DD`. */
+function dayWithin(date: string, today: string, max: number): boolean {
   const day = utcDay(date);
   const now = utcDay(today);
   if (day === null || now === null) {
     return false;
   }
   const back = Math.round((now - day) / DAY_MS);
-  return back >= 0 && back <= HSE_LIMITS.talkDaysMax;
+  return back >= 0 && back <= max;
 }
 
 /**

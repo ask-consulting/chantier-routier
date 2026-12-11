@@ -41,15 +41,15 @@ export function WorksiteCosts({ worksiteId }: { worksiteId: string }) {
       {lines.map(([label, amount]) => (
         <div key={label} className="contents">
           <dt className="text-fg-muted">{label}</dt>
-          <dd className="text-end tabular-nums">{formatAmount(amount, locale, 3)}</dd>
+          <dd className="text-end tabular-nums">{formatAmount(amount, locale)}</dd>
         </div>
       ))}
       <dt className="border-t border-border pt-1 font-medium">{t('actualCost')}</dt>
       <dd className="border-t border-border pt-1 text-end font-medium tabular-nums">
-        {formatAmount(data.actualCost, locale, 3)}
+        {formatAmount(data.actualCost, locale)}
       </dd>
       <dt className="text-fg-muted">{t('budget')}</dt>
-      <dd className="text-end tabular-nums">{formatAmount(data.totalBudget, locale, 3)}</dd>
+      <dd className="text-end tabular-nums">{formatAmount(data.totalBudget, locale)}</dd>
       {data.unratedDays > 0 && (
         <p className="col-span-2 pt-1 text-xs text-fg-muted">{t('unratedDays', { count: data.unratedDays })}</p>
       )}
@@ -60,7 +60,7 @@ export function WorksiteCosts({ worksiteId }: { worksiteId: string }) {
         <>
           <dt className="text-fg-muted">{t('variance')}</dt>
           <dd className="text-end">
-            <Badge tone={varianceTone(data.variance)}>{formatAmount(data.variance, locale, 3)}</Badge>
+            <Badge tone={varianceTone(data.variance)}>{formatAmount(data.variance, locale)}</Badge>
           </dd>
         </>
       )}

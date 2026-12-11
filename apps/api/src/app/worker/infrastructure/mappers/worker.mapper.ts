@@ -1,20 +1,11 @@
 import { Worker as PrismaWorker, Prisma } from '@prisma/client';
-import { PayBasis } from '@chantia/shared';
+import { payInForce } from '@shared/infrastructure/rate-history/rate-history';
 import { Worker, type WorkerPay } from '../../domain/entities/worker.entity';
 
 export class WorkerMapper {
-  /**
-   * The file's pay: the history's due today (`filePayInForce`), else the
-   * columns, else an old hourly rate alone — by the hour.
-   */
+  /** The file's pay (`payInForce`, the rule every module reads it by). */
   static payOf(row: Pick<PrismaWorker, 'payBasis' | 'rate' | 'hourlyRate'>, inForce?: WorkerPay): WorkerPay | null {
-    if (inForce) {
-      return inForce;
-    }
-    if (row.payBasis !== null && row.rate !== null) {
-      return { payBasis: row.payBasis as PayBasis, rate: Number(row.rate) };
-    }
-    return row.hourlyRate === null ? null : { payBasis: PayBasis.HOUR, rate: Number(row.hourlyRate) };
+    return payInForce(row, inForce);
   }
 
   static toDomain(row: PrismaWorker, inForce?: WorkerPay): Worker {
@@ -23,9 +14,9 @@ export class WorkerMapper {
       organizationId: row.organizationId,
       name: row.name,
       qualification: row.qualification,
-      // Prisma hands back a BigInt; the domain works in numbers, and an hourly
-      // rate at two decimals is nowhere near the precision that would hurt.
-      hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate),
+      // The pay decides, the old hourly rate included (`payInForce`): given
+      // here, the entity would make a pay of a rate out of bounds again.
+      hourlyRate: null,
       pay: WorkerMapper.payOf(row, inForce),
       active: row.active,
       deletedAt: row.deletedAt,

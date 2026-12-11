@@ -70,7 +70,8 @@ beforeEach(async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, ME);
-  api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT]));
+  // timesheet:read: the team is the roll call's, read under it (GET …/attendance/:date).
+  api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT, Permission.TIMESHEET_READ]));
   api.onGet(DAY_URL).reply(200, day);
   api.onPost(TALKS).reply(() => (refuse ? [400, { statusCode: 400, message: 'x', errors: [{ field: 'participants', code: refuse, message: 'x' }] }] : [201, { id: 't1' }]));
 });
@@ -187,6 +188,23 @@ describe('the day’s safety talk (docs/36 §3)', () => {
     await view.unmount();
   });
 
+  it('the days offered: today and the seven before, as talkDateInRange takes them — never the eighth', async () => {
+    const view = await open();
+    await screen.findByText('Sami Gharbi');
+    expect(screen.getByText(formatDay(dayOf(new Date(), 7), 'fr'))).toBeTruthy();
+    expect(screen.queryByText(formatDay(dayOf(new Date(), 8), 'fr'))).toBeNull();
+    await view.unmount();
+  });
+
+  it('without timesheet:read: the roll call never asked, and why said', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT]));
+    const view = await open();
+    expect(await screen.findByText('Qui était là vient du pointage du jour, que vous ne pouvez pas lire sur ce chantier : la causerie ne peut pas être enregistrée d’ici. Demandez le droit de lire le pointage.')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.history.get.filter((request) => request.url?.includes('/attendance/'))).toEqual([]);
+    await view.unmount();
+  });
+
   it('the flag closed: the route sends home, no screen', async () => {
     searchParams.worksite = WS;
     mockReady = false;
@@ -242,7 +260,7 @@ describe('from the « + »: on a worksite chosen among those under hse:report', 
   });
 
   it('several: chosen first, then the talk on it — nothing read before', async () => {
-    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: [Permission.HSE_REPORT], allWorksites: false, worksiteIds: [WS, WS2] }] });
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: [Permission.HSE_REPORT, Permission.TIMESHEET_READ], allWorksites: false, worksiteIds: [WS, WS2] }] });
     api.onGet(`${BASE}/my-worksites`).reply(200, [site(WS, 'RN7 nord'), site(WS2, 'Villa Gammarth')]);
     const view = await plus();
     expect(await screen.findByText('Sur quel chantier ?')).toBeTruthy();

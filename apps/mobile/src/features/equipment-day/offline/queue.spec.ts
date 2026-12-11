@@ -10,7 +10,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const now = Date.UTC(2026, 11, 10, 12);
 const entry = (more: Partial<QueuedLog> = {}): QueuedLog => ({
   key: '00000000-0000-4000-8000-000000000001',
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   equipmentId: 'niv-1',
   designation: 'Niveleuse',
   date: '2026-12-10',
@@ -34,7 +34,7 @@ describe('a queued log (docs/30 §6)', () => {
   it('is sent as the contract’s body, its key as clientId — nothing of the queue’s own', () => {
     expect(bodyOf(entry())).toEqual({
       clientId: '00000000-0000-4000-8000-000000000001',
-      worksiteId: 'rn7',
+      worksiteId: '00000000-0000-4000-8000-0000000007a7',
       equipmentId: 'niv-1',
       date: '2026-12-10',
       meterReading: 4512,
@@ -107,28 +107,28 @@ describe('the day’s machines, as kept', () => {
 
   it('are taken field by field from the API: a price, who logged, go no further', async () => {
     const api = new MockAdapter(apiClient);
-    api.onGet(/\/worksites\/rn7\/equipment-day/).reply(200, {
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/equipment-day/).reply(200, {
       date: '2026-12-10',
       machines: [
         { ...machine, dailyRate: 120_000, previousMeter: { reading: 4505.5, on: '2026-12-09', worksite: 'RN7' } },
         {
           ...machine,
           equipmentId: 'cyl-1',
-          log: { id: 'l1', worksiteId: 'rn7', equipmentId: 'cyl-1', date: '2026-12-10', meterReading: null, runningHours: 6, breakdownHours: 0, fuelLiters: null, note: null, byLabel: 'Amel B.', clockAdjusted: false, updatedAt: 'u' },
+          log: { id: 'l1', worksiteId: '00000000-0000-4000-8000-0000000007a7', equipmentId: 'cyl-1', date: '2026-12-10', meterReading: null, runningHours: 6, breakdownHours: 0, fuelLiters: null, note: null, byLabel: 'Amel B.', clockAdjusted: false, updatedAt: 'u' },
         },
       ],
     });
-    const read = await fetchDay('rn7', '2026-12-10');
+    const read = await fetchDay('00000000-0000-4000-8000-0000000007a7', '2026-12-10');
     api.restore();
     expect(read.every(isKeptMachine)).toBe(true);
-    expect(JSON.stringify(read)).not.toMatch(/dailyRate|120000|byLabel|Amel|RN7|clockAdjusted/);
+    expect(JSON.stringify(read)).not.toMatch(/(?<!\d)(?:120000)(?!\d)|dailyRate|byLabel|Amel|RN7|clockAdjusted/);
   });
 
   it('are read back exactly: a price slipped in, the whole day is refused', async () => {
-    await keepDay('u1', 'rn7', '2026-12-10', [machine]);
-    expect((await readDay('u1', 'rn7', '2026-12-10'))?.value).toEqual([machine]);
-    await keepDay('u1', 'rn7', '2026-12-10', [machine, { ...machine, dailyRate: 120_000 } as never]);
-    expect(await readDay('u1', 'rn7', '2026-12-10')).toBeNull();
+    await keepDay('u1', '00000000-0000-4000-8000-0000000007a7', '2026-12-10', [machine]);
+    expect((await readDay('u1', '00000000-0000-4000-8000-0000000007a7', '2026-12-10'))?.value).toEqual([machine]);
+    await keepDay('u1', '00000000-0000-4000-8000-0000000007a7', '2026-12-10', [machine, { ...machine, dailyRate: 120_000 } as never]);
+    expect(await readDay('u1', '00000000-0000-4000-8000-0000000007a7', '2026-12-10')).toBeNull();
     expect(isKeptMachine({ ...machine, previousMeter: { reading: 1, on: 'x', worksite: 'RN7' } })).toBe(false);
   });
 });

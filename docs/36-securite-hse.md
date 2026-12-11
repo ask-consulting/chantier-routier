@@ -152,6 +152,25 @@ Les règles qui comptent :
    conservation suit la décision du PO (§8).
 7. **La causerie** : les participants sont lisibles avec `timesheet:read` ou `hse:read`.
    Ce n'est pas une donnée de santé, mais c'est une liste de personnes.
+8. **Le choix des victimes** passe par `GET /worksites/:worksiteId/hse-events/team?date=`,
+   sous `hse:report` sur le chantier. L'appel du jour demande `timesheet:read` : sans cette
+   route, un profil qui n'a que `hse:report` ne pourrait jamais déclarer un accident. Elle
+   sert ce choix et rien d'autre.
+   - Elle renvoie les ouvriers **affectés au chantier au moment de la lecture**, la même
+     source que le contrôle `victimNotOnWorksite`, et pas le pointage. Les affectations sont
+     supprimées sans historique : on ne peut pas savoir qui était affecté un jour passé, et la
+     route ne le prétend pas. La date sert seulement à borner la demande.
+   - Chaque ligne ne contient que `{ workerId, name }` : ni taux, ni fonction, ni téléphone,
+     ni présence.
+   - La date est bornée comme la déclaration (`reportDateInRange`). Hors de la plage, la
+     route répond 400 `reportDateOutOfRange`.
+   - Le droit seul décide : le profil de base `WORKER` n'a pas `hse:report`, donc il reçoit
+     403, sans exception codée sur un nom de profil. Un intervenant extérieur reçoit 403 aussi.
+   - Ordre des réponses : 404 pour un chantier hors de portée ou d'une autre entreprise, puis
+     403 pour le droit, puis 400 pour la date.
+   - La réponse porte `Cache-Control: no-store`.
+   - Contrat : `IHseTeamMember` (tech lead, 11 décembre 2026). Le back l'implémente après
+     HSE-2.
 
 La sécurité relira en particulier les points 1, 2, 3 et 6.
 
@@ -216,7 +235,7 @@ et trouve `null`, la déclaration entière gardée.
   `occurredInFuture`, `occurredTooLongAgo`, `tooManyPhotos`, `participantNotOnWorksite`,
   `cancelNeedsReason`, `requestIdTaken` (409) ;
 - `ACTIVITY_KINDS` : `hse.reported` (params `{ kind }`, **sans la gravité**, §5 point 3) et
-  `safety_talk.held` (params `{ topic, count }`).
+  `safety_talk.held` (params `{ topic }` : le code du sujet, `'other'` pour un texte libre, §7.1).
 
 ## 7. Ce que la base doit porter
 

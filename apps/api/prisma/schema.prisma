@@ -150,6 +150,7 @@ model User {
 
   payrollValidations PayrollLineValidation[]
   activityEvents     ActivityEvent[]
+  payrollMonthsClosed PayrollMonth[]
 
   hseEventsReported HseEvent[] @relation("HseEventReportedBy")
   hseEventsCancelled HseEvent[] @relation("HseEventCancelledBy")
@@ -2236,17 +2237,18 @@ model PayrollMonth {
   /// `YYYY-MM`, on the site's clock.
   month          String   @db.Char(7)
   closedAt       DateTime @map("closed_at")
-  closedById     String   @map("closed_by_id") @db.Uuid
-  /// Who closed it, named as then.
-  closedByLabel  String   @map("closed_by_label")
+  /// Who closed it: their name is read when the month is, never kept here — null once the account is erased.
+  closedById     String?  @map("closed_by_id") @db.Uuid
   /// The company's rule, frozen with the month at its closing.
   salaryChangeRule SalaryChangeRule @default(prorata) @map("salary_change_rule")
 
   lines           PayrollMonthLine[]
   lumpSums        PayrollMonthLumpSum[]
   regularizations PayrollMonthRegularization[]
+  closedBy        User?                        @relation(fields: [closedById], references: [id], onDelete: SetNull, map: "fk_payroll_months_app_users")
 
   @@unique([organizationId, month], map: "uq_payroll_months_organization_id_month")
+  @@index([closedById], map: "ix_payroll_months_closed_by_id")
   @@unique([id, organizationId], map: "uq_payroll_months_id_organization_id")
   @@map("payroll_months")
   @@schema("public")

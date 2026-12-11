@@ -1,14 +1,17 @@
-import { HseEventKind, HseSeverity, Permission, type IHseChange, type IHseEvent } from '@chantia/shared';
+import { HSE_LIMITS, HseEventKind, HseSeverity, Permission, type IHseAction, type IHseChange, type IHseEvent } from '@chantia/shared';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { momentLabel } from '@/features/activity/model/activity-text';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { dayLabel, momentLabel } from '@/features/activity/model/activity-text';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { space } from '@/shared/theme/tokens';
+import { radius, space, text } from '@/shared/theme/tokens';
+import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
-import { useHseEvents } from '../queries';
-import { useNotKnown } from './not-known';
+import { refusalKey } from '../model/refusal';
+import { useCancelHseEvent, useHseEvents } from '../queries';
+import { CorrectReport, correctable } from './correct-report';
+import { useNotKnown } from '@/features/session/ui/not-known';
 
 const SEVERITIES: readonly string[] = Object.values(HseSeverity);
 
@@ -46,7 +49,17 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
         events.data.length === 0 ? (
           <AppText>{t('hse.read.none')}</AppText>
         ) : (
-          events.data.map((event) => <EventRow key={event.id} event={event} open={opened === event.id} onToggle={() => setOpened(opened === event.id ? null : event.id)} />)
+          events.data.map((event) => (
+            <EventRow
+              key={event.id}
+              event={event}
+              open={opened === event.id}
+              onToggle={() => setOpened(opened === event.id ? null : event.id)}
+              accountId={user?.id ?? ''}
+              worksiteId={worksiteId}
+              manages={allows(Permission.HSE_MANAGE, worksiteId)}
+            />
+          ))
         )
       ) : events.isError ? (
         <View style={{ gap: space.sm }}>
@@ -60,7 +73,7 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
   );
 }
 
-function EventRow({ event, open, onToggle }: { event: IHseEvent; open: boolean; onToggle(): void }) {
+function EventRow({ event, open, onToggle, accountId, worksiteId, manages }: { event: IHseEvent; open: boolean; onToggle(): void; accountId: string; worksiteId: string; manages: boolean }) {
   const { t, locale } = useI18n();
   const kind = t(`pending.detail.hse.${event.kind}`);
   const state = t(event.cancelled ? 'hse.read.cancelled' : `hse.read.state.${event.state}`);
@@ -97,14 +110,103 @@ function EventRow({ event, open, onToggle }: { event: IHseEvent; open: boolean; 
           ))}
           {event.cancelled && <AppText variant="muted">{t('hse.read.cancelledOn', { date: momentLabel(event.cancelled.at, locale), reason: reason(event.cancelled) })}</AppText>}
           {event.closing && <AppText variant="muted">{t('hse.read.closedOn', { date: momentLabel(event.closing.at, locale), reason: reason(event.closing) })}</AppText>}
-          {event.actions.length > 0 && <AppText variant="muted">{t('hse.read.actions', { done: event.actions.filter((action) => action.doneAt !== null).length, count: event.actions.length })}</AppText>}
+          {event.actions.length > 0 && <AppText variant="muted">{t('hse.read.actions', { done: event.actions.filter((action) => action.doneAt !== null).length, total: event.actions.length })}</AppText>}
+          {event.actions.map((action) => (
+            <ActionRow key={action.id} action={action} />
+          ))}
+          {/* hse:manage on the worksite: a report not cancelled yet may be — never deleted. */}
+          {/* Corrected only when read whole: what the reader did not see could not be sent back. */}
+          {manages && correctable(event) && <CorrectReport event={event} accountId={accountId} worksiteId={worksiteId} />}
+          {manages && !event.cancelled && <CancelReport accountId={accountId} worksiteId={worksiteId} eventId={event.id} />}
         </View>
       )}
     </Card>
   );
 }
 
+/**
+ * Cancelling a report, under `hse:manage` (docs/36 §5): said why, sent online
+ * — nothing waits on the phone. The report stays readable, marked cancelled.
+ */
+function CancelReport({ accountId, worksiteId, eventId }: { accountId: string; worksiteId: string; eventId: string }) {
+  const { t } = useI18n();
+  const colors = useColors();
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const cancel = useCancelHseEvent(accountId, worksiteId, eventId);
+  if (!asking) {
+    return <Button onPress={() => setAsking(true)}>{t('hse.cancelForm.open')}</Button>;
+  }
+  const send = () => {
+    if (reason.trim() === '') {
+      setProblem('hse.reasonRequired');
+      return;
+    }
+    setProblem(null);
+    cancel.mutate(
+      { reason: reason.trim() },
+      // 409: cancelled or changed by another in between — the list, read again, shows how it stands.
+      { onError: (error) => setProblem(refusalKey(error, 'cancelForm')) },
+    );
+  };
+  return (
+    <View style={{ gap: space.sm }}>
+      <AppText variant="muted">{t('hse.cancelForm.explain')}</AppText>
+      <TextInput
+        value={reason}
+        onChangeText={setReason}
+        multiline
+        maxLength={HSE_LIMITS.reasonMax}
+        accessibilityLabel={t('hse.cancelForm.reason')}
+        placeholder={t('hse.cancelForm.reason')}
+        placeholderTextColor={colors.fgSubtle}
+        style={[styles.field, { borderColor: colors.border, color: colors.fg, backgroundColor: colors.surfaceRaised }]}
+      />
+      {problem && (
+        <View accessibilityRole="alert">
+          <AppText style={{ color: colors.danger }}>{t(problem)}</AppText>
+        </View>
+      )}
+      <Button variant="primary" onPress={() => (cancel.isPending ? undefined : send())}>
+        {t('hse.cancelForm.confirm')}
+      </Button>
+      <Button onPress={() => setAsking(false)}>{t('hse.cancelForm.keep')}</Button>
+    </View>
+  );
+}
+
+/**
+ * One action decided after the report, read only (docs/36 §2.2): what, who by
+ * the directory's name, for when, done or not. Its text emptied by the
+ * anonymisation is said so; no owner — nobody yet, or an account gone — is
+ * left out, as on the web: not withheld, just not there.
+ */
+function ActionRow({ action }: { action: IHseAction }) {
+  const { t, locale } = useI18n();
+  const done = action.doneAt !== null;
+  return (
+    <View style={styles.action}>
+      <Badge tone={done ? 'success' : 'neutral'}>{t(done ? 'hse.read.actionDone' : 'hse.read.actionOpen')}</Badge>
+      <View style={{ flexShrink: 1, gap: 2 }}>
+        <AppText>{action.text === null ? t('hse.read.anonymised') : action.text}</AppText>
+        {action.ownerLabel !== null && <AppText variant="muted">{t('hse.read.actionOwner', { name: isolate(action.ownerLabel) })}</AppText>}
+        {action.dueOn !== null && <AppText variant="muted">{t('hse.read.actionDue', { date: dayLabel(action.dueOn, locale) })}</AppText>}
+        {action.doneAt !== null && (
+          <AppText variant="muted">
+            {action.doneByLabel === null
+              ? t('hse.read.actionDoneOn', { date: momentLabel(action.doneAt, locale) })
+              : t('hse.read.actionDoneBy', { name: isolate(action.doneByLabel), date: momentLabel(action.doneAt, locale) })}
+          </AppText>
+        )}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  field: { borderWidth: 1, borderRadius: radius.control, padding: space.md, fontSize: text.md, minHeight: 72 },
+  action: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
   card: { padding: space.lg, gap: space.sm },
   head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
 });

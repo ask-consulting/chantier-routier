@@ -91,7 +91,7 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     expect(screen.getByText('Blessés : \u2068Hedi Jaziri\u2069')).toBeTruthy();
     expect(screen.getByText('2 photos')).toBeTruthy();
     expect(screen.getByText(/Corrigée le .* — motif : \u2068Mauvais PK\u2069/)).toBeTruthy();
-    expect(screen.getByText('Suites : 1 faite sur 1')).toBeTruthy();
+    expect(screen.getByText('Suites faites : 1 sur 1')).toBeTruthy();
     expect(screen.getByText(/Déclarée par \u2068Amel Ben Salah\u2069/)).toBeTruthy();
     await view.unmount();
   });
@@ -141,6 +141,29 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     await view.unmount();
   });
 
+  it('the actions decided, read only: what, who by name, for when, done or not', async () => {
+    const actions = [
+      { id: 'a1', text: 'Gants neufs', dueOn: '2026-12-15', ownerLabel: 'Karim Chef', doneAt: null, doneByLabel: null },
+      { id: 'a2', text: 'Balisage de la fouille', dueOn: null, ownerLabel: null, doneAt: '2026-12-10T11:00:00.000Z', doneByLabel: 'Sami Gharbi' },
+      { id: 'a3', text: null, dueOn: null, ownerLabel: null, doneAt: null, doneByLabel: null },
+    ];
+    api.onGet(URL).reply(200, [{ ...full, actions }]);
+    const view = await open();
+    await unfold();
+    expect(screen.getByText('Suites faites : 1 sur 3')).toBeTruthy();
+    expect(screen.getByText('Gants neufs')).toBeTruthy();
+    expect(screen.getByText('Qui s’en charge : \u2068Karim Chef\u2069')).toBeTruthy();
+    expect(screen.getByText(/^Pour le .*15/)).toBeTruthy();
+    expect(screen.getAllByText('À faire')).toHaveLength(2);
+    expect(screen.getByText('Faite')).toBeTruthy();
+    expect(screen.getByText(/^Faite par \u2068Sami Gharbi\u2069, le /)).toBeTruthy();
+    // Emptied by the anonymisation: said so, never blank.
+    expect(screen.getAllByText('Le détail a été retiré à la fin de la durée de conservation.').length).toBeGreaterThan(0);
+    // No owner: nothing said in its place — one owner line for three actions.
+    expect(screen.getAllByText(/^Qui s’en charge/)).toHaveLength(1);
+    await view.unmount();
+  });
+
   it('a kind this phone does not know: skipped, never a raw code', async () => {
     api.onGet(URL).reply(200, [{ ...full, id: 'x', kind: 'fire' }, { ...full, id: 'e2', kind: HseEventKind.NEAR_MISS, victims: null, severity: null }]);
     const view = await open();
@@ -173,6 +196,136 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     const view = await open();
     expect(await screen.findByText(/Elles se lisent en ligne seulement/)).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('Accident')).toBeNull());
+    await view.unmount();
+  });
+});
+
+describe('cancelling a report, under hse:manage (docs/36 §5)', () => {
+  const CANCEL = `${URL}/e1/cancel`;
+  const manager = () => api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_READ, Permission.HSE_MANAGE]));
+
+  it('without hse:manage: no way to cancel', async () => {
+    const view = await open();
+    await unfold();
+    expect(screen.queryByText('Annuler la déclaration')).toBeNull();
+    await view.unmount();
+  });
+
+  it('hse:manage on another worksite only: no way to cancel here', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, {
+      accesses: [
+        { profileId: 'p1', profileName: 'Chef', permissions: [Permission.HSE_READ], allWorksites: false, worksiteIds: [WS] },
+        { profileId: 'p2', profileName: 'HSE', permissions: [Permission.HSE_MANAGE], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-00000000a002'] },
+      ],
+    });
+    const view = await open();
+    await unfold();
+    expect(screen.getByText(full.description!)).toBeTruthy();
+    expect(screen.queryByText('Annuler la déclaration')).toBeNull();
+    await view.unmount();
+  });
+
+  it('a report already cancelled: no way to cancel it again', async () => {
+    manager();
+    api.onGet(URL).reply(200, [{ ...full, cancelled: { at: '2026-12-10T12:00:00.000Z', byLabel: 'Karim Chef', reason: 'Doublon' } }]);
+    const view = await open();
+    await unfold();
+    expect(screen.getByText(/Annulée le/)).toBeTruthy();
+    expect(screen.queryByText('Annuler la déclaration')).toBeNull();
+    await view.unmount();
+  });
+
+  it('says why first: nothing sent without a reason', async () => {
+    manager();
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), '   ');
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    expect(await screen.findByText('Dites pourquoi.')).toBeTruthy();
+    expect(api.history.post).toEqual([]);
+    await view.unmount();
+  });
+
+  it('sends the reason, trimmed, then reads the list again', async () => {
+    manager();
+    api.onPost(CANCEL).reply(204);
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), '  Doublon  ');
+    api.onGet(URL).reply(200, [{ ...full, cancelled: { at: '2026-12-10T12:00:00.000Z', byLabel: 'Amel Ben Salah', reason: 'Doublon' } }]);
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    expect(JSON.parse(api.history.post[0]!.data as string)).toEqual({ reason: 'Doublon' });
+    expect(await screen.findByText(/Annulée le .*\u2068Doublon\u2069/)).toBeTruthy();
+    expect(screen.queryByText('Annuler la déclaration')).toBeNull();
+    await view.unmount();
+  });
+
+  it('offline: said it cancels online only; nothing waits on the phone', async () => {
+    manager();
+    api.onPost(CANCEL).networkError();
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), 'Doublon');
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    expect(await screen.findByText('Pas de réseau : l’annulation se fait en ligne seulement.')).toBeTruthy();
+    const raw = JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
+    expect(raw).not.toMatch(/Doublon|cancel/);
+    await view.unmount();
+  });
+
+  it('cancelled by another in between (409): said it changed, and the list read again shows it cancelled', async () => {
+    manager();
+    api.onPost(CANCEL).reply(409, { statusCode: 409, message: 'stale', errors: [{ field: 'updatedAt', code: 'form.errors.stale', message: 'stale' }] });
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), 'Doublon');
+    api.onGet(URL).reply(200, [{ ...full, cancelled: { at: '2026-12-10T12:00:00.000Z', byLabel: 'Karim Chef', reason: 'Saisie en double' } }]);
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    expect(await screen.findByText(/Annulée le .*Saisie en double/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it.each([
+    ['cancelNeedsReason', 'Dites pourquoi.'],
+    ['reasonTooLong', 'Trop long.'],
+  ])('%s from the API: its own words, as the web', async (code, said) => {
+    manager();
+    api.onPost(CANCEL).reply(400, { statusCode: 400, message: 'bad', errors: [{ field: 'reason', code: `hse.errors.${code}`, message: 'bad' }] });
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), 'Doublon');
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    expect(await screen.findByText(said)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('refused by the API: said, the report not shown cancelled', async () => {
+    manager();
+    api.onPost(CANCEL).reply(500, { statusCode: 500, message: 'boom' });
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), 'Doublon');
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    expect(await screen.findByText('L’annulation n’a pas abouti. Réessayez.')).toBeTruthy();
+    expect(screen.queryByText(/Annulée le/)).toBeNull();
+    await view.unmount();
+  });
+
+  it('« Garder la déclaration » closes the form, nothing sent', async () => {
+    manager();
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.press(screen.getByText('Garder la déclaration'));
+    expect(screen.queryByLabelText('Pourquoi l’annuler')).toBeNull();
+    expect(api.history.post).toEqual([]);
     await view.unmount();
   });
 });
