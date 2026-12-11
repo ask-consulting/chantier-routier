@@ -1392,6 +1392,8 @@ export const ar = {
     reasonTooLong: 'طويل برشا.',
     invalid: 'فما خانة موش صحيحة في التصريح.',
     photoRemoved: 'تصويرة من التصريح ناقصة: اقراه، وبعد عاود.',
+    victimNotOnWorksite: 'واحد من اللي اخترتهم موش في الحضيرة هذي.',
+    tooOld: 'صار من أكثر من 7 أيام: قديم برشا للتطبيقة.',
     correctForm: {
       open: 'صلّح التصريح',
       reason: 'علاش تصلّحو',
