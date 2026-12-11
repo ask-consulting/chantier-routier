@@ -33,7 +33,10 @@ describe('the employer charge rate, as typed (docs/34 §4.2)', () => {
     expect(formatChargeRate(2575, 'fr').replace(/\s/g, ' ')).toBe('25,75 %');
   });
 
-  it('names the file from the month, never from the answer', () => {
+  it('names the file from the month, never from the answer — and a month that is not one names nothing', () => {
     expect(exportFileName('2026-11')).toBe('paie-2026-11.csv');
+    for (const bad of ['2026-13', '2026-1', '../2026-11', '2026-11/x', '']) {
+      expect(() => exportFileName(bad)).toThrow(RangeError);
+    }
   });
 });

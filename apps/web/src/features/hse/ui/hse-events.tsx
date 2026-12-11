@@ -1,0 +1,168 @@
+'use client';
+
+import { useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { HseEventKind, Permission, type IHseEvent } from '@chantia/shared';
+import { usePermission } from '@/features/auth';
+import { ApiError } from '@/shared/api/http-client';
+import { formatDate } from '@/shared/lib/format';
+import type { Locale } from '@/shared/i18n/config';
+import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
+import { useHseEvents } from '../api/hse.queries';
+import type { HseTeamMember } from '../model/hse-form';
+import { HseReportForm } from './hse-report-form';
+
+const when = (iso: string, locale: Locale) =>
+  new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Tunis' }).format(new Date(iso));
+
+/**
+ * A worksite's safety reports (docs/36 §5): under `hse:read`, all of them,
+ * with the hurt named and the photos; with `hse:report` alone, the caller's
+ * own — no name, the photos counted, and of a correction the day alone.
+ * The screen shows what the API sends, nothing guessed: a field it withholds
+ * (`null`) is left out, never filled with « 0 » or « nobody ».
+ */
+export function HseEvents({ worksiteId, team }: { worksiteId: string; team: readonly HseTeamMember[] | null }) {
+  const t = useTranslations('hse');
+  const reports = usePermission(Permission.HSE_REPORT, worksiteId);
+  const reads = usePermission(Permission.HSE_READ, worksiteId);
+  const events = useHseEvents(worksiteId, reports || reads);
+  const [reporting, setReporting] = useState(false);
+  const [opened, setOpened] = useState<string | null>(null);
+
+  if (!reports && !reads) {
+    return <EmptyState title={t('noAccess')} description={t('noAccessDescription')} />;
+  }
+  return (
+    <div className="flex flex-col gap-section">
+      {!reads && <p className="text-sm text-fg-muted">{t('ownOnly')}</p>}
+      {reports &&
+        (reporting ? (
+          <Card>
+            <CardBody>
+              <HseReportForm worksiteId={worksiteId} team={team} onDone={() => setReporting(false)} />
+            </CardBody>
+          </Card>
+        ) : (
+          <div>
+            <Button variant="primary" onClick={() => setReporting(true)}>
+              {t('report')}
+            </Button>
+          </div>
+        ))}
+      {events.isPending ? (
+        <Skeleton className="h-32" />
+      ) : events.isError ? (
+        <Alert tone="danger">{t(events.error instanceof ApiError && events.error.status === 403 ? 'forbidden' : 'loadError')}</Alert>
+      ) : events.data.length === 0 ? (
+        <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {events.data.map((event) => (
+            <li key={event.id}>
+              <HseEventRow event={event} open={opened === event.id} onToggle={() => setOpened(opened === event.id ? null : event.id)} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function HseEventRow({ event, open, onToggle }: { event: IHseEvent; open: boolean; onToggle: () => void }) {
+  const t = useTranslations('hse');
+  const locale = useLocale() as Locale;
+  const detailId = `hse-${event.id}`;
+  return (
+    <Card>
+      <button type="button" className="flex w-full flex-wrap items-center gap-2 px-4 py-3 text-start" aria-expanded={open} aria-controls={detailId} onClick={onToggle}>
+        <Badge tone={event.kind === HseEventKind.ACCIDENT ? 'danger' : 'signal'}>{t(`kind.${event.kind}`)}</Badge>
+        <span className="font-medium">{when(event.occurredAt, locale)}</span>
+        {event.place && (
+          <span className="text-sm text-fg-muted">
+            <bdi>{event.place}</bdi>
+          </span>
+        )}
+        {event.severity && <Badge tone="neutral">{t(`severity.${event.severity}`)}</Badge>}
+        {event.cancelled ? <Badge tone="neutral">{t('cancelled')}</Badge> : <Badge tone={event.state === 'open' ? 'info' : 'success'}>{t(`state.${event.state}`)}</Badge>}
+      </button>
+      {open && (
+        <CardBody id={detailId} className="flex flex-col gap-3 border-t text-sm">
+          {event.description === null ? (
+            <p className="text-fg-muted">{t('anonymised')}</p>
+          ) : (
+            <p className="whitespace-pre-wrap" dir="auto">
+              {event.description}
+            </p>
+          )}
+          {/* Named under hse:read only (docs/36 §5, point 2): withheld, nothing is said in their place. */}
+          {event.victims && event.victims.length > 0 && (
+            <p>
+              {t('victims')}{' '}
+              {event.victims.map((victim, index) => (
+                <span key={victim.workerId}>
+                  {index > 0 && t('victimSeparator')}
+                  <bdi>{victim.name}</bdi>
+                </span>
+              ))}
+            </p>
+          )}
+          {event.immediateActions && (
+            <p>
+              {t('immediateActions')} <bdi className="whitespace-pre-wrap">{event.immediateActions}</bdi>
+            </p>
+          )}
+          {/* The photos are counted for all; opened under hse:read only, on their own route (to come). */}
+          {event.photoCount > 0 && <p>{t('photos', { count: event.photoCount })}</p>}
+          <p className="text-fg-muted">
+            {event.reportedByLabel
+              ? t('reportedBy', { name: event.reportedByLabel, date: when(event.reportedAt, locale) })
+              : t('reportedNoAuthor', { date: when(event.reportedAt, locale) })}
+          </p>
+          {event.cancelled && (
+            <p className="text-fg-muted">
+              {t('cancelledOn', { date: formatDate(event.cancelled.at, locale) })}
+              {event.cancelled.reason && (
+                <>
+                  {' '}
+                  <bdi>{event.cancelled.reason}</bdi>
+                </>
+              )}
+            </p>
+          )}
+          {event.corrections.length > 0 && (
+            <ul className="flex flex-col gap-1 text-fg-muted">
+              {event.corrections.map((correction) => (
+                <li key={correction.at}>
+                  {t('correctedOn', { date: formatDate(correction.at, locale) })}
+                  {/* Why, under hse:read only: the author sees the day alone (docs/36 §7.1). */}
+                  {correction.reason && (
+                    <>
+                      {' '}
+                      <bdi>{correction.reason}</bdi>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {event.actions.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <h3 className="font-medium">{t('actions')}</h3>
+              <ul className="flex flex-col gap-1">
+                {event.actions.map((action) => (
+                  <li key={action.id} className="flex flex-wrap items-center gap-2">
+                    <Badge tone={action.doneAt ? 'success' : 'neutral'}>{t(action.doneAt ? 'actionDone' : 'actionOpen')}</Badge>
+                    {action.text && <bdi>{action.text}</bdi>}
+                    {action.ownerLabel && <span className="text-fg-muted">{t('actionOwner', { name: action.ownerLabel })}</span>}
+                    {action.dueOn && <span className="text-fg-muted">{t('actionDue', { date: formatDate(action.dueOn, locale) })}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </CardBody>
+      )}
+    </Card>
+  );
+}
