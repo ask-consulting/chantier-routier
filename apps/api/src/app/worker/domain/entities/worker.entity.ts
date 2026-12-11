@@ -1,3 +1,11 @@
+import { PayBasis } from '@chantia/shared';
+
+/** The way and the amount of paying on the file (docs/21), in millimes. */
+export interface WorkerPay {
+  payBasis: PayBasis;
+  rate: number;
+}
+
 /**
  * Worker aggregate root — the HR side of a person, never the login side.
  *
@@ -37,6 +45,12 @@ export class Worker {
     public readonly deletedAt: Date | null = null,
     public readonly createdAt?: Date,
     public readonly updatedAt?: Date,
+    /**
+     * How they are paid, and how much (docs/21): by the hour, the day, or the
+     * monthly salary. `null` while still to be set. `hourlyRate` follows it
+     * one version: the rate when by the hour, `null` otherwise.
+     */
+    public readonly pay: WorkerPay | null = null,
   ) {}
 
   static create(props: {
@@ -45,21 +59,24 @@ export class Worker {
     name: string;
     qualification?: string | null;
     hourlyRate?: number | null;
+    pay?: WorkerPay | null;
     active?: boolean;
     deletedAt?: Date | null;
     createdAt?: Date;
     updatedAt?: Date;
   }): Worker {
+    const pay = payOf(props.pay ?? null, props.hourlyRate ?? null);
     return new Worker(
       props.id,
       props.organizationId,
       props.name,
       props.qualification ?? null,
-      props.hourlyRate ?? null,
+      hourlyRateOf(pay),
       props.active ?? true,
       props.deletedAt ?? null,
       props.createdAt,
       props.updatedAt,
+      pay,
     );
   }
 
@@ -79,19 +96,23 @@ export class Worker {
   with(changes: {
     name?: string;
     qualification?: string | null;
-    hourlyRate?: number;
+    hourlyRate?: number | null;
+    pay?: WorkerPay;
     active?: boolean;
   }): Worker {
+    // No rate, or a null one: the pay unchanged — never taken off the file here.
+    const pay = changes.pay ?? (changes.hourlyRate === undefined || changes.hourlyRate === null ? this.pay : payOf(null, changes.hourlyRate));
     return new Worker(
       this.id,
       this.organizationId,
       changes.name ?? this.name,
       changes.qualification === undefined ? this.qualification : changes.qualification,
-      changes.hourlyRate ?? this.hourlyRate,
+      hourlyRateOf(pay),
       changes.active ?? this.active,
       this.deletedAt,
       this.createdAt,
       this.updatedAt,
+      pay,
     );
   }
 
@@ -112,6 +133,17 @@ export class Worker {
       at,
       this.createdAt,
       this.updatedAt,
+      this.pay,
     );
   }
+}
+
+/** The pay given, or the one an hourly rate alone stands for (an old client, an old row). */
+function payOf(pay: WorkerPay | null, hourlyRate: number | null): WorkerPay | null {
+  return pay ?? (hourlyRate === null ? null : { payBasis: PayBasis.HOUR, rate: hourlyRate });
+}
+
+/** What `hourly_rate` keeps one version: the rate by the hour, nothing else. */
+function hourlyRateOf(pay: WorkerPay | null): number | null {
+  return pay?.payBasis === PayBasis.HOUR ? pay.rate : null;
 }

@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { DatedRate, IRateChange, isoDay, PayMode, RateChangeScope } from '@chantia/shared';
+import { DatedRate, IRateChange, isoDay, PayBasis, PayMode, RateChangeScope, siteToday } from '@chantia/shared';
 
 /**
  * The worker's rate history, read and written the same way by every module
@@ -95,4 +95,34 @@ export function toRateChange(row: {
     changedById: row.changedById,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+/** The file's pay as a line of its history gives it: the way and the amount. */
+export interface FilePay {
+  payBasis: PayBasis;
+  rate: number;
+}
+
+/** What the history is read through: a tenant client or a transaction. */
+interface RateChangeReader {
+  workerRateChange: { findMany(args: Prisma.WorkerRateChangeFindManyArgs): Promise<unknown> };
+}
+
+/**
+ * The file's pay in force today for each worker, when a line of its history
+ * says so (docs/21): a change dated later is written to the history only, and
+ * the file takes it on its day — read here, never by a job. A worker with no
+ * line due keeps the file's columns. One query for the lot.
+ */
+export async function filePayInForce(prisma: RateChangeReader, workerIds: readonly string[], day: string = siteToday(new Date())): Promise<Map<string, FilePay>> {
+  if (workerIds.length === 0) {
+    return new Map();
+  }
+  const lines = (await prisma.workerRateChange.findMany({
+    where: { workerId: { in: [...workerIds] }, scope: RateChangeScope.WORKER, effectiveFrom: { lte: asDate(day) } },
+    orderBy: [{ workerId: 'asc' }, { effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+    distinct: ['workerId'],
+    select: { workerId: true, payMode: true, rate: true },
+  })) as { workerId: string; payMode: PayMode; rate: bigint }[];
+  return new Map(lines.map((line) => [line.workerId, { payBasis: line.payMode as unknown as PayBasis, rate: Number(line.rate) }]));
 }

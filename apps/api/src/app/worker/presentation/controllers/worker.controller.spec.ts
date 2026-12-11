@@ -8,6 +8,7 @@ import { UpdateWorkerCommand } from '../../application/commands/update-worker.co
 import { GetWorkerByIdQuery } from '../../application/queries/get-worker-by-id.query';
 import { GetWorkersQuery } from '../../application/queries/get-workers.query';
 import { Worker } from '../../domain/entities/worker.entity';
+import { PayBasis } from '@chantia/shared';
 import { RateWithoutPayrollException } from '../../domain/exceptions/rate-without-payroll.exception';
 import { PayrollRatesController } from './payroll-rates.controller';
 import { WorkerController } from './worker.controller';
@@ -77,7 +78,7 @@ describe('WorkerController', () => {
   it('returns an HR record and nothing that could authenticate', async () => {
     const { controller } = build();
 
-    const page = await controller.findAll({});
+    const page = await controller.findAll(noBudget, {});
     const payload = onTheWire(page.items[0]);
 
     expect(payload).toMatchObject({
@@ -97,7 +98,7 @@ describe('WorkerController', () => {
   it('passes the filters down without inventing a tenant', async () => {
     const { controller, queryBus } = build();
 
-    await controller.findAll({ search: 'maçon', active: true, page: 2, sortField: 'name' });
+    await controller.findAll(noBudget, { search: 'maçon', active: true, page: 2, sortField: 'name' });
 
     const query = (queryBus.execute as ReturnType<typeof vi.fn>).mock
       .calls[0][0] as GetWorkersQuery;
@@ -113,7 +114,7 @@ describe('WorkerController', () => {
     const { controller, queryBus } = build();
     (queryBus.execute as ReturnType<typeof vi.fn>).mockResolvedValue(aWorker());
 
-    const worker = await controller.findOne('worker-1');
+    const worker = await controller.findOne(noBudget, 'worker-1');
 
     expect(worker.name).toBe('Karim Benali');
     expect(
@@ -166,10 +167,31 @@ describe('WorkerController', () => {
   describe('the rate is the pay’s', () => {
     it('never sends it, to anybody, on the list, on one worker or after a write', async () => {
       const { controller, queryBus } = build();
-      expect(onTheWire((await controller.findAll({})).items[0])).not.toHaveProperty('hourlyRate');
+      expect(onTheWire((await controller.findAll(noBudget, {})).items[0])).not.toHaveProperty('hourlyRate');
       (queryBus.execute as ReturnType<typeof vi.fn>).mockResolvedValue(aWorker());
-      expect(onTheWire(await controller.findOne('worker-1'))).not.toHaveProperty('hourlyRate');
+      expect(onTheWire(await controller.findOne(noBudget, 'worker-1'))).not.toHaveProperty('hourlyRate');
       expect(onTheWire(await controller.update('user-1', payroll, 'worker-1', { hourlyRate: 20 }))).not.toHaveProperty('hourlyRate');
+    });
+
+    it('shows the file\'s pay with payroll:read on the company only — left out, never null, otherwise', async () => {
+      const { controller, queryBus } = build();
+      (queryBus.execute as ReturnType<typeof vi.fn>).mockResolvedValue(aWorker());
+      for (const grant of [noBudget, budgetEverywhere, payrollOnOne]) {
+        const payload = onTheWire(await controller.findOne(grant, 'worker-1'));
+        expect(payload).not.toHaveProperty('payBasis');
+        expect(payload).not.toHaveProperty('rate');
+      }
+      expect(onTheWire(await controller.findOne(payroll, 'worker-1'))).toMatchObject({ payBasis: 'hour', rate: 18.5 });
+    });
+
+    it('lets only payroll:manage write a pay, as a rate', async () => {
+      const { controller, commandBus } = build();
+      for (const grant of [noBudget, budgetEverywhere, payrollOnOne]) {
+        await expect(controller.update('user-1', grant, 'worker-1', { pay: { payBasis: PayBasis.MONTH, rate: 1_200_000 } } as never)).rejects.toBeInstanceOf(
+          RateWithoutPayrollException,
+        );
+      }
+      expect(commandBus.execute).not.toHaveBeenCalled();
     });
 
     it('lets only payroll:manage on the company write a rate — the budget everywhere is not enough', async () => {

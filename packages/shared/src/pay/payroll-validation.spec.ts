@@ -78,7 +78,10 @@ describe('the pay on a worker\'s file', () => {
   it('never takes hourlyRate with pay, nor on a worker paid by the month', () => {
     expect(workerPayProblem({ pay: pay(), hourlyRate: 5000 }, null, today)).toEqual({ field: 'pay', code: PAYROLL_ERRORS.payAndHourlyRate });
     expect(workerPayProblem({ hourlyRate: 5000 }, month, today)).toEqual({ field: 'hourlyRate', code: PAYROLL_ERRORS.hourlyRateOnMonthly });
+    expect(workerPayProblem({ hourlyRate: 5000 }, { payBasis: PayBasis.DAY }, today)).toEqual({ field: 'hourlyRate', code: PAYROLL_ERRORS.hourlyRateOnDaily });
     expect(workerPayProblem({ hourlyRate: 5000 }, { payBasis: PayBasis.HOUR }, today)).toBeNull();
+    // null is no rate sent: never a conflict with pay.
+    expect(workerPayProblem({ pay: pay(), hourlyRate: null }, null, today)).toBeNull();
     expect(workerPayProblem({ hourlyRate: 5000 }, null, today)).toBeNull();
   });
 
@@ -92,6 +95,19 @@ describe('the pay on a worker\'s file', () => {
   it('starts a pay on the site\'s today or later, never before', () => {
     expect(workerPayProblem({ pay: pay({ effectiveFrom: today }) }, null, today)).toBeNull();
     expect(workerPayProblem({ pay: pay({ effectiveFrom: '2026-12-10' }) }, null, today)).toEqual({ field: 'pay.effectiveFrom', code: PAYROLL_ERRORS.effectiveFromPast });
+  });
+
+  it('starts another way of paying today: only the amount may be dated later', () => {
+    const later = '2999-01-01';
+    const month = { payBasis: PayBasis.MONTH, reason: 'x' };
+    expect(workerPayProblem({ pay: pay({ ...month, effectiveFrom: later }) }, { payBasis: PayBasis.HOUR }, today)).toEqual({
+      field: 'pay.effectiveFrom',
+      code: PAYROLL_ERRORS.basisChangeFromToday,
+    });
+    expect(workerPayProblem({ pay: pay({ ...month, effectiveFrom: today }) }, { payBasis: PayBasis.HOUR }, today)).toBeNull();
+    expect(workerPayProblem({ pay: pay({ ...month, effectiveFrom: later }) }, { payBasis: PayBasis.MONTH }, today)).toBeNull();
+    // A file with no way of paying yet: its first one may start later.
+    expect(workerPayProblem({ pay: pay({ ...month, effectiveFrom: later }) }, { payBasis: null }, today)).toBeNull();
   });
 });
 
