@@ -15,7 +15,7 @@ import {
 } from './subcontract.interface';
 
 /** Every key that says money, or derives from it: none may appear without `budget:read` (docs/35 §4, condition 1). */
-const MONEY_KEYS = ['amount', 'retentionRateBp', 'certified', 'retention', 'paid', 'due', 'previousAmount'];
+const MONEY_KEYS = ['amount', 'retentionRateBp', 'certified', 'retention', 'paid', 'due', 'toCommit', 'overpaid', 'previousAmount'];
 
 const FULL: Required<ISubcontract> = {
   id: 's1',
@@ -42,6 +42,9 @@ describe('a contract without budget:read (docs/35 §4)', () => {
     const view = subcontractView(FULL, false);
     expect(view).toEqual({ id: 's1', supplierId: 'f1', supplierName: 'Société X', label: 'Bordures PK 2+000 – 4+500', taskIds: ['t1', 't2'], lastStatement: { percent: 40, on: '2026-12-10', byLabel: 'Amel B.' }, version: 3 });
     expect(keysOf(JSON.parse(JSON.stringify(view))).filter((key) => MONEY_KEYS.includes(key))).toEqual([]);
+    // A balance spread into the full answer by mistake: its keys stay out too.
+    const spread = { ...FULL, ...subcontractBalance(FULL, FULL.certified, FULL.paid) } as Required<ISubcontract>;
+    expect(keysOf(JSON.parse(JSON.stringify(subcontractView(spread, false)))).filter((key) => MONEY_KEYS.includes(key))).toEqual([]);
   });
 
   it('builds from the whitelist: a key added to the full answer stays out until listed', () => {
@@ -54,6 +57,11 @@ describe('a contract without budget:read (docs/35 §4)', () => {
   it('keeps the percent: progress, not money', () => {
     expect(subcontractView(FULL, false).lastStatement?.percent).toBe(40);
     expect(subcontractView({ ...FULL, lastStatement: null }, false).lastStatement).toBeNull();
+  });
+
+  it('copies the lines in both branches: changing the view never changes the contract', () => {
+    expect(subcontractView(FULL, false).taskIds).not.toBe(FULL.taskIds);
+    expect(subcontractView(FULL, true).taskIds).not.toBe(FULL.taskIds);
   });
 
   it('sends a statement without its amount', () => {
@@ -94,8 +102,32 @@ describe('the money of a contract (docs/35 §3.3, §3.4)', () => {
     expect(subcontractBalance({ amount: 85_000_000, retentionRateBp: 0 }, 0, 5_000_000)).toEqual({ certified: 0, retention: 0, paid: 5_000_000, due: -5_000_000, toCommit: 85_000_000, overpaid: true });
   });
 
-  it('rounds the retention by roundMinor', () => {
+  it('rounds the retention half up, as roundMinor', () => {
     expect(subcontractBalance({ amount: 1000, retentionRateBp: 333 }, 1001, 0).retention).toBe(33);
+    // 1 × 5 000 / 10 000 = 0.5 → 1, as Math.round.
+    expect(subcontractBalance({ amount: 10, retentionRateBp: 5000 }, 1, 0).retention).toBe(1);
+    expect(subcontractBalance({ amount: 10, retentionRateBp: 4999 }, 1, 0).retention).toBe(0);
+  });
+
+  it('works the retention out exactly at the largest contract: 10^16 is past what a number holds', () => {
+    const max = SUBCONTRACT_AMOUNT_MAX - 1;
+    // 999 999 995 001 × 9 999 = 9 998 999 950 014 999, past 2^53: a number rounds it to …015 000, then …002 instead of …001.
+    expect(subcontractBalance({ amount: SUBCONTRACT_AMOUNT_MAX, retentionRateBp: 9_999 }, 999_999_995_001, 0).retention).toBe(999_899_995_001);
+    // 999 999 991 667 × 9 997 / 10 000 = 999 699 991 669.4999: a number rounds it to …670.
+    expect(subcontractBalance({ amount: SUBCONTRACT_AMOUNT_MAX, retentionRateBp: 9_997 }, 999_999_991_667, 0).retention).toBe(999_699_991_669);
+    // 999 999 999 999 × 9 999 / 10 000 = 999 899 999 999.0001 → 999 899 999 999.
+    expect(subcontractBalance({ amount: SUBCONTRACT_AMOUNT_MAX, retentionRateBp: 9_999 }, max, 0).retention).toBe(999_899_999_999);
+    // 999 999 999 999 × 1 / 10 000 = 99 999 999.9999 → 100 000 000.
+    expect(subcontractBalance({ amount: SUBCONTRACT_AMOUNT_MAX, retentionRateBp: 1 }, max, 0).retention).toBe(100_000_000);
+    // 999 999 999 999 × 5 000 / 10 000 = 499 999 999 999.5 → 500 000 000 000: the half, at the bound.
+    expect(subcontractBalance({ amount: SUBCONTRACT_AMOUNT_MAX, retentionRateBp: 5_000 }, max, 0).retention).toBe(500_000_000_000);
+    expect(subcontractBalance({ amount: SUBCONTRACT_AMOUNT_MAX, retentionRateBp: SUBCONTRACT_RETENTION_MAX_BP }, SUBCONTRACT_AMOUNT_MAX, 0).retention).toBe(SUBCONTRACT_AMOUNT_MAX);
+  });
+
+  it('refuses a certified amount that is not whole millimes, or a rate out of its bounds', () => {
+    expect(() => subcontractBalance({ amount: 10, retentionRateBp: 100 }, 1.5, 0)).toThrow(RangeError);
+    expect(() => subcontractBalance({ amount: 10, retentionRateBp: 100 }, -1, 0)).toThrow(RangeError);
+    expect(() => subcontractBalance({ amount: 10, retentionRateBp: 10_001 }, 1, 0)).toThrow(RangeError);
   });
 });
 

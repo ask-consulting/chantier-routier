@@ -134,6 +134,20 @@ export function statementAmount(contractAmount: number, percent: number): number
   return roundMinor((contractAmount * percent) / 100);
 }
 
+/**
+ * The retention on what is certified, rounded half up as `roundMinor` does —
+ * in BigInt: up to 10^12 millimes × 10^4 basis points is 10^16, past 2^53,
+ * where a `number` loses its last digits (999 999 999 999 × 9 999 would end
+ * in 0, not 1). The result is at most the certified amount: a safe integer.
+ */
+function retentionOf(certified: number, rateBp: number): number {
+  if (!Number.isSafeInteger(certified) || certified < 0 || !isSubcontractRetentionRate(rateBp)) {
+    throw new RangeError('subcontractBalance: certified must be a whole number of millimes, 0 or more, and the rate 0 to 10 000 basis points');
+  }
+  const scale = BigInt(SUBCONTRACT_RETENTION_MAX_BP);
+  return Number((BigInt(certified) * BigInt(rateBp) * 2n + scale) / (2n * scale));
+}
+
 export interface SubcontractBalance {
   certified: number;
   retention: number;
@@ -151,7 +165,7 @@ export interface SubcontractBalance {
  * 0 without one. `paid`: the linked expenses not cancelled, summed by the API.
  */
 export function subcontractBalance(contract: { amount: number; retentionRateBp: number }, certified: number, paid: number): SubcontractBalance {
-  const retention = roundMinor((certified * contract.retentionRateBp) / SUBCONTRACT_RETENTION_MAX_BP);
+  const retention = retentionOf(certified, contract.retentionRateBp);
   const due = certified - retention - paid;
   return { certified, retention, paid, due, toCommit: contract.amount - certified, overpaid: due < 0 };
 }
@@ -167,7 +181,13 @@ export function subcontractView(full: Required<ISubcontract>, seesMoney: boolean
   }
   const view = {} as Record<string, unknown>;
   for (const key of SUBCONTRACT_FIELDS_WITHOUT_BUDGET) {
-    view[key] = key === 'lastStatement' && full.lastStatement ? { percent: full.lastStatement.percent, on: full.lastStatement.on, byLabel: full.lastStatement.byLabel } : full[key];
+    if (key === 'lastStatement') {
+      view[key] = full.lastStatement ? { percent: full.lastStatement.percent, on: full.lastStatement.on, byLabel: full.lastStatement.byLabel } : null;
+    } else if (key === 'taskIds') {
+      view[key] = [...full.taskIds];
+    } else {
+      view[key] = full[key];
+    }
   }
   return view as unknown as ISubcontract;
 }
