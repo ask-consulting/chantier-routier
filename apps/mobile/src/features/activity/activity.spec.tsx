@@ -9,7 +9,7 @@ import { MESSAGES, translate } from '@/shared/i18n/i18n';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { activityKey } from './api';
-import { activityLine, raisedUnit, WORDED_KINDS, type WordedKind } from './model/activity-text';
+import { activityLine, momentLabel, raisedUnit, WORDED_KINDS, type WordedKind } from './model/activity-text';
 import { ACTIVITY_FEED_READY } from './ready';
 import { ActivityFeed } from './ui/activity-feed';
 
@@ -181,6 +181,30 @@ describe('the worksite’s activity', () => {
     expect(activityLine(talk('weather'), 'fr', fr)).toBeNull();
   });
 
+  it.each([
+    ['fr', 'Pointage d’un ouvrier du 5 déc. 2026 corrigé'],
+    ['ar', 'الحضور متاع خدّام نهار'],
+  ] as const)('a timesheet corrected for a worker not named (no timesheet:read, or deleted): « a worker », never a dash — %s (as the web, #713)', (lang, said) => {
+    const t = (key: string, values?: Record<string, string | number>) => translate(lang as Locale, key, values);
+    const line = bare(activityLine({ ...ev('c', 'timesheet.corrected'), subjectLabel: null } as IActivityItem, lang, t));
+    expect(line).toContain(said);
+    expect(line).not.toContain('—');
+  });
+
+  it('says a contract’s « u » as pieces, agreed with its number, whatever its case or spaces; another unit as typed (as the web, #713)', () => {
+    const fr = (key: string, values?: Record<string, string | number>) => translate(Locale.FRENCH, key, values);
+    const ar = (key: string, values?: Record<string, string | number>) => translate(Locale.ARABIC, key, values);
+    const quantity = (unit: string, value: number) => ({ ...ev('q', 'quantity.recorded'), params: { ...SAMPLE['quantity.recorded'], unit, quantity: value } }) as IActivityItem;
+    // Said as a material's pieces, in the words of `unitsCounted.piece` (the web's, #713) — never « u » as typed.
+    expect(bare(activityLine(quantity(' U ', 120), 'fr', fr))).toBe(bare(activityLine(quantity('piece', 120), 'fr', fr)));
+    expect(bare(activityLine(quantity('u', 1), 'fr', fr))).toBe(bare(activityLine(quantity('piece', 1), 'fr', fr)));
+    expect(bare(activityLine(quantity('u', 120), 'ar', ar))).toMatch(/^120 وحدة /);
+    expect(bare(activityLine(quantity('ens', 2), 'fr', fr))).toMatch(/^2 ens de /);
+    // A thousand and more: a narrow space between thousands in Arabic too, never `Intl`’s « 1.200 » (shared’s formatQuantity, #714).
+    expect(bare(activityLine(quantity('t', 1200.5), 'ar', ar))).toMatch(/^1\u202f200,5 /);
+    expect(bare(activityLine(quantity('t', 1200.5), 'fr', fr))).toMatch(/^1\u202f200,5 /);
+  });
+
 describe('one delivery, one block (as the web, #709)', () => {
   /** A delivery line as the API writes it: one per material, a millisecond apart, newest first in the feed. */
   const line = (id: string, ms: number, subject: string, over: { order?: string | null; actor?: string } = {}) =>
@@ -221,6 +245,17 @@ describe('one delivery, one block (as the web, #709)', () => {
     expect(await screen.findByText(/Ciment/)).toBeTruthy();
     // Ciment starts the block: Sable is 0.6 s from it, Gravier 1.3 s — past the second, even 0.7 s from Sable.
     expect(texts()).toEqual(['Livraison reçue (bon BC-42) :', '• 30 t de Sable', '• 30 t de Ciment', 'Livraison reçue : 30 t de Gravier (bon BC-42)', 'Livraison reçue : 30 t de Bordures (bon BC-42)', 'Livraison reçue : 30 t de Pavés (bon BC-43)', 'Livraison reçue : 30 t de Tuyaux', 'Livraison reçue : 30 t de Regards']);
+    await view.unmount();
+  });
+
+  it('says the time of its first line, as the web — never the newest’s, a minute later', async () => {
+    // 08:59:59.700 and 09:00:00.200: one delivery, across the minute.
+    api.onGet(URL).replyOnce(200, page([line('d2', 200, 'Gravier'), line('d1', -300, 'Sable')]));
+    const view = await open();
+    expect(await screen.findByText(/Livraison reçue/)).toBeTruthy();
+    const first = momentLabel('2026-12-07T08:59:59.700Z', 'fr');
+    expect(first).not.toBe(momentLabel('2026-12-07T09:00:00.200Z', 'fr'));
+    expect(String(screen.getByText(/Hedi Jaziri\u2069 ·/).props.children)).toContain(first);
     await view.unmount();
   });
 

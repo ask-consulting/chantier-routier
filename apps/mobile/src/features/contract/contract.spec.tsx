@@ -248,6 +248,8 @@ describe('the market sheet, read only (docs/28)', () => {
     fact('مدّة الإنجاز', 'يومين');
     fact('الأداء على القيمة المضافة', '19٪');
     fact('مراجعة الأسوام', 'أسوام ثابتة');
+    // Thousands spaced in Arabic too, never `Intl`’s « 2.000 » (shared’s formatQuantity, #714).
+    fact('خطيّة التأخير', '1/2\u202f000 من المبلغ في النهار');
   });
 
   it('reads back only what this app writes', () => {

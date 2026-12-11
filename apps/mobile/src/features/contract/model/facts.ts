@@ -1,4 +1,4 @@
-import { WORKSITE_CONTRACT_LIMITS as LIMITS, type IWorksiteContract } from '@chantia/shared';
+import { formatQuantity, WORKSITE_CONTRACT_LIMITS as LIMITS, type IWorksiteContract } from '@chantia/shared';
 
 /**
  * What the phone takes from the market sheet (docs/28) to show it offline:
@@ -77,4 +77,5 @@ export function isKeptFacts(value: unknown): value is MarketFacts | null {
 }
 
 /** A number as the web's sheet writes it: Latin digits in both languages, up to the thousandth. */
-export const sheetNumber = (value: number, locale: 'fr' | 'ar') => new Intl.NumberFormat(locale === 'ar' ? 'ar-MA-u-nu-latn' : 'fr-FR', { maximumFractionDigits: 3 }).format(value);
+// Shared's, as the web (#714): « 1 200 » in Arabic too, never `Intl`'s « 1.200 ».
+export const sheetNumber = (value: number, locale: 'fr' | 'ar') => formatQuantity(value, locale);
