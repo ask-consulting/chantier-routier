@@ -277,9 +277,37 @@ describe('cancelling a report, under hse:manage (docs/36 §5)', () => {
     await view.unmount();
   });
 
+  it('cancelled by another in between (409): said it changed, and the list read again shows it cancelled', async () => {
+    manager();
+    api.onPost(CANCEL).reply(409, { statusCode: 409, message: 'stale', errors: [{ field: 'updatedAt', code: 'form.errors.stale', message: 'stale' }] });
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), 'Doublon');
+    api.onGet(URL).reply(200, [{ ...full, cancelled: { at: '2026-12-10T12:00:00.000Z', byLabel: 'Karim Chef', reason: 'Saisie en double' } }]);
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    expect(await screen.findByText(/Annulée le .*Saisie en double/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it.each([
+    ['cancelNeedsReason', 'Dites pourquoi.'],
+    ['reasonTooLong', 'Trop long.'],
+  ])('%s from the API: its own words, as the web', async (code, said) => {
+    manager();
+    api.onPost(CANCEL).reply(400, { statusCode: 400, message: 'bad', errors: [{ field: 'reason', code: `hse.errors.${code}`, message: 'bad' }] });
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), 'Doublon');
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    expect(await screen.findByText(said)).toBeTruthy();
+    await view.unmount();
+  });
+
   it('refused by the API: said, the report not shown cancelled', async () => {
     manager();
-    api.onPost(CANCEL).reply(409, { statusCode: 409, message: 'stale', code: 'form.errors.stale' });
+    api.onPost(CANCEL).reply(500, { statusCode: 500, message: 'boom' });
     const view = await open();
     await unfold();
     await fireEvent.press(screen.getByText('Annuler la déclaration'));

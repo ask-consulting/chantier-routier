@@ -26,7 +26,7 @@ describe('formatAmount', () => {
     expect(formatAmount(0, 'fr')).toMatch(/0/);
   });
 
-  it('formats in dinars, the millimes always written (shared formatMoney, provisional)', () => {
+  it('formats in dinars, the millimes always written (shared formatMoney)', () => {
     const formatted = formatAmount(12500400, 'fr');
 
     expect(formatted).toBe('\u2068\u206612\u202f500,400\u2069\u00a0DT\u2069');

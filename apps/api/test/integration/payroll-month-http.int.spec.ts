@@ -22,6 +22,7 @@ import { WORKER_REPOSITORY_PORT } from '../../src/app/worker/domain/ports/worker
 import { WorkerRepository } from '../../src/app/worker/infrastructure/repositories/worker.repository';
 import { PayrollRatesController } from '../../src/app/worker/presentation/controllers/payroll-rates.controller';
 import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
+import { ACCOUNT_NAMES } from '../../src/app/shared/accounts/account-names.port';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
@@ -58,6 +59,7 @@ describe('the month’s pay, through HTTP', () => {
         { provide: PAYROLL_PORT, useValue: new PayrollRepository(h.prisma) },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: ACCOUNT_DIRECTORY, useValue: new PrismaAccountDirectory(new IdentityPrismaService(h.prisma, h.tenant)) },
+        { provide: ACCOUNT_NAMES, useValue: new PrismaAccountDirectory(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },

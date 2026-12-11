@@ -99,7 +99,7 @@ describe('ClientList', () => {
   it('names the type, and says when the city is missing', () => {
     renderWithProviders(<ClientList clients={[benali]} onEdit={() => {}} />);
 
-    expect(screen.getAllByText('Personne physique').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Particulier').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Ville non renseignée').length).toBeGreaterThan(0);
   });
 

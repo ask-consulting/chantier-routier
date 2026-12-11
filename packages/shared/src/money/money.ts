@@ -61,7 +61,7 @@ const BEFORE_SIGN = '\u00a0';
 
 /**
  * An amount for a screen, the same on the web and on the phone
- * (PROVISIONAL — tech lead 2026-12-11, until the PO's opinion):
+ * (decided by the PO, 2026-12-11):
  * « 1 234,567 DT » in French, « 1 234,567 د.ت » in Arabic — a narrow
  * no-break space between thousands, a comma before the decimals, the
  * currency's decimals **always** written (millimes for the dinar), Latin

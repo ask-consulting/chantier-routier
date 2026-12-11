@@ -1249,12 +1249,26 @@ export const fr = {
     },
   },
   hse: {
+    stale: 'La déclaration a changé entre-temps : relisez-la, puis recommencez.',
+    reasonRequired: 'Dites pourquoi.',
+    reasonTooLong: 'Trop long.',
+    photoRemoved: 'Une photo de la déclaration manque : relisez-la, puis recommencez.',
+    // The web's words (hse.correct, hse.form.correction*, hse.form.errors.*) where the two say alike.
+    correctForm: {
+      open: 'Corriger la déclaration',
+      reason: 'Pourquoi la corriger',
+      reasonHint: 'Ce qui était faux : l’ancienne version reste lisible.',
+      severityRequired: 'Choisissez la gravité.',
+      send: 'Enregistrer la correction',
+      close: 'Fermer',
+      offline: 'Pas de réseau : la correction se fait en ligne seulement.',
+      failed: 'La correction n’a pas abouti. Réessayez.',
+    },
     // The web's words (hse.cancelForm.*) for what the two say alike.
     cancelForm: {
       open: 'Annuler la déclaration',
       explain: 'La déclaration n’est jamais supprimée : elle reste lisible, marquée annulée.',
       reason: 'Pourquoi l’annuler',
-      reasonRequired: 'Dites pourquoi.',
       confirm: 'Annuler la déclaration',
       keep: 'Garder la déclaration',
       offline: 'Pas de réseau : l’annulation se fait en ligne seulement.',

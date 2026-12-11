@@ -222,8 +222,8 @@
     "suspended": "Suspendu"
   },
   "clientType": {
-    "individual": "Personne physique",
-    "legal_entity": "Personne morale"
+    "individual": "Particulier",
+    "legal_entity": "Société"
   },
   "userRole": {
     "admin": "Administrateur",

@@ -42,7 +42,7 @@ const line = (over: Partial<FrozenMonth['lines'][number]> = {}): FrozenMonth['li
 const closed = (month: string, lines: FrozenMonth['lines'], regularizations: FrozenMonth['regularizations'] = []): FrozenMonth => ({
   month,
   closedAt: new Date(),
-  closedByLabel: 'x',
+  closedById: 'x',
   lines,
   lumpSums: [],
   regularizations,

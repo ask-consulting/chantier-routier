@@ -14,7 +14,7 @@ interface I18nValue {
   /** The direction did not apply after its one reload: the app says to restart it. */
   restartNeeded: boolean;
   /** Amounts and times in the language spoken — Latin digits in both. */
-  formatAmount(minor: number, digits?: number): string;
+  formatAmount(minor: number): string;
   relativeTime(minutesAgo: number): string;
 }
 
@@ -54,7 +54,7 @@ export function I18nProvider({ accountLocale, known, children }: { accountLocale
       t,
       ready,
       restartNeeded,
-      formatAmount: (minor: number, digits?: number) => formatAmount(minor, digits, locale),
+      formatAmount: (minor: number) => formatAmount(minor, locale),
       relativeTime: (minutesAgo: number) => relativeTime(minutesAgo, locale),
     }),
     [locale, t, ready, restartNeeded],
