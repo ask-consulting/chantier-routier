@@ -57,3 +57,12 @@ describe('stretchOnLine', () => {
     expect(stretchOnLine({ startM: 0, endM: 0 }, { startM: 0, endM: 0 })).toEqual({ left: 0, width: 0.5 });
   });
 });
+
+describe('a contract quantity in Arabic (testeur)', () => {
+  it('« 1 200 », never « 1.200 » read as one point two — as amounts, in both languages', () => {
+    for (const locale of ['fr', 'ar'] as const) {
+      expect(formatQuantity(1200, locale)).toBe('1\u202f200');
+      expect(formatQuantity(1.2, locale)).toBe('1,2');
+    }
+  });
+});

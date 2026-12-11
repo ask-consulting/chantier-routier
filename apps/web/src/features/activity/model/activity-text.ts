@@ -1,4 +1,4 @@
-import { CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, type ActivityKind, type IActivityItem } from '@chantia/shared';
+import { CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, type ActivityKind, type IActivityItem, formatQuantity as sharedQuantity } from '@chantia/shared';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 
 /** A message key per kind, under `activity.kinds`: a dot would read as a path. */
@@ -19,7 +19,7 @@ export const momentLabel = (instant: string, locale: Locale) =>
  */
 export const isolate = (text: string) => `\u2068${text}\u2069`;
 
-const quantityLabel = (value: number, locale: Locale) => new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 3 }).format(value);
+const quantityLabel = (value: number, locale: Locale) => sharedQuantity(value, locale);
 
 /**
  * The kinds this screen words. Shared may know more — docs/36's safety events

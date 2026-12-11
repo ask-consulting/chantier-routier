@@ -8,6 +8,7 @@ import {
   PlanNodeLevel,
   type ITaskMaterial,
   type IWorksiteTask,
+  formatQuantity as sharedQuantity,
 } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import {
@@ -23,7 +24,7 @@ import {
 import { CloseIcon, MaterialIcon } from '@/shared/lib/icons';
 import { formatAmount } from '@/shared/lib/format';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
-import { intlLocale, type Locale } from '@/shared/i18n/config';
+import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import {
   useMaterialCatalog,
@@ -52,7 +53,7 @@ function parsePrice(typed: string): { ok: boolean; value: number | null } {
 }
 
 function formatQuantity(quantity: number, locale: Locale): string {
-  return new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 3 }).format(quantity);
+  return sharedQuantity(quantity, locale);
 }
 
 /** Plans a material on a task, or changes the quantity and price of one already there. */
