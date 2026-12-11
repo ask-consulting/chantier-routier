@@ -63,8 +63,8 @@ describe('payrollCsv', () => {
     month: '2026-11',
     employerChargeRateBp: 2_575,
     lines: [
-      line('Ali Ben Salah', { payBasis: PayBasis.DAY, hours: 160.5, extraHours: 0.25 }),
-      line('سامي', { payBasis: PayBasis.MONTH, gross: 1_001, net: 1_001, regularization: -2_002, owedNext: -1_001, hours: 0.1 }),
+      line('Ali Ben Salah', { payBasis: PayBasis.DAY, hours: 160.1, extraHours: 0.25 }),
+      line('سامي', { payBasis: PayBasis.MONTH, gross: 1_001, net: 1_001, regularization: -2_002, owedNext: -1_001, hours: 0.2 }),
     ],
   };
 
@@ -77,19 +77,30 @@ describe('payrollCsv', () => {
 
   it('writes a row per line, amounts in dinars, a negative kept as a number, Arabic names as they are', () => {
     const [, ali, sami] = rows(payrollCsv(month));
-    expect(ali).toEqual(['2026-11', 'Ali Ben Salah', 'au jour', '20', '160,5', '0,25', '1000,000', '0,000', '0,000', '0,000', '0,000', '0,000', '1000,000', '0,000', '25,75', '257,500', '1257,500']);
+    expect(ali).toEqual(['2026-11', 'Ali Ben Salah', 'au jour', '20', '160,1', '0,25', '1000,000', '0,000', '0,000', '0,000', '0,000', '0,000', '1000,000', '0,000', '25,75', '257,500', '1257,500']);
     // Base 1 001 − 2 002 = −1 001: charges −258, cost −1 259.
-    expect(sami).toEqual(['2026-11', 'سامي', 'au mois', '20', '0,1', '0', '1,001', '0,000', '-2,002', '0,000', '0,000', '0,000', '1,001', '-1,001', '25,75', '-0,258', '-1,259']);
+    expect(sami).toEqual(['2026-11', 'سامي', 'au mois', '20', '0,2', '0', '1,001', '0,000', '-2,002', '0,000', '0,000', '0,000', '1,001', '-1,001', '25,75', '-0,258', '-1,259']);
   });
 
   it('ends with a total row, each column the sum of the lines — to the millime, never worked out on the total', () => {
     const total = rows(payrollCsv(month)).at(-1)!;
     expect(total.slice(0, 3)).toEqual(['2026-11', 'Total', '']);
-    // 160,5 + 0,1 written as 160,6, not 160,60000000000002.
-    expect(total.slice(3, 6)).toEqual(['40', '160,6', '0,25']);
+    // 160,1 + 0,2 written as 160,3, not 160,29999999999998.
+    expect(total.slice(3, 6)).toEqual(['40', '160,3', '0,25']);
     expect(total.slice(6, 14)).toEqual(['1001,001', '0,000', '-2,002', '0,000', '0,000', '0,000', '1001,001', '-1,001']);
     // 257 500 + (−258), and 1 257 500 + (−1 259): the sum of the rows.
     expect(total.slice(14)).toEqual(['25,75', '257,242', '1256,241']);
+  });
+
+  it('sums the rounded charges of the lines, never the charges of the summed base', () => {
+    // Each line: 1 001 × 25,75 % = 257,7575 → 258, so 774 for three. On the total: 3 003 × 25,75 % = 773,2725 → 773.
+    const three = [line('A', { gross: 1_001 }), line('B', { gross: 1_001 }), line('C', { gross: 1_001 })];
+    expect(rows(payrollCsv({ month: '2026-11', employerChargeRateBp: 2_575, lines: three })).at(-1)!.slice(15)).toEqual(['0,774', '3,777']);
+  });
+
+  it('counts no reimbursement, advance or carry in the charges', () => {
+    const moved = line('A', { reimbursements: 50_000, advances: 300_000, carriedOwed: 20_000 });
+    expect(rows(payrollCsv({ month: '2026-11', employerChargeRateBp: 2_575, lines: [moved] }))[1]!.slice(15)).toEqual(['257,500', '1257,500']);
   });
 
   it('leaves the rate, the charges and the cost empty when the rate is not set — never 0', () => {
