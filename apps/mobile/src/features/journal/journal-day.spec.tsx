@@ -70,7 +70,8 @@ beforeEach(async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [] });
+  // journal:read: the page is read under it (GET …/journal/:date) — what the phone kept of it goes without it.
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Lecture', permissions: [Permission.WORKSITE_READ, Permission.JOURNAL_READ], allWorksites: false, worksiteIds: ['rn7'] }] });
 });
 afterEach(() => {
   api.restore();

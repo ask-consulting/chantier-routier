@@ -1,6 +1,6 @@
 import type { IAttendanceDay, IDayAbsence, IMyWorksite } from '@chantia/shared';
 import { keep, read, whenExpired } from '@/shared/offline/device-store';
-import { SHELVES } from '@/shared/offline/kept-under-rights';
+import { LISTS, SHELVES } from '@/shared/offline/kept-under-rights';
 import { givenUpList } from '@/shared/offline/given-up';
 import { fresh, isQueuedTap, type QueuedTap } from './queue';
 
@@ -26,7 +26,7 @@ export type KeptDay = Pick<IAttendanceDay, 'worksiteId' | 'date' | 'validatedAt'
   }[];
 };
 
-const WORKSITES = 'attendance.worksites';
+const WORKSITES = LISTS.attendanceWorksites;
 const QUEUE = 'attendance.queue';
 const dayName = (worksiteId: string, date: string) => `${SHELVES.attendanceDay}${worksiteId}.${date}`;
 
