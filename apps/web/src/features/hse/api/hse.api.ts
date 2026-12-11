@@ -13,8 +13,8 @@ export function fetchHseEvents(worksiteId: string): Promise<IHseEvent[]> {
 }
 
 /** `hse:report` on this worksite. The same `requestId` sent again gives the same report, never a second one. */
-export function createHseEvent(worksiteId: string, body: ICreateHseEvent): Promise<IHseEvent> {
-  return apiFetch<IHseEvent>(eventsPath(worksiteId), { method: 'POST', data: body });
+export function createHseEvent(worksiteId: string, body: ICreateHseEvent): Promise<IHseEventCreated> {
+  return apiFetch<IHseEventCreated>(eventsPath(worksiteId), { method: 'POST', data: body });
 }
 
 const eventPath = (worksiteId: string, eventId: string) => `${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}`;
