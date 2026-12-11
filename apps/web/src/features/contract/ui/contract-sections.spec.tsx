@@ -69,7 +69,7 @@ describe('the schedule laid out by chapter (docs/28)', () => {
     mock.onGet(SECTIONS_URL).reply(200, SECTIONS);
     renderWithProviders(<ContractItems worksiteId="ws-1" />);
     const heading = await screen.findByRole('columnheader', { name: /Chaussée/ });
-    expect(heading.textContent).toBe('2\u2068Chaussée\u2069');
+    expect(heading.textContent).toBe('2 \u2068Chaussée\u2069');
     expect(within(heading).getByText('2').getAttribute('dir')).toBe('ltr');
   });
 

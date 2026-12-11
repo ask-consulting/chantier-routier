@@ -123,10 +123,14 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
                       t('noSection')
                     ) : (
                       <>
+                        {/* A real space, not a margin: a margin inside the left-to-right number
+                            falls on the wrong side in Arabic, and the number sticks to the title. */}
                         {group.section.number !== null && (
-                          <span className="me-2 tabular-nums" dir="ltr">
-                            {group.section.number}
-                          </span>
+                          <>
+                            <span className="tabular-nums" dir="ltr">
+                              {group.section.number}
+                            </span>{' '}
+                          </>
                         )}
                         {`\u2068${group.section.label}\u2069`}
                       </>
