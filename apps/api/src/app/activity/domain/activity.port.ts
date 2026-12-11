@@ -23,6 +23,13 @@ export interface ActivityPort {
    * filtered in the query, before the bound, so that a page is never holed.
    */
   page(worksiteId: string, options: { kinds: readonly ActivityKind[] | null; before: ActivityCursor | null; take: number }): Promise<ActivityRow[]>;
+  /**
+   * The names of these workers, of the caller's company only, not deleted: a
+   * worker's name is never kept in an event (it could never be erased), so it
+   * is read here — a worker erased, or deleted, or of another company, is
+   * not there and the event names nobody.
+   */
+  workerNames(workerIds: readonly string[]): Promise<{ id: string; name: string }[]>;
   /** `YYYY-MM-DD`: the day the feed began. */
   trackedSince(): Promise<string>;
 }

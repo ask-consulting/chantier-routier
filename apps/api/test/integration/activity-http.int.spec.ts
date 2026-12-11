@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
@@ -18,6 +18,7 @@ import {
 } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetWorksiteActivityHandler } from '../../src/app/activity/application/activity.handlers';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { ACTIVITY_PORT } from '../../src/app/activity/domain/activity.port';
 import { ActivityRepository } from '../../src/app/activity/infrastructure/activity.repository';
 import { ActivityController } from '../../src/app/activity/presentation/activity.controller';
@@ -75,7 +76,7 @@ describe('the activity feed, through HTTP', () => {
     }
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalPipes(validationPipe());
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });
@@ -159,6 +160,22 @@ describe('the activity feed, through HTTP', () => {
 
     // Another company's worksite: as if none.
     expect((await read(a.reader.token, b.x.id)).statusCode).toBe(404);
+  });
+
+  it('names a worker as now, within the company — one deleted, or of another company, names nobody', async () => {
+    const [a, b] = [await aCompany(), await aCompany()];
+    const [kept, deleted] = await Promise.all(['Hedi Trabelsi', 'Sami Ben Ali'].map((name) => h.base.worker.create({ data: { organizationId: a.organizationId, name } })));
+    const elsewhere = await h.base.worker.create({ data: { organizationId: b.organizationId, name: 'Karim Jaziri' } });
+    const corrected = (workerId: string, hour: number) =>
+      a.event({ kind: 'timesheet.corrected', params: { date: '2026-12-05' }, occurredAt: at(`2026-12-05T0${hour}:00:00Z`), subject: { id: workerId, label: null } });
+    await corrected(kept.id, 3);
+    await corrected(deleted.id, 2);
+    await corrected(elsewhere.id, 1);
+    await h.base.worker.update({ where: { id: deleted.id }, data: { deletedAt: new Date() } });
+    await h.base.worker.update({ where: { id: kept.id }, data: { name: 'Hedi Trabelsi-Mansour' } });
+
+    const feed = await page(a.reader.token, a.x.id);
+    expect(feed.items.map((item) => item.subjectLabel)).toEqual(['Hedi Trabelsi-Mansour', null, null]);
   });
 
   it('gives an outside party their kinds only, filtered before the page’s bound, nobody named but themself, no link — and 404 elsewhere', async () => {

@@ -5,6 +5,7 @@ import {
   ACTIVITY_OPEN,
   ACTIVITY_OUTSIDE_KINDS,
   ACTIVITY_PAGE,
+  ACTIVITY_SUBJECT,
   activityForOutside,
   type ActivityKind,
   grantAllows,
@@ -52,8 +53,8 @@ export class GetWorksiteActivityHandler implements IQueryHandler<GetWorksiteActi
    * (`worksite:read` on it, the guard's 404). An outside reader's kinds are
    * filtered in the query, then each event rebuilt for them
    * (`activityForOutside`). The link to a source only with the right to open
-   * it there (`ACTIVITY_OPEN`), worked out once a page; the actors named by
-   * one read.
+   * it there (`ACTIVITY_OPEN`), worked out once a page; the actors and the
+   * workers named by one read each, scoped to the company — never a raw join.
    */
   async execute({ worksiteId, reader, cursor, limit }: GetWorksiteActivityQuery): Promise<IActivityPage> {
     const take = limitOf(limit);
@@ -67,12 +68,16 @@ export class GetWorksiteActivityHandler implements IQueryHandler<GetWorksiteActi
     ]);
     const page = rows.slice(0, take);
     const last = page.at(-1);
-    const names = new Map(
-      (await this.accounts.names(page.flatMap((row) => (row.actorId ? [row.actorId] : [])))).map(({ id, firstName, lastName }) => [id, `${firstName} ${lastName}`.trim()]),
-    );
+    const workerIds = page.flatMap((row) => (isActivityKind(row.kind) && ACTIVITY_SUBJECT[row.kind] === 'worker' && row.subjectId ? [row.subjectId] : []));
+    const [accounts, workers] = await Promise.all([
+      this.accounts.names(page.flatMap((row) => (row.actorId ? [row.actorId] : []))),
+      this.events.workerNames(workerIds),
+    ]);
+    const names = new Map(accounts.map(({ id, firstName, lastName }) => [id, `${firstName} ${lastName}`.trim()]));
+    const workerNames = new Map(workers.map(({ id, name }) => [id, name]));
     const opens = new Set(ACTIVITY_KINDS.filter((kind) => grantAllows(reader.grant, ACTIVITY_OPEN[kind], worksiteId)));
     const items = page.flatMap((row) => {
-      const item = itemOf(row, names, opens);
+      const item = itemOf(row, names, workerNames, opens);
       if (item === null || !reader.external) {
         return item === null ? [] : [item];
       }
@@ -83,7 +88,7 @@ export class GetWorksiteActivityHandler implements IQueryHandler<GetWorksiteActi
   }
 }
 
-function itemOf(row: ActivityRow, names: ReadonlyMap<string, string>, opens: ReadonlySet<ActivityKind>): IActivityItemReceived | null {
+function itemOf(row: ActivityRow, names: ReadonlyMap<string, string>, workers: ReadonlyMap<string, string>, opens: ReadonlySet<ActivityKind>): IActivityItemReceived | null {
   if (!isActivityKind(row.kind)) {
     return null;
   }
@@ -94,7 +99,8 @@ function itemOf(row: ActivityRow, names: ReadonlyMap<string, string>, opens: Rea
     occurredAt: row.occurredAt.toISOString(),
     actor: row.actorId && label !== undefined ? { id: row.actorId, label } : null,
     task: row.taskId !== null && row.taskLabel !== null ? { id: row.taskId, label: row.taskLabel } : null,
-    subjectLabel: row.subjectLabel,
+    // A worker is named as now, read by id within the company — never kept in the event.
+    subjectLabel: ACTIVITY_SUBJECT[row.kind] === 'worker' ? ((row.subjectId && workers.get(row.subjectId)) ?? null) : row.subjectLabel,
     subjectId: opens.has(row.kind) ? row.subjectId : null,
     params: row.params as IActivityItemReceived['params'],
   };

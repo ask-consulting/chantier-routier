@@ -23,6 +23,14 @@ export class ActivityRepository implements ActivityPort {
     });
   }
 
+  workerNames(workerIds: readonly string[]): Promise<{ id: string; name: string }[]> {
+    if (workerIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    // The tenant client again: an id of another company finds nothing.
+    return this.prisma.worker.findMany({ where: { id: { in: [...new Set(workerIds)] }, deletedAt: null }, select: { id: true, name: true } });
+  }
+
   async trackedSince(): Promise<string> {
     const tracking = await this.prisma.activityTracking.findUnique({ where: { id: true }, select: { startedOn: true } });
     return (tracking?.startedOn ?? new Date()).toISOString().slice(0, 10);

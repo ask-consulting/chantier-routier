@@ -21,7 +21,11 @@ const row = (id: string, over: Partial<ActivityRow> = {}): ActivityRow => ({
 });
 
 function handler(rows: ActivityRow[]) {
-  const port = { page: vi.fn(async () => rows), trackedSince: vi.fn(async () => '2026-12-10') } satisfies ActivityPort;
+  const port = {
+    page: vi.fn(async () => rows),
+    workerNames: vi.fn(async (ids: readonly string[]) => ids.filter((id) => id !== 'w-gone').map((id) => ({ id, name: `Ouvrier ${id}` }))),
+    trackedSince: vi.fn(async () => '2026-12-10'),
+  } satisfies ActivityPort;
   const names = { names: vi.fn(async (ids: readonly string[]) => ids.filter((id) => id !== 'u-gone').map((id) => ({ id, firstName: 'Hedi', lastName: id }))) };
   return { port, names, run: new GetWorksiteActivityHandler(port, names) };
 }
@@ -52,6 +56,19 @@ describe('a page of the feed', () => {
     const page = await run.execute(new GetWorksiteActivityQuery(SITE, { id: 'u-eng', external: true, grant: grant([Permission.WORKSITE_READ, Permission.PLAN_READ]) }, undefined, undefined));
     expect(port.page).toHaveBeenCalledWith(SITE, expect.objectContaining({ kinds: ACTIVITY_OUTSIDE_KINDS }));
     expect(page.items.map((item) => [item.actor?.id ?? null, item.subjectId])).toEqual([[null, null], ['u-eng', null]]);
+  });
+
+  it('names a worker as now, by id, in one read — never from the event; one gone names nobody', async () => {
+    const corrected = { kind: 'timesheet.corrected', params: { date: '2026-12-05' } };
+    const { port, run } = handler([
+      row('e1', { ...corrected, subjectId: 'w-1', subjectLabel: 'Ancien nom' }),
+      row('e2', { ...corrected, subjectId: 'w-gone' }),
+      row('e3', { kind: 'consumption.recorded', params: { quantity: 1, unit: 't' }, subjectId: 'm-1', subjectLabel: 'Grave' }),
+    ]);
+    const page = await run.execute(new GetWorksiteActivityQuery(SITE, staff, undefined, undefined));
+    expect(port.workerNames).toHaveBeenCalledTimes(1);
+    expect(port.workerNames).toHaveBeenCalledWith(['w-1', 'w-gone']);
+    expect(page.items.map((item) => item.subjectLabel)).toEqual(['Ouvrier w-1', null, 'Grave']);
   });
 
   it.each(['0', '51', '1.5', 'x', '020'])('refuses limit %j', async (limit) => {
