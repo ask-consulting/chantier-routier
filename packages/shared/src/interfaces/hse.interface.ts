@@ -84,8 +84,9 @@ export interface IHseAction {
 /**
  * An action decided after a report (docs/36 §2.2), under `hse:manage`:
  * `POST /worksites/:worksiteId/hse-events/:eventId/actions` — 201, the whole
- * `IHseEvent` read again, `actions` and `state` worked out anew. `ownerId` is
- * sent, never read back: `ownerLabel` is. An owner outside
+ * `IHseEvent` read again, `actions` and `state` worked out anew. `ownerId` —
+ * an account's id from `IHseOwner` — only names who takes the action: never
+ * shown, never kept on the client, never read back; `ownerLabel` is read. An owner outside
  * `GET …/hse-events/owners`: 400 `ownerNotOnWorksite`, field `ownerId`.
  *
  * Done: `POST …/hse-events/:eventId/actions/:actionId/done`, no body, under
@@ -113,11 +114,12 @@ export interface ICloseHseEvent {
 
 /**
  * Who may take an action: `GET /worksites/:worksiteId/hse-events/owners`,
- * under `hse:manage` — the company's active accounts whose access covers this
- * worksite, by name. The name alone, as the directory says it: never an
- * e-mail nor anything else.
+ * served only under `hse:manage` on this worksite — the company's active
+ * accounts whose access covers it. The name alone, as the directory says it:
+ * never an e-mail nor anything else.
  */
 export interface IHseOwner {
+  /** The account's id: only to name the owner in `ICreateHseAction.ownerId` — never shown, never kept; `ownerLabel` is what is read. */
   id: string;
   label: string;
 }
@@ -126,7 +128,9 @@ export interface IHseOwner {
  * The answer to a report's creation. `replayed`: the same `requestId` sent
  * again — the report kept the first time, given back (200 rather than 201),
  * never a second one; a screen says « already recorded » and shows that
- * report, not the draft. A report read back never carries it.
+ * report, not the draft. A report read back never carries it. The report
+ * given back goes through the same filter as a reading: its author without
+ * `hse:read` gets the author's view (no victim's name, no photo, no why).
  */
 export type IHseEventCreated = IHseEvent & { replayed: boolean };
 
