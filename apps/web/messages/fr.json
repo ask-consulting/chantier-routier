@@ -2326,7 +2326,9 @@
     "forbidden": "Vous n’avez plus accès à la paie : le droit « Voir la paie du mois et les relevés » vous a été retiré.",
     "errors": {
       "notReady": "Le mois ne peut pas être clos maintenant : quelque chose a changé depuis la lecture. La page a été relue et dit pourquoi.",
-      "alreadyClosed": "Le mois a été clos entre-temps par quelqu’un d’autre. La page a été relue."
+      "alreadyClosed": "Le mois a été clos entre-temps par quelqu’un d’autre. La page a été relue.",
+      "linesToValidate": "Le mois ne peut pas être clos : la paie de {names} reste à valider. La page a été relue.",
+      "linesToValidateNoNames": "Le mois ne peut pas être clos : des lignes restent à valider. La page a été relue."
     },
     "toValidate": "À valider",
     "unvalidatedAmount": "Jours encore à valider, pas encore dus : {amount}",
@@ -2336,14 +2338,53 @@
       "beforeLastClosed": "Un mois plus récent est déjà clos : ce mois-ci ne peut plus l'être. Une correction passera en régularisation.",
       "previousOpen": "Un mois précédent est encore ouvert : les mois se closent dans l'ordre.",
       "daysPending": "Le mois ne peut pas être clos tant que des jours restent à valider ou sans taux.",
-      "alreadyClosed": "Ce mois est déjà clos."
+      "alreadyClosed": "Ce mois est déjà clos.",
+      "linesToValidate": "Le mois ne peut pas être clos tant que des lignes restent à valider."
     },
     "closeFirst": "Si aucun mois n'est encore clos, celui-ci fixe le point de départ : les mois d'avant ne pourront plus l'être.",
     "recomputedDiffers": "Le détail a changé depuis la clôture ; l'écart est régularisé sur le premier mois ouvert qui suit. Les totaux restent ceux du mois clos.",
     "advanceOn": "Avance du {date} sur {worksite}, versée par {name} : {amount}",
     "advanceNoAuthor": "Avance du {date} : {amount}",
     "advanceOnNoAuthor": "Avance du {date} sur {worksite} : {amount}",
-    "closedNoAuthor": "Clos le {date}"
+    "closedNoAuthor": "Clos le {date}",
+    "validation": {
+      "status": "Validation",
+      "proposed": "Proposée",
+      "validated": "Validée",
+      "validate": "Valider",
+      "validateLabel": "Valider la paie de {name}",
+      "title": "Valider la paie de {name}",
+      "computed": "Montant calculé : {amount}",
+      "movedSince": "Le calcul a changé de {gap} depuis la dernière validation : {name} avait retenu {amount} le {date}.",
+      "movedSinceNoAuthor": "Le calcul a changé de {gap} depuis la dernière validation : {amount} avait été retenu le {date}.",
+      "retained": "Montant retenu",
+      "amountRead": "Lu : {amount}",
+      "amountHint": "En dinars, jusqu’à 3 chiffres après la virgule.",
+      "reason": "Motif (facultatif)",
+      "reasonRequired": "Motif (obligatoire : le montant diffère du calcul)",
+      "cancel": "Annuler",
+      "confirm": "Valider",
+      "correctedFrom": "Corrigé — calcul : {amount}.",
+      "moved": "Calcul changé {gap} depuis la validation",
+      "untypedAbsences": "{count, plural, one {# absence pas encore qualifiée} other {# absences pas encore qualifiées}}",
+      "absencesRemovedByPresence": "{count, plural, one {# absence retirée par un « présent »} other {# absences retirées par un « présent »}}",
+      "problems": {
+        "notAnAmount": "Montant invalide : un montant en dinars, zéro ou plus.",
+        "reasonRequired": "Le montant retenu diffère du calcul : dites pourquoi.",
+        "reasonTooLong": "Le motif dépasse {max} caractères."
+      },
+      "failures": {
+        "computedChanged": "Le calcul a changé entre-temps : il vaut maintenant {amount}. Vérifiez le montant avant de valider.",
+        "computedChangedNoAmount": "Le calcul a changé entre-temps. La page a été relue : vérifiez le montant avant de valider.",
+        "reasonRequired": "Le montant retenu diffère du calcul : dites pourquoi.",
+        "reasonTooLong": "Le motif dépasse {max} caractères.",
+        "monthClosed": "Le mois a été clos entre-temps : la ligne ne peut plus être validée.",
+        "forbidden": "Vous n’avez plus le droit de valider la paie.",
+        "ownLine": "Vous ne validez pas votre propre paie : quelqu’un d’autre qui en a le droit doit la valider.",
+        "notAnAmount": "Le montant retenu n’est pas valable : écrivez un montant en dinars, à partir de zéro.",
+        "failed": "La validation a échoué. Réessayez."
+      }
+    }
   },
   "costDashboard": {
     "loadError": "Ces chiffres n’ont pas pu être lus. Réessayez.",
