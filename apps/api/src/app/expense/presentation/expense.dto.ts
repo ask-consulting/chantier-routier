@@ -70,6 +70,11 @@ export class RecordExpenseDto implements ICreateExpense {
   @IsUuid()
   @IsOptional()
   workerId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, format: 'uuid', description: 'On a `subcontracting` payment only: the contract it pays, of this worksite (docs/35 §3.4)' })
+  @IsUuid()
+  @IsOptional()
+  subcontractId?: string | null;
 }
 
 export class CancelExpenseDto implements ICancelExpense {

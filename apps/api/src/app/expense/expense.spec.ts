@@ -1,6 +1,6 @@
 import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
-import { ExpensePaidFrom, ExpenseType, IAccessGrant, ICreateExpense, IExpense, Permission } from '@chantia/shared';
+import { ExpensePaidFrom, ExpenseType, IAccessGrant, ICreateExpense, IExpense, Permission, SUBCONTRACT_ERRORS } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
 import { FileStore } from '@src/app/files/domain/file.ports';
@@ -94,6 +94,7 @@ function port(over: Partial<ExpensePort> = {}): ExpensePort & Record<keyof Expen
     factsOf: vi.fn(async () => null),
     taskOnWorksite: vi.fn(async () => true),
     workerOnWorksite: vi.fn(async () => true),
+    subcontractOnWorksite: vi.fn(async () => true),
     teamOf: vi.fn(async () => []),
     listForWorksite: vi.fn(async () => []),
     findMine: vi.fn(async () => []),
@@ -116,6 +117,25 @@ const store = (file: { contentType: string } | null, link: { url: string; expire
 describe('RecordExpenseHandler', () => {
   const record = (expenses: ExpensePort, data: ICreateExpense = FUEL, files = store({ contentType: 'image/jpeg' })) =>
     new RecordExpenseHandler(expenses, files, accounts).execute(new RecordExpenseCommand('org-1', 'ws-1', 'u-1', data));
+
+  it('takes a contract of this worksite on a subcontracting payment only, read under purchase:read — 404 otherwise, as unknown', async () => {
+    const PAYMENT = { ...FUEL, type: ExpenseType.SUBCONTRACTING, subcontractId: 'sc-1' };
+    const reads = (expenses: ExpensePort, data: ICreateExpense, readsContracts: boolean) =>
+      new RecordExpenseHandler(expenses, store(null), accounts).execute(new RecordExpenseCommand('org-1', 'ws-1', 'u-1', data, readsContracts));
+    const kept = port();
+    await reads(kept, PAYMENT, true);
+    expect(kept.subcontractOnWorksite).toHaveBeenCalledWith('sc-1', 'ws-1');
+    expect(kept.record).toHaveBeenCalledWith(expect.objectContaining({ subcontractId: 'sc-1' }));
+    for (const [expenses, readsContracts] of [[port({ subcontractOnWorksite: vi.fn(async () => false) }), true], [port(), false]] as const) {
+      await expect(reads(expenses, PAYMENT, readsContracts)).rejects.toBeInstanceOf(ResourceNotFoundException);
+      expect(expenses.record).not.toHaveBeenCalled();
+    }
+    const mismatch = port();
+    await expect(reads(mismatch, { ...PAYMENT, type: ExpenseType.MATERIALS }, true)).rejects.toMatchObject({ fieldErrors: [{ field: 'subcontractId', code: SUBCONTRACT_ERRORS.expenseSubcontractMismatch }] });
+    expect(mismatch.subcontractOnWorksite).not.toHaveBeenCalled();
+    // A replay naming another contract is another entry.
+    expect(sameExpense(askedExpense('ws-1', PAYMENT), askedExpense('ws-1', { ...PAYMENT, subcontractId: 'sc-2' }))).toBe(false);
+  });
 
   it('takes a receipt only the caller sent', async () => {
     const files = store({ contentType: 'image/jpeg' });
@@ -305,10 +325,10 @@ describe('ExpenseController', () => {
     const controller = new ExpenseController({} as never, { execute } as never);
     const reply = { status: vi.fn() };
     execute.mockResolvedValueOnce({ expense: EXPENSE, replayed: false });
-    await expect(controller.record('org-1', 'u-1', 'ws-1', FUEL as never, reply as never)).resolves.toBe(EXPENSE);
+    await expect(controller.record('org-1', 'u-1', { accesses: [] } as never, 'ws-1', FUEL as never, reply as never)).resolves.toBe(EXPENSE);
     expect(reply.status).not.toHaveBeenCalled();
     execute.mockResolvedValueOnce({ expense: EXPENSE, replayed: true });
-    await controller.record('org-1', 'u-1', 'ws-1', FUEL as never, reply as never);
+    await controller.record('org-1', 'u-1', { accesses: [] } as never, 'ws-1', FUEL as never, reply as never);
     expect(reply.status).toHaveBeenCalledWith(200);
   });
 });

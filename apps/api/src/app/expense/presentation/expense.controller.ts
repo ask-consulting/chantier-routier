@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Res } from '@
 import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IAccessGrant, IExpense, IExpenseReceipt, IExpenseWorker, Permission } from '@chantia/shared';
+import { grantAllows, IAccessGrant, IExpense, IExpenseReceipt, IExpenseWorker, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import type { RecordedExpenseResult } from '../application/expense.handlers';
@@ -74,8 +74,8 @@ export class ExpenseController {
   @ApiOperation({ summary: 'Record an expense paid on the worksite' })
   @ApiResponse({ status: 201, description: 'Recorded' })
   @ApiResponse({ status: 200, description: 'Already recorded under this `clientId`, with the same content: that expense' })
-  @ApiResponse({ status: 400, description: 'A bad amount, day, kind, task or receipt' })
-  @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
+  @ApiResponse({ status: 400, description: 'A bad amount, day, kind, task or receipt; `expenseSubcontractMismatch`: a contract on another kind' })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope; a contract unknown, of another worksite, or not read under `purchase:read`' })
   @ApiResponse({
     status: 409,
     description:
@@ -85,12 +85,13 @@ export class ExpenseController {
   async record(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
     @Param('worksiteId', UuidPipe) worksiteId: string,
     @Body() dto: RecordExpenseDto,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<IExpense> {
     const { expense, replayed } = await this.commandBus.execute<RecordExpenseCommand, RecordedExpenseResult>(
-      new RecordExpenseCommand(organizationId, worksiteId, userId, dto),
+      new RecordExpenseCommand(organizationId, worksiteId, userId, dto, grantAllows(grant, Permission.PURCHASE_READ, worksiteId)),
     );
     if (replayed) {
       reply.status(HttpStatus.OK);

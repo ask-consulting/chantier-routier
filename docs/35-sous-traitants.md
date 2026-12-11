@@ -88,6 +88,9 @@ Le poste **sous-traitance** change de source, sans double compte :
 - **la prévision de fin** du poste est le montant du contrat (avenants compris), et non une
   extrapolation au rythme actuel : le prix est fixé.
 
+**En attendant cette PR**, une dépense liée à un contrat compte au coût comme avant, au payé, et le
+constaté n'y entre pas encore. `SUBCONTRACTS_READY` ne s'ouvre qu'avec elle.
+
 C'est une PR à part, après l'API, dans `shared/costs` (`postOfExpense` et le calcul du poste).
 **Le changement est vérifié sur le tableau de bord avec un chantier sans contrat : rien ne doit
 bouger.** Un test de non-régression le prouve : sur le même chantier, avec ses dépenses

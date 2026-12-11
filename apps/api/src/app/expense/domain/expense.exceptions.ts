@@ -1,4 +1,4 @@
-import { EXPENSE_ERRORS } from '@chantia/shared';
+import { EXPENSE_ERRORS, SUBCONTRACT_ERRORS } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 export class InvalidExpenseException extends DomainException {
@@ -6,6 +6,16 @@ export class InvalidExpenseException extends DomainException {
 
   constructor(field: string, message: string) {
     super(message, [{ field, code: 'form.errors.invalid', message }]);
+  }
+}
+
+/** 400: a contract named on an expense that is not a `subcontracting` payment (docs/35 §5) — before writing, never the CHECK's 500. */
+export class ExpenseSubcontractMismatchException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'Only a subcontracting payment pays a contract';
+    super(message, [{ field: 'subcontractId', code: SUBCONTRACT_ERRORS.expenseSubcontractMismatch, message }]);
   }
 }
 
