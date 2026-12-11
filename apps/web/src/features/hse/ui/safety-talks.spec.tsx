@@ -52,11 +52,11 @@ afterEach(() => {
 });
 
 /** The page holds the day; each day, its own roll call (`teams`), or `null`: unreadable. */
-function Page({ teams }: { teams: Record<string, TalkTeamMember[] | null> }) {
+function Page({ teams }: { teams: Record<string, TalkTeamMember[] | null | undefined> }) {
   const [day, setDay] = useState(TODAY);
   return <SafetyTalks worksiteId="ws-1" day={day} onDay={setDay} team={day in teams ? teams[day]! : TEAM} />;
 }
-const show = (teams: Record<string, TalkTeamMember[] | null> = {}) => renderWithProviders(<Page teams={teams} />);
+const show = (teams: Record<string, TalkTeamMember[] | null | undefined> = {}) => renderWithProviders(<Page teams={teams} />);
 const posted = () => api.history.post.map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
 const hold = async () => fireEvent.click(await screen.findByRole('button', { name: 'Tenir une causerie' }));
 const topic = (value: string) => fireEvent.change(screen.getByLabelText('Le sujet'), { target: { value } });
@@ -208,6 +208,23 @@ describe('holding a talk (docs/36 §3)', () => {
     // Back to today: Karim ticked again from the roll call, the hand's untick gone.
     fireEvent.change(screen.getByLabelText('Le jour'), { target: { value: TODAY } });
     expect((screen.getByLabelText('Karim Benali') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('tells the page when its form opens and closes — the roll call is read only in between', async () => {
+    const onHolding = vi.fn();
+    renderWithProviders(<SafetyTalks worksiteId="ws-1" day={TODAY} onDay={() => undefined} team={TEAM} onHolding={onHolding} />);
+    expect(onHolding).not.toHaveBeenCalled();
+    await hold();
+    expect(onHolding).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }));
+    expect(onHolding).toHaveBeenLastCalledWith(false);
+  });
+
+  it('the roll call still being read: never said unreadable, nobody offered yet', async () => {
+    show({ [TODAY]: undefined });
+    await hold();
+    expect(screen.queryByText(/n’a pas pu être lue/)).toBeNull();
+    expect(screen.queryByLabelText('Karim Benali')).toBeNull();
   });
 
   it('the roll call unreadable: said, nothing sent', async () => {

@@ -423,18 +423,25 @@ export function WorksiteSettingsScreen() {
  */
 function HseOnSite({ worksiteId }: { worksiteId: string }) {
   const reports = usePermission(Permission.HSE_REPORT, worksiteId);
-  const day = useAttendanceDay(reports ? worksiteId : null, siteToday(new Date()), { brief: true });
-  const team = day.isSuccess ? day.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName })) : null;
-  // The talk's day: its roll call offers who was there (docs/36 §3) — read briefly, never written.
-  const [talkDay, setTalkDay] = useState(() => siteToday(new Date()));
-  // The roll call is read under timesheet:read only: without it, nothing asked — the form says why.
+  // The roll call is read under timesheet:read only: without it, nothing asked — each form says why.
   const readsTeam = usePermission(Permission.TIMESHEET_READ, worksiteId);
-  const talkRead = useAttendanceDay(reports && readsTeam ? worksiteId : null, talkDay, { brief: true });
-  const talkTeam = talkRead.isSuccess ? talkRead.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName, present: entry.present })) : null;
+  const day = useAttendanceDay(reports && readsTeam ? worksiteId : null, siteToday(new Date()), { brief: true });
+  const team = day.isSuccess ? day.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName })) : null;
+  // The talk's day: its roll call offers who was there (docs/36 §3) — read only while the form is open, never written.
+  const [talkDay, setTalkDay] = useState(() => siteToday(new Date()));
+  const [holding, setHolding] = useState(false);
+  const talkRead = useAttendanceDay(reports && readsTeam && holding ? worksiteId : null, talkDay, { brief: true });
+  const talkTeam = !readsTeam
+    ? null
+    : talkRead.isSuccess
+      ? talkRead.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName, present: entry.present }))
+      : talkRead.isError
+        ? null
+        : undefined;
   return (
     <div className="flex flex-col gap-section">
       <HseEvents worksiteId={worksiteId} team={team} />
-      <SafetyTalks worksiteId={worksiteId} day={talkDay} onDay={setTalkDay} team={talkTeam} />
+      <SafetyTalks worksiteId={worksiteId} day={talkDay} onDay={setTalkDay} team={talkTeam} onHolding={setHolding} />
     </div>
   );
 }
