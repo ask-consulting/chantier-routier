@@ -183,10 +183,10 @@ export interface IHseEvent {
   severity: HseSeverity | null; immediateActions: string | null;
   photos: { id: string }[] | null;                       // null sans hse:read
   photoCount: number;                                     // ce que l'auteur voit sans hse:read
-  /** Aucun identifiant de compte ne sort (#614). `null` : compte supprimé. */
+  /** Aucun identifiant de compte ne sort (#614). `null` : compte supprimé. Équivaut au `reportedBy: { label }` de la sécurité. */
   reportedByLabel: string | null; reportedAt: string;
-  cancelled: { at: string; byLabel: string | null; reason: string } | null;
-  corrections: { at: string; byLabel: string | null; reason: string }[];
+  cancelled: { at: string; byLabel: string | null; reason: string | null } | null;  // idem
+  corrections: { at: string; byLabel: string | null; reason: string | null }[];  // reason null sans hse:read
   actions: IHseAction[];
   state: 'open' | 'closed';
   updatedAt: string;           // pour la correction (409 form.errors.stale, comme l'absence)
@@ -290,6 +290,72 @@ Quatre règles en plus (tech lead, 11 décembre 2026) :
 4. **Les photos** (§5, point 6) : `hse_event_photos` se lit sous `hse:read` seulement, et le
    fichier aussi (la route des fichiers vérifie ce droit pour la sorte `hse_photo`, et pas
    seulement `worksite:read`). La purge de §8 les supprime avec la description.
+
+### 7.1 Conditions de la sécurité (relecture du 11 décembre 2026)
+
+**Le fil d'activité**
+- `hse.reported` porte `{ kind }` seulement : la gravité n'entre jamais dans
+  `activity_events` (décision prise).
+- `hse.reported` et `safety_talk.held` restent hors de `ACTIVITY_OUTSIDE_KINDS`, avec un test
+  de `activityForOutside`.
+- Le `CHECK` `ck_activity_events_kind` reçoit les deux sortes. Un `CHECK` garde
+  `subject_label` NULL pour `hse.reported`.
+- `safety_talk.held` porte le **code** du sujet. Un sujet en texte libre y devient `'other'`.
+
+**Les permissions**
+- Les trois permissions n'entrent pas dans `EXTERNAL_PERMISSIONS_BY_ROLE`, avec un test.
+- Ce ne sont pas des privilèges d'entreprise : elles valent par chantier, avec un test X/Y.
+- **Pas de rattrapage en masse** sur les profils existants. Les rôles par défaut du §5
+  s'appliquent aux comptes créés après la migration. Pour un profil existant, l'admin les
+  donne à la main (chef : `hse:report` ; conducteur : les trois).
+
+**Les lectures**
+- L'auteur lit sa déclaration seulement si `reported_by_id = appelant` **et** s'il a
+  `hse:report` sur ce chantier au moment de la lecture.
+- La déclaration d'un autre, une déclaration inconnue ou hors de portée : le **même 404**.
+- Sans `hse:read`, la liste ne montre que ses propres déclarations. Les photos y sont
+  remplacées par `photoCount`. Des corrections et de l'annulation, seule la date sort,
+  jamais le motif.
+- Les chiffres sans nom (comptes par sorte, par gravité) : sous `hse:read` seulement au MVP.
+
+**Les photos**
+- La route des fichiers exige `hse:read` pour `hse_photo`, URL signée et vignettes
+  comprises, avec des URL de courte durée.
+- Les galeries et listes de fichiers du chantier excluent `hse_photo`.
+- Une photo pas encore rattachée n'est lisible par personne.
+- Un `photoId` rattaché doit être de sorte `hse_photo`, du même chantier, envoyé par
+  l'appelant, sans autre rattachement. Un `hse_photo` ne se rattache jamais ailleurs.
+- L'EXIF est retiré, GPS compris (`image-metadata.ts`).
+
+**L'anonymisation** (§7, point 1) vide aussi `hse_actions.text`, les motifs des corrections
+et de l'annulation, et les `notes` de la causerie. Elle supprime les participants de la
+causerie.
+
+**Les noms**
+- `hse_actions.owner_id` et `hse_actions.done_by_id` sont nullables, en `ON DELETE SET NULL`.
+- `safety_talk_participants.worker_id` est en **RESTRICT**, comme les victimes. Un ouvrier
+  n'est jamais effacé pour de bon (`deleted_at`) : être venu à une seule causerie ne
+  l'empêche donc pas d'être « supprimé ». Le RESTRICT ne joue que pour la purge, qui retire
+  les participants d'abord, et l'anonymisation de fin de conservation les retire aussi.
+
+**L'isolation**
+- Les clés composées incluent `worksite_id` : `(worker_id, organization_id, worksite_id)`
+  par l'affectation pour les victimes et les participants, `(file_id, organization_id,
+  worksite_id)` pour les photos, `(task_id, organization_id, worksite_id)` pour la ligne.
+- `hseEvent` et `safetyTalk` entrent dans le localisateur, avec `@WorksiteOf` sur chaque
+  route.
+- Tests : un id inconnu, A/B, X/Y et la déclaration d'un autre donnent la même réponse.
+- L'idempotence ne rend la ligne que pour **le même auteur et le même chantier**. Sinon :
+  409 `requestIdTaken`.
+
+**Le téléphone**
+- Les photos ne vont **jamais dans la galerie** (ni `MediaLibrary`, ni `saveToPhotos`). Elles
+  restent dans le bac à sable de l'app, et sont effacées après l'envoi, en quittant le compte,
+  et après 7 jours. Un test le vérifie, comme le test « jamais appelé » du GPS.
+- Les lectures HSE sont exclues de la persistance de react-query, avec un test.
+- Une ligne refusée garde son contenu 7 jours au plus.
+- La notification d'un accident dit « Accident déclaré sur <chantier> », rien d'autre : ni
+  victime, ni description, ni gravité.
 
 ## 8. Questions au PO, et décisions provisoires
 
