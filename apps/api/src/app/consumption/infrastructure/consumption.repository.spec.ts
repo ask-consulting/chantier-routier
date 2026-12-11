@@ -4,6 +4,7 @@ import { MaterialUnit } from '@chantia/shared';
 import type { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { ConsumptionClientIdClash, NewConsumption } from '../domain/consumption.port';
 import { ConsumptionRepository } from './consumption.repository';
+import { ActivityLog } from '@shared/activity/activity-log';
 
 /** Each outcome of the repository, its rows given — the real locks and keys in consumptions-http.int. */
 describe('the consumptions, the repository', () => {
@@ -32,7 +33,7 @@ describe('the consumptions, the repository', () => {
   });
   const tx = {
     $queryRaw: vi.fn(),
-    worksiteTask: { count: vi.fn() },
+    worksiteTask: { count: vi.fn(), findFirst: vi.fn() },
     materialConsumption: { create: vi.fn(), update: vi.fn() },
   };
   const prisma = {
@@ -58,6 +59,8 @@ describe('the consumptions, the repository', () => {
     vi.clearAllMocks();
     tx.$queryRaw.mockReset();
     tx.worksiteTask.count.mockReset().mockResolvedValue(0);
+    tx.worksiteTask.findFirst.mockReset().mockResolvedValue({ label: 'Couche de base' });
+    vi.spyOn(ActivityLog, 'record').mockResolvedValue();
     tx.materialConsumption.create.mockReset().mockResolvedValue(row({ id: 'l2', catalogMaterialId: null, materialId: 'm', catalogMaterial: null, material: { unit: MaterialUnit.TONNE, label: 'Grave locale' } }));
     tx.materialConsumption.update.mockReset().mockResolvedValue(row({ cancelledAt: new Date('2026-12-07T09:00:00Z'), cancelledByLabel: 'Ali B.' }));
   });
