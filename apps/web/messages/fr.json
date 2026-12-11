@@ -2410,6 +2410,33 @@
   },
   "payroll": {
     "loadError": "La paie n’a pas pu être lue. Réessayez.",
+    "chargeRate": {
+      "title": "Charges patronales",
+      "label": "Coefficient des charges patronales (%)",
+      "hint": "Le pourcentage que votre comptable vous donne pour les charges patronales. Chantia ne le calcule pas.",
+      "notSet": "Non réglé",
+      "notSetLong": "Coefficient des charges patronales : non réglé.",
+      "setIt": "Le régler",
+      "ofOpenMonth": "Coefficient des charges patronales : {rate} (coefficient actuel, figé à la clôture).",
+      "ofClosedMonth": "Coefficient des charges patronales : {rate}, figé à la clôture.",
+      "charges": "Charges",
+      "cost": "Coût employeur",
+      "notARate": "Un pourcentage, avec deux décimales au plus : « 25,75 ».",
+      "tooLarge": "Entre 0 et {max} %.",
+      "save": "Enregistrer",
+      "saved": "Coefficient enregistré.",
+      "saveFailed": "Le coefficient n’a pas pu être enregistré. Réessayez.",
+      "loadError": "Le réglage n’a pas pu être lu. Réessayez.",
+      "frozen": "Un mois clos garde le coefficient de sa clôture : le changer ne réécrit aucun mois clos."
+    },
+    "export": {
+      "button": "Exporter pour le comptable",
+      "closedOnly": "Seul un mois clos s’exporte : le comptable travaille sur des chiffres qui ne bougeront plus.",
+      "last": "Exporté le {date} par {name} ({count, plural, one {# ligne} other {# lignes}}).",
+      "lastNoAuthor": "Exporté le {date} ({count, plural, one {# ligne} other {# lignes}}).",
+      "notClosed": "Ce mois n’est pas clos : il ne s’exporte pas. La page a été relue.",
+      "failed": "L’export a échoué. Réessayez."
+    },
     "previous": "Mois précédent",
     "next": "Mois suivant",
     "open": "Mois ouvert",

@@ -1,13 +1,14 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IValidatePayrollLine } from '@chantia/shared';
-import { closePayrollMonth, fetchPayrollMonth, fetchPayStatement, validatePayrollLine } from './payroll.api';
+import type { IPayrollSettings, IValidatePayrollLine } from '@chantia/shared';
+import { closePayrollMonth, fetchPayrollExport, fetchPayrollMonth, fetchPayrollSettings, fetchPayStatement, savePayrollSettings, validatePayrollLine } from './payroll.api';
 
 export const payrollKeys = {
   all: ['payroll'] as const,
   month: (month: string) => [...payrollKeys.all, month] as const,
   statement: (month: string, workerId: string) => [...payrollKeys.month(month), workerId] as const,
+  settings: () => ['payroll-settings'] as const,
 };
 
 /** In memory only, like every query of the web app: no pay is ever written to the browser's storage (docs/21). */
@@ -34,6 +35,28 @@ export function useValidatePayrollLine(month: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ workerId, body }: { workerId: string; body: IValidatePayrollLine }) => validatePayrollLine(month, workerId, body),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: payrollKeys.month(month) }),
+  });
+}
+
+export function usePayrollSettings(enabled: boolean) {
+  return useQuery({ queryKey: payrollKeys.settings(), queryFn: fetchPayrollSettings, enabled, gcTime: 60_000 });
+}
+
+/** Saved: the settings and every month read again — an open month shows the current rate. */
+export function useSavePayrollSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: IPayrollSettings) => savePayrollSettings(body),
+    onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: payrollKeys.settings() }), queryClient.invalidateQueries({ queryKey: payrollKeys.all })]),
+  });
+}
+
+/** The export writes its trace on the server: the month is read again whatever the answer, to show it. */
+export function useExportPayrollMonth(month: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => fetchPayrollExport(month),
     onSettled: () => queryClient.invalidateQueries({ queryKey: payrollKeys.month(month) }),
   });
 }
