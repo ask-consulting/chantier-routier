@@ -4,12 +4,13 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { dayLabel, momentLabel } from '@/features/activity/model/activity-text';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
-import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
+import { refusalKey } from '../model/refusal';
 import { useCancelHseEvent, useHseEvents } from '../queries';
+import { CorrectReport, correctable } from './correct-report';
 import { useNotKnown } from '@/features/session/ui/not-known';
 
 const SEVERITIES: readonly string[] = Object.values(HseSeverity);
@@ -114,6 +115,8 @@ function EventRow({ event, open, onToggle, accountId, worksiteId, manages }: { e
             <ActionRow key={action.id} action={action} />
           ))}
           {/* hse:manage on the worksite: a report not cancelled yet may be — never deleted. */}
+          {/* Corrected only when read whole: what the reader did not see could not be sent back. */}
+          {manages && correctable(event) && <CorrectReport event={event} accountId={accountId} worksiteId={worksiteId} />}
           {manages && !event.cancelled && <CancelReport accountId={accountId} worksiteId={worksiteId} eventId={event.id} />}
         </View>
       )}
@@ -137,13 +140,14 @@ function CancelReport({ accountId, worksiteId, eventId }: { accountId: string; w
   }
   const send = () => {
     if (reason.trim() === '') {
-      setProblem('hse.cancelForm.reasonRequired');
+      setProblem('hse.reasonRequired');
       return;
     }
     setProblem(null);
     cancel.mutate(
       { reason: reason.trim() },
-      { onError: (error) => setProblem(error instanceof NetworkError ? 'hse.cancelForm.offline' : 'hse.cancelForm.failed') },
+      // 409: cancelled or changed by another in between — the list, read again, shows how it stands.
+      { onError: (error) => setProblem(refusalKey(error, 'cancelForm')) },
     );
   };
   return (
