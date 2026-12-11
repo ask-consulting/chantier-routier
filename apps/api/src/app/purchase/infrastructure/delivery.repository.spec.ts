@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import { IPurchaseOrder, PurchaseOrderStatus } from '@chantia/shared';
+import { ActivityLog } from '@shared/activity/activity-log';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewDelivery } from '../domain/delivery';
 import { DeliveryOnCancelledOrderException, InvalidDeliveryException } from '../domain/delivery.exceptions';
@@ -49,7 +50,11 @@ function build(stillOpen: number) {
 describe('DeliveryRepository.record', () => {
   it('locks the order as still open, then writes the delivery in the same transaction', async () => {
     const { tx, repo } = build(1);
+    const told = vi.spyOn(ActivityLog, 'record').mockResolvedValue();
     const recorded = await repo.record(delivery);
+    // The feed is told in that very transaction, once per material received.
+    expect(told).toHaveBeenCalledOnce();
+    expect(told.mock.calls[0]?.[0]).toBe(tx);
 
     expect(tx.purchaseOrder.updateMany.mock.calls[0]?.[0]).toMatchObject({ where: { id: 'po-1', status: 'ordered' } });
     expect(tx.delivery.create).toHaveBeenCalledOnce();

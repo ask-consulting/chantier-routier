@@ -7,6 +7,7 @@ import { Permission, type IMyWorksite, type IWorksiteContract, type IWorksiteCon
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
+import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { formatDay } from '@/features/journal/model/day';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -18,6 +19,7 @@ import { WorksiteScreen } from '@/features/worksites/ui/worksite-screen';
 import { factsOf, isKeptFacts } from './model/facts';
 import { stretchOnLine } from './model/linear';
 import { ContractScreen } from './ui/contract-screen';
+import { contractKeys } from './queries';
 
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
@@ -87,6 +89,7 @@ afterEach(() => {
 
 const grantOf = (permissions: Permission[], worksiteIds: string[]) => ({ accesses: [{ profileId: 'p1', profileName: 'Profil', permissions, allWorksites: false, worksiteIds }] });
 
+let queries: QueryClient;
 /** `access`: how the account's rights are answered — at once by default. */
 async function open(
   ui: React.ReactElement,
@@ -96,8 +99,9 @@ async function open(
   access: () => Promise<[number, unknown]> = async () => [200, grantOf(permissions, worksiteIds)],
 ) {
   api.onGet(`${BASE}/me/access`).reply(access);
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={queries}>
       <SessionProvider>
         <I18nProvider accountLocale={locale} known>
           {ui}
@@ -287,6 +291,22 @@ describe('the market’s amounts (docs/28)', () => {
     // Not worked out: said in a word, never 0.
     expect(screen.getByText('Non calculé')).toBeTruthy();
     expect(await keptText()).not.toMatch(/(?<!\d)(?:1234567500|1469135325|617284)(?!\d)|amountExclTax|amounts/);
+  });
+
+  it('budget:read taken away while open: the amounts leave the memory at once, the sheet stays; contract:read too: all of it', async () => {
+    const WS7 = '00000000-0000-4000-8000-0000000007a7';
+    api.onGet(SHEET_URL).reply(200, sheet());
+    api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    await open(<ContractScreen worksiteId={WS7} />, MANAGER);
+    expect(await screen.findByText(dt('1 469 135,325 DT'))).toBeTruthy();
+    api.onGet(`${BASE}/me/access`).reply(200, grantOf(READER, [WS7]));
+    await act(() => queries.invalidateQueries({ queryKey: MY_ACCESS_KEY }));
+    await waitFor(() => expect(screen.queryByText('Montants du marché')).toBeNull());
+    expect(queries.getQueryData(contractKeys.amounts('u1', WS7))).toBeUndefined();
+    expect(queries.getQueryData(contractKeys.facts('u1', WS7))).toBeDefined();
+    api.onGet(`${BASE}/me/access`).reply(200, grantOf([], [WS7]));
+    await act(() => queries.invalidateQueries({ queryKey: MY_ACCESS_KEY }));
+    await waitFor(() => expect(queries.getQueriesData({ queryKey: contractKeys.all }).filter(([, data]) => data !== undefined)).toEqual([]));
   });
 
   it('is not there at all without budget:read on the worksite — on another one only, or none', async () => {
