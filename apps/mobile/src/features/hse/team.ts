@@ -65,6 +65,7 @@ export class TeamOffline extends Error {}
 export function useReportTeam(accountId: string, worksiteId: string | null, date: string, allowed: boolean) {
   const readsRollCall = useReadsRollCall(worksiteId);
   return useQuery({
+    // The chosen day is in the key for the offline fallback, which reads that day's roll call; online, another day reads the same list again.
     queryKey: ['hse', accountId, 'report-team', worksiteId, date],
     queryFn: async ({ signal }): Promise<IHseTeamMember[]> => {
       try {
