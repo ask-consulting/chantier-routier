@@ -12,6 +12,10 @@ import {
   type ICorrectHseEvent,
   type ICreateHseEvent,
   type IHsePhotoLink,
+  type IHseTeamMember,
+  isDay,
+  reportDateInRange,
+  siteToday,
   type IHseEvent,
   type IHseEventCreated,
   Permission,
@@ -21,7 +25,7 @@ import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
 import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port';
 import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { HseEventRefusedException, HseReasonRefusedException, HseRequestIdTakenException } from '../domain/hse.exceptions';
+import { HseEventRefusedException, HseReasonRefusedException, HseRequestIdTakenException, HseTeamDateRefusedException } from '../domain/hse.exceptions';
 import { HSE_PORT, HsePort, HseEventRow } from '../domain/hse.port';
 
 /** The caller as the safety routes need them: who, and what the guard loaded. */
@@ -394,4 +398,42 @@ export class GetHsePhotoLinkHandler implements IQueryHandler<GetHsePhotoLinkQuer
   }
 }
 
-export const HSE_HANDLERS = [ReportHseEventHandler, GetHseEventsHandler, GetHseEventHandler, CorrectHseEventHandler, CancelHseEventHandler, GetHsePhotoLinkHandler];
+export class GetHseTeamQuery {
+  constructor(
+    public readonly organizationId: string,
+    public readonly caller: HseCaller,
+    public readonly worksiteId: string,
+    public readonly date: string | undefined,
+    public readonly now: Date,
+  ) {}
+}
+
+/**
+ * Whom an accident may name (docs/36 §5, point 8): `hse:report` on the
+ * worksite — checked by the guard, again here, an outside party refused. The
+ * day only bounds the asking, as a report is bounded: the team is the one
+ * assigned as it is read, the writing's own source. Each member built field
+ * by field, by name then id.
+ */
+@QueryHandler(GetHseTeamQuery)
+export class GetHseTeamHandler implements IQueryHandler<GetHseTeamQuery> {
+  constructor(@Inject(HSE_PORT) private readonly hse: HsePort) {}
+
+  async execute({ organizationId, caller, worksiteId, date, now }: GetHseTeamQuery): Promise<IHseTeamMember[]> {
+    if (caller.external || !grantAllows(caller.grant, Permission.HSE_REPORT, worksiteId)) {
+      throw new ForbiddenException(`Missing permission: ${Permission.HSE_REPORT}`);
+    }
+    if (typeof date !== 'string' || !isDay(date)) {
+      throw new HseTeamDateRefusedException(HSE_ERRORS.invalid);
+    }
+    if (!reportDateInRange(date, siteToday(now))) {
+      throw new HseTeamDateRefusedException(HSE_ERRORS.reportDateOutOfRange, { max: HSE_LIMITS.occurredDaysMax });
+    }
+    const team = await this.hse.team(organizationId, worksiteId);
+    return team
+      .map((member): IHseTeamMember => ({ workerId: member.workerId, name: member.name }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.workerId.localeCompare(b.workerId));
+  }
+}
+
+export const HSE_HANDLERS = [ReportHseEventHandler, GetHseEventsHandler, GetHseEventHandler, CorrectHseEventHandler, CancelHseEventHandler, GetHsePhotoLinkHandler, GetHseTeamHandler];

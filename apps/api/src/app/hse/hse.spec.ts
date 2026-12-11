@@ -16,6 +16,8 @@ import {
   GetHseEventHandler,
   GetHsePhotoLinkHandler,
   GetHsePhotoLinkQuery,
+  GetHseTeamHandler,
+  GetHseTeamQuery,
   GetHseEventQuery,
   GetHseEventsHandler,
   GetHseEventsQuery,
@@ -68,6 +70,11 @@ function port(over: Partial<HsePort> = {}): HsePort {
     taskOnWorksite: vi.fn(async () => true),
     create: vi.fn(async (event: NewHseEvent) => row({ requestId: event.requestId, reportedById: event.reportedById })),
     hasPhoto: vi.fn(async () => true),
+    team: vi.fn(async () => [
+      { workerId: 'w-2', name: 'Sami' },
+      { workerId: 'w-1', name: 'Sami' },
+      { workerId: 'w-3', name: 'Ali' },
+    ]),
     correct: vi.fn(async () => row({ version: 2, corrections: [{ at: NOW, byId: 'safety', reason: 'Gravité revue' }] })),
     cancel: vi.fn(async () => row({ cancelledAt: NOW, cancelledById: 'safety', cancelReason: 'Doublon' })),
     ...over,
@@ -476,5 +483,50 @@ describe('a safety report’s photos, stored', () => {
     const { client } = prisma([], 1);
     expect(await new HseRepository(client).hasPhoto(SITE, 'e-1', 'f-1')).toBe(true);
     expect((client as unknown as { hseEventPhoto: { count: ReturnType<typeof vi.fn> } }).hseEventPhoto.count).toHaveBeenCalledWith({ where: { fileId: 'f-1', eventId: 'e-1', worksiteId: SITE } });
+  });
+});
+
+describe('whom an accident may name', () => {
+  // 10:00 UTC, 11:00 in Tunis: the site's day is the 11th.
+  const ask = (hse: HsePort, who: HseCaller, date: string | undefined) => new GetHseTeamHandler(hse).execute(new GetHseTeamQuery('org', who, SITE, date, NOW));
+
+  it('lists the team assigned as it is read, by name then id, each member its two fields only', async () => {
+    const extra = { workerId: 'w-9', name: 'Zied', rate: 40_000n, phone: '+216' } as unknown as { workerId: string; name: string };
+    const hse = port({ team: vi.fn(async () => [extra, { workerId: 'w-2', name: 'Sami' }, { workerId: 'w-1', name: 'Sami' }]) });
+    const team = await ask(hse, FOREMAN, '2026-12-11');
+    expect(team).toEqual([
+      { workerId: 'w-1', name: 'Sami' },
+      { workerId: 'w-2', name: 'Sami' },
+      { workerId: 'w-9', name: 'Zied' },
+    ]);
+    expect(team.every((member) => Object.keys(member).sort().join() === 'name,workerId')).toBe(true);
+    expect(hse.team).toHaveBeenCalledWith('org', SITE);
+  });
+
+  it('refuses an outside party and one without hse:report on the worksite, before the day', async () => {
+    const hse = port();
+    await expect(ask(hse, { ...FOREMAN, external: true }, '2026-12-11')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(ask(hse, caller('reader', Permission.HSE_READ), undefined)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(hse.team).not.toHaveBeenCalled();
+  });
+
+  it('takes a day from occurredDaysMax back to the site’s today; refuses none, no day, or out of range', async () => {
+    const hse = port();
+    await ask(hse, FOREMAN, '2026-12-04');
+    for (const date of [undefined, '', '2026-02-30', '2026-12-11T00:00:00Z']) {
+      await expect(ask(hse, FOREMAN, date)).rejects.toMatchObject({ fieldErrors: [{ field: 'date', code: HSE_ERRORS.invalid }] });
+    }
+    for (const date of ['2026-12-03', '2026-12-12']) {
+      await expect(ask(hse, FOREMAN, date)).rejects.toMatchObject({ fieldErrors: [{ field: 'date', code: HSE_ERRORS.reportDateOutOfRange, params: { max: HSE_LIMITS.occurredDaysMax } }] });
+    }
+    expect(hse.team).toHaveBeenCalledOnce();
+  });
+
+  it('reads the team from the very query the writing checks its victims with, unheld', async () => {
+    const queryRaw = vi.fn(async () => [{ worker_id: 'w-1', name: 'Ali' }, { worker_id: 'w-1', name: 'Ali' }]);
+    const team = await new HseRepository({ $queryRaw: queryRaw } as unknown as TenantPrismaClient).team('org', SITE);
+    expect(team).toEqual([{ workerId: 'w-1', name: 'Ali' }]);
+    const sql = (queryRaw.mock.calls[0] as unknown as [TemplateStringsArray])[0].join('?');
+    expect(sql).toContain('"deleted_at" IS NULL');
   });
 });
