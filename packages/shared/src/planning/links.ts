@@ -215,10 +215,8 @@ export function expectedSchedule(
           pushedBy = link.predecessorId;
         }
       }
+      // Pushed later than its own start, it ends past its planned end: `pushedBy` needs no other check.
       expectedEnd = addDays(expectedStart, length);
-      if (expectedEnd <= line.plannedEnd) {
-        pushedBy = null;
-      }
     }
     result.set(id, {
       expectedStart,

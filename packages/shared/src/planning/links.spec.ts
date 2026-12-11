@@ -35,7 +35,8 @@ describe('linkMakesCycle', () => {
     const work = { steps: 0 };
     const loop = linkMakesCycle(links, { predecessorId: `L${TASK_LINKS_MAX}`, successorId: 'L0' }, work);
     expect(loop).toHaveLength(TASK_LINKS_MAX + 2);
-    // Indexed once, walked once.
+    // Indexed once, walked once — and the walk is counted.
+    expect(work.steps).toBeGreaterThan(TASK_LINKS_MAX);
     expect(work.steps).toBeLessThanOrEqual(2 * TASK_LINKS_MAX);
   });
 });
@@ -116,6 +117,24 @@ describe('expectedSchedule', () => {
     expect(schedule.lines.get('B')).toMatchObject({ expectedStart: '2027-03-15', pushedBy: null });
   });
 
+  it('a link from a line without dates does not stop the dated ones from pushing', () => {
+    const lines = [line('A', null, null), line('C', '2027-03-15', '2027-03-20'), line('B', '2027-03-15', '2027-03-18')];
+    const schedule = expectedSchedule(lines, [link('A', 'B'), link('C', 'B')], TODAY);
+    expect(schedule.lines.get('B')).toMatchObject({ expectedStart: '2027-03-21', pushedBy: 'C' });
+  });
+
+  it('a finished line drives nothing: never critical, even with no float', () => {
+    const lines = [line('A', '2027-03-01', '2027-03-05', { progress: 100, actualEnd: '2027-03-05' })];
+    expect(expectedSchedule(lines, [], TODAY).lines.get('A')).toMatchObject({ totalFloat: 0, critical: false });
+  });
+
+  it('counts the lag going backwards too', () => {
+    // A (5 days) → C ; B (2 days) → C with 2 days between: B may slip 1 day only.
+    const lines = [line('A', '2027-03-15', '2027-03-19'), line('B', '2027-03-15', '2027-03-16'), line('C', '2027-03-20', '2027-03-21')];
+    const schedule = expectedSchedule(lines, [link('A', 'C'), link('B', 'C', 2)], TODAY);
+    expect(schedule.lines.get('B')).toMatchObject({ totalFloat: 1, critical: false });
+  });
+
   it('gives the float of a line beside the critical path', () => {
     // A (5 days) → C ; B (2 days) → C : B may slip 3 days.
     const lines = [line('A', '2027-03-15', '2027-03-19'), line('B', '2027-03-15', '2027-03-16'), line('C', '2027-03-20', '2027-03-21')];
@@ -126,10 +145,11 @@ describe('expectedSchedule', () => {
   });
 
   it('reads a loop defensively: its links carry nothing, nothing hangs', () => {
-    const lines = [line('A', '2027-03-15', '2027-03-16'), line('B', '2027-03-20', '2027-03-21')];
+    // Followed, either link would push the other line past the 16th.
+    const lines = [line('A', '2027-03-15', '2027-03-16'), line('B', '2027-03-15', '2027-03-16')];
     const schedule = expectedSchedule(lines, [link('A', 'B'), link('B', 'A')], TODAY);
     expect(schedule.lines.get('A')).toMatchObject({ expectedStart: '2027-03-15', pushedBy: null });
-    expect(schedule.lines.get('B')).toMatchObject({ expectedStart: '2027-03-20', pushedBy: null });
+    expect(schedule.lines.get('B')).toMatchObject({ expectedStart: '2027-03-15', pushedBy: null });
   });
 
   it('walks lines and links a bounded number of times: 1 line, then 2 000 linked, counted', () => {
