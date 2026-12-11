@@ -94,3 +94,32 @@ describe('a name inside a line', () => {
     expect(delivery.order).toBe('\u2068BC-0042\u2069');
   });
 });
+
+describe('a plan line never names a person (docs/26 §1, security review of 11 December 2026)', () => {
+  // A worker's name as the subject, an account's as the actor: neither ever fills the plan line's place.
+  const named = (kind: ActivityKind, task: IActivityItem['task']): IActivityItem =>
+    ({ ...item(kind), actor: { id: 'u1', label: 'Hedi Account' }, subjectLabel: 'Karim Worker', task }) as IActivityItem;
+
+  it('fills the plan line’s place with the line’s own label only — a dash without one, never the subject or the account', () => {
+    for (const kind of ACTIVITY_KINDS) {
+      const withLine = activityValues(named(kind, { id: 't1', label: 'Bordures T2' }), 'fr', '—');
+      const without = activityValues(named(kind, null), 'fr', '—');
+      if ('task' in withLine) {
+        expect(plain(String(withLine.task)), kind).toBe('Bordures T2');
+        expect(plain(String(without.task)), kind).toBe('—');
+      }
+    }
+  });
+
+  it.each(['fr', 'ar'] as const)('%s: says a worker’s name only on a corrected day, and with no plan line beside it', (locale) => {
+    const t = createTranslator({ locale, messages: locale === 'fr' ? fr : ar, namespace: 'activity' });
+    const said = (kind: ActivityKind) => plain(t(`kinds.${messageKey(kind)}` as never, activityValues(named(kind, { id: 't1', label: 'Bordures T2' }), locale, '—') as never));
+    const corrected = said('timesheet.corrected');
+    expect(corrected).toContain('Karim Worker');
+    expect(corrected).not.toContain('Bordures T2');
+    // The account is said beside the line (`actor`), never inside it.
+    for (const kind of ACTIVITY_KINDS) {
+      expect(said(kind), kind).not.toContain('Hedi Account');
+    }
+  });
+});
