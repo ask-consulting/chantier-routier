@@ -1,5 +1,5 @@
 import { Worker as PrismaWorker, Prisma } from '@prisma/client';
-import { PayBasis } from '@chantia/shared';
+import { PAYROLL_AMOUNT_MAX, PayBasis } from '@chantia/shared';
 import { Worker, type WorkerPay } from '../../domain/entities/worker.entity';
 
 export class WorkerMapper {
@@ -7,14 +7,19 @@ export class WorkerMapper {
    * The file's pay: the history's due today (`filePayInForce`), else the
    * columns, else an old hourly rate alone — by the hour.
    */
+  /**
+   * The pay in force, else the file's columns, else the old `hourly_rate` by
+   * the hour — the first a pay can hold (above 0, at most `PAYROLL_AMOUNT_MAX`).
+   * `hourly_rate` never had a bound, and the history copied it as it was: a
+   * rate out of bounds is no pay, to set again by hand (docs/21).
+   */
   static payOf(row: Pick<PrismaWorker, 'payBasis' | 'rate' | 'hourlyRate'>, inForce?: WorkerPay): WorkerPay | null {
-    if (inForce) {
-      return inForce;
-    }
-    if (row.payBasis !== null && row.rate !== null) {
-      return { payBasis: row.payBasis as PayBasis, rate: Number(row.rate) };
-    }
-    return row.hourlyRate === null ? null : { payBasis: PayBasis.HOUR, rate: Number(row.hourlyRate) };
+    const candidates: (WorkerPay | null)[] = [
+      inForce ?? null,
+      row.payBasis !== null && row.rate !== null ? { payBasis: row.payBasis as PayBasis, rate: Number(row.rate) } : null,
+      row.hourlyRate === null ? null : { payBasis: PayBasis.HOUR, rate: Number(row.hourlyRate) },
+    ];
+    return candidates.find((pay): pay is WorkerPay => pay !== null && pay.rate > 0 && pay.rate <= PAYROLL_AMOUNT_MAX) ?? null;
   }
 
   static toDomain(row: PrismaWorker, inForce?: WorkerPay): Worker {

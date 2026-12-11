@@ -53,7 +53,7 @@
     "status": "Statut",
     "budget": "Budget",
     "variance": "Écart",
-    "unratedDays": "{count, plural, one {# jour pointé sans taux : la main-d'œuvre est sous-estimée.} other {# jours pointés sans taux : la main-d'œuvre est sous-estimée.}}",
+    "unratedDays": "{count, plural, one {# jour pointé sans taux : la main-d’œuvre est sous-estimée.} other {# jours pointés sans taux : la main-d’œuvre est sous-estimée.}}",
     "unpricedAssignments": "{count, plural, one {# engin affecté sans prix : le matériel est sous-estimé.} other {# engins affectés sans prix : le matériel est sous-estimé.}}",
     "loadError": "Impossible de charger les chantiers : {reason}",
     "unknownError": "erreur inconnue",

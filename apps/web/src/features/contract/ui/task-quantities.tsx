@@ -133,7 +133,7 @@ function TaskPanel({ worksiteId, taskId, plannedDays }: { worksiteId: string; ta
                     </Badge>
                   )}
                   {share.plannedValue !== undefined && (
-                    <span className="ms-2 text-fg-muted">{formatAmount(share.plannedValue, locale, 3)}</span>
+                    <span className="ms-2 text-fg-muted">{formatAmount(share.plannedValue, locale)}</span>
                   )}
                 </span>
               </li>
