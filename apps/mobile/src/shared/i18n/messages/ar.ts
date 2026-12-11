@@ -1225,6 +1225,15 @@ export const ar = {
     yes: 'سجّل',
     no: 'بطّل',
   },
+  compose: {
+    title: 'زيد',
+    attendance: { label: 'سجّل الحضور', hint: 'شكون موجود الصباح' },
+    photo: { label: 'تصويرة للحضيرة', hint: 'ورّي وين وصلت الخدمة' },
+    expense: { label: 'مصروف', hint: 'حاجة شريتها، فاتورة' },
+    delivery: { label: 'وصول السلعة', hint: 'شنوّة وصل للحضيرة' },
+    journal: { label: 'دفتر الحضيرة', hint: 'خدمة تعملت، حادث، زيارة' },
+    problem: { label: 'بلّغ على مشكلة', hint: 'عطب، تأخير، حادث' },
+  },
   myDay: {
     title: 'نهاري',
     talk: 'حديث السلامة متاع اليوم',

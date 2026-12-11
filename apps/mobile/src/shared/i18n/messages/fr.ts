@@ -1093,6 +1093,15 @@ export const fr = {
     yes: 'Pointer',
     no: 'Annuler',
   },
+  compose: {
+    title: 'Ajouter',
+    attendance: { label: 'Pointer l’équipe', hint: 'Qui est là ce matin' },
+    photo: { label: 'Photo du chantier', hint: 'Montrer où en sont les travaux' },
+    expense: { label: 'Dépense', hint: 'Un achat, une facture' },
+    delivery: { label: 'Livraison de matières', hint: 'Ce qui est arrivé sur le chantier' },
+    journal: { label: 'Journal de chantier', hint: 'Travaux faits, incident, visite' },
+    problem: { label: 'Signaler un problème', hint: 'Panne, retard, accident' },
+  },
   myDay: {
     title: 'Ma journée',
     talk: 'Causerie du jour',
