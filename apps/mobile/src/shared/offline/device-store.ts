@@ -63,7 +63,8 @@ export function reopen(accountId: string): void {
 export function isClosed(accountId: string): boolean {
   return closed.has(accountId);
 }
-const keyOf = (accountId: string, name: string) => `${prefixOf(accountId)}${name}`;
+/** The storage key of a name kept for an account — exported for `test/kept-raw` only, so both write the same key. */
+export const keyOf = (accountId: string, name: string) => `${prefixOf(accountId)}${name}`;
 
 /**
  * Whether a date kept on the phone is a real one, and recent. A date to come

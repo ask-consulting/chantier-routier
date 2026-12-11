@@ -20,12 +20,13 @@ import { AppText, Avatar, Badge, Button, Card, Screen } from '@/shared/ui/kit';
  * The sections exist on the web; on the phone, those without a screen yet are
  * tiles marked « Bientôt », so the menu already shows the whole product.
  */
-const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' | '/site-equipment'; needs?: Permission }[] = [
+const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' | '/site-equipment' | '/site-materials'; needs?: Permission }[] = [
   { label: 'menu.notifications', Icon: Bell, href: '/notifications' },
   { label: 'menu.clients', Icon: Handshake },
   // The machines on a worksite, read only — with the fleet's right (docs/02 §3.9).
   { label: 'menu.equipment', Icon: Truck, href: '/site-equipment', needs: Permission.EQUIPMENT_READ },
-  { label: 'menu.materials', Icon: BrickWall },
+  // What the worksite's tasks plan of each material, read only, never a price.
+  { label: 'menu.materials', Icon: BrickWall, href: '/site-materials', needs: Permission.WORKSITE_READ },
   { label: 'menu.costs', Icon: Wallet },
   { label: 'menu.invitations', Icon: Mail },
 ];
@@ -40,7 +41,8 @@ export default function MenuScreen() {
   const pending = usePendingRows().length;
   const [confirming, setConfirming] = useState(false);
   const seesFleet = usePermission(Permission.EQUIPMENT_READ);
-  const offered = (needs?: Permission) => needs === undefined || (needs === Permission.EQUIPMENT_READ && seesFleet);
+  const seesWorksites = usePermission(Permission.WORKSITE_READ);
+  const offered = (needs?: Permission) => needs === undefined || (needs === Permission.EQUIPMENT_READ && seesFleet) || (needs === Permission.WORKSITE_READ && seesWorksites);
   const name = user ? `${user.firstName} ${user.lastName}`.trim() : '';
   return (
     <Screen>

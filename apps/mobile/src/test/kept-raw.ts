@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { keyOf } from '@/shared/offline/device-store';
 
 /**
  * Written as `keep` would, under a name `keep` refuses: what an older version,
@@ -6,5 +7,5 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
  * back nor purged by mistake.
  */
 export async function keptRaw(accountId: string, name: string, value: unknown, now: number = Date.now()): Promise<void> {
-  await AsyncStorage.setItem(`chantia.device.${accountId}.${name}`, JSON.stringify({ savedAt: now, value }));
+  await AsyncStorage.setItem(keyOf(accountId, name), JSON.stringify({ savedAt: now, value }));
 }

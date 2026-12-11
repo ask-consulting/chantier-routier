@@ -52,6 +52,7 @@ const shelvesOf = (id: string) => [
   `${SHELVES.worksite}${id}`,
   `${SHELVES.deadline}${id}`,
   `${SHELVES.taskItems}${id}.task-1`,
+  `${SHELVES.siteMaterials}${id}`,
 ];
 
 async function keepAll() {
@@ -136,6 +137,12 @@ describe('what is kept under a right goes with the right — as the API asks it'
     await expect(keep(ME.id, `${SHELVES.plan}${A}`, 1)).resolves.toBeUndefined();
   });
 
+  it('test/kept-raw writes the key keep would: keptNames sees it', async () => {
+    await keptRaw(ME.id, `${SHELVES.plan}queue`, 1);
+    expect(await keptNames(ME.id, SHELVES.plan)).toContain(`${SHELVES.plan}queue`);
+    expect((await read(ME.id, `${SHELVES.plan}queue`))?.value).toBe(1);
+  });
+
   it('a name under a prefix without a worksite’s id after it — a queue, say: never purged', async () => {
     await keptRaw(ME.id, `${SHELVES.plan}queue`, [{ own: 'entry' }]);
     await purgeByRights(ME.id, grant([]));
@@ -199,7 +206,7 @@ describe('on reading the rights from the API — with no screen of theirs open',
     api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ]));
     const view = await mount();
     expect(await screen.findByText('reads')).toBeTruthy();
-    const onWorksiteReadAlone = [SHELVES.equipmentDay, SHELVES.plan, SHELVES.worksite];
+    const onWorksiteReadAlone = [SHELVES.equipmentDay, SHELVES.plan, SHELVES.worksite, SHELVES.siteMaterials];
     await waitFor(async () => expect(await names()).toEqual(['access', ...[...shelvesOf(A), ...shelvesOf(B)].filter((name) => onWorksiteReadAlone.some((prefix) => name.startsWith(prefix))), LISTS.worksites].sort()));
     await view.unmount();
   });
