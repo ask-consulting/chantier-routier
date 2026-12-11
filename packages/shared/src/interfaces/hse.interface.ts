@@ -29,6 +29,9 @@ export const HSE_LIMITS = {
   talkNotesMax: 1_000,
   /** A safety talk's day: the site's, this many days back at most — never ahead of the site's today (`talkDateInRange`). */
   talkDaysMax: 7,
+  /** `GET …/safety-talks`: talks a page, by default and at most (`?limit`). */
+  talkPageDefault: 50,
+  talkPageMax: 100,
 } as const;
 
 /**
@@ -223,7 +226,16 @@ export interface ICreateSafetyTalk {
   photoId?: string | null;
 }
 
-/** A safety talk as read: its participants under `timesheet:read` or `hse:read` only — a list of people. */
+/**
+ * A safety talk as read: its participants under `timesheet:read` or
+ * `hse:read` only — a list of people.
+ *
+ * `GET /worksites/:worksiteId/safety-talks` (docs/36 §3, §5.7), as the reports:
+ * under `hse:read`, every talk of the worksite; under `hse:report` alone, the
+ * caller's own (the ones they led) — an erased account loses them; with
+ * neither, 403, and 403 to an outside party whatever their profile. A
+ * worksite of another company or out of reach: 404. Answers `ISafetyTalkPage`.
+ */
 export interface ISafetyTalk {
   id: string;
   worksiteId: string;
@@ -237,6 +249,28 @@ export interface ISafetyTalk {
   ledByLabel: string | null;
   createdAt: string;
 }
+
+/**
+ * A page of a worksite's talks, newest first — by `date`, then `createdAt`,
+ * then `id`, all three descending. `?cursor=` (opaque: the previous page's
+ * `nextCursor`, never read nor built by a client) and `?limit` from 1 to
+ * `talkPageMax`, `talkPageDefault` without it. A cursor unreadable, or a
+ * limit out of range: 400 `form.errors.invalid`, field `cursor` or `limit`.
+ * `nextCursor` null: nothing more. A page ending inside a day loses nothing
+ * of it: the cursor carries the three keys, not the day.
+ */
+export interface ISafetyTalkPage {
+  items: ISafetyTalk[];
+  nextCursor: string | null;
+}
+
+/**
+ * The answer to a talk's creation: 201 and `replayed: false` the first time;
+ * the same `requestId` sent again by the same author on the same worksite,
+ * 200 and the talk kept, `replayed: true` — never a second one (see
+ * `ICreateSafetyTalk`). Its `participants` as the caller reads them.
+ */
+export type ISafetyTalkCreated = ISafetyTalk & { replayed: boolean };
 
 /** The refusals of the safety routes (docs/36 §6). Words on the clients; none is kept in a column. */
 export const HSE_ERRORS = {

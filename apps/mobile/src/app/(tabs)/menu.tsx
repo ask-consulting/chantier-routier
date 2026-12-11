@@ -2,7 +2,9 @@ import { Bell, BrickWall, ChevronRight, Handshake, Mail, Truck, Wallet } from 'l
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { I18nManager, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
+import { Permission } from '@chantia/shared';
 import { useSession } from '@/features/session/session-provider';
+import { usePermission } from '@/features/session/use-permission';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { CompanySwitcher } from '@/features/session/ui/company-switcher';
 import { usePendingWrites } from '@/shared/offline/outbox';
@@ -18,10 +20,11 @@ import { AppText, Avatar, Badge, Button, Card, Screen } from '@/shared/ui/kit';
  * The sections exist on the web; on the phone, those without a screen yet are
  * tiles marked « Bientôt », so the menu already shows the whole product.
  */
-const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' }[] = [
+const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' | '/site-equipment'; needs?: Permission }[] = [
   { label: 'menu.notifications', Icon: Bell, href: '/notifications' },
   { label: 'menu.clients', Icon: Handshake },
-  { label: 'menu.equipment', Icon: Truck },
+  // The machines on a worksite, read only — with the fleet's right (docs/02 §3.9).
+  { label: 'menu.equipment', Icon: Truck, href: '/site-equipment', needs: Permission.EQUIPMENT_READ },
   { label: 'menu.materials', Icon: BrickWall },
   { label: 'menu.costs', Icon: Wallet },
   { label: 'menu.invitations', Icon: Mail },
@@ -36,6 +39,8 @@ export default function MenuScreen() {
   // Refusals included: they wait for the person, not for the network.
   const pending = usePendingRows().length;
   const [confirming, setConfirming] = useState(false);
+  const seesFleet = usePermission(Permission.EQUIPMENT_READ);
+  const offered = (needs?: Permission) => needs === undefined || (needs === Permission.EQUIPMENT_READ && seesFleet);
   const name = user ? `${user.firstName} ${user.lastName}`.trim() : '';
   return (
     <Screen>
@@ -58,7 +63,9 @@ export default function MenuScreen() {
       )}
       <CompanySwitcher />
       <View style={styles.grid}>
-        {SECTIONS.map(({ label, Icon, href }) => (
+        {SECTIONS.map(({ label, Icon, needs, ...section }) => {
+          const href = offered(needs) ? section.href : undefined;
+          return (
           <Pressable
             key={label}
             accessibilityRole={href ? 'link' : undefined}
@@ -71,7 +78,8 @@ export default function MenuScreen() {
             <AppText style={{ fontWeight: '700' }}>{t(label)}</AppText>
             {!href && <Badge>{t('menu.soon')}</Badge>}
           </Pressable>
-        ))}
+          );
+        })}
       </View>
       <Card style={{ padding: space.lg, gap: space.sm }}>
         <AppText variant="title">{t('menu.settings')}</AppText>

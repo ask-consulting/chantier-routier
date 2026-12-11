@@ -1,4 +1,5 @@
 import { keep, read, whenExpired } from '@/shared/offline/device-store';
+import { SHELVES } from '@/shared/offline/kept-under-rights';
 import { givenUpList } from '@/shared/offline/given-up';
 import { forgetPhoto, forgetPhotosExcept } from '@/shared/offline/photo-store';
 import type { IExpenseWorker } from '@chantia/shared';
@@ -37,7 +38,7 @@ export async function readQueue(accountId: string, now: number = Date.now()): Pr
 export const acknowledgeDropped = (accountId: string) => dropped.acknowledge(accountId);
 export const keepQueue = (accountId: string, queue: readonly QueuedExpense[], now: number = Date.now()) => keep(accountId, QUEUE, queue, now);
 
-const workersName = (worksiteId: string) => `expenses.workers.${worksiteId}`;
+const workersName = (worksiteId: string) => `${SHELVES.expenseWorkers}${worksiteId}`;
 
 /** A worker as the picker keeps it: an id and a name, nothing more. */
 export function isKeptWorker(value: unknown): value is IExpenseWorker {

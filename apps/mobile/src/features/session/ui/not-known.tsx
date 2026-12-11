@@ -10,6 +10,9 @@ interface Awaited {
 }
 
 /**
+ * Any screen that reads the rights — HSE, the machines on a worksite. Next to
+ * `useAccessKnown`, not in `shared/`: `shared/` never reads a feature.
+ *
  * Until the rights — and the list given — are read, the screen says it is
  * reading; unreadable, that it is, with a way to try again. Never « no
  * worksite » or « not allowed » meanwhile. `null`: all known, go on.
@@ -23,7 +26,7 @@ export function useNotKnown(list?: Awaited) {
   }
   return (
     <Screen>
-      <AppText variant="muted">{t(failed ? 'hse.unknown.failed' : 'hse.unknown.reading')}</AppText>
+      <AppText variant="muted">{t(failed ? 'notKnown.failed' : 'notKnown.reading')}</AppText>
       {failed && (
         <Button
           onPress={() => {
@@ -31,7 +34,7 @@ export function useNotKnown(list?: Awaited) {
             void list?.refetch();
           }}
         >
-          {t('hse.read.again')}
+          {t('notKnown.again')}
         </Button>
       )}
     </Screen>

@@ -120,6 +120,27 @@ describe('who sees the reports (docs/36 §5)', () => {
     expect(screen.getByText('Doublon')).toBeTruthy();
   });
 
+  it('an action done says by whom and when — or when alone; its text anonymised is said so, never a blank', async () => {
+    rights.held = new Set(['hse:read']);
+    const action = { id: 'a-1', text: 'Baliser le PK', dueOn: null, ownerLabel: null, doneAt: null, doneByLabel: null };
+    api.onGet(URL).reply(200, [
+      event({
+        actions: [
+          { ...action, doneAt: '2026-12-10T12:00:00.000Z', doneByLabel: 'سامي' },
+          { ...action, id: 'a-2', text: null, doneAt: '2026-12-10T12:00:00.000Z' },
+          { ...action, id: 'a-3' },
+        ],
+      }),
+    ]);
+    show();
+    await open();
+    expect(screen.getByText(/^faite par /).textContent).toMatch(/^faite par \u2068سامي\u2069 le /);
+    expect(screen.getAllByText(/^faite le /)).toHaveLength(1);
+    // An action open says nothing of being done; one anonymised, the keeping's sentence.
+    expect(screen.getAllByText(/^faite /)).toHaveLength(2);
+    expect(screen.getByText('Le détail a été retiré à la fin de sa conservation.')).toBeTruthy();
+  });
+
   it('says a right taken back apart from a failure', async () => {
     rights.held = new Set(['hse:read']);
     api.onGet(URL).reply(403, { statusCode: 403, message: 'Forbidden' });
@@ -260,6 +281,7 @@ describe('reporting from the web (docs/36 §2)', () => {
 
   it('cannot report an accident when the day’s team is unread — a near miss still goes', async () => {
     api.onPost(URL).reply(201, event({ kind: HseEventKind.NEAR_MISS }));
+    rights.held.add('timesheet:read');
     show(null);
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
     expect(screen.getByText(/L’équipe du jour n’a pas pu être lue/)).toBeTruthy();
@@ -270,6 +292,17 @@ describe('reporting from the web (docs/36 §2)', () => {
     fireEvent.click(screen.getByLabelText('Presqu’accident'));
     send();
     await waitFor(() => expect(api.history.post).toHaveLength(1));
+  });
+
+  it('without timesheet:read: the team is not read — said so, never as a failed read; an accident still refused', async () => {
+    show(null);
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    expect(screen.getByText(/vient du pointage, que vous ne pouvez pas lire/)).toBeTruthy();
+    expect(screen.queryByText(/n’a pas pu être lue/)).toBeNull();
+    describeIt('Chute');
+    send();
+    await waitFor(() => expect(screen.getByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy());
+    expect(api.history.post).toHaveLength(0);
   });
 });
 

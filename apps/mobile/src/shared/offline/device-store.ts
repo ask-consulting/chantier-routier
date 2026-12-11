@@ -109,6 +109,23 @@ export async function forget(accountId: string, name: string): Promise<void> {
   }
 }
 
+/** The names kept for the account that start with `prefix` — a shelf per worksite, say. */
+export async function keptNames(accountId: string, prefix: string): Promise<string[]> {
+  try {
+    const start = keyOf(accountId, prefix);
+    return (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(start)).map((key) => key.slice(prefixOf(accountId).length));
+  } catch {
+    return [];
+  }
+}
+
+/** The account the session holds now — set by the session, `null` signed out. */
+let current: string | null = null;
+export const holdAccount = (accountId: string | null) => {
+  current = accountId;
+};
+export const heldAccount = () => current;
+
 /** Everything kept for the account. */
 export async function forgetAccount(accountId: string): Promise<void> {
   closed.add(accountId);

@@ -34,6 +34,8 @@ jest.mock('react-native-safe-area-context', () => require('react-native-safe-are
 
 // The API of the tests: any https address — no request leaves the test.
 process.env.EXPO_PUBLIC_API_URL = 'https://api.test';
+// Jest runs with __DEV__ true: a shell's EXPO_PUBLIC_ALL_READY=1 would open every closed flag in the tests (#656).
+delete process.env.EXPO_PUBLIC_ALL_READY;
 
 // The phone's plain storage, in memory: the library's own mock.
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
