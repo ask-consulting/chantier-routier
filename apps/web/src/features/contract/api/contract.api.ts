@@ -37,7 +37,7 @@ export const contractKeys = {
 
 /** Prices and amounts are absent without `budget:read` on the worksite: never computed here. */
 export function fetchContractItems(worksiteId: string): Promise<IContractItem[]> {
-  return apiFetch<IContractItem[]>(`/worksites/${worksiteId}/contract-items`);
+  return apiFetch<IContractItem[]>(`/worksites/${encodeURIComponent(worksiteId)}/contract-items`);
 }
 
 /** The schedule's chapters, in the API's order (docs/28) — under `contract:read`. */
@@ -46,7 +46,7 @@ export function fetchContractSections(worksiteId: string): Promise<IContractSect
 }
 
 export function createContractItem(worksiteId: string, data: ICreateContractItem): Promise<IContractItem> {
-  return apiFetch<IContractItem>(`/worksites/${worksiteId}/contract-items`, { method: 'POST', data });
+  return apiFetch<IContractItem>(`/worksites/${encodeURIComponent(worksiteId)}/contract-items`, { method: 'POST', data });
 }
 
 export function updateContractItem(id: string, data: IUpdateContractItem): Promise<IContractItem> {

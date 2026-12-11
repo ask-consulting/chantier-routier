@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Logo } from '@/shared/brand';
 import { NotificationIcon } from '@/shared/lib/icons';
 import { DEMO_UNREAD } from '@/features/notifications';
+import { ACTIVITY_FEED_READY } from '@/features/activity';
 import { cn } from '@/shared/lib/cn';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
@@ -51,7 +52,8 @@ export function AppHeader() {
         )}
 
         {/* The bell: the one thing worth a glance before the tab bar. */}
-        {user && (
+        {/* Demo notifications, with no API behind them: no bell once the real feed is open (docs/26). */}
+        {user && !ACTIVITY_FEED_READY && (
           <Link
             href="/notifications"
             aria-label={t('notificationsCount', { count: DEMO_UNREAD })}

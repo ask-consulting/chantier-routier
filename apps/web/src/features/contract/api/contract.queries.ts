@@ -1,5 +1,6 @@
 'use client';
 
+import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   IPutWorksiteContract,
@@ -52,8 +53,19 @@ export function useContractSections(worksiteId: string, enabled: boolean) {
   return useQuery({ queryKey: contractKeys.sections(worksiteId), queryFn: () => fetchContractSections(worksiteId), enabled });
 }
 
-export function useContractItems(worksiteId: string) {
-  return useQuery({ queryKey: contractKeys.items(worksiteId), queryFn: () => fetchContractItems(worksiteId) });
+/** `enabled` false — `contract:read` not held on the worksite: never asked. */
+export function useContractItems(worksiteId: string, enabled = true) {
+  return useQuery({ queryKey: contractKeys.items(worksiteId), queryFn: () => fetchContractItems(worksiteId), enabled });
+}
+
+/**
+ * `contract:read` held on no worksite any more: the schedules and chapters read
+ * under it, on every worksite, leave the cache at once. Called by the screen
+ * that stays — the one under the right is gone with it.
+ */
+export function useForgetContractWhenDenied(allowed: boolean): void {
+  useForgetWhenDenied([...contractKeys.all, 'items'], allowed);
+  useForgetWhenDenied([...contractKeys.all, 'sections'], allowed);
 }
 
 export function usePlanTasks(worksiteId: string) {

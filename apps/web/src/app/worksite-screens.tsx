@@ -6,9 +6,9 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Permission, siteToday, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
-import { Can, usePermission } from '@/features/auth';
+import { Can, useEveryPermission, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
-import { ContractItems, ExpectedLatePenalty, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
+import { ContractItems, ExpectedLatePenalty, useForgetContractWhenDenied, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
 import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
@@ -234,6 +234,9 @@ function SubcontractsWithPlan({ worksiteId }: { worksiteId: string }) {
 export function ContractScreen() {
   const t = useTranslations('worksiteNav');
   const tc = useTranslations('contract');
+  // The screen stays when the right goes everywhere: what was read under it goes now.
+  // The same answer as the gate below (`Can`, held on some worksite).
+  useForgetContractWhenDenied(useEveryPermission([Permission.CONTRACT_READ]));
   return (
     <Allowed permission={Permission.CONTRACT_READ}>
       <CurrentWorksite>
