@@ -1,5 +1,6 @@
 import type { IAttendanceDay, IDayAbsence, IMyWorksite } from '@chantia/shared';
 import { keep, read, whenExpired } from '@/shared/offline/device-store';
+import { SHELVES } from '@/shared/offline/kept-under-rights';
 import { givenUpList } from '@/shared/offline/given-up';
 import { fresh, isQueuedTap, type QueuedTap } from './queue';
 
@@ -27,7 +28,7 @@ export type KeptDay = Pick<IAttendanceDay, 'worksiteId' | 'date' | 'validatedAt'
 
 const WORKSITES = 'attendance.worksites';
 const QUEUE = 'attendance.queue';
-const dayName = (worksiteId: string, date: string) => `attendance.day.${worksiteId}.${date}`;
+const dayName = (worksiteId: string, date: string) => `${SHELVES.attendanceDay}${worksiteId}.${date}`;
 
 /** A tap given up, by what makes it one: the worksite, the day, the worker. */
 const tapKey = (tap: QueuedTap) => `${tap.worksiteId}_${tap.date}_${tap.workerId}`;

@@ -70,7 +70,8 @@ beforeEach(async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, ME);
-  api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT]));
+  // timesheet:read: the team is the roll call's, read under it (GET …/attendance/:date).
+  api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT, Permission.TIMESHEET_READ]));
   api.onGet(DAY_URL).reply(200, day);
   api.onPost(TALKS).reply(() => (refuse ? [400, { statusCode: 400, message: 'x', errors: [{ field: 'participants', code: refuse, message: 'x' }] }] : [201, { id: 't1' }]));
 });

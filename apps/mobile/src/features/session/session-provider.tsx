@@ -12,6 +12,7 @@ import {
 } from '@/shared/api/session';
 import { fetchMe, openDemo, signIn as signInWith, switchAccount as switchTo } from './api';
 import { forgetUser, knownUser, rememberUser, type KnownUser } from './known-user';
+import { holdAccount } from '@/shared/offline/device-store';
 
 export type SessionStatus = 'loading' | 'signed-out' | 'signed-in';
 /** What the sign-in screen says after a sign-out the app made: a closed list. */
@@ -103,6 +104,7 @@ export function SessionProvider({
     if (user) {
       signedIn.current = user.id;
     }
+    holdAccount(user?.id ?? null);
   }, [user]);
   // Set while the person signs out: whatever ends the session then, it was their choice.
   const leaving = useRef(false);

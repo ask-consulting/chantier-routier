@@ -1,10 +1,10 @@
 import { keep, read } from '@/shared/offline/device-store';
+import { SHELVES } from '@/shared/offline/kept-under-rights';
 import { isUuid } from '@/shared/lib/uuid';
 import { isClientContacts, type ClientContacts } from './model';
 
 /** Per account and worksite, seven days at most, gone with the account (`forgetAccount`). */
-export const CLIENT_CONTACTS_SHELF = 'client-contacts.';
-const shelf = (worksiteId: string) => `${CLIENT_CONTACTS_SHELF}${worksiteId}`;
+const shelf = (worksiteId: string) => `${SHELVES.clientContacts}${worksiteId}`;
 
 export async function keepContacts(accountId: string, worksiteId: string, value: ClientContacts): Promise<void> {
   if (isUuid(worksiteId)) {
