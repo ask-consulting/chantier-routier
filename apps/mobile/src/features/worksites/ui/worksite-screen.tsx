@@ -10,6 +10,7 @@ import { rememberWorksite } from '@/features/attendance/last-worksite';
 import { formatDay, keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
+import { HSE_READY } from '@/features/hse/hse-ready';
 import { EQUIPMENT_DAY_READY } from '@/features/equipment-day/ready';
 import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
@@ -67,6 +68,10 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const seesCosts = usePermission(Permission.BUDGET_READ, worksite.id);
   const seesContract = usePermission(Permission.CONTRACT_READ, worksite.id);
   const seesStatements = usePermission(Permission.MEASUREMENT_READ, worksite.id);
+  // The safety reports: read under hse:read, the author's own under hse:report (docs/36 §5).
+  const readsSafety = usePermission(Permission.HSE_READ, worksite.id);
+  const reportsSafety = usePermission(Permission.HSE_REPORT, worksite.id);
+  const seesSafety = readsSafety || reportsSafety;
   const canRecord = usePermission(Permission.TIMESHEET_RECORD, worksite.id);
   const canProgress = usePermission(Permission.PROGRESS_RECORD, worksite.id);
   const logsMachines = usePermission(Permission.EQUIPMENT_LOG, worksite.id);
@@ -171,6 +176,9 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
           ) : null}
           {EQUIPMENT_DAY_READY && logsMachines ? (
             <Button onPress={() => router.push({ pathname: '/equipment-day', params: { worksite: worksite.id } })}>{t('equipmentDay.enter')}</Button>
+          ) : null}
+          {HSE_READY && seesSafety ? (
+            <Button onPress={() => router.push({ pathname: '/hse-events', params: { worksite: worksite.id } })}>{t('hse.read.open')}</Button>
           ) : null}
           {/* Read with worksite:read alone (docs/24). */}
           <Button onPress={() => router.push({ pathname: '/planning', params: { worksite: worksite.id } })}>{t('worksites.detail.planning')}</Button>
