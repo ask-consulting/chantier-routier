@@ -91,6 +91,12 @@ Garder le libellé français dans `domain-display.ts` aurait créé un second en
 `site_manager`), pas des noms inventés : une valeur ajoutée côté back se traduit
 sans table de correspondance.
 
+**Un même objet, le même accord sur le web et le mobile.** Une déclaration
+de sécurité (HSE) est féminine : « Close », « Annulée », « Close sans suite le… »,
+jamais « Clos » ni « Annulé ». C'est la décision du tech lead du 11 décembre 2026,
+sur la relecture de la #646 du mobile. Avant d'écrire l'état d'un objet, relire
+le mot qu'emploie l'autre application.
+
 ## 5. L'API était déjà prête
 
 Elle renvoie des **clés d'internationalisation**, pas des phrases :

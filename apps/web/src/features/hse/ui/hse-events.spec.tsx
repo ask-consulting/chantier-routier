@@ -114,7 +114,7 @@ describe('who sees the reports (docs/36 §5)', () => {
     rights.held = new Set(['hse:read']);
     api.onGet(URL).reply(200, [event({ cancelled: { at: '2026-12-10T12:00:00.000Z', byLabel: null, reason: 'Doublon' }, reportedByLabel: null, description: null, place: null })]);
     show();
-    await open(/Annulé/);
+    await open(/Annulée/);
     expect(screen.getByText(/^Déclaré le /)).toBeTruthy();
     expect(screen.getByText('Le détail a été retiré à la fin de sa conservation.')).toBeTruthy();
     expect(screen.getByText('Doublon')).toBeTruthy();
@@ -498,7 +498,7 @@ describe('what follows a report (docs/36 §2.2), under hse:manage', () => {
     api.onGet(URL).reply(200, [event({ closing: { at: '2026-12-10T12:00:00.000Z', byLabel: 'Amel B.', reason: 'Geste isolé' } })]);
     show();
     await open();
-    expect(screen.getByText(/Clos sans suite le/)).toBeTruthy();
+    expect(screen.getByText(/Close sans suite le/)).toBeTruthy();
     expect(screen.getByText('Geste isolé')).toBeTruthy();
   });
 

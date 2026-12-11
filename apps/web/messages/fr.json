@@ -2441,9 +2441,9 @@
     },
     "state": {
       "open": "Suites en cours",
-      "closed": "Clos"
+      "closed": "Close"
     },
-    "cancelled": "Annulé",
+    "cancelled": "Annulée",
     "anonymised": "Le détail a été retiré à la fin de sa conservation.",
     "victims": "Blessés :",
     "victimSeparator": ", ",
@@ -2451,7 +2451,7 @@
     "photos": "{count, plural, one {# photo} other {# photos}}",
     "reportedBy": "Déclaré par {name} le {date}",
     "reportedNoAuthor": "Déclaré le {date}",
-    "cancelledOn": "Annulé le {date}.",
+    "cancelledOn": "Annulée le {date}.",
     "correctedOn": "Corrigé le {date}.",
     "actions": "Suites décidées",
     "actionDone": "Faite",
@@ -2508,7 +2508,7 @@
     },
     "addAction": "Ajouter une suite",
     "closeWithoutAction": "Clore sans suite",
-    "closedOn": "Clos sans suite le {date}.",
+    "closedOn": "Close sans suite le {date}.",
     "markDone": "Marquer faite",
     "actionForm": {
       "text": "Ce qui doit être fait",
