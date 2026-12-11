@@ -80,37 +80,55 @@ export function withheldOn(lines: readonly MonthlyDay[]): number {
 /**
  * The month's salary (docs/21, `salaryChangeRule`).
  *
- * - `wholeMonth`: the salary in force on the month's last day.
  * - `prorata`: each salary for its share of the 26 days — the working days
  *   (Monday to Saturday) of the month before each change, at most 26:
  *   `old × j / 26 + new × (26 − j) / 26` for one change.
+ * - `wholeMonth`: the salary in force on the month's last day — except in
+ *   the month a worker is taken on or leaves, always prorata (decision of
+ *   the tech lead, 2026-12-11): taken on the 28th is not a month's salary.
+ *
+ * `endsOn`: the last day paid of a worker who leaves, `null` otherwise.
  */
-export function monthSalary(month: string, history: readonly DatedSalary[], rule: SalaryChangeRule): number {
+export function monthSalary(month: string, history: readonly DatedSalary[], rule: SalaryChangeRule, endsOn: string | null = null): number {
   const dates = datesOf(month);
-  if (rule === SalaryChangeRule.WHOLE_MONTH) {
-    return salaryOn(history, dates[dates.length - 1]!);
+  const first = dates[0]!;
+  const last = dates[dates.length - 1]!;
+  const salaryAt = (date: string): number => (endsOn !== null && date > endsOn ? 0 : salaryOn(history, date));
+  const takenOn = history.length > 0 && history.every((line) => line.effectiveFrom > first) && history.some((line) => line.effectiveFrom <= last);
+  const leaves = endsOn !== null && endsOn >= first && endsOn < last;
+  if (rule === SalaryChangeRule.WHOLE_MONTH && !takenOn && !leaves) {
+    return salaryAt(last);
   }
   let total = 0;
   let counted = 0;
-  let current = 0;
   for (const date of dates) {
-    current = salaryOn(history, date);
-    if (isWorkingDay(date) && counted < SALARY_DAYS) {
-      total += current;
+    if (isWorkingDay(date)) {
+      total += salaryAt(date);
       counted += 1;
     }
   }
-  // A month of 25 working days: the last salary counts the 26th.
-  total += current * (SALARY_DAYS - counted);
+  // Back to 26 days at the salary of the month's last day: a month of 24 or
+  // 25 working days counts it once or twice more; one of 27 once less — its
+  // 27th working day is always its last day (a 31st that is a Sunday makes
+  // five Sundays), so this is j at most 26.
+  total += salaryAt(last) * (SALARY_DAYS - counted);
   return roundMinor(total / SALARY_DAYS);
 }
 
 /**
  * The month of a worker paid by the month: the salary, less the days
  * withheld, each at the salary in force that day over 26, at most 26 days.
- * Rounded once, on the deduction.
+ * Only a working day (Monday to Saturday) withholds: an unpaid leave set on a
+ * Sunday takes nothing (provisional, for the chartered accountant to
+ * confirm). Rounded once, on the deduction.
  */
-export function monthlyPay(month: string, history: readonly DatedSalary[], rule: SalaryChangeRule, days: readonly MonthlyDay[]): MonthlyPay {
+export function monthlyPay(
+  month: string,
+  history: readonly DatedSalary[],
+  rule: SalaryChangeRule,
+  days: readonly MonthlyDay[],
+  endsOn: string | null = null,
+): MonthlyPay {
   const byDate = new Map<string, MonthlyDay[]>();
   for (const day of days) {
     if (day.date.startsWith(`${month}-`)) {
@@ -121,14 +139,14 @@ export function monthlyPay(month: string, history: readonly DatedSalary[], rule:
   let deduction = 0;
   let untypedAbsences = 0;
   for (const [date, lines] of [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const withheld = Math.min(withheldOn(lines), SALARY_DAYS - withheldDays);
+    const withheld = isWorkingDay(date) ? Math.min(withheldOn(lines), SALARY_DAYS - withheldDays) : 0;
     withheldDays += withheld;
     deduction += (withheld * salaryOn(history, date)) / SALARY_DAYS;
     if (lines.every((line) => !line.present && line.absence === null)) {
       untypedAbsences += 1;
     }
   }
-  const salary = monthSalary(month, history, rule);
+  const salary = monthSalary(month, history, rule, endsOn);
   const rounded = roundMinor(deduction);
   return { salary, withheldDays, deduction: rounded, base: Math.max(0, salary - rounded), untypedAbsences };
 }

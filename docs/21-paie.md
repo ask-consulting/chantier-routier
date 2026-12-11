@@ -430,6 +430,8 @@ Le front a relu la note. Validée provisoirement par le tech lead le 2026-12-10,
 
 - **Salarié au mois** : le diviseur de 26 jours pour une retenue de congé sans solde ou d'absence non justifiée, quel que soit le mois, et la demi-journée comptée 0,5.
 - **Heures supplémentaires de tous les modes** : le taux horaire de référence (taux journalier / 8, salaire mensuel / (26 × 8)) et les mêmes majorations qu'à l'heure.
+- **Retenue sur un jour ouvrable seulement** (décision provisoire du tech lead, 2026-12-11) : un congé sans solde ou une absence non justifiée posé un dimanche ne retient rien. Seuls les jours du lundi au samedi comptent, sur la base des 26 jours.
+- **Le mois d'une embauche ou d'un départ, toujours au prorata** (décision provisoire du tech lead, 2026-12-11), même avec `wholeMonth`. Un ouvrier embauché le 28 ne touche pas un mois entier, et un départ le 5 paie les jours ouvrables jusqu'au 5.
 
 Rien de cette liste n'est codé avant sa réponse :
 

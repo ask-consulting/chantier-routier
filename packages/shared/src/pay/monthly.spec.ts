@@ -83,6 +83,36 @@ describe('monthSalary', () => {
   });
 });
 
+describe('the month a worker is taken on or leaves: always prorata (tech lead, 2026-12-11)', () => {
+  it('pays a worker taken on the 29th his share of the 26 days, even with wholeMonth', () => {
+    const hired = [{ rate: 2_600_000, effectiveFrom: '2027-03-29' }];
+    // 24 working days before the 29th: 2 600 000 × 2 / 26.
+    for (const rule of [SalaryChangeRule.WHOLE_MONTH, SalaryChangeRule.PRORATA]) {
+      expect(monthSalary('2027-03', hired, rule)).toBe(200_000);
+    }
+    // The month after: the whole salary again.
+    expect(monthSalary('2027-04', hired, SalaryChangeRule.WHOLE_MONTH)).toBe(2_600_000);
+  });
+
+  it('pays a worker leaving on the 5th the working days to it, even with wholeMonth', () => {
+    for (const rule of [SalaryChangeRule.WHOLE_MONTH, SalaryChangeRule.PRORATA]) {
+      // 5 working days: 1 300 000 × 5 / 26.
+      expect(monthSalary('2027-03', SALARY, rule, '2027-03-05')).toBe(250_000);
+      expect(monthlyPay('2027-03', SALARY, rule, [], '2027-03-05')).toMatchObject({ salary: 250_000, base: 250_000 });
+    }
+    // Leaving on the last day: the whole month.
+    expect(monthSalary('2027-03', SALARY, SalaryChangeRule.WHOLE_MONTH, '2027-03-31')).toBe(1_300_000);
+  });
+});
+
+describe('a day withheld is a working day (provisional, for the chartered accountant)', () => {
+  it('withholds nothing for an unpaid leave set on a Sunday', () => {
+    // The 7th of March 2027 is a Sunday; the 8th a Monday.
+    const pay = monthlyPay('2027-03', SALARY, SalaryChangeRule.PRORATA, [absent('2027-03-07', AbsenceKind.UNPAID_LEAVE), absent('2027-03-08', AbsenceKind.UNPAID_LEAVE)]);
+    expect(pay).toMatchObject({ withheldDays: 1, deduction: 50_000 });
+  });
+});
+
 describe('referenceHourlyRate', () => {
   it('is the rate by the hour, the day over 8, the salary over 26 × 8, and none by the task', () => {
     expect(referenceHourlyRate(PayMode.HOUR, 6_500)).toBe(6_500);
