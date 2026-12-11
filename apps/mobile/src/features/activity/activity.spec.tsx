@@ -9,15 +9,25 @@ import { MESSAGES, translate } from '@/shared/i18n/i18n';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { activityKey } from './api';
-import { activityLine } from './model/activity-text';
+import { activityLine, WORDED_KINDS, type WordedKind } from './model/activity-text';
 import { ACTIVITY_FEED_READY } from './ready';
 import { ActivityFeed } from './ui/activity-feed';
 
 const BASE = 'https://api.test';
 const URL = `${BASE}/worksites/rn7/activity`;
-const bare = (text: string) => text.replace(/[\u2068\u2069]/g, '');
+/** A line, worded — `null` (a kind not worded) fails here, never passes as an empty line. */
+jest.mock('@chantia/shared', () => {
+  const actual = jest.requireActual<typeof import('@chantia/shared')>('@chantia/shared');
+  // Shared, once docs/36's kinds are in: it lets `hse.reported` through; the phone has no words for it yet.
+  return { ...actual, knownActivity: (item: { kind: string }) => (item.kind === 'hse.reported' ? item : actual.knownActivity(item as never)) };
+});
 
-const SAMPLE: ActivityParams = {
+const bare = (text: string | null) => {
+  expect(text).not.toBeNull();
+  return text!.replace(/[\u2068\u2069]/g, '');
+};
+
+const SAMPLE: { [K in WordedKind]: ActivityParams[K] } = {
   'timesheet.validated': { date: '2026-12-07', present: 12, absent: 2 },
   'timesheet.corrected': { date: '2026-12-05' },
   'task.done': {},
@@ -46,7 +56,7 @@ const ev = (id: string, kind: ActivityKind = 'task.done', label = 'Bordures'): I
     task: { id: 't1', label },
     subjectLabel: 'Grave 0/20',
     subjectId: null,
-    params: SAMPLE[kind],
+    params: SAMPLE[kind as WordedKind],
   }) as IActivityItem;
 const page = (items: unknown[], nextCursor: string | null = null): IActivityPage => ({ items: items as IActivityPage['items'], nextCursor, trackedSince: '2026-12-01' });
 
@@ -79,7 +89,8 @@ describe('the worksite’s activity', () => {
 
   it.each(['fr', 'ar'] as const)('words every kind in %s, with nothing left unfilled and no raw code', (locale) => {
     const t = (key: string, values?: Record<string, string | number>) => translate(locale as Locale, key, values);
-    for (const kind of Object.keys(SAMPLE) as ActivityKind[]) {
+    expect(Object.keys(SAMPLE).sort()).toEqual([...WORDED_KINDS].sort());
+    for (const kind of WORDED_KINDS) {
       const line = bare(activityLine(ev('e', kind), locale, t));
       expect(line).not.toMatch(/[{}]|activity\.|offline|refused|fuel|moved/);
       expect(line.length).toBeGreaterThan(5);
@@ -120,6 +131,19 @@ describe('the worksite’s activity', () => {
     const corrected = bare(activityLine(named('timesheet.corrected', { id: 't1', label: 'Bordures T2' }), lang, t));
     expect(corrected).toContain('Karim Worker');
     expect(corrected).not.toContain('Bordures T2');
+  });
+
+  it('skips a kind shared knows and this phone has no words for yet — never a raw code (docs/26, docs/36)', async () => {
+    const unworded = { ...ev('h', 'task.done'), kind: 'hse.reported', params: { kind: 'accident' } } as unknown as IActivityItem;
+    expect(activityLine(unworded, 'fr', (key) => key)).toBeNull();
+    api.onGet(URL).replyOnce(200, page([ev('a2', 'task.done', 'Caniveaux'), unworded, ev('a1', 'task.reopened')]));
+    const view = await open();
+    expect(await screen.findByText(/Caniveaux/)).toBeTruthy();
+    expect(lines()).toEqual(['« Caniveaux » marquée faite', '« Bordures » rouverte']);
+    // Two rows, two names: the skipped one left no blank row.
+    expect(screen.getAllByText(/Hedi Jaziri\u2069 ·/)).toHaveLength(2);
+    expect(screen.queryAllByText(/hse|activity\./)).toEqual([]);
+    await view.unmount();
   });
 
   it('shows the events newest first, who and when — a kind it does not know, or params off the contract, skipped', async () => {
