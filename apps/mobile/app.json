@@ -82,7 +82,8 @@
           "locationFullAccuracyPermission": false,
           "isAndroidMotionActivityEnabled": false
         }
-      ]
+      ],
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true,
