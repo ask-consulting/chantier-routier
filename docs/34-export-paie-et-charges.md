@@ -31,9 +31,21 @@ Ce sont les points C8 de l'inventaire des écarts du MVP, et les questions 5 et 
 Les conventions sont celles des exports du DAO (`DAO_EXPORT_CSV`), déjà relus par la sécurité :
 - UTF-8 **avec BOM**, pour que les noms en arabe s'ouvrent dans Excel ;
 - séparateur `;`, fins de ligne CRLF ;
-- **virgule décimale**, montants en dinars à trois décimales (`1250,500`), par `csvDinars` ;
-- chaque texte passe par `csvTextCell`, qui neutralise une cellule commençant par `=`, `+`, `-`
-  ou `@`. Un nom d'ouvrier ne devient jamais une formule.
+- **virgule décimale**, montants en dinars à trois décimales (`1250,500`), par `csvDinars`
+  **seulement**. Elle passe de l'API du DAO à shared, sans copie. Un montant négatif reste un
+  nombre (`-12,500`) : il ne passe jamais par `csvTextCell` ;
+- **toutes les cellules texte** (le nom, la base de paie, le mois, le libellé du total) passent par
+  `csvTextCell`, **réutilisée telle quelle, sans copie**. Elle fait ce qui suit :
+  - elle lit la tête de la cellule comme un tableur : normalisée en NFKC (un `＝` pleine largeur
+    devient `=`), sans ce qu'il saute (espaces de toute largeur, caractères de largeur nulle,
+    marques et isolats de direction, BOM, trait d'union conditionnel) ;
+  - si le texte ou cette tête commence par `=`, `+`, `-`, `@`, une tabulation, CR, LF ou le signe
+    moins U+2212, elle ajoute une `'` devant. Le texte écrit reste celui donné ;
+  - elle met entre guillemets une cellule qui contient `;`, `"` ou un retour à la ligne, et double
+    les guillemets.
+
+  Un nom d'ouvrier ne devient jamais une formule. Test : des noms qui commencent par U+202E suivi
+  de `=`, et par `＝`.
 
 **Pourquoi pas Excel (.xlsx) au MVP** : un CSV s'ouvre dans Excel, LibreOffice et les logiciels
 comptables tunisiens courants, qui l'importent. Le `.xlsx` demande une bibliothèque d'écriture,
@@ -68,14 +80,20 @@ total** est ajoutée à la fin, avec les sommes des colonnes de montants.
 - **En-têtes en français** (décision provisoire). Les comptables travaillent en français, et
   l'écran web reste dans la langue de l'utilisateur.
 - **Nom du fichier** : le mois et l'entreprise seulement, jamais un nom de personne.
-  - `filename*` est encodé selon la RFC 5987 (`UTF-8''paie-2026-11-%D8%B4%D8%B1%D9%83%D8%A9.csv`),
-    pour un nom d'entreprise en arabe.
-  - `filename` donne un repli ASCII sûr : `paie-2026-11.csv`.
+  - L'en-tête porte **les deux paramètres** : `attachment; filename="paie-2026-11.csv";
+    filename*=UTF-8''paie-2026-11-%D8%B4%D8%B1%D9%83%D8%A9.csv`.
+  - `filename` est le repli ASCII sûr, le mois seul.
+  - `filename*` est encodé en `%XX` sur les octets UTF-8, selon l'**attr-char de la RFC 5987**.
+    Seuls restent en clair les lettres ASCII, les chiffres, et `#`, `$`, `&`, `+`, `-`, `.`,
+    `^`, `_`, `|`, `~`. **`'`, `(`, `)`, `*` et `!` sont toujours encodés** : `'` sépare les parties
+    de la valeur, et `!` est encodé par prudence, même si la RFC le permet. Ce n'est donc pas un
+    simple `encodeURIComponent`, qui laisse passer les cinq : une fonction dédiée, dans shared,
+    avec ses tests.
   - Le nom de l'entreprise passe d'abord par un filtre : les caractères de contrôle, les marques de
-    direction, `/`, `\`, `"`, `;` et les retours à la ligne sont retirés, et le nom est borné à 60
-    caractères. Un nom vide après le filtre donne le repli seul.
-  - Test : un nom d'entreprise avec `"`, `;`, un retour à la ligne et un U+202E n'injecte rien dans
-    l'en-tête.
+    direction, `/`, `\`, `"`, `;` et les retours à la ligne sont retirés, et le nom est borné à **60
+    points de code** (pas 60 unités UTF-16). Un nom vide après le filtre donne le repli seul.
+  - Test : un nom d'entreprise avec `"`, `;`, une apostrophe, un `%`, un retour à la ligne et un
+    U+202E n'injecte rien dans l'en-tête, et chacun est encodé ou retiré comme prévu.
 
 ### 3.3 Quel mois s'exporte
 
@@ -146,7 +164,8 @@ coût employeur     = base + charges patronales
   employeur, avec « non réglé » et un lien vers le réglage pour qui a `payroll:manage`.
 - **Export** : les mêmes colonnes (§3.2).
 - **Coût du chantier** (docs/20, docs/21 §4) : la ligne « charges » = main-d'œuvre × coefficient,
-  sous `budget:read`. Elle **réutilise la même fonction pure**, et dit « coefficient non réglé »
+  sous `budget:read`. **Le coefficient se déduit de cette ligne** (charges ÷ main-d'œuvre) pour qui
+  a `budget:read` : c'est un chiffre de l'entreprise, et la sécurité l'accepte. Elle **réutilise la même fonction pure**, et dit « coefficient non réglé »
   plutôt que 0. C'est une PR à part, qui suit celle-ci.
 - **Mobile** : rien, comme pour toute la paie (docs/21, Droits).
 
@@ -159,19 +178,32 @@ coût employeur     = base + charges patronales
   certains chantiers ne le porte pas.
 - **Non-fuite** : `budget:read` sur tous les chantiers, sans `payroll:read`, donne 403 sur
   l'export. Un test d'intégration le vérifie, comme pour les autres routes de la paie.
+- **Tests de droits** :
+  - un profil limité à une liste de chantiers qui porterait `payroll:read` donne 403 (le droit
+    est retiré à l'autorisation) ;
+  - un chef de chantier ou un intervenant extérieur donne 403 ou 404 ;
+  - A/B entre entreprises, sur l'export **et** sur `lastExport` ;
+  - web : pas de bouton sans le droit, avec un contrôle négatif par garde.
+- **Pas de `payroll:export`** : c'est confirmé par la sécurité.
 - **Régler le coefficient** demande `payroll:manage`. Le lire demande `payroll:read`.
 - **Trace** : chaque export est noté (qui, quand, quel mois, combien de lignes) dans
   `payroll_exports`. Le fichier sort de l'application, donc on garde la trace de qui l'a sorti.
   - **On garde l'identifiant du compte, jamais son nom**, comme le fil d'activité (#592) et la
-    validation des lignes (#593). Le nom se lit à la lecture, dans l'annuaire filtré par
-    entreprise. Une trace figée ne garde ainsi le nom de personne pour toujours : la conservation
+    validation des lignes (#593). Le nom se lit à la lecture, dans l'annuaire, sous
+    `TENANT_PRISMA`. Une trace figée ne garde ainsi le nom de personne pour toujours : la conservation
     prévoit l'anonymisation trois ans après la fin d'utilisation, et la suppression d'un compte sur
     demande sous 30 jours.
   - **La trace est figée** : un déclencheur refuse toute modification et toute suppression, sauf la
     purge de la démonstration, et sauf la seule mise à `NULL` de l'auteur quand son compte est
     supprimé (§6.3).
-  - Elle se lit dans la paie du mois, sous `payroll:read` : « exporté le 3 décembre par Amel », ou
-    « par un compte supprimé » quand l'auteur n'existe plus.
+  - Elle se lit dans la paie du mois, sous `payroll:read` : « exporté le 3 décembre par Amel ».
+    Quand le compte de l'auteur a été effacé : « exporté le 3 décembre », **sans nom**.
+- **La trace est écrite avant d'envoyer le corps**, dans la même requête. Si l'écriture échoue, la
+  réponse est un 500 et **aucun fichier ne part**. **Aucun log ne contient le contenu du fichier**,
+  ni une de ses lignes.
+- **Côté web** : le téléchargement passe par `fetch` avec l'en-tête `Authorization`, puis par un
+  blob, et `URL.revokeObjectURL` une fois le lien cliqué. **Jamais de jeton dans l'URL**, et pas de
+  cache dans un service worker.
 - **Les intervenants extérieurs et le chef de chantier** : rien, jamais.
 
 ## 6. Contrat de shared et base
@@ -200,8 +232,8 @@ export interface IPayrollMonth {
   /** Le coefficient du mois : figé s'il est clos, le courant sinon ; `null` : non réglé. */
   employerChargeRateBp?: number | null;
   /** Le dernier export de ce mois, `null` s'il n'y en a pas eu. */
-  /** `by: null` : le compte de l'auteur n'existe plus (« par un compte supprimé »). */
-  lastExport?: { at: string; by: { id: string; label: string } | null; lines: number } | null;
+  /** `byLabel: null` : le compte de l'auteur a été effacé, l'écran dit « exporté le … » sans nom. Aucun identifiant de compte. */
+  lastExport?: { at: string; byLabel: string | null; lines: number } | null;
 }
 
 // payroll.errors
@@ -238,7 +270,7 @@ ALTER TABLE payroll_months ADD CONSTRAINT ck_payroll_months_charge_rate
 CREATE TABLE payroll_exports (
   id               uuid NOT NULL,
   organization_id  uuid NOT NULL,
-  month            char(7) NOT NULL,
+  month            text NOT NULL,
   exported_by_id   uuid NULL,
   lines            integer NOT NULL,
   exported_at      TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -248,6 +280,9 @@ CREATE TABLE payroll_exports (
   CONSTRAINT fk_payroll_exports_exported_by FOREIGN KEY (exported_by_id)
     REFERENCES identity.app_users (id) ON DELETE SET NULL,
   CONSTRAINT ck_payroll_exports_month CHECK (month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  -- un export ne porte que sur un mois clos de la même entreprise
+  CONSTRAINT fk_payroll_exports_payroll_months FOREIGN KEY (organization_id, month)
+    REFERENCES payroll_months (organization_id, month),
   CONSTRAINT ck_payroll_exports_lines CHECK (lines >= 0)
 );
 CREATE INDEX ix_payroll_exports_organization_id_month ON payroll_exports (organization_id, month, exported_at);
@@ -266,13 +301,26 @@ CREATE INDEX ix_payroll_exports_organization_id_month ON payroll_exports (organi
   (`BEFORE UPDATE OR DELETE`), sur le modèle de `payroll_line_validation_frozen` (#593), refuse
   tout, avec deux exceptions :
   - la purge (`purging_organization`, comme `payroll_month_frozen`) ;
-  - **la seule mise à `NULL` de `exported_by_id`**, toutes les autres colonnes inchangées : c'est
-    ce que fait `ON DELETE SET NULL` à la suppression d'un compte.
+  - **la seule mise à `NULL` de `exported_by_id`**, quand toutes les autres colonnes restent
+    `IS NOT DISTINCT FROM` leur ancienne valeur : c'est ce que fait `ON DELETE SET NULL` à la
+    suppression d'un compte.
 
   Tests d'intégration :
-  - un UPDATE d'une autre colonne et un DELETE sont refusés ;
-  - **supprimer le compte de l'auteur garde la trace**, et l'export se relit par HTTP avec
-    `by: null`.
+  - un UPDATE et un DELETE sont refusés ;
+  - **supprimer le compte de l'auteur laisse une trace sans personne**, et la paie du mois se
+    relit par HTTP avec `lastExport.byLabel: null` ;
+  - **contrôle négatif** : une mise à NULL de `exported_by_id` qui change en même temps une autre
+    colonne (`lines`, `month`) est refusée.
+- **Le mois** : `text` (et non `char(7)`), avec `ck_payroll_exports_month` et une FK composée
+  `(organization_id, month)` vers `payroll_months`. Un export ne porte ainsi que sur un mois clos
+  de la même entreprise, ce que la base garantit en plus du 409 `notClosed`.
+  - **Le type doit être celui de la colonne référencée** pour que la FK tienne. Or
+    `payroll_months.month` est `char(7)` aujourd'hui : soit `payroll_exports.month` reste en
+    `char(7)`, soit les deux passent en `text`. **Le back tranche.**
+  - **Le CHECK et la FK se recouvrent** : un mois mal formé ne peut pas exister dans
+    `payroll_months`. Le CHECK reste, comme l'a demandé la sécurité, pour le cas où la FK serait
+    retirée un jour. Son test l'atteint directement : un INSERT au mois mal formé est refusé par
+    `ck_payroll_exports_month`, et le message de la contrainte le prouve.
 
 ## 7. Questions pour le PO et l'expert-comptable
 
