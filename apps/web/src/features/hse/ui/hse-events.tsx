@@ -198,9 +198,17 @@ function HseEventRow({
                 {event.actions.map((action) => (
                   <li key={action.id} className="flex flex-wrap items-center gap-2">
                     <Badge tone={action.doneAt ? 'success' : 'neutral'}>{t(action.doneAt ? 'actionDone' : 'actionOpen')}</Badge>
-                    {action.text && <bdi>{action.text}</bdi>}
+                    {/* Emptied at the end of its keeping: said so, never a blank (docs/36 §8). */}
+                    {action.text === null ? <span className="text-fg-muted">{t('anonymised')}</span> : <bdi>{action.text}</bdi>}
                     {action.ownerLabel && <span className="text-fg-muted">{t('actionOwner', { name: isolate(action.ownerLabel) })}</span>}
                     {action.dueOn && <span className="text-fg-muted">{t('actionDue', { date: formatDate(action.dueOn, locale) })}</span>}
+                    {action.doneAt && (
+                      <span className="text-fg-muted">
+                        {action.doneByLabel === null
+                          ? t('actionDoneOn', { date: formatDate(action.doneAt, locale) })
+                          : t('actionDoneBy', { name: isolate(action.doneByLabel), date: formatDate(action.doneAt, locale) })}
+                      </span>
+                    )}
                     {manages && event.cancelled === null && action.doneAt === null && <MarkDone worksiteId={worksiteId} eventId={event.id} action={action} />}
                   </li>
                 ))}

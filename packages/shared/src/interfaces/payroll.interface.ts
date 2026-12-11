@@ -143,14 +143,23 @@ export interface IValidatePayrollLine {
   reason?: string;
 }
 
-/** `GET /payroll/settings` (`payroll:read`), `PUT` (`payroll:manage`): 200 `IPayrollSettings`. */
+/**
+ * `GET /payroll/settings` (`payroll:read`), `PUT` (`payroll:manage` on every
+ * worksite): 200 `IPayrollSettings`. In the `PUT`, `salaryChangeRule` is
+ * required; `employerChargeRateBp` left out keeps the rate, `null` clears
+ * it, otherwise a whole number from 0 to `EMPLOYER_CHARGE_RATE_MAX_BP` — else
+ * 400 `chargeRateRange`, `params.max`. A closed month keeps the rate of its
+ * closing: changing it later touches neither its amounts nor its export.
+ */
 export interface IPayrollSettings {
   /** A salary changed within a month (docs/21): frozen with the month at its closing. */
   salaryChangeRule: SalaryChangeRule;
   /**
    * The employer charge rate in basis points (2575 = 25,75 %), entered by the
    * company from what its accountant says; `null`: not set. Never a default,
-   * never a suggestion (docs/34 §4.2). Optional until the API sends it.
+   * never a suggestion (docs/34 §4.2). Optional until the API sends it: made
+   * required once C8 is live, not before — the API of develop does not send
+   * it yet, nor the lines' `employerCharges`/`employerCost`, nor `lastExport`.
    */
   employerChargeRateBp?: number | null;
 }
@@ -164,7 +173,7 @@ export const isEmployerChargeRate = (bp: unknown): bp is number => Number.isInte
 /** The last export of a month (docs/34 §5): when, by whom — read from the directory — and how many lines. */
 export interface IPayrollLastExport {
   at: string;
-  /** `null`: the author's account was erased — said « exporté le … », with no name. No account id. */
+  /** `null`: the author's account was erased — said « exporté le … », with no name. No account id, ever. */
   byLabel: string | null;
   lines: number;
 }
