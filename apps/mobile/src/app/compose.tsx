@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/shared/theme/use-colors';
 import { space, toneColors, type Tone } from '@/shared/theme/tokens';
 import { AppText, Badge } from '@/shared/ui/kit';
+import { ACTIVITY_FEED_READY } from '@/features/activity/ready';
 
 /**
  * The « + » sheet: every way to add something to a worksite.
@@ -30,7 +31,8 @@ export default function AddSheet() {
       <AppText variant="heading" style={{ marginBottom: space.sm }}>
         Ajouter
       </AppText>
-      {ACTIONS.map(({ key, label, hint, tone, Icon, href }) => {
+      {/* « Photo » publishes to the demo feed: left out once the real feed is open (docs/26). */}
+      {ACTIONS.filter(({ key }) => !(ACTIVITY_FEED_READY && key === 'photo')).map(({ key, label, hint, tone, Icon, href }) => {
         const { bg, fg } = toneColors(colors, tone);
         return (
           <Pressable

@@ -2,6 +2,7 @@ import { Bell, BrickWall, ChevronRight, Handshake, Mail, Truck, Wallet } from 'l
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { I18nManager, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
+import { ACTIVITY_FEED_READY } from '@/features/activity/ready';
 import { useSession } from '@/features/session/session-provider';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { CompanySwitcher } from '@/features/session/ui/company-switcher';
@@ -58,7 +59,8 @@ export default function MenuScreen() {
       )}
       <CompanySwitcher />
       <View style={styles.grid}>
-        {SECTIONS.map(({ label, Icon, href }) => (
+        {/* The demo's notifications: left out once the real feed is open (docs/26). */}
+        {SECTIONS.filter(({ href }) => !(ACTIVITY_FEED_READY && href === '/notifications')).map(({ label, Icon, href }) => (
           <Pressable
             key={label}
             accessibilityRole={href ? 'link' : undefined}
