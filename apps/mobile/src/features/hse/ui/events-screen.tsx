@@ -1,7 +1,7 @@
-import { HseEventKind, HseSeverity, Permission, type IHseChange, type IHseEvent } from '@chantia/shared';
+import { HseEventKind, HseSeverity, Permission, type IHseAction, type IHseChange, type IHseEvent } from '@chantia/shared';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { momentLabel } from '@/features/activity/model/activity-text';
+import { dayLabel, momentLabel } from '@/features/activity/model/activity-text';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -97,14 +97,46 @@ function EventRow({ event, open, onToggle }: { event: IHseEvent; open: boolean; 
           ))}
           {event.cancelled && <AppText variant="muted">{t('hse.read.cancelledOn', { date: momentLabel(event.cancelled.at, locale), reason: reason(event.cancelled) })}</AppText>}
           {event.closing && <AppText variant="muted">{t('hse.read.closedOn', { date: momentLabel(event.closing.at, locale), reason: reason(event.closing) })}</AppText>}
-          {event.actions.length > 0 && <AppText variant="muted">{t('hse.read.actions', { done: event.actions.filter((action) => action.doneAt !== null).length, count: event.actions.length })}</AppText>}
+          {event.actions.length > 0 && <AppText variant="muted">{t('hse.read.actions', { done: event.actions.filter((action) => action.doneAt !== null).length, total: event.actions.length })}</AppText>}
+          {event.actions.map((action) => (
+            <ActionRow key={action.id} action={action} />
+          ))}
         </View>
       )}
     </Card>
   );
 }
 
+/**
+ * One action decided after the report, read only (docs/36 §2.2): what, who by
+ * the directory's name, for when, done or not. Its text emptied by the
+ * anonymisation is said so; no owner — nobody yet, or an account gone — is
+ * left out, as on the web: not withheld, just not there.
+ */
+function ActionRow({ action }: { action: IHseAction }) {
+  const { t, locale } = useI18n();
+  const done = action.doneAt !== null;
+  return (
+    <View style={styles.action}>
+      <Badge tone={done ? 'success' : 'neutral'}>{t(done ? 'hse.read.actionDone' : 'hse.read.actionOpen')}</Badge>
+      <View style={{ flexShrink: 1, gap: 2 }}>
+        <AppText>{action.text === null ? t('hse.read.anonymised') : action.text}</AppText>
+        {action.ownerLabel !== null && <AppText variant="muted">{t('hse.read.actionOwner', { name: isolate(action.ownerLabel) })}</AppText>}
+        {action.dueOn !== null && <AppText variant="muted">{t('hse.read.actionDue', { date: dayLabel(action.dueOn, locale) })}</AppText>}
+        {action.doneAt !== null && (
+          <AppText variant="muted">
+            {action.doneByLabel === null
+              ? t('hse.read.actionDoneOn', { date: momentLabel(action.doneAt, locale) })
+              : t('hse.read.actionDoneBy', { name: isolate(action.doneByLabel), date: momentLabel(action.doneAt, locale) })}
+          </AppText>
+        )}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  action: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
   card: { padding: space.lg, gap: space.sm },
   head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
 });
