@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { dt } from '@/test/money';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { I18nManager } from 'react-native';
@@ -223,8 +224,8 @@ describe('a worksite, on the API', () => {
 
     await fireEvent.press(await screen.findByText('Coûts'));
     // Millimes: 2 000 000 is 2 000 DT.
-    expect(await screen.findByText(/^2\s000 DT$/)).toBeTruthy();
-    expect(screen.getByText(/^sur un budget de 10\s000 DT$/)).toBeTruthy();
+    expect(await screen.findByText(dt('2 000,000 DT'))).toBeTruthy();
+    expect(screen.getByText(`sur un budget de ${dt('10 000,000 DT')}`)).toBeTruthy();
     expect(screen.getByText('2 jours sans taux, comptés 0.')).toBeTruthy();
     expect(gets(COSTS_URL)).toHaveLength(1);
     expect(await keptText()).not.toMatch(/(?<!\d)(?:2000000|1200000)(?!\d)|laborCost|actualCost/);
@@ -232,7 +233,7 @@ describe('a worksite, on the API', () => {
     goOffline();
     await act(async () => undefined);
     expect(await screen.findByText('Les coûts se lisent en ligne.')).toBeTruthy();
-    expect(screen.queryByText(/^2\s000 DT$/)).toBeNull();
+    expect(screen.queryByText(dt('2 000,000 DT'))).toBeNull();
   });
 
   it('opens the roll call on this worksite for whoever records it, and not for someone who only reads', async () => {
