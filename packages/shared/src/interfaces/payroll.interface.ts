@@ -48,6 +48,10 @@ export interface IWorkerRate {
 
 export const PAYROLL_ERRORS = {
   invalidMonth: 'payroll.errors.invalidMonth',
+  /** 409: the export of a month still open — only a closed month's figures leave the application (docs/34 §3.3). */
+  notClosed: 'payroll.errors.notClosed',
+  /** 400: an employer charge rate outside 0..`EMPLOYER_CHARGE_RATE_MAX_BP`: field `employerChargeRateBp`, `params: { max }`. */
+  chargeRateRange: 'payroll.errors.chargeRateRange',
   notReady: 'payroll.errors.notReady',
   alreadyClosed: 'payroll.errors.alreadyClosed',
   /**
@@ -141,6 +145,23 @@ export interface IValidatePayrollLine {
 export interface IPayrollSettings {
   /** A salary changed within a month (docs/21): frozen with the month at its closing. */
   salaryChangeRule: SalaryChangeRule;
+  /**
+   * The employer charge rate in basis points (2575 = 25,75 %), entered by the
+   * company from what its accountant says; `null`: not set. Never a default,
+   * never a suggestion (docs/34 §4.2). Optional until the API sends it.
+   */
+  employerChargeRateBp?: number | null;
+}
+
+/** The highest employer charge rate: 100 %, in basis points. */
+export const EMPLOYER_CHARGE_RATE_MAX_BP = 10_000;
+
+/** The last export of a month (docs/34 §5): when, by whom — read from the directory — and how many lines. */
+export interface IPayrollLastExport {
+  at: string;
+  /** `null`: the author's account was erased — said « exporté le … », with no name. No account id. */
+  byLabel: string | null;
+  lines: number;
 }
 
 /** A line of the month's pay: one worker, all worksites. `payroll:read`. */
@@ -162,6 +183,9 @@ export interface IPayrollLine {
   unvalidatedDays: number;
   unratedDays: number;
   pendingLumpSumTasks: number;
+  /** The employer charges and cost of the line (docs/34 §4, `employerCostOf`); `null`: rate not set. Optional until the API sends them. */
+  employerCharges?: number | null;
+  employerCost?: number | null;
   /**
    * The month's pay validated line by line (docs/21, « Mode de paie »):
    * optional until the API sends them.
@@ -192,6 +216,10 @@ export interface IPayrollMonth {
   lines: IPayrollLine[];
   /** Advances of the month entered with no worker — the old ones (docs/21): out of the pay, said, and led to the expenses. */
   unassignedAdvances: number;
+  /** The month's employer charge rate: frozen once closed, the current one before; `null`: not set. Optional until the API sends it. */
+  employerChargeRateBp?: number | null;
+  /** The month's last export; `null`: never exported. Optional until the API sends it. */
+  lastExport?: IPayrollLastExport | null;
   /**
    * Whether it may be closed now, and why not — for the screen to say so on
    * its button. Worked out on reading: the closing's 409 stays the guard.

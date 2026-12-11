@@ -53,6 +53,22 @@ export function csvTextCell(text: string): string {
   return /[;"\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
+/**
+ * A number as a French spreadsheet reads it: the decimal comma, no thousands
+ * separator, never an exponent — `1200.5` is `1200,5`. A number is never a
+ * text cell: no formula can start one, and a negative stays a number.
+ */
+export function csvNumber(value: number): string {
+  return value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 }).replace('.', DAO_EXPORT_CSV.decimal);
+}
+
+/** Millimes as dinars, three decimals: `1234567` is `1234,567`, `-1500` is `-1,500`. */
+export function csvDinars(millimes: number): string {
+  const sign = millimes < 0 ? '-' : '';
+  const whole = Math.abs(millimes);
+  return `${sign}${Math.trunc(whole / 1000)}${DAO_EXPORT_CSV.decimal}${String(whole % 1000).padStart(3, '0')}`;
+}
+
 /** Where a value was read, for a reader of the file alone: the draft file's name with its id, and what `page` counts. */
 export interface IDaoResumeSource {
   fileId: string;
