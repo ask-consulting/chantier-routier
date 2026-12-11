@@ -92,7 +92,7 @@ export interface HseCorrection {
   description: string;
   immediateActions: string | null;
   victims: string[];
-  /** Every photo it has, in its order, then those added — sent by `byId`. None taken away. */
+  /** Every photo it has, in any order, and those added — sent by `byId`. None taken away. */
   photoIds: string[];
 }
 

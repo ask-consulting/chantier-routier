@@ -160,12 +160,12 @@ export class HseRepository implements HsePort {
         throw new HseStaleException();
       }
       await holdVictims(tx, correction.organizationId, correction.worksiteId, correction.victims);
-      // Its own photos first, in their order — none left out — then those added.
+      // Every photo it has, in any order — none left out — and those added, after them.
       const had = before.photos.map((photo) => photo.fileId);
-      if (had.some((fileId, position) => correction.photoIds[position] !== fileId)) {
+      if (had.some((fileId) => !correction.photoIds.includes(fileId))) {
         throw new HsePhotosRefusedException();
       }
-      const addedPhotos = correction.photoIds.slice(had.length);
+      const addedPhotos = correction.photoIds.filter((fileId) => !had.includes(fileId));
       await holdPhotos(tx, correction.organizationId, correction.worksiteId, correction.byId, addedPhotos);
       // What it said, kept first: the trigger takes no change without it.
       await tx.hseEventVersion.create({

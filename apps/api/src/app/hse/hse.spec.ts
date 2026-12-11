@@ -449,14 +449,18 @@ describe('a safety report’s photos, stored', () => {
     expect(taken.tx.hseEvent.create).not.toHaveBeenCalled();
   });
 
-  it('adds photos after the report’s own, in their order, keeping those it had in the version', async () => {
+  it('adds photos after the report’s own, never leaving one out, keeping those it had in the version', async () => {
     const before = { id: 'e-1', organizationId: 'org', worksiteId: SITE, version: 1, kind: 'near_miss', severity: null, occurredAt: NOW, taskId: null, place: null, description: 'x', immediateActions: null, cancelledAt: null, updatedAt: NOW, victims: [], photos: [{ fileId: 'f-1' }] };
     const correction = { organizationId: 'org', worksiteId: SITE, eventId: 'e-1', readAt: NOW, byId: 'safety', reason: 'r', kind: HseEventKind.NEAR_MISS, severity: null, occurredAt: NOW, taskId: null, place: null, description: 'x', immediateActions: null, victims: [], photoIds: ['f-1', 'f-3'] };
     const ok = prisma([{ id: 'f-3' }], 0, before);
     await new HseRepository(ok.client).correct(correction);
     expect(ok.tx.hseEventVersion.create).toHaveBeenCalledWith({ data: expect.objectContaining({ photoIds: ['f-1'] }) });
     expect(ok.tx.hseEventPhoto.createMany).toHaveBeenCalledWith({ data: [{ fileId: 'f-3', eventId: 'e-1', organizationId: 'org', worksiteId: SITE, position: 1 }] });
-    for (const photoIds of [[], ['f-3', 'f-1'], ['f-3']]) {
+    // In any order: the same set, or more.
+    const swapped = prisma([{ id: 'f-3' }], 0, before);
+    await new HseRepository(swapped.client).correct({ ...correction, photoIds: ['f-3', 'f-1'] });
+    expect(swapped.tx.hseEventPhoto.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ fileId: 'f-3', position: 1 })] });
+    for (const photoIds of [[], ['f-3']]) {
       await expect(new HseRepository(prisma([{ id: 'f-3' }], 0, before).client).correct({ ...correction, photoIds })).rejects.toBeInstanceOf(HsePhotosRefusedException);
     }
     // None added: nothing locked, nothing written.

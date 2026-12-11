@@ -788,23 +788,35 @@ describe('the safety reports of a worksite, through HTTP', () => {
       expect(fields((await report(sender.token, c.first.id, nearMiss({ photoIds: [mine] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
     });
 
-    it('adds photos with a correction, never takes one away, and keeps what it had in the version', async () => {
+    it('takes back the same photos with a correction, or more in any order — never one fewer — and keeps what it had in each version', async () => {
       const { c, sender, safety, sent } = await aCrew();
       const first = await sent();
       const created = (await report(sender.token, c.first.id, nearMiss({ photoIds: [first] }))).json() as IHseEvent;
       const read = (await one_(safety.token, created.id)).json() as IHseEvent;
       const again = (over: Record<string, unknown>) => ({ kind: read.kind, occurredAt: read.occurredAt, description: read.description, reason: 'Photo ajoutée', updatedAt: read.updatedAt, ...over });
       const added = await sent(safety.token);
-      // Taken away, or put out of order: refused.
+      // One taken away: refused, whatever else is sent.
       expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
-      expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [added, first] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
+      expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [added] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
+      // A photo of another company: refused.
+      const b = await aCompany();
+      const theirs = await b.holding(1, [Permission.HSE_REPORT, Permission.FILE_UPLOAD]);
+      const foreign = ((await upload(theirs.token, b.first.id, await photo())).json() as IStoredFile).id;
+      expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [first, foreign] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
+      // The same set sent back, as the web does: taken, nothing added.
+      const same = await correct(safety.token, c.first.id, created.id, again({ photoIds: [first], reason: 'Lieu précisé', place: 'PK 1' }));
+      expect(same.statusCode).toBe(200);
+      const reread = same.json() as IHseEvent;
+      expect(reread.photos).toEqual([{ id: first }]);
+      const again2 = (over: Record<string, unknown>) => again({ updatedAt: reread.updatedAt, ...over });
       // The sender's photo, added by another: refused — the manager adds their own.
       const notMine = await sent();
-      expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [first, notMine] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
-      const done = await correct(safety.token, c.first.id, created.id, again({ photoIds: [first, added] }));
+      expect(fields((await correct(safety.token, c.first.id, created.id, again2({ photoIds: [first, notMine] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
+      // Added, in any order: after the report's own.
+      const done = await correct(safety.token, c.first.id, created.id, again2({ photoIds: [added, first] }));
       expect(done.statusCode).toBe(200);
       expect((done.json() as IHseEvent).photos).toEqual([{ id: first }, { id: added }]);
-      expect(await h.base.hseEventVersion.findFirstOrThrow({ where: { eventId: created.id } })).toMatchObject({ version: 1, photoIds: [first] });
+      expect((await h.base.hseEventVersion.findMany({ where: { eventId: created.id }, orderBy: { version: 'asc' } })).map((v) => v.photoIds)).toEqual([[first], [first]]);
     });
 
     it('holds the photos in the database: added with their report only, never taken away but at its end of keeping — then served to nobody', async () => {
