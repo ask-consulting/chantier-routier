@@ -795,9 +795,9 @@ describe('the safety reports of a worksite, through HTTP', () => {
       const read = (await one_(safety.token, created.id)).json() as IHseEvent;
       const again = (over: Record<string, unknown>) => ({ kind: read.kind, occurredAt: read.occurredAt, description: read.description, reason: 'Photo ajoutée', updatedAt: read.updatedAt, ...over });
       const added = await sent(safety.token);
-      // One taken away: refused, whatever else is sent.
-      expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
-      expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [added] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
+      // One taken away: its own code, whatever else is sent (#672).
+      expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [] }))).json())).toEqual([`photoIds:${HSE_ERRORS.photoRemoved}`]);
+      expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [added] }))).json())).toEqual([`photoIds:${HSE_ERRORS.photoRemoved}`]);
       // A photo of another company: refused.
       const b = await aCompany();
       const theirs = await b.holding(1, [Permission.HSE_REPORT, Permission.FILE_UPLOAD]);

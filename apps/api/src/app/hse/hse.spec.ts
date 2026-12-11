@@ -461,7 +461,7 @@ describe('a safety report’s photos, stored', () => {
     await new HseRepository(swapped.client).correct({ ...correction, photoIds: ['f-3', 'f-1'] });
     expect(swapped.tx.hseEventPhoto.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ fileId: 'f-3', position: 1 })] });
     for (const photoIds of [[], ['f-3']]) {
-      await expect(new HseRepository(prisma([{ id: 'f-3' }], 0, before).client).correct({ ...correction, photoIds })).rejects.toBeInstanceOf(HsePhotosRefusedException);
+      await expect(new HseRepository(prisma([{ id: 'f-3' }], 0, before).client).correct({ ...correction, photoIds })).rejects.toMatchObject({ fieldErrors: [{ field: 'photoIds', code: HSE_ERRORS.photoRemoved }] });
     }
     // None added: nothing locked, nothing written.
     const same = prisma([], 0, before);
