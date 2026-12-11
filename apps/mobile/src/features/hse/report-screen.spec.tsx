@@ -172,7 +172,8 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     expect(await screen.findByText('L’heure s’écrit en heures et minutes, par exemple 08:30.')).toBeTruthy();
     expect(screen.queryByText(/Plus de 5 jours/)).toBeNull();
     await fireEvent.changeText(screen.getByLabelText('Heure (par exemple 08:30)'), '08:30');
-    await fireEvent.press(screen.getByText(new RegExp(String(Number(dayOf(new Date(), 6).slice(8))))));
+    // The chip by its whole label: a day's number alone (« 6 ») also matches other chips and years (« 2026 »), some days.
+    await fireEvent.press(screen.getByText(formatDay(dayOf(new Date(), 6), 'fr')));
     expect(await screen.findByText(/Plus de 5 jours/)).toBeTruthy();
     expect(posted()).toEqual([]);
     await view.unmount();
