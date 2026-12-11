@@ -6,7 +6,7 @@ import { knownActivity, type IActivityItem } from '@chantia/shared';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Avatar, Button, Card, CardBody, CardHeader, CardTitle } from '@/shared/ui';
 import { useActivity, useRefreshActivity } from '../api/activity.queries';
-import { activityValues, dayLabel, messageKey, momentLabel } from '../model/activity-text';
+import { activityValues, dayLabel, messageKey, momentLabel, raisedUnit, type UnitLabel } from '../model/activity-text';
 
 /**
  * What happened on the worksite, newest first (docs/26): the home page's feed.
@@ -29,6 +29,9 @@ function actorName(actor: IActivityItem['actor'], t: (key: 'system' | 'anAccount
 
 export function ActivityFeed({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('activity');
+  const tUnits = useTranslations('materials.unitsCounted');
+  // A material's unit in its own words, agreed with the number; a contract's, raised.
+  const unitLabel: UnitLabel = (unit, count) => (tUnits.has(unit) ? tUnits(unit, { count }) : raisedUnit(unit));
   const locale = useLocale() as Locale;
   const feed = useActivity(worksiteId);
   const refresh = useRefreshActivity(worksiteId);
@@ -39,7 +42,7 @@ export function ActivityFeed({ worksiteId }: { worksiteId: string }) {
   const items = (feed.data?.pages ?? [])
     .flatMap((page) => page.items.map(knownActivity).filter((item): item is IActivityItem => item !== null))
     .flatMap((item) => {
-      const values = activityValues(item, locale, t('unnamed'));
+      const values = activityValues(item, locale, t('unnamed'), unitLabel);
       return values === null ? [] : [{ item, values }];
     });
   const since = feed.data?.pages[0]?.trackedSince;
