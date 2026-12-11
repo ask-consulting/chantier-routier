@@ -81,7 +81,8 @@ describe('every shelf kept on the phone is purged by a right, or says why not', 
 });
 
 /** Imports `test/kept-raw` — the writer that skips `keep`'s check. */
-export const importsKeptRaw = (source: string) => /from\s+['"](?:@\/test|(?:\.\.?\/)+(?:test\/)?)?\/?kept-raw['"]/.test(source);
+/** A static import, or a dynamic one — `require(`, `jest.requireActual(` or `import(` — of any path ending in `kept-raw`. */
+export const importsKeptRaw = (source: string) => /(?:\bfrom\s*|\b(?:require(?:Actual)?|import)\s*\(\s*)['"`][^'"`]*\/kept-raw(?:\.tsx?)?['"`]/.test(source);
 
 describe('test/kept-raw writes what keep refuses: for the specs only', () => {
   const root = join(__dirname, '..', '..');
@@ -97,11 +98,15 @@ describe('test/kept-raw writes what keep refuses: for the specs only', () => {
     expect(users).toEqual(expect.arrayContaining(['shared/offline/kept-under-rights.spec.tsx']));
   });
 
+  it.each([["import { keep } from './kept-rawness';"], ["// kept-raw"]])('« %s »: not an import of it', (line) => {
+    expect(importsKeptRaw(line)).toBe(false);
+  });
+
   it('imported by no file of the app', () => {
     expect(users.filter((file) => !/\.spec\.tsx?$/.test(file))).toEqual([]);
   });
 
-  it.each([["import { keptRaw } from '@/test/kept-raw';"], ["import { keptRaw } from '../../test/kept-raw';"], ["import { keptRaw } from './kept-raw';"]])('an import « %s »: seen', (line) => {
+  it.each([["import { keptRaw } from '@/test/kept-raw';"], ["import { keptRaw } from '../../test/kept-raw';"], ["import { keptRaw } from './kept-raw';"], ["const { keptRaw } = require('@/test/kept-raw');"], ["await import('../../test/kept-raw')"], ["jest.requireActual('@/test/kept-raw.ts')"]])('an import « %s »: seen', (line) => {
     expect(importsKeptRaw(line)).toBe(true);
   });
 });
