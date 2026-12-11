@@ -1,4 +1,4 @@
-import { Permission, type IAccessGrant, type IWorker } from '@chantia/shared';
+import { Permission, PAYROLL_AMOUNT_MAX, PAYROLL_ERRORS, type IAccessGrant, type IWorker } from '@chantia/shared';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -115,6 +115,16 @@ describe('WorkerDrawer, creating', () => {
         active: true,
       });
     });
+  });
+
+  it('says under the rate a rate past the bound, with the bound — refused by the API on `hourlyRate` (#603)', async () => {
+    mockReply(400, { message: 'x', errors: [{ field: 'hourlyRate', code: PAYROLL_ERRORS.rateInvalid, message: 'x', params: { max: PAYROLL_AMOUNT_MAX } }] });
+    renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
+    fillCreate();
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    const said = await screen.findByText(/^Écrivez un montant en dinars, au-dessus de zéro et de .+ au plus\.$/);
+    // The bound in dinars, as the screen writes an amount: a million, never the millimes stored.
+    expect(said.textContent!.replace(/\D/g, '')).toBe(String(PAYROLL_AMOUNT_MAX / 1000));
   });
 
   it('sends null rather than an empty string for a blank qualification', async () => {
