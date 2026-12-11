@@ -423,11 +423,9 @@ export function WorksiteSettingsScreen() {
  */
 function HseOnSite({ worksiteId }: { worksiteId: string }) {
   const reports = usePermission(Permission.HSE_REPORT, worksiteId);
-  // The roll call is read under timesheet:read only: without it, nothing asked — each form says why.
+  // The report's victims come from its own route (`…/hse-events/team`, hse:report alone): no roll call read for it.
+  // The talk's day: its roll call offers who was there (docs/36 §3) — read under timesheet:read only, while the form is open.
   const readsTeam = usePermission(Permission.TIMESHEET_READ, worksiteId);
-  const day = useAttendanceDay(reports && readsTeam ? worksiteId : null, siteToday(new Date()), { brief: true });
-  const team = day.isSuccess ? day.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName })) : null;
-  // The talk's day: its roll call offers who was there (docs/36 §3) — read only while the form is open, never written.
   const [talkDay, setTalkDay] = useState(() => siteToday(new Date()));
   const [holding, setHolding] = useState(false);
   const talkRead = useAttendanceDay(reports && readsTeam && holding ? worksiteId : null, talkDay, { brief: true });
@@ -440,7 +438,7 @@ function HseOnSite({ worksiteId }: { worksiteId: string }) {
         : undefined;
   return (
     <div className="flex flex-col gap-section">
-      <HseEvents worksiteId={worksiteId} team={team} />
+      <HseEvents worksiteId={worksiteId} />
       <SafetyTalks worksiteId={worksiteId} day={talkDay} onDay={setTalkDay} team={talkTeam} onHolding={setHolding} />
     </div>
   );

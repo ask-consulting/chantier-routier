@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
+import { HseEventKind, HseSeverity, siteToday, type IHseEvent } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 
@@ -51,7 +51,16 @@ afterEach(() => {
   cleanup();
 });
 
-const show = (team: typeof TEAM | null = TEAM) => renderWithProviders(<HseEvents worksiteId="ws-1" team={team} />);
+/** The report's team, from its own route (`…/hse-events/team`) — `null`: that read fails. */
+const TEAM_URL = new RegExp(`^${URL}/team\\?date=\\d{4}-\\d{2}-\\d{2}$`);
+const show = (team: typeof TEAM | null = TEAM) => {
+  if (team === null) {
+    api.onGet(TEAM_URL).reply(500);
+  } else {
+    api.onGet(TEAM_URL).reply(200, team);
+  }
+  return renderWithProviders(<HseEvents worksiteId="ws-1" />);
+};
 const open = async (when = /PK 2\+300/) => fireEvent.click(await screen.findByRole('button', { name: when }));
 const posted = () => api.history.post.map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
 
@@ -173,7 +182,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
     describeIt('  Chute depuis le marchepied.  ');
-    fireEvent.click(screen.getByLabelText('Sami Trabelsi'));
+    fireEvent.click(await screen.findByLabelText('Sami Trabelsi'));
     fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'medical' } });
     send();
     await waitFor(() => expect(api.history.post).toHaveLength(1));
@@ -269,7 +278,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
     describeIt('Chute');
-    fireEvent.click(screen.getByLabelText('Karim Benali'));
+    fireEvent.click(await screen.findByLabelText('Karim Benali'));
     fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'first_aid' } });
     send();
     const said = await screen.findByText('Une des personnes choisies n’est pas sur ce chantier.');
@@ -281,10 +290,9 @@ describe('reporting from the web (docs/36 §2)', () => {
 
   it('cannot report an accident when the day’s team is unread — a near miss still goes', async () => {
     api.onPost(URL).reply(201, event({ kind: HseEventKind.NEAR_MISS }));
-    rights.held.add('timesheet:read');
     show(null);
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
-    expect(screen.getByText(/L’équipe du jour n’a pas pu être lue/)).toBeTruthy();
+    expect(await screen.findByText(/L’équipe du jour n’a pas pu être lue/)).toBeTruthy();
     describeIt('Chute');
     send();
     await waitFor(() => expect(screen.getByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy());
@@ -294,15 +302,31 @@ describe('reporting from the web (docs/36 §2)', () => {
     await waitFor(() => expect(api.history.post).toHaveLength(1));
   });
 
-  it('without timesheet:read: the team is not read — said so, never as a failed read; an accident still refused', async () => {
-    show(null);
+  it('while the team is being read: said as loading, never as unreadable — and no accident sent yet', async () => {
+    api.onGet(TEAM_URL).reply(() => new Promise(() => undefined));
+    renderWithProviders(<HseEvents worksiteId="ws-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
-    expect(screen.getByText(/vient du pointage, que vous ne pouvez pas lire/)).toBeTruthy();
-    expect(screen.queryByText(/n’a pas pu être lue/)).toBeNull();
     describeIt('Chute');
     send();
     await waitFor(() => expect(screen.getByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy());
+    expect(screen.queryByText(/n’a pas pu être lue/)).toBeNull();
     expect(api.history.post).toHaveLength(0);
+  });
+
+  it('under hse:report alone — no timesheet:read: the team read from its own route, never the roll call; an accident goes', async () => {
+    api.onPost(URL).reply(201, event());
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    fireEvent.click(await screen.findByLabelText('Karim Benali'));
+    describeIt('Chute');
+    fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'first_aid' } });
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    const asked = api.history.get.map((call) => call.url ?? '');
+    expect(asked.filter((url) => url.includes('/attendance/'))).toEqual([]);
+    // Today's, and read again after the send (under the reports' key): a refusal may mean the team changed.
+    expect(asked.filter((url) => TEAM_URL.test(url))).toEqual([`${URL}/team?date=${siteToday(new Date())}`, `${URL}/team?date=${siteToday(new Date())}`]);
+    expect(screen.queryByText(/vient du pointage/)).toBeNull();
   });
 });
 
