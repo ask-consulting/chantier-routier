@@ -67,20 +67,26 @@ function isNoteFileClash(error: unknown): boolean {
 }
 
 /**
- * The feed's lines for a delivery (docs/26 §2), one per material received:
+ * The feed's lines for a delivery (docs/26 §2), one per material received,
+ * in the order's order:
  * how much, in what unit, against which order — never a price. The material
  * is named as the company wrote it, or by the catalog's French word. Written
  * in the delivery's transaction: one without the other never.
  */
 async function tellFeed(tx: TenantTransaction, row: Row): Promise<void> {
   const order = purchaseOrderReference(row.purchaseOrder.year, row.purchaseOrder.number);
-  for (const line of [...row.lines].sort((a, b) => a.orderLine.position - b.orderLine.position)) {
+  const lines = [...row.lines].sort((a, b) => a.orderLine.position - b.orderLine.position);
+  for (const [index, line] of lines.entries()) {
     const material =
       line.orderLine.material?.label ?? line.orderLine.catalogMaterial?.translations.find((one) => one.locale === Locale.FRENCH)?.label ?? null;
     await ActivityLog.record(tx, row.organizationId, {
       worksiteId: row.worksiteId,
       kind: 'delivery.received',
-      occurredAt: row.createdAt,
+      // Each line a millisecond after the one before: the feed (newest first)
+      // never ties them on a random id, and the web and the phone, grouping
+      // lines less than a second from a block's first and sorting them by
+      // time, read them in the order's order. Past 1,000 lines, a second block.
+      occurredAt: new Date(row.createdAt.getTime() + index),
       actorId: row.receivedById,
       task: null,
       subject: { id: row.id, label: material },
