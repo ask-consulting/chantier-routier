@@ -1,5 +1,11 @@
 import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import multipart from '@fastify/multipart';
+import { PrismaClient } from '@prisma/client';
+import sharp from 'sharp';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
@@ -8,7 +14,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEMO_ORGANIZATION_ID, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, Permission, UserRole, type IActivityPage, type IHseEvent, type IHseEventCreated } from '@chantia/shared';
+import { DEMO_ORGANIZATION_ID, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, MAX_FILE_BYTES, Permission, UserRole, type IActivityPage, type IHseEvent, type IHseEventCreated, type IHsePhotoLink, type IStoredFile } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetWorksiteActivityHandler } from '../../src/app/activity/application/activity.handlers';
 import { ACTIVITY_PORT } from '../../src/app/activity/domain/activity.port';
@@ -18,7 +24,15 @@ import { DetachWorksiteWorkerHandler } from '../../src/app/planning/application/
 import { TASK_TEAM_PORT } from '../../src/app/planning/domain/ports/task-team.port';
 import { TaskTeamRepository } from '../../src/app/planning/infrastructure/repositories/task-team.repository';
 import { TaskTeamController } from '../../src/app/planning/presentation/controllers/task-team.controller';
-import { HSE_HANDLERS } from '../../src/app/hse/application/hse.handlers';
+import { storageConfigFrom } from '../../src/config/storage.config';
+import { FileStoreService } from '../../src/app/files/application/file-store.service';
+import { GetFileLinkHandler, UploadFileHandler } from '../../src/app/files/application/file.handlers';
+import { BLOB_STORE, FILE_REPOSITORY, FILE_STORE } from '../../src/app/files/domain/file.ports';
+import { LocalBlobStore } from '../../src/app/files/infrastructure/blob-stores';
+import { FileRepository } from '../../src/app/files/infrastructure/file.repository';
+import { FilesController } from '../../src/app/files/presentation/files.controller';
+import { buildTenantPrismaClient } from '../../src/app/shared/prisma/tenant-prisma.client';
+import { GetHseEventsHandler, GetHseEventsQuery, HSE_HANDLERS } from '../../src/app/hse/application/hse.handlers';
 import { HSE_PORT } from '../../src/app/hse/domain/hse.port';
 import { HseRepository } from '../../src/app/hse/infrastructure/hse.repository';
 import { HseController } from '../../src/app/hse/presentation/hse.controller';
@@ -52,15 +66,17 @@ describe('the safety reports of a worksite, through HTTP', () => {
   let app: NestFastifyApplication;
   const jwt = new JwtService();
   const identity = () => new IdentityPrismaService(h.prisma, h.tenant);
+  // The photos' bytes, in a folder of this run's own.
+  const storage = storageConfigFrom({ FILE_STORAGE_DRIVER: 'local', FILE_STORAGE_LOCAL_DIR: mkdtempSync(join(tmpdir(), 'hse-photos-')) } as NodeJS.ProcessEnv);
 
   beforeAll(async () => {
     @Module({
       imports: [
         CqrsModule,
-        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } })] }),
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER }, storage })] }),
         JwtModule.register({}),
       ],
-      controllers: [HseController, ActivityController, TaskTeamController],
+      controllers: [HseController, ActivityController, TaskTeamController, FilesController],
       providers: [
         { provide: TenantContext, useValue: h.tenant },
         { provide: ACCESS_GRANTS, useValue: h.access },
@@ -76,6 +92,11 @@ describe('the safety reports of a worksite, through HTTP', () => {
         GetWorksiteActivityHandler,
         { provide: TASK_TEAM_PORT, useValue: new TaskTeamRepository(h.prisma) },
         DetachWorksiteWorkerHandler,
+        { provide: FILE_REPOSITORY, useValue: new FileRepository(h.prisma) },
+        { provide: BLOB_STORE, useValue: new LocalBlobStore(storage.local) },
+        { provide: FILE_STORE, useClass: FileStoreService },
+        UploadFileHandler,
+        GetFileLinkHandler,
       ],
     })
     class HttpModule implements NestModule {
@@ -85,6 +106,8 @@ describe('the safety reports of a worksite, through HTTP', () => {
     }
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    // As main.ts registers it.
+    await app.register(multipart, { limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 1, fieldSize: 1024, parts: 2 } });
     app.useGlobalPipes(validationPipe());
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
@@ -130,6 +153,11 @@ describe('the safety reports of a worksite, through HTTP', () => {
   const report = (token: string, worksiteId: string, payload: object) => send(token, 'POST', `/worksites/${worksiteId}/hse-events`, payload);
   const list = (token: string, worksiteId: string) => send(token, 'GET', `/worksites/${worksiteId}/hse-events`);
   const one = (token: string, worksiteId: string, eventId: string) => send(token, 'GET', `/worksites/${worksiteId}/hse-events/${eventId}`);
+  /** A report of the first worksite of the company the token is of — the event says which. */
+  const one_ = async (token: string, eventId: string) => {
+    const { worksiteId } = await h.base.hseEvent.findUniqueOrThrow({ where: { id: eventId }, select: { worksiteId: true } });
+    return one(token, worksiteId, eventId);
+  };
   const nearMiss = (over: Record<string, unknown> = {}) => ({
     requestId: randomUUID(),
     kind: HseEventKind.NEAR_MISS,
@@ -636,6 +664,237 @@ describe('the safety reports of a worksite, through HTTP', () => {
         return (await tx.$queryRaw<{ v: boolean }[]>`SELECT "public"."written_in_this_transaction"(xmin) AS v FROM xid_probe`)[0]!.v;
       });
       expect(own).toBe(true);
+    });
+  });
+
+  describe('photos (HSE-3)', () => {
+    const BOUNDARY = 'hse-photo-boundary';
+    /** Multipart as a phone sends it: `kind` first, then one `file`. */
+    const upload = (token: string, worksiteId: string, bytes: Buffer, kind = 'hse_photo', name = 'photo.jpg') =>
+      app.inject({
+        method: 'POST',
+        url: `/worksites/${worksiteId}/files`,
+        headers: { authorization: `Bearer ${token}`, 'content-type': `multipart/form-data; boundary=${BOUNDARY}` },
+        payload: Buffer.concat([
+          Buffer.from(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="kind"\r\n\r\n${kind}\r\n`),
+          Buffer.from(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: image/jpeg\r\n\r\n`),
+          bytes,
+          Buffer.from(`\r\n--${BOUNDARY}--\r\n`),
+        ]),
+      });
+    const MARK = 'SENTINEL-GPS-HSE';
+    /** A real JPEG, as a phone writes it: a make and a position in its EXIF. */
+    const photo = () =>
+      sharp({ create: { width: 24, height: 16, channels: 3, background: { r: 200, g: 60, b: 40 } } })
+        .withExif({ IFD0: { Make: MARK }, IFD3: { GPSLatitudeRef: 'N', GPSLongitudeRef: 'E' } })
+        .jpeg()
+        .toBuffer();
+    const link = (token: string, worksiteId: string, eventId: string, fileId: string) => send(token, 'GET', `/worksites/${worksiteId}/hse-events/${eventId}/photos/${fileId}`);
+    const correct = (token: string, worksiteId: string, eventId: string, payload: object) => send(token, 'PUT', `/worksites/${worksiteId}/hse-events/${eventId}`, payload);
+    async function aCrew() {
+      const c = await aCompany();
+      // Sends photos: hse:report and file:upload on the first worksite only; worksite:read and file:upload on the second.
+      const sender = await c.holding(1, [Permission.HSE_REPORT, Permission.FILE_UPLOAD]);
+      const both = await h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.FILE_UPLOAD] } });
+      await h.base.userAccess.create({ data: { organizationId: c.organizationId, userId: sender.id, profileId: both.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId: c.second.id }] } } });
+      h.access.changed();
+      const safety = await c.holding(0, [Permission.HSE_READ, Permission.HSE_REPORT, Permission.HSE_MANAGE, Permission.FILE_UPLOAD]);
+      const sent = async (token = sender.token, worksiteId = c.first.id) => {
+        const reply = await upload(token, worksiteId, await photo());
+        expect(reply.statusCode, reply.body).toBe(201);
+        return (reply.json() as IStoredFile).id;
+      };
+      return { c, sender: { ...sender, token: await c.token(sender.id) }, safety, sent };
+    }
+
+    it('attaches photos in their order — hse:read sees them, the author their count — and serves each under hse:read only, never stored', async () => {
+      const { c, sender, safety, sent } = await aCrew();
+      const hurt = await c.worker('Sami');
+      const [one, two] = [await sent(), await sent()];
+      const created = await report(sender.token, c.first.id, accident([hurt.id], { photoIds: [two, one] }));
+      expect(created.statusCode).toBe(201);
+      const event = created.json() as IHseEvent;
+      expect(event).toMatchObject({ photos: null, photoCount: 2 });
+      expect((await one_(sender.token, event.id)).json()).toMatchObject({ photos: null, photoCount: 2 });
+      expect((await one_(safety.token, event.id)).json()).toMatchObject({ photos: [{ id: two }, { id: one }], photoCount: 2 });
+      // The link: hse:read, private, short-lived.
+      const served = await link(safety.token, c.first.id, event.id, one);
+      expect(served.statusCode).toBe(200);
+      expect(served.headers['cache-control']).toBe('no-store');
+      const body = served.json() as IHsePhotoLink;
+      expect(body).toEqual({ id: one, url: expect.stringContaining('/files/raw?'), expiresAt: expect.any(String) });
+      expect(new Date(body.expiresAt).getTime() - Date.now()).toBeLessThanOrEqual(storage.urlTtlSeconds * 1000);
+      // Without hse:read: the author, a plain reader — refused.
+      expect((await link(sender.token, c.first.id, event.id, one)).statusCode).toBe(403);
+      expect((await link(c.reader.token, c.first.id, event.id, one)).statusCode).toBe(403);
+      // Of another report, unknown, another worksite's, another company's: the same 404.
+      const plain = (await report(sender.token, c.first.id, nearMiss())).json() as IHseEvent;
+      expect((await link(safety.token, c.first.id, plain.id, one)).statusCode).toBe(404);
+      expect((await link(safety.token, c.first.id, event.id, randomUUID())).statusCode).toBe(404);
+      const b = await aCompany();
+      const theirs = await b.holding(0, [Permission.HSE_READ]);
+      expect((await link(theirs.token, b.first.id, event.id, one)).statusCode).toBe(404);
+      // Never through the files' own route, attached or not.
+      const loose = await sent();
+      for (const fileId of [one, loose]) {
+        expect((await send(safety.token, 'GET', `/files/${fileId}`)).statusCode).toBe(404);
+      }
+    });
+
+    it('takes a photo’s real type and strips its position — whatever its name says', async () => {
+      const { c, sender } = await aCrew();
+      const pdf = Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n');
+      expect((await upload(sender.token, c.first.id, pdf, 'hse_photo', 'blessure.jpg')).statusCode).toBe(400);
+      const bytes = await photo();
+      expect(bytes.includes(Buffer.from(MARK))).toBe(true);
+      const sentFile = (await upload(sender.token, c.first.id, bytes)).json() as IStoredFile;
+      const stored = await h.base.storedFile.findUniqueOrThrow({ where: { id: sentFile.id } });
+      const kept = readFileSync(join(storage.local.directory, stored.storageKey));
+      expect(kept.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+      expect(kept.includes(Buffer.from(MARK))).toBe(false);
+      expect(kept.includes(Buffer.from('Exif'))).toBe(false);
+      expect(stored.originalName).toBe('photo.jpg');
+      expect(stored.storageKey).toBe(`org/${c.organizationId}/worksites/${c.first.id}/${sentFile.id}.jpg`);
+    });
+
+    it('takes a safety photo on a worksite where the sender has hse:report — not on another, nothing stored', async () => {
+      const { c, sender } = await aCrew();
+      const before = await h.base.storedFile.count({ where: { worksiteId: c.second.id } });
+      const refused = await upload(sender.token, c.second.id, await photo());
+      expect(refused.statusCode).toBe(403);
+      expect(await h.base.storedFile.count({ where: { worksiteId: c.second.id } })).toBe(before);
+      // The same account may send there what its rights there allow.
+      expect((await upload(sender.token, c.second.id, await photo(), 'site_photo')).statusCode).toBe(201);
+    });
+
+    it('refuses a photo not the sender’s, of another worksite or kind, unknown, attached already — writing nothing', async () => {
+      const { c, sender, safety, sent } = await aCrew();
+      const mine = await sent();
+      const othersPhoto = await sent(safety.token);
+      const elsewhere = await h.base.storedFile.create({ data: { organizationId: c.organizationId, worksiteId: c.second.id, kind: 'hse_photo', storageKey: `org/${c.organizationId}/worksites/${c.second.id}/${randomUUID()}.jpg`, contentType: 'image/jpeg', size: 1, originalName: 'x.jpg', uploadedById: sender.id } });
+      const sitePhoto = ((await upload(sender.token, c.first.id, await photo(), 'site_photo')).json() as IStoredFile).id;
+      const b = await aCompany();
+      const theirs = await b.holding(1, [Permission.HSE_REPORT, Permission.FILE_UPLOAD]);
+      const foreign = ((await upload(theirs.token, b.first.id, await photo())).json() as IStoredFile).id;
+      const before = await count(c.organizationId);
+      for (const photoIds of [[othersPhoto], [elsewhere.id], [sitePhoto], [randomUUID()], [foreign], [mine, mine]]) {
+        const refused = await report(sender.token, c.first.id, nearMiss({ photoIds }));
+        expect(refused.statusCode, JSON.stringify(photoIds)).toBe(400);
+        expect(fields(refused.json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
+      }
+      expect(await count(c.organizationId)).toBe(before);
+      // Attached once, never twice.
+      expect((await report(sender.token, c.first.id, nearMiss({ photoIds: [mine] }))).statusCode).toBe(201);
+      expect(fields((await report(sender.token, c.first.id, nearMiss({ photoIds: [mine] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
+    });
+
+    it('adds photos with a correction, never takes one away, and keeps what it had in the version', async () => {
+      const { c, sender, safety, sent } = await aCrew();
+      const first = await sent();
+      const created = (await report(sender.token, c.first.id, nearMiss({ photoIds: [first] }))).json() as IHseEvent;
+      const read = (await one_(safety.token, created.id)).json() as IHseEvent;
+      const again = (over: Record<string, unknown>) => ({ kind: read.kind, occurredAt: read.occurredAt, description: read.description, reason: 'Photo ajoutée', updatedAt: read.updatedAt, ...over });
+      const added = await sent(safety.token);
+      // Taken away, or put out of order: refused.
+      expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
+      expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [added, first] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
+      // The sender's photo, added by another: refused — the manager adds their own.
+      const notMine = await sent();
+      expect(fields((await correct(safety.token, c.first.id, created.id, again({ photoIds: [first, notMine] }))).json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
+      const done = await correct(safety.token, c.first.id, created.id, again({ photoIds: [first, added] }));
+      expect(done.statusCode).toBe(200);
+      expect((done.json() as IHseEvent).photos).toEqual([{ id: first }, { id: added }]);
+      expect(await h.base.hseEventVersion.findFirstOrThrow({ where: { eventId: created.id } })).toMatchObject({ version: 1, photoIds: [first] });
+    });
+
+    it('holds the photos in the database: added with their report only, never taken away but at its end of keeping — then served to nobody', async () => {
+      const { c, sender, safety, sent } = await aCrew();
+      const [kept, loose] = [await sent(), await sent()];
+      const event = (await report(sender.token, c.first.id, nearMiss({ photoIds: [kept] }))).json() as IHseEvent;
+      const row = (fileId: string, position: number, eventId = event.id) => ({ fileId, eventId, organizationId: c.organizationId, worksiteId: c.first.id, position });
+      await expect(h.base.hseEventPhoto.create({ data: row(loose, 1) })).rejects.toThrow(/only with its writing/);
+      await expect(h.base.hseEventPhoto.deleteMany({ where: { eventId: event.id } })).rejects.toThrow(/never taken away/);
+      await expect(h.base.hseEventPhoto.updateMany({ where: { eventId: event.id }, data: { position: 3 } })).rejects.toThrow(/never changed/);
+      // Of another kind, even with its report: refused.
+      const site = await h.base.storedFile.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, kind: 'site_photo', storageKey: `org/${c.organizationId}/worksites/${c.first.id}/${randomUUID()}.jpg`, contentType: 'image/jpeg', size: 1, originalName: 'x.jpg', uploadedById: sender.id } });
+      await expect(
+        h.base.hseEvent.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, requestId: randomUUID(), kind: 'near_miss', occurredAt: new Date(), description: 'x', photos: { create: [{ fileId: site.id, position: 0 }] } } }),
+      ).rejects.toThrow(/kind hse_photo/);
+      // Corrected with a version that forgets a photo: refused — the version keeps them all.
+      const bump = (photoIds: string[]) =>
+        h.base.$transaction(async (tx) => {
+          await tx.hseEventVersion.create({
+            data: { organizationId: c.organizationId, worksiteId: c.first.id, eventId: event.id, version: 1, kind: 'near_miss', occurredAt: new Date(event.occurredAt), description: event.description, victimIds: [], photoIds, reason: 'Essai' },
+          });
+          await tx.hseEvent.update({ where: { id: event.id }, data: { place: 'PK 9', version: 2 } });
+          throw new Error('rolled back');
+        });
+      await expect(bump([])).rejects.toThrow(/its version kept before/);
+      await expect(bump([kept])).rejects.toThrow(/rolled back/);
+      // A file held by a report is not removed.
+      await expect(h.base.storedFile.delete({ where: { id: kept } })).rejects.toThrow(/fk_hse_event_photos_files|Foreign key/);
+      // Cancelled: frozen, photos kept.
+      await h.base.hseEvent.update({ where: { id: event.id }, data: { cancelledAt: new Date(), cancelReason: 'Doublon' } });
+      expect((await link(safety.token, c.first.id, event.id, kept)).statusCode).toBe(200);
+      // Another report's door opens nothing of this one.
+      const other = (await report(sender.token, c.first.id, nearMiss({ photoIds: [loose] }))).json() as IHseEvent;
+      await expect(
+        h.base.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('chantia.anonymise_hse_event', ${other.id}, true)`;
+          await tx.hseEventPhoto.deleteMany({ where: { eventId: event.id } });
+        }),
+      ).rejects.toThrow(/never taken away/);
+      // Its own end of keeping: its photos go — and the link answers as for none.
+      await h.base.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('chantia.anonymise_hse_event', ${event.id}, true)`;
+        await tx.hseEventPhoto.deleteMany({ where: { eventId: event.id } });
+      });
+      expect((await link(safety.token, c.first.id, event.id, kept)).statusCode).toBe(404);
+      expect((await link(safety.token, c.first.id, other.id, loose)).statusCode).toBe(200);
+      expect(await h.base.hseEventPhoto.count({ where: { eventId: other.id } })).toBe(1);
+    });
+
+    it('reads a list of 50 reports with their photos in as many queries as a list of one', async () => {
+      // Each read the database is asked, counted as it is asked: a query log arrives later, and lands in the wrong count.
+      let queries = 0;
+      const base = new PrismaClient();
+      const counted = base.$extends({
+        query: {
+          $allOperations({ args, query }) {
+            queries += 1;
+            return query(args);
+          },
+        },
+      });
+      const tenantCounted = buildTenantPrismaClient(counted as unknown as PrismaClient, h.tenant, { enabled: true });
+      const handler = new GetHseEventsHandler(new HseRepository(tenantCounted), new PrismaAccountDirectory(new IdentityPrismaService(tenantCounted, h.tenant)));
+      const { c, sender } = await aCrew();
+      const hurt = await c.worker('Sami');
+      const seed = async (n: number) => {
+        for (let i = 0; i < n; i += 1) {
+          const file = await h.base.storedFile.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, kind: 'hse_photo', storageKey: `org/${c.organizationId}/worksites/${c.first.id}/${randomUUID()}.jpg`, contentType: 'image/jpeg', size: 1, originalName: 'x.jpg', uploadedById: sender.id } });
+          await h.base.hseEvent.create({
+            data: { organizationId: c.organizationId, worksiteId: c.first.id, requestId: randomUUID(), kind: 'accident', severity: 'first_aid', occurredAt: new Date(), description: 'x', reportedById: sender.id, victims: { create: [{ workerId: hurt.id }] }, photos: { create: [{ fileId: file.id, position: 0 }] } },
+          });
+        }
+      };
+      const reader = await c.holding(0, [Permission.HSE_READ]);
+      const safetyGrant = await h.as(c.organizationId, () => h.access.grantFor(reader.id));
+      const read = async () => {
+        queries = 0;
+        const items = await h.as(c.organizationId, () => handler.execute(new GetHseEventsQuery({ id: 'reader', external: false, grant: safetyGrant }, c.first.id)));
+        return { items, queries };
+      };
+      await seed(1);
+      const one = await read();
+      await seed(49);
+      const fifty = await read();
+      expect(one.items).toHaveLength(1);
+      expect(fifty.items).toHaveLength(50);
+      expect(fifty.items.every((item) => item.photos?.length === 1)).toBe(true);
+      expect(one.queries).toBeGreaterThan(0);
+      expect(fifty.queries).toBe(one.queries);
+      await base.$disconnect();
     });
   });
 });
