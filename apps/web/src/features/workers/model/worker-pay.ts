@@ -1,3 +1,4 @@
+import { ALL_READY } from '@/shared/config/readiness';
 import { ApiError, PayBasis, PAYROLL_ERRORS, workerPayProblem, type IChangeWorkerPay, type IWorkerRate } from '@chantia/shared';
 
 /**
@@ -5,7 +6,7 @@ import { ApiError, PayBasis, PAYROLL_ERRORS, workerPayProblem, type IChangeWorke
  * the month (docs/21, « Mode de paie »). Closed until the migration of the
  * #593 runs on the hosted base: the file then stays the hourly rate it was.
  */
-export const WORKER_PAY_READY = false as boolean;
+export const WORKER_PAY_READY: boolean = ALL_READY || false;
 
 /** How a worker is paid, as read: the way and the amount, in millimes. */
 export interface CurrentPay {
