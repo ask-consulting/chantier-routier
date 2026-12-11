@@ -357,6 +357,8 @@ export function MeasurementScreen({ id }: { id: string }) {
 /** Along the road: where each layer was planned, and where it is done. */
 export function LinearScreen() {
   const t = useTranslations('worksiteNav');
+  // The screen stays when the right goes everywhere: what was read under it goes now.
+  useForgetContractWhenDenied(useEveryPermission([Permission.CONTRACT_READ]));
   return (
     <Allowed permission={[Permission.WORKSITE_READ, Permission.CONTRACT_READ]}>
       <CurrentWorksite>

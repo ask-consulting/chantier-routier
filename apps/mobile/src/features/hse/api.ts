@@ -1,4 +1,4 @@
-import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseTeamMember, ISafetyTalk } from '@chantia/shared';
+import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseEventCreated, IHseTeamMember, ISafetyTalk } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 
 const eventsPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/hse-events`;
@@ -19,9 +19,9 @@ export async function fetchHseEvents(worksiteId: string, signal?: AbortSignal): 
   return (await apiClient.get<IHseEvent[]>(eventsPath(worksiteId), { signal })).data;
 }
 
-/** Under `hse:report`. Sent again with the same `requestId` — an answer lost on the way — the same report comes back. */
-export async function reportHseEvent(worksiteId: string, report: ICreateHseEvent, signal?: AbortSignal): Promise<IHseEvent> {
-  return (await apiClient.post<IHseEvent>(eventsPath(worksiteId), report, { signal })).data;
+/** Under `hse:report`. Sent again with the same `requestId` — an answer lost on the way — the same report comes back, `replayed: true`. */
+export async function reportHseEvent(worksiteId: string, report: ICreateHseEvent, signal?: AbortSignal): Promise<IHseEventCreated> {
+  return (await apiClient.post<IHseEventCreated>(eventsPath(worksiteId), report, { signal })).data;
 }
 
 /** Under `hse:report`. Nothing is written to the roll call; the same `requestId` again gives the same talk. */

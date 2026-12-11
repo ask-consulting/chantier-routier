@@ -162,8 +162,8 @@ describe('the activity feed, through HTTP', () => {
     expect((await read(a.reader.token, b.x.id)).statusCode).toBe(404);
   });
 
-  it('names a worker as now, within the company — one deleted, or of another company, names nobody', async () => {
-    const [a, b] = [await aCompany(), await aCompany()];
+  it('names a worker as now, within the company, to whoever reads the timesheet — one deleted, or of another company, names nobody', async () => {
+    const [a, b] = [await aCompany([Permission.WORKSITE_READ, Permission.TIMESHEET_READ]), await aCompany()];
     const [kept, deleted] = await Promise.all(['Hedi Trabelsi', 'Sami Ben Ali'].map((name) => h.base.worker.create({ data: { organizationId: a.organizationId, name } })));
     const elsewhere = await h.base.worker.create({ data: { organizationId: b.organizationId, name: 'Karim Jaziri' } });
     const corrected = (workerId: string, hour: number) =>

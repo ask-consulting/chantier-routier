@@ -97,6 +97,8 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     prisma.daoImport.deleteMany({ where: inDemo }),
     // The feed tells of the worksites: gone before them (its trigger lets only this purge delete).
     prisma.activityEvent.deleteMany({ where: inDemo }),
+    // A safety report holds its worksite, its plan line and its victims (restrict), never deleted but here; its victims go with it.
+    prisma.hseEvent.deleteMany({ where: inDemo }),
     // Cascades to their timesheets, journal days, files, task assignments and crews.
     prisma.worksite.deleteMany({ where: inDemo }),
     // Cascades to their contacts.

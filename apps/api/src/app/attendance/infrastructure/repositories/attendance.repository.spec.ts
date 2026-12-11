@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { PayMode } from '@chantia/shared';
+import { ActivityLog } from '@shared/activity/activity-log';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { AttendanceRepository } from './attendance.repository';
 
@@ -9,7 +10,7 @@ const prisma = {
   taskWorker: { findMany: vi.fn(), findFirst: vi.fn() },
   worksiteWorker: { findMany: vi.fn(), findFirst: vi.fn() },
   workerRateChange: { findMany: vi.fn() },
-  timesheet: { findMany: vi.fn(), upsert: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() },
+  timesheet: { findMany: vi.fn(), upsert: vi.fn(), createMany: vi.fn(), updateMany: vi.fn(), groupBy: vi.fn() },
   timesheetCorrection: { create: vi.fn() },
   $transaction: vi.fn(),
 };
@@ -23,6 +24,7 @@ beforeEach(() => {
     typeof work === 'function' ? work(prisma) : work,
   );
   prisma.worksiteWorker.findMany.mockResolvedValue([]);
+  vi.spyOn(ActivityLog, 'record').mockResolvedValue();
 });
 
 describe('AttendanceRepository', () => {
@@ -207,7 +209,12 @@ describe('AttendanceRepository', () => {
     expect(call.create).toMatchObject({ organizationId: 'org', date: DAY, hoursWorked: 8, rate: 128_000 });
   });
 
-  it('validates in one transaction: the untapped absent, then every row stamped', async () => {
+  it('validates in one transaction: the untapped absent, then every row not stamped yet, then one line in the feed', async () => {
+    prisma.timesheet.updateMany.mockResolvedValue({ count: 3 });
+    prisma.timesheet.groupBy.mockResolvedValue([
+      { present: true, _count: { _all: 2 } },
+      { present: false, _count: { _all: 1 } },
+    ]);
     await repository.validateDay('org', 'ws', '2026-11-20', 'u', ['hedi']);
 
     expect(prisma.timesheet.createMany.mock.calls[0]?.[0]).toEqual({
@@ -224,10 +231,18 @@ describe('AttendanceRepository', () => {
       skipDuplicates: true,
     });
     const stamp = prisma.timesheet.updateMany.mock.calls[0]?.[0];
-    expect(stamp.where).toEqual({ worksiteId: 'ws', date: DAY });
+    expect(stamp.where).toEqual({ worksiteId: 'ws', date: DAY, validatedAt: null });
     expect(stamp.data).toMatchObject({ validatedById: 'u' });
     expect(stamp.data.validatedAt).toBeInstanceOf(Date);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(ActivityLog.record).toHaveBeenCalledWith(prisma, 'org', expect.objectContaining({ kind: 'timesheet.validated', actorId: 'u', subject: null, params: { date: '2026-11-20', present: 2, absent: 1 } }));
+  });
+
+  it('tells nothing when another validation stamped the day first', async () => {
+    prisma.timesheet.updateMany.mockResolvedValue({ count: 0 });
+    await repository.validateDay('org', 'ws', '2026-11-20', 'u', []);
+    expect(prisma.timesheet.groupBy).not.toHaveBeenCalled();
+    expect(ActivityLog.record).not.toHaveBeenCalled();
   });
 
   it('reads the rate of a day from the task’s history, else the worksite’s, else the worker’s own', async () => {
@@ -261,7 +276,7 @@ describe('AttendanceRepository', () => {
   });
 
   it('writes a correction with the day, in one transaction', async () => {
-    prisma.timesheet.upsert.mockResolvedValue({ id: 'ts' });
+    prisma.timesheet.upsert.mockResolvedValue({ id: 'ts', updatedAt: new Date('2026-11-21T08:00:00Z') });
 
     await repository.record(
       {
@@ -296,6 +311,16 @@ describe('AttendanceRepository', () => {
       hours: 0,
       taskId: null,
       reason: 'Oubli',
+    });
+    // Whose day, which day — never why, never what it says now.
+    expect(ActivityLog.record).toHaveBeenCalledWith(prisma, 'org', {
+      worksiteId: 'ws',
+      kind: 'timesheet.corrected',
+      occurredAt: new Date('2026-11-21T08:00:00Z'),
+      actorId: 'u',
+      task: null,
+      subject: { id: 'karim', label: null },
+      params: { date: '2026-11-20' },
     });
   });
 });

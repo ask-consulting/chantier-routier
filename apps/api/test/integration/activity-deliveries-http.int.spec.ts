@@ -197,6 +197,39 @@ describe('deliveries in the activity feed, through HTTP', () => {
     expect(await deliveriesIn(c)).toHaveLength(2 * (1 + ROUNDS));
   });
 
+  it('keeps the order’s order: newest first in the feed, all within a second of the first read, in the order’s order once sorted by time', async () => {
+    for (const size of [3, 45]) {
+      const c = await aCompany();
+      const materials = await Promise.all(
+        Array.from({ length: size }, (_, i) => h.base.material.create({ data: { organizationId: c.organizationId, categoryId: c.catalog.categoryId, label: `Matériau ${String(i + 1).padStart(2, '0')}`, unit: c.catalog.unit } })),
+      );
+      // Positions written out of the lines' creation order: the order's position decides, nothing else.
+      const big = await h.base.purchaseOrder.create({
+        data: {
+          organizationId: c.organizationId,
+          worksiteId: c.worksite.id,
+          supplierId: c.order.supplierId,
+          year: 2026,
+          number: Math.floor(Math.random() * 1_000_000),
+          orderedOn: new Date('2026-11-20T00:00:00Z'),
+          createdById: c.admin.id,
+          lines: { create: materials.map((material, i) => ({ organizationId: c.organizationId, position: size - i, materialId: material.id, unit: c.catalog.unit, quantity: 10, unitPrice: 1_000n, lineTotal: 10_000n })).reverse() },
+        },
+        include: { lines: { orderBy: { position: 'asc' } } },
+      });
+      const reply = await call(c.admin.token, 'POST', `/purchase-orders/${big.id}/deliveries`, { deliveredOn: '2026-12-05', lines: big.lines.map((line) => ({ orderLineId: line.id, quantity: 1 })) });
+      expect(reply.statusCode).toBe(201);
+      const items = await deliveriesIn(c);
+      const byPosition = [...big.lines].map((line) => materials.find((material) => material.id === line.materialId)!.label);
+      // Newest first: the order's last line on top.
+      expect(items.map((item) => item.subjectLabel)).toEqual([...byPosition].reverse());
+      const first = Date.parse(items[0]!.occurredAt);
+      expect(items.every((item) => first - Date.parse(item.occurredAt) < 1000)).toBe(true);
+      const sorted = [...items].sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
+      expect(sorted.map((item) => item.subjectLabel)).toEqual(byPosition);
+    }
+  });
+
   it('reads twenty deliveries’ lines (forty in the feed), and their authors’ names, at the cost of one', async () => {
     const cost = async (count: number) => {
       const c = await aCompany();

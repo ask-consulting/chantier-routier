@@ -60,13 +60,15 @@ export function useContractItems(worksiteId: string, enabled = true) {
 }
 
 /**
- * `contract:read` held on no worksite any more: the schedules and chapters read
- * under it, on every worksite, leave the cache at once. Called by the screen
- * that stays — the one under the right is gone with it.
+ * `contract:read` held on no worksite any more: everything read under it, on
+ * every worksite, leaves the cache at once — the schedules, their chapters,
+ * the shares, the quantities and their corrections, the linear view, the
+ * market sheet and its amounts. Every route behind `contractKeys.all` asks
+ * that right (security's note on #694). Called by the screens that stay — the
+ * ones under the right are gone with it.
  */
 export function useForgetContractWhenDenied(allowed: boolean): void {
-  useForgetWhenDenied([...contractKeys.all, 'items'], allowed);
-  useForgetWhenDenied([...contractKeys.all, 'sections'], allowed);
+  useForgetWhenDenied(contractKeys.all, allowed);
 }
 
 export function usePlanTasks(worksiteId: string) {

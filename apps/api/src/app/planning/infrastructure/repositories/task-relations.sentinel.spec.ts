@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 const COUNTED = [
   'ControlCheck.task',
   'Expense.task',
+  'HseEvent.task',
   'JournalEntry.task',
   'MaterialConsumption.task',
   'PayrollMonthLumpSum.task',

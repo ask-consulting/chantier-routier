@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { ApiError, daoSourceUnit, duplicateItemNumbers, contractTotals, type IDaoImport, type IDaoProposal, type IDaoProposedItem, type IDaoSource, daoProposalWarnings, DAO_PROPOSAL_WARNINGS, Permission, type DaoImportFileKind } from '@chantia/shared';
+import { ApiError, daoSourceUnit, duplicateItemNumbers, contractTotals, type IDaoImport, type IDaoProposal, type IDaoProposedItem, type IDaoSource, daoProposalWarnings, DAO_PROPOSAL_WARNINGS, Permission, type DaoImportFileKind, formatQuantity as sharedQuantity } from '@chantia/shared';
 import { usePermissionEverywhere } from '@/features/auth';
-import { intlLocale, type Locale } from '@/shared/i18n/config';
+import type { Locale } from '@/shared/i18n/config';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import { Alert, Button, Card, CardBody, CardHeader, CardTitle, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { usePutDaoProposal } from '../api/dao-imports.queries';
@@ -149,7 +149,7 @@ function Source({ source, fileNames }: { source: IDaoSource | null; fileNames: F
   );
 }
 
-const number = (value: number, locale: Locale) => new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 3 }).format(value);
+const number = (value: number, locale: Locale) => sharedQuantity(value, locale);
 
 function Facts({ proposal, fileNames, withPrices }: { proposal: IDaoProposal; fileNames: FileNames; withPrices: boolean }) {
   const t = useTranslations('contract.sheet');
