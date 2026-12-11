@@ -81,6 +81,8 @@ export const PAYROLL_ERRORS = {
   rateInvalid: 'payroll.errors.rateInvalid',
   /** A new pay from a day before the site's today (`siteToday`): field `pay.effectiveFrom`. */
   effectiveFromPast: 'payroll.errors.effectiveFromPast',
+  /** Another way of paying (`pay.payBasis`) dated later than today: it starts today, field `pay.effectiveFrom`. */
+  basisChangeFromToday: 'payroll.errors.basisChangeFromToday',
 } as const;
 
 /** The longest reason of an amount corrected or a pay changed, in characters (`plainTextLength`). */

@@ -94,7 +94,7 @@ describe('CreateWorkerHandler', () => {
 
     await create.execute(new CreateWorkerCommand(ORG, { name: 'Amina Cherif', hourlyRate: 16 }, 'u'));
 
-    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toEqual({ previousRate: null, changedById: 'u', effectiveFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toEqual({ pay: { payBasis: PayBasis.HOUR, rate: 16 }, previousRate: null, changedById: 'u', effectiveFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
   });
 });
 
@@ -131,18 +131,50 @@ describe('UpdateWorkerHandler', () => {
     // already recorded keep the rate frozen on them: a raise does not change
     // what a closed month cost.
     expect(saved[0].hourlyRate).toBe(21);
-    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toEqual({ previousRate: 18.5, changedById: 'u', effectiveFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), reason: null });
+    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toEqual({ pay: { payBasis: PayBasis.HOUR, rate: 21 }, previousRate: 18.5, changedById: 'u', effectiveFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), reason: null });
   });
 
-  it('pays by the month from a day, with its reason — the old hourly rate left behind', async () => {
+  it('pays by the month from today, with its reason — the old hourly rate left behind', async () => {
     const { update, saved, repository } = setup();
-    const pay = { payBasis: PayBasis.MONTH, rate: 1_200_000, effectiveFrom: '2999-01-01', reason: 'embauche au mois' };
+    const pay = { payBasis: PayBasis.MONTH, rate: 1_200_000, reason: 'embauche au mois' };
 
     await update.execute(new UpdateWorkerCommand('worker-1', { pay }, 'u'));
 
     expect(saved[0].pay).toEqual({ payBasis: PayBasis.MONTH, rate: 1_200_000 });
     expect(saved[0].hourlyRate).toBeNull();
-    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toEqual({ previousRate: 18.5, changedById: 'u', effectiveFrom: '2999-01-01', reason: 'embauche au mois' });
+    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toMatchObject({ pay: { payBasis: PayBasis.MONTH, rate: 1_200_000 }, previousRate: 18.5, reason: 'embauche au mois' });
+  });
+
+  it('keeps the pay in force on the file for a raise dated later: the history only holds it until its day', async () => {
+    const { update, saved, repository } = setup({ worker: existing({ pay: { payBasis: PayBasis.MONTH, rate: 1_200_000 } }) });
+    const pay = { payBasis: PayBasis.MONTH, rate: 1_400_000, effectiveFrom: '2999-01-01', reason: 'augmentation' };
+
+    await update.execute(new UpdateWorkerCommand('worker-1', { pay, name: 'Karim B.' }, 'u'));
+
+    expect(saved[0].pay).toEqual({ payBasis: PayBasis.MONTH, rate: 1_200_000 });
+    expect(saved[0].name).toBe('Karim B.');
+    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toEqual({
+      pay: { payBasis: PayBasis.MONTH, rate: 1_400_000 },
+      previousRate: 1_200_000,
+      changedById: 'u',
+      effectiveFrom: '2999-01-01',
+      reason: 'augmentation',
+    });
+  });
+
+  it('refuses another way of paying dated later — it starts today', async () => {
+    const { update, saved } = setup();
+    await expect(
+      update.execute(new UpdateWorkerCommand('worker-1', { pay: { payBasis: PayBasis.MONTH, rate: 1_200_000, effectiveFrom: '2999-01-01', reason: 'x' } })),
+    ).rejects.toMatchObject({ fieldErrors: [expect.objectContaining({ field: 'pay.effectiveFrom', code: PAYROLL_ERRORS.basisChangeFromToday })] });
+    expect(saved).toHaveLength(0);
+  });
+
+  it('takes a null hourly rate as no change — the pay never taken off the file', async () => {
+    const { update, saved, repository } = setup({ worker: existing({ pay: { payBasis: PayBasis.MONTH, rate: 1_200_000 } }) });
+    await update.execute(new UpdateWorkerCommand('worker-1', { hourlyRate: null } as never));
+    expect(saved[0].pay).toEqual({ payBasis: PayBasis.MONTH, rate: 1_200_000 });
+    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toBeUndefined();
   });
 
   it('refuses a pay as the screen does, and a basis changed while assigned another way — nothing written', async () => {

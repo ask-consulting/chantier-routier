@@ -32,9 +32,8 @@ export class CreateWorkerHandler implements ICommandHandler<CreateWorkerCommand>
       throw new WorkerPayException(problem);
     }
 
-    // The first line of their rate history: the pay they start on.
-    return this.repository.save(
-      Worker.create({
+    // The first line of their rate history: the pay they start on, if any.
+    const worker = Worker.create({
         id: randomUUID(),
         organizationId,
         name: data.name,
@@ -42,8 +41,7 @@ export class CreateWorkerHandler implements ICommandHandler<CreateWorkerCommand>
         hourlyRate: data.hourlyRate,
         pay: data.pay ? { payBasis: data.pay.payBasis, rate: data.pay.rate } : null,
         active: data.active,
-      }),
-      { previousRate: null, changedById, effectiveFrom: today },
-    );
+      });
+    return this.repository.save(worker, worker.pay ? { pay: worker.pay, previousRate: null, changedById, effectiveFrom: today } : undefined);
   }
 }

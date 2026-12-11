@@ -42,7 +42,8 @@ export function workerPayProblem(
   current: { payBasis?: PayBasis | null } | null,
   today: string,
 ): PayrollProblem | null {
-  // `null` is no rate sent: the API's DTO refuses it, and it never conflicts here.
+  // `null` is read here as no rate sent, so as to conflict with nothing: the
+  // API refuses it before (400 on `hourlyRate`), and never takes it as « no pay ».
   const hourlyRate = body.hourlyRate ?? undefined;
   if (body.pay !== undefined && hourlyRate !== undefined) {
     return { field: 'pay', code: PAYROLL_ERRORS.payAndHourlyRate };
@@ -61,6 +62,11 @@ export function workerPayProblem(
   }
   if (body.pay.effectiveFrom !== undefined && body.pay.effectiveFrom < today) {
     return { field: 'pay.effectiveFrom', code: PAYROLL_ERRORS.effectiveFromPast };
+  }
+  // Another way of paying starts today: dated later, the assignments made
+  // meanwhile the old way would contradict the file on its day.
+  if (body.pay.effectiveFrom !== undefined && body.pay.effectiveFrom > today && current?.payBasis != null && body.pay.payBasis !== current.payBasis) {
+    return { field: 'pay.effectiveFrom', code: PAYROLL_ERRORS.basisChangeFromToday };
   }
   return reasonProblem(body.pay.reason?.trim() ?? '', 'pay.reason', current !== null);
 }

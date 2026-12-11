@@ -98,6 +98,10 @@ describe('the monthly pay tables', () => {
     const worker = await c.worker();
     await expect(c.validation(worker.id, { retainedAmount: 900_000n })).rejects.toThrow(/ck_payroll_line_validations_reason/);
     await expect(c.validation(worker.id, { month: '2027-13' })).rejects.toThrow(/ck_payroll_line_validations_month/);
+    // A reason is never blank, nor longer than 500 characters — even with the amount worked out.
+    await expect(c.validation(worker.id, { reason: '   ' })).rejects.toThrow(/ck_payroll_line_validations_reason_text/);
+    await expect(c.validation(worker.id, { reason: 'x'.repeat(501) })).rejects.toThrow(/ck_payroll_line_validations_reason_text/);
+    await expect(c.validation(worker.id, { reason: 'x'.repeat(500) })).resolves.toBeDefined();
     // Advances past the gross: worked out below zero, kept at zero with its reason.
     await expect(c.validation(worker.id, { computedAmount: -5_000n, retainedAmount: 0n, reason: 'avances au-delà du brut' })).resolves.toBeDefined();
     const kept = await c.validation(worker.id);
