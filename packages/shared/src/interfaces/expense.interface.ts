@@ -50,6 +50,8 @@ export interface IExpense {
   workerId?: string | null;
   /** That worker's name, as it reads now; null with workerId null. */
   workerName?: string | null;
+  /** The machine a `fuel` or `repair` expense pays (docs/30 §11.4); null otherwise. Absent from an API that does not send it yet. */
+  equipmentId?: string | null;
   cancelledAt: string | null;
   /** Who cancelled it, named as then; null while it counts. */
   cancelledByLabel: string | null;
@@ -102,6 +104,19 @@ export interface ICreateExpense {
    * certified amount in the cost, not as paid.
    */
   subcontractId?: string | null;
+  /**
+   * On a `fuel` or `repair` expense only: the machine it pays (docs/30
+   * §11.4), assigned to this worksite on `spentOn`. It then counts on that
+   * machine's line of the cost, under `budget:read`, and never twice: the
+   * money is the expense's, the litres of the log only say how much it ran
+   * on. On another type, or a machine not assigned there that day, another
+   * company's or unknown: the same 400 `invalid`, field `equipmentId`. Part
+   * of the request a `clientId` names.
+   *
+   * Declared ahead: not sent until the API takes it — it refuses any field
+   * it does not know yet.
+   */
+  equipmentId?: string | null;
 }
 
 export interface ICancelExpense {

@@ -1,6 +1,7 @@
 /**
  * The day's log of a machine on a worksite (docs/30): its hour meter at
- * night, the hours it ran and stood broken, the fuel it was given, a note.
+ * night, the hours it ran and stood broken, the fuel it was given — from the
+ * worksite's tank or at a station, each fill with its source — a note.
  * One per machine and per day, kept by the worksite it was assigned to that
  * day. **Never a price**: the phone keeps no amount, and fuel cost comes
  * later, on the web, behind `budget:read`.
@@ -16,7 +17,7 @@ export const EQUIPMENT_LOG_LIMITS = {
   meterDecimals: 1,
   /** The meter's most, beyond which it is a typing slip. */
   meterMax: 1_000_000,
-  /** Fuel given to the machine in a day, in litres, one decimal: the fleet's largest tank. */
+  /** Fuel given to the machine in a day, in litres, one decimal: the fleet's largest tank — for each source, and for both together. */
   fuelMax: 2000,
   fuelDecimals: 1,
   /** How many days back a log is made, on Tunis's clock — today being day 0: the offline queue's life. */
@@ -51,8 +52,10 @@ export interface ICreateEquipmentLog {
   meterReading: number | null;
   runningHours: number;
   breakdownHours: number;
-  /** Null: no fuel given that day. */
-  fuelLiters: number | null;
+  /** Litres taken from the worksite's tank that day; null: none (docs/30 §11.2). */
+  tankLiters: number | null;
+  /** Litres taken at a station that day; null: none. Their money is the `fuel` expense that names the machine. */
+  stationLiters: number | null;
   note: string | null;
 }
 
@@ -65,7 +68,8 @@ export interface IUpdateEquipmentLog {
   meterReading: number | null;
   runningHours: number;
   breakdownHours: number;
-  fuelLiters: number | null;
+  tankLiters: number | null;
+  stationLiters: number | null;
   note: string | null;
   /** The `updatedAt` read: another change in between is `form.errors.stale`. */
   expectedUpdatedAt: string;
@@ -85,7 +89,8 @@ export interface IEquipmentLog {
   meterReading: number | null;
   runningHours: number;
   breakdownHours: number;
-  fuelLiters: number | null;
+  tankLiters: number | null;
+  stationLiters: number | null;
   note: string | null;
   /** « Prénom N. », never the id. */
   byLabel: string;
@@ -128,8 +133,10 @@ export const EQUIPMENT_LOG_ERRORS = {
   meterBackwards: 'equipmentLog.errors.meterBackwards',
   /** 400, on `meterReading`: more than 24 h a day from a neighbour. `params: { previous, on }` or `{ next, on }`. */
   meterJump: 'equipmentLog.errors.meterJump',
-  /** 400, on `fuelLiters`: below zero, above `fuelMax`, or more than one decimal. */
+  /** 400, on `tankLiters` or `stationLiters`: below zero, above `fuelMax`, or more than one decimal. */
   fuelOutOfRange: 'equipmentLog.errors.fuelOutOfRange',
+  /** 400, on `stationLiters`: the tank's and the station's litres together above `fuelMax`. `params: { max }`. */
+  fuelOverDay: 'equipmentLog.errors.fuelOverDay',
   /** 400, on `note`: longer than `noteMax`. */
   noteTooLong: 'equipmentLog.errors.noteTooLong',
   /** 400, on `date`: not a day — « 2026-02-30 », or not written `YYYY-MM-DD`. */
