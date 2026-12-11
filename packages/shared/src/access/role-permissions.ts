@@ -64,6 +64,10 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.JOURNAL_CLOSE,
     Permission.BUDGET_READ,
     Permission.BUDGET_MANAGE,
+    // Safety (docs/36): reads the reports with the victims' names, follows them up.
+    Permission.HSE_REPORT,
+    Permission.HSE_READ,
+    Permission.HSE_MANAGE,
     Permission.FILE_UPLOAD,
   ],
 
@@ -107,6 +111,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     // The day's page: he writes it; closing it is the site manager's.
     Permission.JOURNAL_READ,
     Permission.JOURNAL_WRITE,
+    // Reports an accident when it happens, holds the safety talk; reads back his own reports only (docs/36 §5).
+    Permission.HSE_REPORT,
     Permission.FILE_UPLOAD,
   ],
 
