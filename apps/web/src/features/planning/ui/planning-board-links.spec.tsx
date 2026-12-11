@@ -84,6 +84,9 @@ describe('the planning with its links (docs/33 §3.6)', () => {
     open();
     expect(treeRow('Terrassement').getAttribute('data-critical')).toBe('true');
     expect(treeRow('Bordures').hasAttribute('data-critical')).toBe(false);
+    // The same width of border on every line: a critical one is marked, never shifted against the others.
+    expect(treeRow('Bordures').className.split(' ')).toContain('border-s-4');
+    expect(treeRow('Bordures').className.split(' ')).toContain('border-transparent');
     const filter = screen.getByRole('button', { name: 'Chemin critique' });
     fireEvent.click(filter);
     expect(filter.getAttribute('aria-pressed')).toBe('true');

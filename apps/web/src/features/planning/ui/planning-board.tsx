@@ -191,7 +191,8 @@ export function PlanningBoard({
                   <li
                     key={task.id}
                     data-critical={critical || undefined}
-                    className={cn(ROW, 'flex min-w-0 items-center px-2', critical && 'border-s-4 border-danger')}
+                    // The width kept on every line once the links show: a critical one is marked, never shifted.
+                    className={cn(ROW, 'flex min-w-0 items-center px-2', schedule && 'border-s-4', critical ? 'border-danger' : schedule && 'border-transparent')}
                     style={{ paddingInlineStart: `${0.5 + depth}rem` }}
                   >
                     {parent ? (
