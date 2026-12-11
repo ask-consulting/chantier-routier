@@ -96,9 +96,11 @@ export function ReportScreen() {
               on={worksiteId === worksite.id}
               label={worksite.name}
               onPress={() => {
-                // Another worksite, another team: none of this one's hurt goes with it.
-                setChosen(worksite.id);
-                setVictims([]);
+                // Another worksite, another team: none of this one's hurt goes with it. The same one again changes nothing.
+                if (worksite.id !== worksiteId) {
+                  setChosen(worksite.id);
+                  setVictims([]);
+                }
               }}
             />
           ))}
@@ -120,9 +122,11 @@ export function ReportScreen() {
               on={day === one}
               label={formatDay(one, locale)}
               onPress={() => {
-                // The team proposed is that day's: the hurt are chosen again.
-                setDay(one);
-                setVictims([]);
+                // The team proposed is that day's: the hurt are chosen again — unless it is the same day.
+                if (one !== day) {
+                  setDay(one);
+                  setVictims([]);
+                }
               }}
             />
           ))}

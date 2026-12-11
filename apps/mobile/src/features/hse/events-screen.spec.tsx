@@ -1,0 +1,156 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { HseEventKind, HseSeverity, Permission, type IHseEvent } from '@chantia/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import MockAdapter from 'axios-mock-adapter';
+import { SessionProvider } from '@/features/session/session-provider';
+import { apiClient, sessionClient } from '@/shared/api/http-client';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { resetMocks } from '@/test/mocks';
+import { goOnline } from '@/test/network';
+import { EventsScreen } from './ui/events-screen';
+
+const mockStore = new Map<string, string>();
+jest.mock('expo-secure-store', () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+  setItemAsync: jest.fn(async (key: string, value: string) => void mockStore.set(key, value)),
+  getItemAsync: jest.fn(async (key: string) => mockStore.get(key) ?? null),
+  deleteItemAsync: jest.fn(async (key: string) => void mockStore.delete(key)),
+}));
+
+const BASE = 'https://api.test';
+const WS = '00000000-0000-4000-8000-00000000a001';
+const W1 = '00000000-0000-4000-8000-000000007731';
+const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null };
+const URL = `${BASE}/worksites/${WS}/hse-events`;
+const access = (permissions: Permission[]) => ({ accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: [WS] }] });
+
+/** A report as `hse:read` reads it. */
+const full: IHseEvent = {
+  id: 'e1',
+  worksiteId: WS,
+  kind: HseEventKind.ACCIDENT,
+  occurredAt: '2026-12-10T08:30:00.000Z',
+  taskId: null,
+  place: 'PK 2+300',
+  description: 'Coupure à la main en déchargeant des bordures.',
+  victims: [{ workerId: W1, name: 'Hedi Jaziri' }],
+  severity: HseSeverity.FIRST_AID,
+  immediateActions: 'Pansement.',
+  photos: [{ id: 'f1' }, { id: 'f2' }],
+  photoCount: 2,
+  reportedByLabel: 'Amel Ben Salah',
+  reportedAt: '2026-12-10T09:00:00.000Z',
+  cancelled: null,
+  closing: null,
+  corrections: [{ at: '2026-12-10T10:00:00.000Z', byLabel: 'Karim Chef', reason: 'Mauvais PK' }],
+  actions: [{ id: 'a1', text: 'Gants neufs', dueOn: null, ownerLabel: null, doneAt: '2026-12-10T11:00:00.000Z', doneByLabel: null }],
+  state: 'open' as IHseEvent['state'],
+  updatedAt: '2026-12-10T10:00:00.000Z',
+};
+/** The same, as its author reads it without `hse:read`: no victim, no photo, no reason. */
+const authorView: IHseEvent = { ...full, victims: null, photos: null, corrections: [{ ...full.corrections[0]!, reason: null, byLabel: null }] };
+
+let api: MockAdapter;
+let renewals: MockAdapter;
+beforeEach(async () => {
+  resetMocks();
+  await AsyncStorage.clear();
+  goOnline();
+  api = new MockAdapter(apiClient);
+  renewals = new MockAdapter(sessionClient);
+  mockStore.clear();
+  mockStore.set('chantia.session.refresh', 'refresh-0');
+  renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
+  api.onGet(`${BASE}/auth/me`).reply(200, ME);
+  api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_READ]));
+  api.onGet(URL).reply(200, [full]);
+});
+afterEach(() => {
+  api.restore();
+  renewals.restore();
+});
+
+async function open() {
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <SessionProvider>
+        <I18nProvider accountLocale="fr" known>
+          <EventsScreen worksiteId={WS} />
+        </I18nProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+}
+const unfold = async () => fireEvent.press(await screen.findByText('Accident'));
+
+describe('the worksite’s safety reports, read (docs/36 §5)', () => {
+  it('under hse:read: the hurt named, isolated; the photos counted; why it was corrected', async () => {
+    const view = await open();
+    await unfold();
+    expect(screen.getByText('Blessés : \u2068Hedi Jaziri\u2069')).toBeTruthy();
+    expect(screen.getByText('2 photos')).toBeTruthy();
+    expect(screen.getByText(/Corrigé le .* — motif : \u2068Mauvais PK\u2069/)).toBeTruthy();
+    expect(screen.getByText('Suites : 1 faite sur 1')).toBeTruthy();
+    expect(screen.getByText(/Déclaré par \u2068Amel Ben Salah\u2069/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('without hse:read: no name, no photo, no reason — each said « réservé », never left blank nor guessed', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_REPORT]));
+    api.onGet(URL).reply(200, [authorView]);
+    const view = await open();
+    expect(await screen.findByText('Vous voyez les déclarations que vous avez faites vous-même.')).toBeTruthy();
+    await unfold();
+    expect(screen.getByText('Blessés : réservé')).toBeTruthy();
+    expect(screen.getByText('2 photos — réservées')).toBeTruthy();
+    expect(screen.getByText(/Corrigé le .* — motif : réservé$/)).toBeTruthy();
+    expect(screen.queryByText(/Hedi|Mauvais PK/)).toBeNull();
+    await view.unmount();
+  });
+
+  it('closed with no action: said, and why — « réservé » without hse:read', async () => {
+    const closing = { at: '2026-12-10T12:00:00.000Z', byLabel: null, reason: null };
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_REPORT]));
+    api.onGet(URL).reply(200, [{ ...authorView, closing, actions: [], state: 'closed' }]);
+    const view = await open();
+    await unfold();
+    expect(screen.getByText(/Close sans suite le .* — motif : réservé$/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('a kind this phone does not know: skipped, never a raw code', async () => {
+    api.onGet(URL).reply(200, [{ ...full, id: 'x', kind: 'fire' }, { ...full, id: 'e2', kind: HseEventKind.NEAR_MISS, victims: null, severity: null }]);
+    const view = await open();
+    expect(await screen.findByText('Presqu’accident')).toBeTruthy();
+    expect(screen.queryByText('Accident')).toBeNull();
+    expect(screen.queryByText(/fire/)).toBeNull();
+    await view.unmount();
+  });
+
+  it('nothing read is kept on the phone', async () => {
+    const view = await open();
+    await unfold();
+    expect(screen.getByText(full.description!)).toBeTruthy();
+    const raw = JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
+    expect(raw).not.toMatch(/Coupure|Hedi|PK 2\+300|hse-events|"e1"/);
+    await view.unmount();
+  });
+
+  it('neither hse:read nor hse:report on the worksite: said, and nothing asked of the API', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ]));
+    const view = await open();
+    expect(await screen.findByText('Vous ne pouvez pas lire les déclarations de ce chantier.')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.history.get.filter((request) => request.url?.endsWith('/hse-events'))).toEqual([]);
+    await view.unmount();
+  });
+
+  it('offline: nothing shown but that it reads online only', async () => {
+    api.onGet(URL).networkError();
+    const view = await open();
+    expect(await screen.findByText(/Elles se lisent en ligne seulement/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Accident')).toBeNull());
+    await view.unmount();
+  });
+});

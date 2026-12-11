@@ -129,7 +129,7 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
     expect(await screen.findByText('Dites la gravité.')).toBeTruthy();
     expect(posted()).toEqual([]);
-    await fireEvent.press(screen.getByText('Soigné sur le chantier'));
+    await fireEvent.press(screen.getByText('Soins sur place'));
     await fireEvent.press(screen.getByText('Plus de détails'));
     await fireEvent.changeText(screen.getByLabelText('Où (PK, dépôt…)'), 'PK 2+300');
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
@@ -144,7 +144,7 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     const view = await open();
     expect(await screen.findByText(/L’équipe du jour n’a pas pu être lue/)).toBeTruthy();
     await describeIt('Chute de plain-pied.');
-    await fireEvent.press(screen.getByText('Soigné sur le chantier'));
+    await fireEvent.press(screen.getByText('Soins sur place'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
     expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Presqu’accident'));
@@ -230,7 +230,7 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     await fireEvent.press(screen.getByText('Villa Gammarth'));
     expect(await screen.findByText('Nabil Trabelsi')).toBeTruthy();
     await describeIt('Chute dans la fouille.');
-    await fireEvent.press(screen.getByText('Soigné sur le chantier'));
+    await fireEvent.press(screen.getByText('Soins sur place'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
     expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
     expect(posted()).toEqual([]);
@@ -242,6 +242,22 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     await view.unmount();
   });
 
+  it('the day or worksite already chosen, touched again: the hurt stay', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: [Permission.HSE_REPORT, Permission.TIMESHEET_READ], allWorksites: false, worksiteIds: [WS, WS2] }] });
+    api.onGet(`${BASE}/my-worksites`).reply(200, [worksite, villa]);
+    const view = await open();
+    await fireEvent.press(screen.getByText('RN7 nord'));
+    await fireEvent.press(await screen.findByText('Sami Gharbi'));
+    await fireEvent.press(screen.getByText('RN7 nord'));
+    await fireEvent.press(screen.getByText(formatDay(siteDay(), 'fr')));
+    await describeIt('Chute dans la fouille.');
+    await fireEvent.press(screen.getByText('Soins sur place'));
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).toMatchObject({ victims: [W2] });
+    await view.unmount();
+  });
+
   it('another day chosen: that day’s team, the hurt chosen again', async () => {
     api.onGet(`${BASE}/worksites/${WS}/attendance/${yesterday}`).reply(200, { ...day, date: yesterday, entries: [member(W3, 'Nabil Trabelsi')] });
     const view = await open();
@@ -250,7 +266,7 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     expect(await screen.findByText('Nabil Trabelsi')).toBeTruthy();
     expect(screen.queryByText('Sami Gharbi')).toBeNull();
     await describeIt('Chute dans la fouille.');
-    await fireEvent.press(screen.getByText('Soigné sur le chantier'));
+    await fireEvent.press(screen.getByText('Soins sur place'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
     expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
     expect(posted()).toEqual([]);
