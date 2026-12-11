@@ -20,6 +20,7 @@ import { MyReimbursementsController } from '../../src/app/reimbursement/presenta
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
+import { ACCOUNT_NAMES } from '../../src/app/shared/accounts/account-names.port';
 import { ACCOUNT_WORKERS } from '../../src/app/shared/accounts/account-workers.port';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
@@ -62,6 +63,7 @@ describe('paying people back, through HTTP', () => {
         { provide: PAYROLL_PORT, useValue: new PayrollRepository(h.prisma) },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: ACCOUNT_DIRECTORY, useValue: directory },
+        { provide: ACCOUNT_NAMES, useValue: directory },
         { provide: ACCOUNT_WORKERS, useValue: directory },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },

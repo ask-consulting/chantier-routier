@@ -23,6 +23,7 @@ import { WORKER_REPOSITORY_PORT } from '../../src/app/worker/domain/ports/worker
 import { WorkerRepository } from '../../src/app/worker/infrastructure/repositories/worker.repository';
 import { PayrollRatesController } from '../../src/app/worker/presentation/controllers/payroll-rates.controller';
 import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
+import { ACCOUNT_NAMES } from '../../src/app/shared/accounts/account-names.port';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
@@ -60,6 +61,7 @@ describe('closing a month of pay, through HTTP', () => {
         { provide: PAYROLL_PORT, useValue: new PayrollRepository(h.prisma) },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: ACCOUNT_DIRECTORY, useValue: new PrismaAccountDirectory(new IdentityPrismaService(h.prisma, h.tenant)) },
+        { provide: ACCOUNT_NAMES, useValue: new PrismaAccountDirectory(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
@@ -125,13 +127,41 @@ describe('closing a month of pay, through HTTP', () => {
         h.base.$executeRaw`SET LOCAL session_replication_role = replica`,
         h.base.worksiteTask.update({ where: { id: taskId }, data: { progress: doneOn ? 100 : 90, completedAt: doneOn ? new Date(`${doneOn}T10:00:00Z`) : null } }),
       ]);
-    return { organizationId, site, worker, manager, reader, managing, day, advance, lumpTask, doneAt };
+    return { organizationId, accounts, site, worker, manager, reader, managing, day, advance, lumpTask, doneAt };
   }
 
   const call = (token: string, method: 'GET' | 'POST', url: string) => app.inject({ method, url, headers: { authorization: `Bearer ${token}` } });
   const close = (token: string, month: string) => call(token, 'POST', `/payroll/${month}/close`);
   const codes = (reply: { json: () => unknown }) => (reply.json() as Refusal).errors.map((error) => error.code);
   const current = monthOf(new Date());
+
+  it('names who closed it when read — still once disabled, no one once erased — and the month itself never changes', async () => {
+    const c = await aCompany();
+    await c.day('2026-10-05');
+    expect((await close(c.manager, '2026-10')).statusCode).toBe(200);
+    const closer = c.accounts[1]!.id;
+    const read = async () => (await call(c.reader, 'GET', '/payroll/2026-10')).json() as IPayrollMonth;
+    const named = await read();
+    expect(named.closedByLabel).toBe('Test 1');
+
+    await h.base.user.update({ where: { id: closer }, data: { active: false } });
+    expect((await read()).closedByLabel).toBe('Test 1');
+
+    // Frozen: only the closer set to NULL alone passes — never with anything else, never a deletion.
+    const row = await h.base.payrollMonth.findFirstOrThrow({ where: { organizationId: c.organizationId, month: '2026-10' } });
+    await expect(h.base.$executeRaw`UPDATE "public"."payroll_months" SET "closed_at" = now() WHERE "id" = ${row.id}::uuid`).rejects.toThrow(/a closed month cannot change/);
+    await expect(h.base.$executeRaw`UPDATE "public"."payroll_months" SET "closed_by_id" = NULL, "closed_at" = now() WHERE "id" = ${row.id}::uuid`).rejects.toThrow(/a closed month cannot change/);
+    await expect(h.base.$executeRaw`UPDATE "public"."payroll_months" SET "closed_by_id" = ${c.accounts[2]!.id}::uuid WHERE "id" = ${row.id}::uuid`).rejects.toThrow(/a closed month cannot change/);
+    await expect(h.base.$executeRaw`DELETE FROM "public"."payroll_months" WHERE "id" = ${row.id}::uuid`).rejects.toThrow(/a closed month cannot change/);
+
+    // The account erased: the foreign key sets it to NULL, the month stays as frozen, named by no one.
+    await h.base.userAccess.deleteMany({ where: { userId: closer } });
+    await h.base.user.delete({ where: { id: closer } });
+    const erased = await read();
+    expect(erased.closedByLabel).toBeNull();
+    expect(erased).toMatchObject({ month: '2026-10', closedAt: named.closedAt, lines: named.lines });
+    expect(await h.base.payrollMonth.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ closedById: null, closedAt: row.closedAt, salaryChangeRule: row.salaryChangeRule });
+  });
 
   it('closes the first month, any — frozen, named, never again — then only the next, and never the month not over', async () => {
     const c = await aCompany();
@@ -224,7 +254,7 @@ describe('closing a month of pay, through HTTP', () => {
     await c.advance('2026-10-06', 400_000n);
     const repository = new PayrollRepository(h.prisma);
     const closing = (month: string, seenLast: string | null, lumpSums: LumpSumPaid[] = []) =>
-      h.as(c.organizationId, () => repository.close(month, { organizationId: c.organizationId, by: { id: c.worker.id }, at: new Date(), seenLast, lines: [], lumpSums, regularizations: [] }));
+      h.as(c.organizationId, () => repository.close(month, { organizationId: c.organizationId, by: { id: c.accounts[1]!.id }, at: new Date(), seenLast, lines: [], lumpSums, regularizations: [] }));
 
     // November worked out while nothing was closed; October closed before its lock — what October
     // leaves owed was not in November's reading: refused, never frozen without it.
@@ -247,7 +277,7 @@ describe('closing a month of pay, through HTTP', () => {
     await c.lumpTask('2026-10-20');
     await close(c.manager, '2026-10');
     const id = (await h.base.payrollMonth.findFirstOrThrow({ where: { organizationId: c.organizationId } })).id;
-    await expect(h.base.$executeRaw`UPDATE payroll_months SET closed_by_label = 'x' WHERE id = ${id}::uuid`).rejects.toThrow(/closed month cannot change/);
+    await expect(h.base.$executeRaw`UPDATE payroll_months SET closed_at = now() WHERE id = ${id}::uuid`).rejects.toThrow(/closed month cannot change/);
     await expect(h.base.$executeRaw`UPDATE payroll_month_lines SET net = 0 WHERE payroll_month_id = ${id}::uuid`).rejects.toThrow(/closed month cannot change/);
     await expect(h.base.$executeRaw`DELETE FROM payroll_month_lump_sums WHERE payroll_month_id = ${id}::uuid`).rejects.toThrow(/closed month cannot change/);
     // Another company's purge door opens nothing here.
@@ -352,7 +382,7 @@ describe('closing a month of pay, through HTTP', () => {
       // Frozen on a reading from before the day was validated: what the lock let through.
       const repository = new PayrollRepository(h.prisma);
       await h.as(c.organizationId, () =>
-        repository.close('2026-10', { organizationId: c.organizationId, by: { id: c.worker.id }, at: new Date(), seenLast: null, lines: [], lumpSums: [], regularizations: [] }),
+        repository.close('2026-10', { organizationId: c.organizationId, by: { id: c.accounts[1]!.id }, at: new Date(), seenLast: null, lines: [], lumpSums: [], regularizations: [] }),
       );
       expect(lineOf(await month(c.reader, '2026-11'), c.worker.id)).toMatchObject({ workerName: 'Zied', regularization: 40_000 });
     });
@@ -374,7 +404,7 @@ describe('closing a month of pay, through HTTP', () => {
       // August frozen without it: done as August closed.
       const repository = new PayrollRepository(h.prisma);
       await h.as(c.organizationId, () =>
-        repository.close('2026-08', { organizationId: c.organizationId, by: { id: c.worker.id }, at: new Date(), seenLast: null, lines: [], lumpSums: [], regularizations: [] }),
+        repository.close('2026-08', { organizationId: c.organizationId, by: { id: c.accounts[1]!.id }, at: new Date(), seenLast: null, lines: [], lumpSums: [], regularizations: [] }),
       );
       expect(lineOf(await month(c.reader, '2026-09'), c.worker.id)).toMatchObject({ lumpSums: 300_000, regularization: 0, net: 300_000 });
       expect((await close(c.manager, '2026-09')).statusCode).toBe(200);
