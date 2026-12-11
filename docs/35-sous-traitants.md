@@ -56,8 +56,8 @@ sont les « situations » du sous-traitant, comme les attachements du marché (d
 simple.
 - **Le constat est figé**, comme un attachement visé. Une correction est un nouveau constat, qui
   fait foi parce qu'il est le dernier. Le pourcentage peut baisser, avec un motif obligatoire.
-- **Le montant constaté** = arrondi(montant du contrat × N / 100), calculé dans shared, **une
-  seule fois**, et figé sur le constat. Un avenant ultérieur ne réécrit pas un constat passé.
+- **Le montant constaté** = `roundMinor`(montant du contrat × N / 100), l'arrondi de shared, comme
+  pour la paie, calculé **une seule fois** et figé sur le constat. Un avenant ultérieur ne réécrit pas un constat passé.
 - **L'avancement des lignes du planning n'en dépend pas.** Il garde sa source (quantités, case
   « fait », contrôle, docs/27). Le constat dit ce qui est dû au sous-traitant, pas où en est le
   chantier. Les deux sont montrés côte à côte, et l'écran signale un écart de plus de 20 points
@@ -70,7 +70,8 @@ simple.
   pour la saisie d'une dépense.
 - Pour un contrat :
   - **constaté** : le montant du dernier constat ;
-  - **retenue de garantie** : arrondi(constaté × taux du contrat), le taux étant saisi au
+  - **payé** : la somme des dépenses liées **non annulées** (`cancelled_at IS NULL`) ;
+  - **retenue de garantie** : `roundMinor`(constaté × taux du contrat), le taux étant saisi au
     contrat, en points de base, **0 par défaut**. Aucun taux n'est proposé (§7) ;
   - **dû à date** : constaté − retenue − payé. Il peut être négatif : l'écran dit alors « payé
     d'avance » et ne l'arrondit jamais à 0 ;
@@ -93,6 +94,12 @@ bouger.** Un test de non-régression le prouve : sur le même chantier, avec ses
 `subcontracting` sans contrat, le poste, le coût à date, l'engagé et la prévision de fin sont les
 mêmes avant et après.
 
+Deux autres cas du même test :
+- **un paiement lié sans aucun constat** donne un coût de 0 au contrat, et « payé d'avance ».
+  C'est voulu : rien n'est encore constaté ;
+- **lier après coup une dépense déjà saisie** fait passer son montant du payé au constaté. Le
+  coût du poste baisse de ce montant, jusqu'au prochain constat.
+
 ### 3.6 Alertes (calculées, jamais stockées)
 
 - **`subcontractOverpaid`** : le payé dépasse le constaté moins la retenue. On a payé du travail
@@ -101,7 +108,8 @@ mêmes avant et après.
   C'est refusé à la saisie (§5), donc cette alerte ne sert qu'aux données reprises. Je propose de
   **ne pas la créer** tant qu'aucune reprise n'existe.
 
-Elles nomment le contrat et le fournisseur, jamais une personne.
+Elles nomment le contrat et le fournisseur, jamais une personne. **Elles sont retenues sans
+`budget:read`** (§4) : leur seule présence dirait qu'un montant dépasse un autre.
 
 ## 4. Droits
 
@@ -109,23 +117,36 @@ Le modèle est celui des commandes, qui sont aussi de l'argent engagé envers un
 
 | Action | Droit (sur le chantier) |
 |---|---|
-| Lire les contrats, les constats et les lignes couvertes | `purchase:read` |
-| Lire les montants (contrat, constaté, retenue, payé, dû) | en plus, `budget:read`, sinon ils sont retenus, comme `unitPrice` d'une commande |
-| Créer un contrat, un avenant, un constat | `purchase:order` |
+| Lire les contrats, les constats (pourcentage) et les lignes couvertes | `purchase:read` |
+| Lire les montants et les signaux qui en dérivent | en plus, `budget:read` **sur ce chantier**, sinon ils sont retenus |
+| Lire les avenants | `purchase:read` **et** `budget:read` (`GET /subcontracts/:id/amendments`) |
+| Créer un contrat, constater | `purchase:order` |
+| Avenant (`PATCH { amount }`) | `purchase:order` **et** `budget:read`, sinon 403 |
 | Lier un paiement à un contrat | celui de la dépense (`expense:record`), et le contrat lu sous `purchase:read` |
 
-- **Pas de nouvelle permission.** Une permission `subcontract:*` serait une case de plus dans les
-  profils, pour un métier qui est déjà celui des achats.
+- **Pas de nouvelle permission.** La sécurité le confirme : pas de `subcontract:*`.
+- **Les champs retenus, comme pour les commandes**, et non une route de montants à part. C'était
+  la décision provisoire du tech lead, et la sécurité la retient à trois conditions :
+  1. **Une liste blanche, jamais une suppression de clés.** La réponse sans `budget:read` est
+     construite à partir des seuls champs permis ; on ne part pas de la réponse complète pour en
+     ôter. Un test sérialise chaque route de lecture et d'écriture sans `budget:read`, puis avec
+     `budget:read` **sur un autre chantier seulement**. Aucune de ces clés n'y apparaît :
+     `amount`, `retentionRateBp`, `certified`, `retention`, `paid`, `due`, `previousAmount`, ni le
+     montant d'un constat.
+  2. **Les signaux dérivés sont retenus aussi** : le signe de `due` (« payé d'avance »),
+     l'alerte `subcontractOverpaid` et les avenants. **Le pourcentage constaté reste visible** :
+     c'est de l'avancement, pas de l'argent.
+  3. **Pas de refus qui serve d'oracle.** Sans `budget:read`, un avenant est refusé en 403 avant
+     toute comparaison. Sinon, `amountBelowCertified` permettrait de retrouver le constaté par
+     dichotomie. Un constat écrit sans `budget:read` répond 201 sans montant.
+- **Les données du tiers ne sortent pas** : jamais le `taxId`, le téléphone ni l'adresse du
+  fournisseur dans `ISubcontract`, le fil d'activité ou un export. `supplierName` est lu à la
+  lecture. Un export futur passera par `csvTextCell` et appliquera la même retenue.
 - **Les intervenants extérieurs ne voient rien**, ni contrats ni montants. Ils n'ont jamais
   `purchase:read` (`external-access.spec.ts`), et le contrat d'un sous-traitant est un coût
-  interne (docs/02 §3.17).
-- **Le chef de chantier** voit les contrats et les lignes couvertes s'il a `purchase:read`, et
-  jamais un montant sans `budget:read`.
-- **Champs retenus ou route à part** : docs/20 préfère « une route à part plutôt qu'un champ
-  masqué selon le droit », mais les commandes retiennent déjà leurs prix champ par champ.
-  **Décision provisoire du tech lead : les champs retenus, comme pour les commandes**, par
-  cohérence avec ce qui existe. La sécurité tranche dans sa relecture ; si elle préfère une route
-  `…/subcontracts/:id/amounts` sous `budget:read`, on suit son avis.
+  interne (docs/02 §3.17). **Un test HTTP par route** le vérifie : 403 ou 404.
+- **Le chef de chantier** voit les contrats, les pourcentages et les lignes couvertes s'il a
+  `purchase:read`, et jamais un montant sans `budget:read`.
 
 ## 5. Contrat de shared proposé
 
@@ -133,18 +154,19 @@ Le modèle est celui des commandes, qui sont aussi de l'argent engagé envers un
 export interface ISubcontract {
   id: string;
   supplierId: string;
+  /** Lu à la lecture. Jamais le matricule fiscal, le téléphone ni l'adresse du fournisseur. */
   supplierName: string;
   label: string;
   taskIds: string[];
-  /** Retenus sans `budget:read`, comme les prix d'une commande. */
+  /** Retenus sans `budget:read` sur ce chantier : liste blanche, jamais une suppression de clés. */
   amount?: number;
   retentionRateBp?: number;
   certified?: number;   // constaté
   retention?: number;
   paid?: number;
-  due?: number;         // peut être négatif : payé d'avance
-  /** Le dernier constat ; `null` s'il n'y en a pas. */
-  lastStatement: { percent: number; on: string; byLabel: string } | null;
+  due?: number;         // peut être négatif : payé d'avance, retenu lui aussi
+  /** Le dernier constat ; `null` s'il n'y en a pas. Le pourcentage reste visible. */
+  lastStatement: { percent: number; on: string; byLabel: string | null } | null;
   version: number;
 }
 
@@ -154,43 +176,86 @@ export interface ISubcontractStatement {
   percent: number;
   on: string;
   reason: string | null;
-  byLabel: string;
+  /** Lu dans l'annuaire, comptes désactivés compris ; `null` : compte supprimé. Aucun identifiant de compte. */
+  byLabel: string | null;
   /** Figé à la saisie ; retenu sans `budget:read`. */
   amount?: number;
 }
 
+/** `GET /subcontracts/:id/amendments`, sous `purchase:read` et `budget:read`. */
+export interface ISubcontractAmendment {
+  id: string;
+  previousAmount: number;
+  amount: number;
+  reason: string;
+  at: string;
+  byLabel: string | null;
+}
+
 export const SUBCONTRACT_LABEL_MAX = 200;
+export const SUBCONTRACT_REASON_MAX = 500;
 export const SUBCONTRACT_RETENTION_MAX_BP = 10_000;
+/** La borne du montant d'un contrat, en millimes : la même dans le DTO et dans le CHECK. */
+export const SUBCONTRACT_AMOUNT_MAX = 1_000_000_000_000;
 ```
+
+`label` et `reason` sont des `PlainText` (sans caractère de contrôle ni marque de direction, 400).
+Le PATCH n'accepte pas `null` sur `amount` ni sur `taskIds`.
 
 | Action | Route | Réponse |
 |---|---|---|
 | Lister | `GET /worksites/:worksiteId/subcontracts` | `ISubcontract[]` |
 | Créer | `POST /worksites/:worksiteId/subcontracts { requestId, supplierId, label, amount, retentionRateBp, taskIds }` | 201 `{ id }`, idempotent par `requestId` |
-| Avenant, intitulé, lignes | `PATCH /subcontracts/:id { version, amount?, amendmentReason?, label?, taskIds? }` | 204 ; `amount` changé exige `amendmentReason` |
+| Avenant, intitulé, lignes | `PATCH /subcontracts/:id { version, amount?, amendmentReason?, label?, taskIds? }` | 204 ; `amount` exige `amendmentReason`, et `budget:read` |
 | Constater | `POST /subcontracts/:id/statements { requestId, basedOn, percent, on, reason? }` | 201 |
-| Historique | `GET /subcontracts/:id/statements` | `ISubcontractStatement[]`, le plus récent d'abord |
+| Historique des constats | `GET /subcontracts/:id/statements` | `ISubcontractStatement[]`, le plus récent d'abord |
+| Avenants | `GET /subcontracts/:id/amendments` | `ISubcontractAmendment[]`, sous `budget:read` |
+| Supprimer un contrat sans rien | `DELETE /subcontracts/:id` | 204 ; 409 `subcontractInUse` s'il a un constat, un avenant ou un paiement |
 | Payer | `POST /worksites/:id/expenses { …, type: 'subcontracting', subcontractId? }` (existe) | inchangé |
+
+**Chaque route `/subcontracts/:id` passe par `@WorksiteOf('subcontract')`**, avec une entrée
+`subcontract` dans `PrismaWorksiteLocator` sous `TENANT_PRISMA`. Un contrat inconnu, d'une autre
+entreprise ou d'un chantier hors de portée reçoit **la même réponse**, comme `/worksite-tasks/:id`.
+Tests : inconnu, A/B et X/Y, dont un PATCH avec des `taskIds` d'un autre chantier.
+
+**Les courses, sous le verrou du contrat.** Un constat (`basedOn`), un avenant (`version`,
+`amountBelowCertified`) et la suppression d'un contrat sans rien commencent par
+`SELECT … FROM subcontracts … FOR UPDATE`, puis vérifient leurs conditions **dans la
+transaction**. Sans ce verrou, deux constats basés sur le même dernier passeraient tous les deux,
+et un avenant pourrait descendre sous un constat écrit en parallèle. Test d'intégration en
+parallèle : un constat contre un avenant qui descend, jamais les deux.
 
 **Refus** (`SUBCONTRACT_ERRORS`) :
 
 | Code | Statut | Quand |
 |---|---|---|
-| `supplierUnknown` | 404 | fournisseur supprimé ou d'une autre entreprise |
+| `supplierUnknown` | 404 | à la création : fournisseur supprimé ou d'une autre entreprise |
 | `taskNotLeaf` | 409 | une ligne couverte a des lignes en dessous |
-| `taskOtherWorksite` | 404 | comme une ligne inconnue |
+| (404, comme une ligne inconnue) | 404 | une ligne d'un autre chantier ou d'une autre entreprise |
 | `percentRange` | 400 | hors de 0 à 100 |
 | `percentDownNeedsReason` | 400 | un constat plus bas que le dernier, sans motif |
 | `statementChanged` | 409 | un autre constat entre-temps (`basedOn`) |
 | `amendmentNeedsReason` | 400 | le montant changé sans motif |
-| `amountBelowCertified` | 409 | un avenant qui descend sous le constaté |
-| `expenseSubcontractMismatch` | 400 | une dépense liée qui n'est pas `subcontracting`, ou d'un autre chantier |
+| `amountBelowCertified` | 409 | un avenant qui descend sous le constaté, **seulement avec `budget:read`** (sinon 403 avant) |
+| `amountRange` | 400 | hors de 1 à `SUBCONTRACT_AMOUNT_MAX` |
+| `subcontractInUse` | 409 | supprimer un contrat qui a un constat, un avenant ou un paiement |
+| `expenseSubcontractMismatch` | 400 | une dépense liée dont le type n'est pas `subcontracting`, à l'écriture comme au changement de type, **refusé avant d'écrire** (le CHECK donnerait un 500) |
+| (404, comme un id inconnu) | 404 | un `subcontractId` inconnu, d'une autre entreprise ou d'un autre chantier sur une dépense ; une violation de FK donne la même chose, jamais un 500 |
 | `worksiteCompleted` (existe) | 409 | chantier terminé |
 | `stale` (existe) | 409 | `version` dépassée |
 
 ## 6. Base (une migration, côté back, à son tour)
 
+**Aucun nom de personne n'est recopié**, ni dans les tables figées ni ailleurs : les auteurs sont
+des identifiants, en `ON DELETE SET NULL`, et le nom se lit dans l'annuaire, comme pour le fil
+d'activité (#592), la validation des lignes (#593) et l'export de la paie (docs/34). La
+conservation prévoit l'anonymisation trois ans après la fin d'utilisation, et la suppression d'un
+compte sur demande sous 30 jours.
+
 ```sql
+-- la FK composée vers un fournisseur en a besoin
+CREATE UNIQUE INDEX uq_suppliers_id_organization_id ON suppliers (id, organization_id);
+
 CREATE TABLE subcontracts (
   id                 uuid NOT NULL,
   organization_id    uuid NOT NULL,
@@ -201,26 +266,33 @@ CREATE TABLE subcontracts (
   retention_rate_bp  integer NOT NULL DEFAULT 0,
   version            integer NOT NULL DEFAULT 1,
   client_id          uuid NULL,
-  created_by_id      uuid NOT NULL,
-  created_by_label   text NOT NULL,
+  created_by_id      uuid NULL,
   created_at         TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at         TIMESTAMP(3) NOT NULL,
   CONSTRAINT pk_subcontracts PRIMARY KEY (id),
-  CONSTRAINT ck_subcontracts_amount CHECK (amount > 0),
+  CONSTRAINT fk_subcontracts_worksites FOREIGN KEY (worksite_id) REFERENCES worksites (id) ON DELETE RESTRICT,
+  CONSTRAINT fk_subcontracts_suppliers FOREIGN KEY (supplier_id, organization_id)
+    REFERENCES suppliers (id, organization_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_subcontracts_created_by FOREIGN KEY (created_by_id)
+    REFERENCES identity.app_users (id) ON DELETE SET NULL,
+  CONSTRAINT ck_subcontracts_amount CHECK (amount BETWEEN 1 AND 1000000000000),
   CONSTRAINT ck_subcontracts_retention CHECK (retention_rate_bp BETWEEN 0 AND 10000),
-  CONSTRAINT ck_subcontracts_label CHECK (char_length(label) BETWEEN 1 AND 200)
+  CONSTRAINT ck_subcontracts_label CHECK (char_length(btrim(label)) BETWEEN 1 AND 200)
 );
--- uq (id, organization_id, worksite_id) pour les FK composées, uq (organization_id, client_id)
--- fk_subcontracts_worksites (worksite_id) RESTRICT, fk_subcontracts_suppliers (supplier_id, organization_id) RESTRICT
+CREATE UNIQUE INDEX uq_subcontracts_id_organization_id_worksite_id ON subcontracts (id, organization_id, worksite_id);
+CREATE UNIQUE INDEX uq_subcontracts_organization_id_client_id ON subcontracts (organization_id, client_id);
 
 CREATE TABLE subcontract_tasks (
   subcontract_id   uuid NOT NULL,
   task_id          uuid NOT NULL,
   organization_id  uuid NOT NULL,
   worksite_id      uuid NOT NULL,
-  CONSTRAINT pk_subcontract_tasks PRIMARY KEY (subcontract_id, task_id)
+  CONSTRAINT pk_subcontract_tasks PRIMARY KEY (subcontract_id, task_id),
+  CONSTRAINT fk_subcontract_tasks_subcontracts FOREIGN KEY (subcontract_id, organization_id, worksite_id)
+    REFERENCES subcontracts (id, organization_id, worksite_id) ON DELETE CASCADE,
+  CONSTRAINT fk_subcontract_tasks_worksite_tasks FOREIGN KEY (task_id, organization_id, worksite_id)
+    REFERENCES worksite_tasks (id, organization_id, worksite_id) ON DELETE RESTRICT
 );
--- FK composées (… , organization_id, worksite_id) vers subcontracts (CASCADE) et worksite_tasks (RESTRICT)
 
 CREATE TABLE subcontract_statements (
   id                uuid NOT NULL,
@@ -231,41 +303,81 @@ CREATE TABLE subcontract_statements (
   amount            bigint NOT NULL,
   stated_on         date NOT NULL,
   reason            text NULL,
-  by_id             uuid NOT NULL,
-  by_label          text NOT NULL,
+  by_id             uuid NULL,
   client_id         uuid NULL,
   received_at       TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_subcontract_statements PRIMARY KEY (id),
+  CONSTRAINT fk_subcontract_statements_subcontracts FOREIGN KEY (subcontract_id, organization_id, worksite_id)
+    REFERENCES subcontracts (id, organization_id, worksite_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_subcontract_statements_by FOREIGN KEY (by_id)
+    REFERENCES identity.app_users (id) ON DELETE SET NULL,
   CONSTRAINT ck_subcontract_statements_percent CHECK (percent BETWEEN 0 AND 100),
-  CONSTRAINT ck_subcontract_statements_amount CHECK (amount >= 0)
+  CONSTRAINT ck_subcontract_statements_amount CHECK (amount >= 0),
+  CONSTRAINT ck_subcontract_statements_reason CHECK (reason IS NULL OR char_length(btrim(reason)) BETWEEN 1 AND 500)
 );
--- FK composée vers subcontracts (RESTRICT) ; ix (subcontract_id, received_at)
--- tg_subcontract_statements_frozen : BEFORE UPDATE OR DELETE, refusé (purge de la démonstration seule)
+CREATE INDEX ix_subcontract_statements_subcontract_id_received_at ON subcontract_statements (subcontract_id, received_at);
+CREATE UNIQUE INDEX uq_subcontract_statements_organization_id_client_id ON subcontract_statements (organization_id, client_id);
 
 CREATE TABLE subcontract_amendments (
-  id, organization_id, subcontract_id, previous_amount bigint, amount bigint,
-  reason text NOT NULL, by_id, by_label, at TIMESTAMP(3)
+  id                uuid NOT NULL,
+  organization_id   uuid NOT NULL,
+  worksite_id       uuid NOT NULL,
+  subcontract_id    uuid NOT NULL,
+  previous_amount   bigint NOT NULL,
+  amount            bigint NOT NULL,
+  reason            text NOT NULL,
+  by_id             uuid NULL,
+  client_id         uuid NULL,
+  at                TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT pk_subcontract_amendments PRIMARY KEY (id),
+  CONSTRAINT fk_subcontract_amendments_subcontracts FOREIGN KEY (subcontract_id, organization_id, worksite_id)
+    REFERENCES subcontracts (id, organization_id, worksite_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_subcontract_amendments_by FOREIGN KEY (by_id)
+    REFERENCES identity.app_users (id) ON DELETE SET NULL,
+  CONSTRAINT ck_subcontract_amendments_amount CHECK (amount BETWEEN 1 AND 1000000000000 AND previous_amount > 0),
+  CONSTRAINT ck_subcontract_amendments_reason CHECK (char_length(btrim(reason)) BETWEEN 1 AND 500)
 );
--- figée par le même déclencheur
+CREATE INDEX ix_subcontract_amendments_subcontract_id_at ON subcontract_amendments (subcontract_id, at);
+CREATE UNIQUE INDEX uq_subcontract_amendments_organization_id_client_id ON subcontract_amendments (organization_id, client_id);
 
 ALTER TABLE expenses ADD COLUMN subcontract_id uuid NULL;
--- FK composée (subcontract_id, organization_id, worksite_id) vers subcontracts, RESTRICT
--- ck_expenses_subcontract_type : CHECK (subcontract_id IS NULL OR type = 'subcontracting')
+ALTER TABLE expenses ADD CONSTRAINT fk_expenses_subcontracts FOREIGN KEY (subcontract_id, organization_id, worksite_id)
+  REFERENCES subcontracts (id, organization_id, worksite_id) ON DELETE RESTRICT;
+ALTER TABLE expenses ADD CONSTRAINT ck_expenses_subcontract_type
+  CHECK (subcontract_id IS NULL OR type = 'subcontracting');
 ```
 
-- **Les FK composées garantissent le même chantier** pour une ligne couverte, un constat et une
-  dépense liée, comme `control_checks` et `task_links` (docs/33).
+- **Les deux tables figées** (`subcontract_statements`, `subcontract_amendments`) ont chacune un
+  déclencheur `BEFORE UPDATE OR DELETE`, sur le modèle de `payroll_line_validation_frozen` (#593).
+  Il refuse tout, avec deux exceptions :
+  - la purge (`purging_organization`) ;
+  - la seule mise à `NULL` de `by_id`, quand toutes les autres colonnes restent
+    `IS NOT DISTINCT FROM` leur ancienne valeur : c'est ce que fait `ON DELETE SET NULL`.
+
+  Tests d'intégration :
+  - un UPDATE et un DELETE sont refusés ;
+  - **supprimer le compte de l'auteur** laisse le constat et l'avenant relus par HTTP avec
+    `byLabel: null` ;
+  - **contrôle négatif** : une mise à NULL de `by_id` qui change aussi `percent` ou `amount` est
+    refusée.
+- **Les FK composées garantissent le même chantier** pour une ligne couverte, un constat, un
+  avenant et une dépense liée, comme `control_checks` et `task_links` (docs/33).
+- **Un fournisseur supprimé** l'est logiquement (`deleted_at`) : la FK reste en RESTRICT, un
+  contrat garde le nom d'un fournisseur supprimé, et seule la création refuse `supplierUnknown`.
 - **Une ligne couverte ne se supprime pas** (RESTRICT) : elle porte un engagement envers un tiers.
   La suppression du planning (docs/22) dit `taskHasRecords`, et la liste des faits s'allonge des
   contrats.
-- **Un contrat ne se supprime pas** une fois constaté ou payé : RESTRICT depuis les constats et les
-  dépenses. Un contrat sans rien se supprime (§8, question).
-- **La migration passe sur l'existant** : tables neuves, et une colonne de `expenses` nullable. Le
-  CHECK est vrai pour toutes les lignes actuelles, à `NULL`.
-- Tout passe sous `TENANT_PRISMA`, avec une entrée `subcontract` dans `PrismaWorksiteLocator`, et
-  la même réponse pour un id inconnu, d'une autre entreprise ou hors de portée (les conditions de
-  docs/33 §8, 1 et 2). Les commentaires de la migration n'ont pas de point-virgule, et les bornes
-  des CHECK reprennent les constantes de shared.
+- **Un contrat ne se supprime pas** dès qu'il a un constat, un avenant ou un paiement (RESTRICT,
+  et 409 `subcontractInUse` avant d'écrire). Un contrat sans rien se supprime, sous le verrou.
+- **La purge de la démonstration** suit l'ordre des RESTRICT : les dépenses liées, puis les
+  constats, puis les avenants, puis `subcontract_tasks`, et enfin `subcontracts`. Un test de la
+  purge le couvre.
+- **La migration passe sur l'existant** : des tables neuves, un index unique sur `suppliers` (vrai
+  puisque `id` est déjà unique), et une colonne de `expenses` nullable dont le CHECK est vrai à
+  `NULL`.
+- Tout passe sous `TENANT_PRISMA` (les conditions de docs/33 §8, 1 et 2). Les commentaires de la
+  migration n'ont pas de point-virgule. Les bornes des CHECK reprennent les constantes de shared,
+  ce que le test d'intégration vérifie.
 
 ## 7. Questions pour le PO et l'expert-comptable
 
