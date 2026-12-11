@@ -32,13 +32,6 @@ export class PrismaWorksiteLocator implements WorksiteLocator {
       case 'worksiteWorker':
         return (await this.prisma.worksiteWorker.findFirst({ where: { id, ...live }, select: { worksiteId: true } }))
           ?.worksiteId ?? null;
-      case 'subcontract':
-        return (
-          await this.prisma.subcontract.findFirst({
-            where: { id, worksite: { deletedAt: null } },
-            select: { worksiteId: true },
-          })
-        )?.worksiteId ?? null;
       case 'purchaseOrder':
         // On a live worksite only: a deleted worksite's orders are not read any more.
         return (
