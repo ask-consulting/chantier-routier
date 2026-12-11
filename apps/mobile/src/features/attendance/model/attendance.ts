@@ -51,6 +51,7 @@ const BY_CODE: Record<string, string> = {
   'form.errors.taskNotForWorker': 'attendance.errors.taskNotForWorker',
   'form.errors.emptyRollCall': 'attendance.errors.emptyRollCall',
   'form.errors.correctionReasonRequired': 'attendance.errors.reasonRequired',
+  'form.errors.stale': 'attendance.errors.changedAtOffice',
 };
 
 /**
