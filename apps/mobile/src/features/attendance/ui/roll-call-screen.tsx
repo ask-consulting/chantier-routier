@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { absenceOverwriteNeedsVersion, AbsenceKind, AbsencePart, Permission, type IDayAbsence, type IRecordAttendance } from '@chantia/shared';
+import { leaveChangeNeedsVersion, AbsenceKind, AbsencePart, Permission, type IDayAbsence, type IRecordAttendance } from '@chantia/shared';
 import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
 import { keptSaid } from '@/features/journal/model/day';
@@ -214,6 +214,14 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const present = roll.entries.filter((entry) => shown(entry) === true).length;
   const untapped = roll.entries.filter((entry) => shown(entry) === null).length;
 
+  // A leave the API holds, changed in any way — another reason or part, taken
+  // off, or by « present » on a whole day of it: with the day's version as
+  // read, so that a leave set at the office since is never overwritten (409,
+  // said on the row). Judged on the day as the API sent it, whatever the
+  // phone shows: the API asks it even while the reasons are not shown.
+  const versionFor = (entry: Entry, sent: { present: boolean; absence?: IDayAbsence | null }) =>
+    leaveChangeNeedsVersion(entry.absence ?? null, sent) && entry.updatedAt ? { expectedUpdatedAt: entry.updatedAt } : {};
+
   const tap = (entry: Entry, taskId?: string) => {
     if (locked) {
       setCorrecting(entry);
@@ -221,20 +229,17 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
     }
     // Present: the task is left to the API, which takes the worker's only one.
     const next = taskId === undefined ? shown(entry) !== true : true;
-    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: next, ...(taskId === undefined ? {} : { taskId }) });
+    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: next, ...(taskId === undefined ? {} : { taskId }), ...versionFor(entry, { present: next }) });
   };
 
   // Under « Absent »: the same reason again takes it off; a part keeps the reason.
-  // A leave the API holds, replaced: with the day's version as read, so that
-  // a leave set at the office since is never overwritten.
   const setAbsence = (entry: Entry, absence: IDayAbsence | null) => {
-    const version = absenceOverwriteNeedsVersion(entry.absence ?? null, absence) && entry.updatedAt ? { expectedUpdatedAt: entry.updatedAt } : {};
-    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: false, absence, ...version });
+    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: false, absence, ...versionFor(entry, { present: false, absence }) });
   };
 
   const everybody = () => {
     for (const entry of roll.entries.filter((candidate) => shown(candidate) !== true)) {
-      queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: true });
+      queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: true, ...versionFor(entry, { present: true }) });
     }
   };
 
