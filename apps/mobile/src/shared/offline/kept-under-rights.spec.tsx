@@ -34,6 +34,7 @@ const ALL = [
   Permission.PURCHASE_READ,
   Permission.TIMESHEET_READ,
   Permission.JOURNAL_READ,
+  Permission.MATERIAL_READ,
 ];
 /** Each shelf, for one worksite: the attendance day carries its date after the worksite. */
 const shelvesOf = (id: string) => [
@@ -82,6 +83,7 @@ describe('what is kept under a right goes with the right — as the API asks it'
     ['purchase:read', Permission.PURCHASE_READ, SHELVES.deliveryOrders],
     ['timesheet:read', Permission.TIMESHEET_READ, SHELVES.attendanceDay],
     ['journal:read', Permission.JOURNAL_READ, SHELVES.journalDay],
+    ['material:read', Permission.MATERIAL_READ, SHELVES.consumptionChoices],
   ])('%s gone: its shelf goes on every worksite, the others stay', async (_what, permission, prefix) => {
     await purgeByRights(ME.id, grant(ALL.filter((one) => one !== permission)));
     expect(await names()).toEqual(without(prefix));
@@ -171,7 +173,7 @@ describe('on reading the rights from the API — with no screen of theirs open',
     api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ]));
     const view = await mount();
     expect(await screen.findByText('reads')).toBeTruthy();
-    const onWorksiteReadAlone = [SHELVES.equipmentDay, SHELVES.consumptionChoices, SHELVES.plan, SHELVES.worksite];
+    const onWorksiteReadAlone = [SHELVES.equipmentDay, SHELVES.plan, SHELVES.worksite];
     await waitFor(async () => expect(await names()).toEqual(['access', ...[...shelvesOf(A), ...shelvesOf(B)].filter((name) => onWorksiteReadAlone.some((prefix) => name.startsWith(prefix))), LISTS.worksites].sort()));
     await view.unmount();
   });

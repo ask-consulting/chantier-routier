@@ -49,8 +49,9 @@ const RULES: Record<Shelf, (grant: IAccessGrant, worksiteId: string) => boolean>
   attendanceDay: (grant, id) => onWorksite(grant, id, Permission.TIMESHEET_READ),
   // GET /worksites/:id/equipment-day — not served yet: docs/30 §5 asks equipment:log or worksite:read, and the guard worksite:read.
   equipmentDay: (grant, id) => grantAllows(grant, Permission.WORKSITE_READ, id),
-  // GET /worksites/:id/task-materials — worksite:read.
-  consumptionChoices: (grant, id) => grantAllows(grant, Permission.WORKSITE_READ, id),
+  // GET /worksites/:id/task-materials — worksite:read — merged with GET /material-catalog and GET /materials —
+  // material:read, the company's: the labels kept may come from either, so both.
+  consumptionChoices: (grant, id) => grantAllows(grant, Permission.WORKSITE_READ, id) && grantAllows(grant, Permission.MATERIAL_READ),
   // GET /worksites/:id/journal/:date — journal:read.
   journalDay: (grant, id) => onWorksite(grant, id, Permission.JOURNAL_READ),
   // GET /worksites/:id/plan — worksite:read.
