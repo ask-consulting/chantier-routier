@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
 import { Permission, type IContractItem, type IUpdateContractItem } from '@chantia/shared';
 import { Alert, Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
@@ -39,7 +40,11 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState<number | null>(null);
   const remove = useDeleteContractItem(worksiteId);
-  const priced = items.data?.some((item) => item.unitPrice !== undefined) ?? false;
+  // budget:read taken away while open: the prices and amounts go from the screen at once, and the
+  // schedule is read again, without them — never kept on screen nor in the cache under a right gone.
+  const seesBudget = usePermission(Permission.BUDGET_READ, worksiteId);
+  useRereadWhenDenied(worksiteId, seesBudget);
+  const priced = seesBudget && (items.data?.some((item) => item.unitPrice !== undefined) ?? false);
   const why = refusal(remove.error, (key) => tForm.has(key));
 
   if (!readsContract) {
@@ -180,6 +185,18 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
       )}
     </div>
   );
+}
+
+/** On the fall of budget:read only — held, then not: the schedule read again, as the API now sends it. */
+function useRereadWhenDenied(worksiteId: string, seesBudget: boolean): void {
+  const queries = useQueryClient();
+  const held = useRef(seesBudget);
+  useEffect(() => {
+    if (held.current && !seesBudget) {
+      void queries.invalidateQueries({ queryKey: contractKeys.items(worksiteId) });
+    }
+    held.current = seesBudget;
+  }, [queries, worksiteId, seesBudget]);
 }
 
 /**

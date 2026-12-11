@@ -111,6 +111,25 @@ afterEach(() => {
 });
 
 describe('ContractItems', () => {
+  it('budget:read taken away while open: the prices go at once — never shown even from the cache — and the schedule is read again', async () => {
+    const view = renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    expect(await screen.findByText('Prix unitaire')).toBeTruthy();
+    const reads = () => mock.history.get.filter((call) => call.url === '/worksites/ws-1/contract-items').length;
+    expect(reads()).toBe(1);
+    // The API, asked again, now withholds them; the screen must not wait for it to hide them.
+    mock.onGet('/worksites/ws-1/contract-items').reply(() => new Promise(() => {}));
+    granted.delete(Permission.BUDGET_READ);
+    view.rerender(<ContractItems worksiteId="ws-1" />);
+    expect(screen.queryByText('Prix unitaire')).toBeNull();
+    expect(screen.queryByText(/DT|TND/)).toBeNull();
+    expect(screen.getByText('Couche de base en grave concassée')).toBeTruthy();
+    await waitFor(() => expect(reads()).toBe(2));
+    // Read again once, on the fall only: a render more asks nothing.
+    view.rerender(<ContractItems worksiteId="ws-1" />);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(reads()).toBe(2);
+  });
+
   it('shows a foreman the quantities, no price and no action', async () => {
     granted = new Set([Permission.CONTRACT_READ]);
     mock.onGet('/worksites/ws-1/contract-items').reply(200, [unpriced]);
