@@ -642,6 +642,7 @@
     "members": "L'équipe du chantier"
   },
   "planning": {
+    "nameHint": "Nommez le travail, jamais une personne : ce nom reste dans l’activité du chantier.",
     "planLabel": "Modèle de planning",
     "choosePlan": "Choisir un modèle…",
     "ownPlan": "Mon plan : {name}",
