@@ -75,7 +75,8 @@ describe('the planning with its links (docs/33 §3.6)', () => {
     // Row 2 (Terrassement) ends on the 19th, row 3 (Compactage) starts on the 20th: one day on, one row down.
     const path = arrows.querySelector('[data-link="l1"]')!.getAttribute('d')!;
     const [, fromX, fromY, toY, toX] = /^M (\S+) (\S+) V (\S+) H (\S+)$/.exec(path)!.map(Number);
-    expect(toY! - fromY!).toBe(32);
+    // Under the header row (32 px), each row 32 px: Terrassement is the second row, Compactage the third — their middles.
+    expect([fromY, toY]).toEqual([32 + 32 + 16, 32 + 2 * 32 + 16]);
     expect(toX).toBe(fromX);
   });
 
