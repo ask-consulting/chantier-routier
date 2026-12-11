@@ -205,6 +205,8 @@ describe('a worksite, on the API', () => {
     expect(screen.getByText('personnes affectées')).toBeTruthy();
     expect(screen.getByText('Du 2026-10-01 au 2027-03-31')).toBeTruthy();
     expect(screen.getByText('Couche de base')).toBeTruthy();
+    // The tabs wait for the account's rights (#701), which may come after the worksite's name.
+    expect(await screen.findByText('Activité')).toBeTruthy();
     // « Activité » first, « Phases » chosen: the worksite opens on its phases.
     expect(screen.getAllByRole('tab').map((tab) => tab.props.accessibilityState.selected)).toEqual([false, true, false, false]);
     expect(screen.queryByText('Coûts')).toBeNull();
