@@ -4,20 +4,26 @@ import { useSession } from '@/features/session/session-provider';
 import { HSE_READY } from '../hse-ready';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
-import { reportHseEvent } from '../api';
-import { bodyOf, nextDue, outcomeOf, waiting, type QueuedReport } from './queue';
+import { recordSafetyTalk, reportHseEvent } from '../api';
+import { bodyOf, isTalk, nextDue, outcomeOf, waiting, type Queued, type QueuedReport } from './queue';
+import { talkBody, type QueuedTalk } from './talk';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue } from './storage';
 
 export type NewReport = Omit<QueuedReport, 'key' | 'queuedAt' | 'attempts' | 'nextTryAt' | 'refused'>;
+export type NewTalk = Omit<QueuedTalk, 'key' | 'talk' | 'queuedAt' | 'attempts' | 'nextTryAt' | 'refused'>;
 
 interface QueueValue {
   /** The account's reports not yet taken by the API — waiting or refused. */
   reports: readonly QueuedReport[];
+  /** The account's safety talks not yet taken — waiting or refused. */
+  talks: readonly QueuedTalk[];
   /** Given up — past seven days — not yet acknowledged. */
   dropped: number;
   acknowledgeDropped(): void;
   /** Kept under a new `requestId`, then sent as soon as it can. */
   report(report: NewReport): Promise<void>;
+  /** A safety talk, kept the same way. */
+  talk(talk: NewTalk): Promise<void>;
   /** Taken off the phone, after the person confirmed. */
   discard(key: string): void;
   /**
@@ -57,15 +63,15 @@ function OpenQueue({ children }: { children: ReactNode }) {
 }
 
 function AccountQueue({ accountId, children }: { accountId: string | null; children: ReactNode }) {
-  const queue = useWriteQueue<QueuedReport>(accountId, {
+  const queue = useWriteQueue<Queued>(accountId, {
     source: 'hse',
-    describe: (report): PendingDescription => ({
-      queuedAt: report.queuedAt,
-      worksiteId: report.worksiteId,
+    describe: (item): PendingDescription => ({
+      queuedAt: item.queuedAt,
+      worksiteId: item.worksiteId,
       what: 'pending.what.hse',
-      detail: { key: `pending.detail.hse.${report.kind}`, values: {} },
-      ...(report.refused === undefined ? {} : { refusal: report.refused }),
-      openHref: '/hse',
+      detail: { key: isTalk(item) ? 'pending.detail.hse.talk' : `pending.detail.hse.${item.kind}`, values: {} },
+      ...(item.refused === undefined ? {} : { refusal: item.refused }),
+      openHref: isTalk(item) ? '/safety-talk' : '/hse',
     }),
     discard: (_owner, key) => discard(key),
     read: readQueue,
@@ -73,10 +79,10 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     forgetDropped,
     nextDue,
     waiting,
-    timed: (report) => report.refused === undefined && report.attempts > 0,
+    timed: (item) => item.refused === undefined && item.attempts > 0,
     send: async (next, { signal }) => {
       // The answer is not kept: a report read back is sensitive (docs/36 §4).
-      await reportHseEvent(next.worksiteId, bodyOf(next), signal);
+      await (isTalk(next) ? recordSafetyTalk(next.worksiteId, talkBody(next), signal) : reportHseEvent(next.worksiteId, bodyOf(next), signal));
       return 'sent';
     },
     failed: (next, error) => {
@@ -85,12 +91,12 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
         return outcome;
       }
       if (outcome.kind === 'refused') {
-        return { kind: 'change', change: (report) => ({ ...report, refused: outcome.reason }) };
+        return { kind: 'change', change: (item) => ({ ...item, refused: outcome.reason }) };
       }
-      return { kind: 'change', change: (report) => ({ ...tryLater(report), ...(outcome.lost ? { answerLost: true as const } : {}) }) };
+      return { kind: 'change', change: (item) => ({ ...tryLater(item), ...(outcome.lost ? { answerLost: true as const } : {}) }) };
     },
   });
-  const { items: reports, dropped, acknowledgeDropped, owner, current, add, update, flush } = queue;
+  const { items, dropped, acknowledgeDropped, owner, current, add, update, flush } = queue;
 
   const report = useCallback(
     async (fresh: NewReport) => {
@@ -100,6 +106,18 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       }
       const now = Date.now();
       await add(who, { ...fresh, key: randomUUID(), queuedAt: now, attempts: 0, nextTryAt: now });
+    },
+    [owner, add],
+  );
+
+  const talk = useCallback(
+    async (fresh: NewTalk) => {
+      const who = owner();
+      if (!who) {
+        return;
+      }
+      const now = Date.now();
+      await add(who, { ...fresh, talk: true, key: randomUUID(), queuedAt: now, attempts: 0, nextTryAt: now });
     },
     [owner, add],
   );
@@ -130,7 +148,12 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [owner, current, update, flush],
   );
 
-  const value = useMemo<QueueValue>(() => ({ reports, dropped, acknowledgeDropped, report, discard, restart }), [reports, dropped, acknowledgeDropped, report, discard, restart]);
+  const reports = useMemo(() => items.filter((item): item is QueuedReport => !isTalk(item)), [items]);
+  const talks = useMemo(() => items.filter(isTalk), [items]);
+  const value = useMemo<QueueValue>(
+    () => ({ reports, talks, dropped, acknowledgeDropped, report, talk, discard, restart }),
+    [reports, talks, dropped, acknowledgeDropped, report, talk, discard, restart],
+  );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
 

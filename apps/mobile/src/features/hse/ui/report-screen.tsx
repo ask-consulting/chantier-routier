@@ -45,7 +45,8 @@ export function ReportScreen() {
   const [actions, setActions] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
-  const team = useHseTeam(accountId, worksiteId, day);
+  // A worksite chosen before the rights changed: nothing read without hse:report there.
+  const team = useHseTeam(accountId, worksiteId, day, worksiteId !== null && allows(Permission.HSE_REPORT, worksiteId));
   const accident = kind === HseEventKind.ACCIDENT;
   const occurredAt = occurredAtOf(day, time);
   const field = [styles.field, { borderColor: colors.border, color: colors.fg, backgroundColor: colors.surfaceRaised }];

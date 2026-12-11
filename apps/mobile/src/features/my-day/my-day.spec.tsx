@@ -11,6 +11,12 @@ import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { MyDay } from './my-day';
 
+let mockHse = false;
+jest.mock('@/features/hse/hse-ready', () => ({
+  get HSE_READY() {
+    return mockHse;
+  },
+}));
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
@@ -124,14 +130,33 @@ describe('my day, on the home', () => {
     expect(router.push).toHaveBeenLastCalledWith({ pathname: '/progress', params: { worksite: 'rn7' } });
   });
 
+  it('the day’s safety talk: under hse:report, once the flag is open — never before', async () => {
+    mockHse = false;
+    await open([Permission.WORKSITE_READ, Permission.HSE_REPORT]);
+    expect(await screen.findByText('À contrôler : Essai de plaque')).toBeTruthy();
+    expect(screen.queryByText('Causerie du jour')).toBeNull();
+  });
+
+  it('the day’s safety talk opens on its worksite; without hse:report, not offered', async () => {
+    mockHse = true;
+    await open([Permission.WORKSITE_READ, Permission.HSE_REPORT]);
+    await fireEvent.press(await screen.findByText('Tenir la causerie'));
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/safety-talk', params: { worksite: 'rn7' } });
+    mockHse = false;
+  });
+
   it('shows a line only with its right on that worksite — and asks nothing it may not read', async () => {
+    // The flag open: only the right keeps the safety talk away.
+    mockHse = true;
     await open([Permission.WORKSITE_READ]);
     expect(await screen.findByText('À contrôler : Essai de plaque')).toBeTruthy();
+    mockHse = false;
     expect(screen.queryByText('Pointage du jour')).toBeNull();
     expect(screen.queryByText('Livraisons attendues')).toBeNull();
     expect(screen.queryByText('Journal de chantier')).toBeNull();
     // Nothing to record: no way to the progress screen.
     expect(screen.queryByText('Avancement et contrôles')).toBeNull();
+    expect(screen.queryByText('Causerie du jour')).toBeNull();
     expect(asked('/attendance/') || asked('/purchase-orders') || asked('/journal/')).toBe(false);
   });
 
