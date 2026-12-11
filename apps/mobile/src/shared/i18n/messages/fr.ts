@@ -636,7 +636,7 @@ export const fr = {
   settings: {
     profileReadOnly: 'Votre nom est changé par un administrateur de l’entreprise.',
     language: 'Langue',
-    languageFailed: 'La langue n’a pas pu être changée. Réessayez.',
+    languageFailed: 'La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard.',
     password: {
       title: 'Changer le mot de passe',
       intro: 'Après le changement, tous vos appareils sont déconnectés, ce téléphone aussi : reconnectez-vous avec le nouveau mot de passe.',
