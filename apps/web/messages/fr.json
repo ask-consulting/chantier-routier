@@ -2650,7 +2650,7 @@
       "untypedAbsences": "{count, plural, one {# absence pas encore qualifiée} other {# absences pas encore qualifiées}}",
       "absencesRemovedByPresence": "{count, plural, one {# absence retirée par un « présent »} other {# absences retirées par un « présent »}}",
       "problems": {
-        "notAnAmount": "Montant invalide : un montant en dinars, zéro ou plus.",
+        "notAnAmount": "Montant invalide : un montant en dinars, avec un signe moins devant s’il est négatif.",
         "reasonRequired": "Le montant retenu diffère du calcul : dites pourquoi.",
         "reasonTooLong": "Le motif dépasse {max} caractères."
       },
@@ -2662,7 +2662,7 @@
         "monthClosed": "Le mois a été clos entre-temps : la ligne ne peut plus être validée.",
         "forbidden": "Vous n’avez plus le droit de valider la paie.",
         "ownLine": "Vous ne validez pas votre propre paie : quelqu’un d’autre qui en a le droit doit la valider.",
-        "notAnAmount": "Le montant retenu n’est pas valable : écrivez un montant en dinars, à partir de zéro.",
+        "notAnAmount": "Le montant retenu n’est pas valable : écrivez un montant en dinars, avec un signe moins devant s’il est négatif.",
         "failed": "La validation a échoué. Réessayez."
       }
     }

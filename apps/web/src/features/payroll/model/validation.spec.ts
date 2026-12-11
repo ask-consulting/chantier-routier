@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, type IPayrollLine } from '@chantia/shared';
+import { ApiError, PAYROLL_AMOUNT_MAX, type IPayrollLine } from '@chantia/shared';
 import { linesToValidate, moved, validateFailure, validationBody, validationProblem, type IPayrollLineToValidate } from './validation';
 
 const base: IPayrollLine = {
@@ -33,9 +33,13 @@ describe('the accountant’s form', () => {
     expect(validationProblem(800_000, 780_000, '\u{1F680}'.repeat(500))).toBeNull();
   });
 
-  it('an amount that is not one: missing, negative, a fraction of a millime', () => {
+  it('an amount that is not one: missing, past the bound either way, a fraction of a millime', () => {
     expect(validationProblem(800_000, null, '')).toBe('notAnAmount');
-    expect(validationProblem(800_000, -1, 'x')).toBe('notAnAmount');
+    expect(validationProblem(800_000, -PAYROLL_AMOUNT_MAX - 1, 'x')).toBe('notAnAmount');
+    expect(validationProblem(800_000, PAYROLL_AMOUNT_MAX + 1, 'x')).toBe('notAnAmount');
+    // Below 0 is a base: the advances past what was earned.
+    expect(validationProblem(-60_000, -60_000, '')).toBeNull();
+    expect(validationProblem(-60_000, -70_000, '')).toBe('reasonRequired');
     expect(validationProblem(800_000, 0.5, 'x')).toBe('notAnAmount');
     expect(validationProblem(800_000, 0, 'Absent tout le mois')).toBeNull();
   });
