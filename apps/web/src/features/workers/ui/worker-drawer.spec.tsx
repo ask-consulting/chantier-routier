@@ -122,7 +122,7 @@ describe('WorkerDrawer, creating', () => {
     renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
     fillCreate();
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
-    const said = await screen.findByText(/^Écrivez un montant en dinars, au-dessus de zéro et de .+ au plus\.$/);
+    const said = await screen.findByText(/^Écrivez un montant en dinars, au-dessus de zéro, et .+ au plus\.$/);
     // The bound in dinars, as the screen writes an amount: a million, never the millimes stored.
     expect(said.textContent!.replace(/\D/g, '')).toBe(String(PAYROLL_AMOUNT_MAX / 1000));
   });
