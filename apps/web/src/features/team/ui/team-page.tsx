@@ -26,6 +26,7 @@ import {
 import { describeState, nextPresence, placementOf, shiftDay, isCalendarDay } from '../model/team';
 import { absencePayload, ATTENDANCE_ABSENCE_READY } from '../model/absence';
 import { AbsenceChoice } from './absence-choice';
+import { LikeYesterday } from './like-yesterday';
 
 export interface TeamPageProps {
   /** The current worksite — chosen in the switcher, handed in by the route. */
@@ -62,6 +63,8 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   // On this worksite: a right on another one validates or corrects nothing here.
   const mayValidate = usePermission(Permission.TIMESHEET_MANAGE, worksiteId);
   const mayCorrect = usePermission(Permission.TIMESHEET_CORRECT, worksiteId);
+  // « Comme hier » writes: offered, and its days read, only to who records here.
+  const mayRecord = usePermission(Permission.TIMESHEET_RECORD, worksiteId);
   // Who puts people on this worksite: sent to where that is done, the home page's « Tâches ».
   const mayStaff = usePermission(Permission.WORKSITE_MANAGE, worksiteId);
 
@@ -155,6 +158,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
           />
         ) : (
           <>
+            {!locked && mayRecord && day.data && <LikeYesterday worksiteId={worksiteId} today={day.data} />}
             {editable && <p className="text-sm text-fg-muted">{t('hint')}</p>}
             <ul className="flex flex-col gap-2">
               {entries.map((entry) => {
