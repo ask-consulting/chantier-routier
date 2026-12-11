@@ -43,11 +43,13 @@ function checkOf(line: PlanLine, t: T, locale: 'fr' | 'ar'): string | null {
 }
 
 /** What the links say of a lowest line (docs/33 §3.6): shown « +4 j · après « Compactage » », said in full. */
-function noteOf(note: ScheduleNote | undefined, t: T): { shown: string; said: string } | null {
+function noteOf(note: ScheduleNote | undefined, t: T, locale: 'fr' | 'ar'): { shown: string; said: string } | null {
   if (!note || (note.slipDays === 0 && note.after.length === 0 && !note.critical)) {
     return null;
   }
-  const after = note.after.length === 0 ? null : note.after.length <= 2 ? note.after.map(isolated).join('، ') : t('planning.afterMore', { tasks: note.after.slice(0, 2).map(isolated).join('، '), count: note.after.length - 2 });
+  // The list's comma in the reader's language: « ، » in Arabic, « , » in French (#623, front).
+  const comma = locale === 'ar' ? '، ' : ', ';
+  const after = note.after.length === 0 ? null : note.after.length <= 2 ? note.after.map(isolated).join(comma) : t('planning.afterMore', { tasks: note.after.slice(0, 2).map(isolated).join(comma), count: note.after.length - 2 });
   const slip = note.slipDays > 0 ? note.slipDays : null;
   return {
     shown: [slip ? t('planning.slip', { count: slip }) : null, after ? t('planning.after', { tasks: after }) : null, note.critical ? t('planning.critical') : null].filter(Boolean).join(' · '),
@@ -61,8 +63,8 @@ function noteOf(note: ScheduleNote | undefined, t: T): { shown: string; said: st
 /** The links' line under a lowest line: red when it slips; a critical line is marked at its start edge too. */
 function NoteText({ note }: { note: ScheduleNote | undefined }) {
   const colors = useColors();
-  const { t } = useI18n();
-  const said = noteOf(note, t);
+  const { t, locale } = useI18n();
+  const said = noteOf(note, t, locale);
   return said ? (
     <AppText variant="small" style={{ color: note!.slipDays > 0 ? colors.danger : colors.fgMuted, fontWeight: note!.critical ? '700' : '400' }}>
       {said.shown}
@@ -80,7 +82,7 @@ function LeafRow({ leaf, when, note }: { leaf: Leaf; when: string; note?: Schedu
   const { line, path } = leaf;
   const check = checkOf(line, t, locale);
   const progress = t('planning.progress', { value: line.progress });
-  const said = [line.label, path.length > 0 ? t('planning.in', { path: path.join(', ') }) : null, when, noteOf(note, t)?.said, check, progress].filter(Boolean).join(', ');
+  const said = [line.label, path.length > 0 ? t('planning.in', { path: path.join(', ') }) : null, when, noteOf(note, t, locale)?.said, check, progress].filter(Boolean).join(', ');
   return (
     <View accessible accessibilityLabel={said} style={[{ gap: 4, paddingVertical: space.sm }, criticalEdge(note, colors.danger)]}>
       <AppText style={{ fontWeight: '600' }}>{line.label}</AppText>
@@ -125,7 +127,7 @@ function TreeLine({ line, depth, open, toggle, notes }: { line: PlanLine; depth:
   const state = parent ? null : [stateOf(line, t, locale), waiting > 0 ? t('planning.waiting', { count: waiting }) : null].filter(Boolean).join(' · ') || null;
   // Said without the isolates: a reader reads the words, not the marks.
   const note = parent ? undefined : notes.get(line.id);
-  const said = [line.label, dates, noteOf(note, t)?.said, state?.replace(/[\u2066-\u2069]/g, ''), t('planning.progress', { value: line.progress })].filter(Boolean).join(', ');
+  const said = [line.label, dates, noteOf(note, t, locale)?.said, state?.replace(/[\u2066-\u2069]/g, ''), t('planning.progress', { value: line.progress })].filter(Boolean).join(', ');
   const body = (
     <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>

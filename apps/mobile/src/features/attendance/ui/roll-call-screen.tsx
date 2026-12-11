@@ -341,8 +341,10 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
             >
               <Avatar name={entry.workerName} size="lg" decorative />
               <View style={{ flex: 1 }}>
-                <AppText style={{ fontWeight: '700' }}>{entry.workerName}</AppText>
-                <AppText variant="muted">
+                {/* The screen's side, not the name's script: a Latin name in Arabic stays against the avatar.
+                    `left` is the start in React Native — swapped under RTL (#616, tester). */}
+                <AppText style={{ fontWeight: '700', textAlign: 'left' }}>{entry.workerName}</AppText>
+                <AppText variant="muted" style={{ textAlign: 'left' }}>
                   {[entry.qualification, here === true && task ? isolated(task.label) : null, why, sending ? t('attendance.sending') : null].filter(Boolean).join(' · ') || ' '}
                 </AppText>
               </View>
