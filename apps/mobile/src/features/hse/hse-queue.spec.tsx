@@ -185,7 +185,8 @@ describe('a safety report, sent from the phone (docs/36 §4)', () => {
 
   it('closed: no queue — nothing sent, even a report kept on the phone before', async () => {
     mockReady = false;
-    await keepQueue(ME.id, [queued()]);
+    // Made now, not at `NOW`: seven days after `NOW`, reading the queue drops it as too old, and the test failed from 18/12.
+    await keepQueue(ME.id, [queued({ queuedAt: Date.now(), nextTryAt: Date.now() })]);
     api.onPost(URL).reply(answer(201));
     // Nothing under the flag reads the queue: only the session is mounted.
     const view = await mount(() => null);
