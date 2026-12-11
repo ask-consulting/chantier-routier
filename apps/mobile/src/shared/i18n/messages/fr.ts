@@ -399,7 +399,7 @@ export const fr = {
   // The web's words (apps/web/messages, materials.units): one reference for both.
   units: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'L', bag: 'sac', piece: 'u' },
   // After a number (materials.unitsCounted): the unit agrees with it — « 6 sacs ». `units` is the name alone.
-  unitsCounted: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'L', bag: { one: 'sac', other: 'sacs' }, piece: 'u' },
+  unitsCounted: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'L', bag: { one: 'sac', other: 'sacs' }, piece: { one: 'unité', other: 'unités' } },
   quantities: {
     enter: 'Saisir une quantité',
     notAllowed: 'Vous ne saisissez pas les quantités de ce chantier.',
@@ -1429,7 +1429,8 @@ export const fr = {
     planActions: { added: 'Ligne ajoutée', renamed: 'Ligne renommée', deleted: 'Ligne supprimée', moved: 'Ligne déplacée' },
     kinds: {
       timesheet_validated: 'Pointage du {date} validé : {present}, {absent}',
-      timesheet_corrected: 'Pointage de {subject} du {date} corrigé',
+      // Without a name — not read under timesheet:read, or the worker deleted: « un ouvrier » (the web, #713).
+      timesheet_corrected: { named: 'Pointage de {subject} du {date} corrigé', unnamed: 'Pointage d’un ouvrier du {date} corrigé' },
       task_done: '« {task} » marquée faite',
       task_reopened: '« {task} » rouverte',
       quantity_recorded: '{quantity} {unit} de « {subject} » sur « {task} »{pk}',

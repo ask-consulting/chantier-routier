@@ -11,6 +11,7 @@ export { useSaveLocale } from './model/use-save-locale';
 export {
   MY_ACCESS_KEY,
   useAccessGrant,
+  useAccessSettled,
   useAccountTitle,
   useEveryPermission,
   useIsAdministrator,

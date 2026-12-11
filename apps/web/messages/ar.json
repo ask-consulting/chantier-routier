@@ -835,7 +835,7 @@
     "anAccount": "حساب",
     "kinds": {
       "timesheet_validated": "الحضور متاع {date} تصادق: {present, plural, zero {حتى حد حاضر} one {واحد حاضر} two {زوز حاضرين} few {# حاضرين} many {# حاضر} other {# حاضر}}، {absent, plural, zero {حتى غايب} one {واحد غايب} two {زوز غايبين} few {# غايبين} many {# غايب} other {# غايب}}",
-      "timesheet_corrected": "الحضور متاع {subject} نهار {date} تصلّح",
+      "timesheet_corrected": "الحضور متاع {named, select, yes {{subject}} other {خدّام}} نهار {date} تصلّح",
       "task_done": "«{task}» تعلّمت كمّلت",
       "task_reopened": "«{task}» تحلّت من جديد",
       "quantity_recorded": "{quantity} {unit} من «{subject}» على «{task}»{hasPk, select, both { (PK {pkStart} لـ {pkEnd})} one { (PK {pkStart})} other {}}",

@@ -66,6 +66,21 @@ export type UnitLabel = (unit: string, count: number) => string;
 /** A contract unit written by hand: « m2 », « m3 », « م3 » raised — anything else as kept. */
 export const raisedUnit = (unit: string) => unit.replace(/^(k?m|م)([23])$/u, (_, base: string, power: string) => `${base}${power === '2' ? '²' : '³'}`);
 
+/**
+ * A contract's unit as typed in the schedule, read as the material unit it
+ * means when there is one: « u » is a count of pieces — said in words, agreed
+ * with the number, never « 120 u ». Any other is kept as typed.
+ */
+export const countedUnit = (unit: string) => (unit.trim().toLowerCase() === 'u' ? 'piece' : unit);
+
+/** The feed's units in words, from `materials.unitsCounted`: a material's agreed with its number, a contract's raised. */
+export function unitWords(units: { has: (key: string) => boolean; (key: string, values: { count: number }): string }): UnitLabel {
+  return (typed, count) => {
+    const unit = countedUnit(typed);
+    return units.has(unit) ? units(unit, { count }) : raisedUnit(unit);
+  };
+}
+
 export function activityValues(item: IActivityItem, locale: Locale, unnamed: string, unitLabel: UnitLabel = raisedUnit): Record<string, string | number> | null {
   const task = isolate(item.task?.label ?? unnamed);
   const subject = isolate(item.subjectLabel ?? unnamed);
@@ -75,7 +90,8 @@ export function activityValues(item: IActivityItem, locale: Locale, unnamed: str
     case 'timesheet.validated':
       return { date: day(item.params.date), present: item.params.present, absent: item.params.absent };
     case 'timesheet.corrected':
-      return { subject, date: day(item.params.date) };
+      // Named only to whoever reads the timesheet there (#711), and never a worker deleted since: « un ouvrier », never « — ».
+      return { subject, named: item.subjectLabel === null ? 'no' : 'yes', date: day(item.params.date) };
     case 'task.done':
     case 'task.reopened':
       return { task };

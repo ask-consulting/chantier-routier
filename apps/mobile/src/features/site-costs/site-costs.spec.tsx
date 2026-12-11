@@ -124,7 +124,9 @@ describe('what a worksite costs, against its budget — online only', () => {
       expect(await screen.findByText(dt('1 234,567 DT'))).toBeTruthy();
       track(() => [200, grant([])]);
       await act(async () => {
+        // The costs stale too: without the fix, the focus would read them alongside the rights.
         await queries.invalidateQueries({ queryKey: MY_ACCESS_KEY, refetchType: 'none' });
+        await queries.invalidateQueries({ queryKey: siteCostsKey(ME.id, WS), refetchType: 'none' });
         focusManager.setFocused(false);
         focusManager.setFocused(true);
       });

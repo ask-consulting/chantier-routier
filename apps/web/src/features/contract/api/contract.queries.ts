@@ -1,5 +1,6 @@
 'use client';
 
+import { useAccessSettled } from '@/features/auth';
 import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
@@ -182,9 +183,23 @@ export function usePutWorksiteContract(worksiteId: string) {
   });
 }
 
-/** The amounts, read only when the account has `budget:read` on the worksite: otherwise never asked for. */
+/**
+ * The amounts, read only when the account has `budget:read` on the worksite: otherwise never asked for.
+ * Asked only with the rights settled — never alongside a reading of `/me/access` that may take the right
+ * away (a focus back on the window): what is kept stays shown meanwhile.
+ */
 export function useWorksiteContractAmounts(worksiteId: string, enabled: boolean) {
-  return useQuery({ queryKey: contractKeys.amounts(worksiteId), queryFn: () => fetchWorksiteContractAmounts(worksiteId), enabled });
+  const settled = useAccessSettled();
+  // Never read again on a focus back: react-query would send it in the same pass as `/me/access`,
+  // before `settled` is read again (the tester's 403). The rights' reading turns `enabled` off; their
+  // answer turns it on again, and react-query reads the stale amounts then — once, and only if this
+  // screen still holds budget:read, or it is gone and asks nothing.
+  return useQuery({
+    queryKey: contractKeys.amounts(worksiteId),
+    queryFn: () => fetchWorksiteContractAmounts(worksiteId),
+    enabled: enabled && settled,
+    refetchOnWindowFocus: false,
+  });
 }
 
 /** The amount excluding tax: whatever the answer, the amounts are read again. */

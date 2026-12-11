@@ -1562,7 +1562,8 @@ export const ar = {
     planActions: { added: 'سطر تزاد', renamed: 'سطر تبدّل اسمو', deleted: 'سطر تنحّى', moved: 'سطر تحرّك' },
     kinds: {
       timesheet_validated: 'الحضور متاع {date} تصادق: {present}، {absent}',
-      timesheet_corrected: 'الحضور متاع {subject} نهار {date} تصلّح',
+      // « خدّام » provisional, the PO's word awaited (the web, #713).
+      timesheet_corrected: { named: 'الحضور متاع {subject} نهار {date} تصلّح', unnamed: 'الحضور متاع خدّام نهار {date} تصلّح' },
       task_done: '«{task}» تعلّمت كمّلت',
       task_reopened: '«{task}» تحلّت من جديد',
       quantity_recorded: '{quantity} {unit} من «{subject}» على «{task}»{pk}',

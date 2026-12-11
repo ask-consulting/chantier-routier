@@ -8,8 +8,8 @@ import { renderWithProviders } from '@/test/render';
 import { contractKeys } from '../api/contract.api';
 import { factsOf, formOf } from '../model/market-sheet';
 
-const held = vi.hoisted(() => ({ granted: new Set<string>() }));
-vi.mock('@/features/auth', () => ({ usePermission: (permission: string) => held.granted.has(permission) }));
+const held = vi.hoisted(() => ({ granted: new Set<string>(), settled: true }));
+vi.mock('@/features/auth', () => ({ usePermission: (permission: string) => held.granted.has(permission), useAccessSettled: () => held.settled }));
 import { MarketSheet } from './market-sheet';
 
 const URL = '/worksites/ws-1/contract';
@@ -40,6 +40,7 @@ const save = () => fireEvent.click(within(dialog()).getByRole('button', { name: 
 let mock: MockAdapter;
 beforeEach(() => {
   held.granted = new Set([Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE]);
+  held.settled = true;
   mock = new MockAdapter(apiClient);
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.setAttribute('open', '');
