@@ -62,15 +62,46 @@ l'engagement, il ne bouge que par une action du conducteur. Le retard propagé e
 ### 3.3 Dates réelles
 
 - **Calculées, jamais saisies au MVP.**
-  - `actualStart` : le premier jour où la ligne a reçu un fait — un pointage sur elle, une
-    quantité, un contrôle, une case « fait », un avancement. Le plus tôt de ces jours.
+  - `actualStart` : le premier jour où la ligne a reçu un fait. C'est le plus tôt de quatre
+    sources :
+    - un pointage présent sur elle (`timesheets.date`, `present = true`) ;
+    - une quantité (`quantity_entries.done_on`, par ses articles) ;
+    - un contrôle (`control_checks.checked_at`) ;
+    - une case « fait » (`task_completions.at`, `kind = 'done'`).
+
+    Un pourcentage saisi avant (docs/27) n'a pas de date : il ne compte pas.
   - `actualEnd` : le jour de `completed_at` (déjà posé par trigger), vide tant que la ligne
     n'est pas à 100 %.
 - Lues dans la requête du planning, par **une requête groupée par source**
-  (`MIN(date) … GROUP BY task_id`), jamais ligne par ligne : un test de coût compte les
-  lectures (`work.steps`), sans chrono.
+  (`MIN(date) … GROUP BY task_id`), jamais ligne par ligne.
+  - **Chaque requête est bornée au chantier** (`WHERE organization_id = … AND worksite_id =
+    …`), sur un index nommé au §5.
+  - **Test de coût** par `work.steps`, sur un planning de 0, 1 puis N lignes : le nombre de
+    lectures est le même (une par source, quatre au plus), quel que soit N. Sans chrono, sauf
+    le garde-fou large de 2 000 ms.
 - **`taskForecast` part de `actualStart`** quand il existe, de `plannedStart` sinon. C'est le
-  correctif du défaut du §2. Le tableau de bord en profite sans autre changement.
+  correctif du défaut du §2. Le back décide s'il le livre dans une PR à part.
+
+#### Ce qui bouge pour un chantier existant
+
+Les chiffres touchés : `ITaskFigure.forecastEnd`, `IPlanFigures.forecastEnd`, les alertes
+`late` du tableau de bord, la fin prévue du résumé financier (`finance-summary`), et
+l'estimation des pénalités de retard (`latePenalty`, docs/28), qui part de cette fin.
+
+| Ligne | Avant | Après |
+|---|---|---|
+| Pas commencée (avancement 0) | fin prévue | **inchangé** |
+| Avancement sans aucun fait daté (pourcentage repris, docs/27) | part du début prévu | **inchangé** (pas de `actualStart`, repli sur `plannedStart`) |
+| Commencée le jour prévu | part du début prévu | **inchangé** (même jour de départ) |
+| Commencée en retard | part du début prévu : trop tôt | plus tard ; peut lever une alerte `late` et augmenter les pénalités estimées |
+| Commencée en avance | part du début prévu : trop tard | plus tôt ; une alerte `late` peut tomber |
+| Pas de début prévu, mais des faits | pas de prévision | une prévision, à partir du premier fait |
+
+Tests de non-régression, dans shared :
+- une tâche commencée à l'heure donne **exactement** la même `forecastEnd` qu'avant ;
+- une tâche pas commencée, et une tâche sans fait daté, aussi ;
+- une tâche commencée trois jours en retard finit plus tard, du nombre de jours que donne son
+  rythme.
 - Une date de début saisie à la main (« commencé avant l'application ») reste une question
   ouverte, §6.
 
@@ -177,6 +208,14 @@ export const TASK_LINK_LAG_MAX = 365;
 `IUpdateWorksiteTask` gagne `isMilestone?: boolean`. Un lien d'un autre chantier ou d'une autre
 entreprise : 404, comme une ligne inconnue.
 
+**Jamais un 500 sur une course.**
+- **Ajout d'un lien** : l'API verrouille le chantier, puis relit les deux lignes **dans la
+  transaction**. Une ligne absente donne 404, avant toute écriture.
+- **Filet de sécurité** : une violation de clé étrangère (`23503`, Prisma `P2003`) est traduite
+  en 404, et une violation de l'unicité de la paire (`23505`, `P2002`) en 409 `linkExists`.
+- **Tests d'intégration** : deux requêtes en parallèle (supprimer la ligne, et la lier) ne
+  donnent jamais de 500.
+
 ### 4.3 Refus, ajoutés à `PLAN_EDIT_ERRORS`
 
 | Code | Statut | Quand |
@@ -187,6 +226,8 @@ entreprise : 404, comme une ligne inconnue.
 | `linkExists` | 409 | ce lien existe déjà |
 | `linkCycle` | 409 | le lien fermerait une boucle ; `params.path` : les libellés de la boucle, pour que l'écran la dise |
 | `taskHasLinks` | 409 | ajouter une ligne sous une ligne liée |
+| `worksiteCompleted` (existe) | 409 | créer, modifier ou supprimer un lien, ou poser un jalon, sur un chantier terminé (`completed`). Même règle que l'édition du planning. « Archivé » n'existe pas. Un chantier `suspended` garde son planning modifiable, comme aujourd'hui |
+| 404 (comme une ligne inconnue) | 404 | une des deux lignes supprimée entre la lecture et l'écriture, ou un lien déjà parti avec sa ligne (`PATCH`/`DELETE`) |
 | `milestoneHasDuration` | 400 | jalon avec deux dates différentes |
 | `milestoneIsControl` | 409 | jalon et contrôle à la fois |
 | `milestoneMeasured` | 409 | jalon avec quantité ou articles du bordereau |
@@ -245,6 +286,29 @@ ALTER TABLE worksite_tasks ADD CONSTRAINT ck_worksite_tasks_milestone_not_contro
   montre un problème, une colonne `actual_start` tenue par trigger, comme `completed_at`,
   viendra dans une seconde migration.
 - Pas de RLS nouvelle : le chemin `TENANT_PRISMA` des autres tables du planning.
+
+### Index des lectures des dates réelles
+
+| Source | Filtre | Index |
+|---|---|---|
+| `timesheets` | `worksite_id`, `present` | existant : `ix_timesheets_worksite_id_date` |
+| `quantity_entries` | `worksite_id` | existant : `ix_quantity_entries_worksite_id_done_on` |
+| `control_checks` | `worksite_id` | **nouveau** : `ix_control_checks_worksite_id_checked_at (worksite_id, checked_at)`. L'actuel `ix_control_checks_task_id_received_at` part de la ligne, pas du chantier |
+| `task_completions` | `worksite_id`, `kind` | **nouveau** : `ix_task_completions_worksite_id (worksite_id)`. L'actuel part de `(task_id, seq)` |
+
+Les deux index nouveaux vont dans la même migration que `task_links`.
+
+### La migration passe sur les lignes existantes
+
+`is_milestone` est ajouté `NOT NULL DEFAULT false` : toutes les lignes actuelles valent
+`false`. Les deux CHECK sont de la forme `NOT is_milestone OR …` et `NOT (is_milestone AND
+…)` : vrais pour toute ligne à `false`, quels que soient ses dates et son `is_control`. Ils
+passent donc sur une base existante. Le back le prouve quand même, comme après la #593 :
+- **rejouer la migration** sur une copie d'une base d'avant, qui contient des lignes datées,
+  non datées, des contrôles, et une ligne aux deux dates différentes ;
+- **démarrer l'image de production** dessus.
+
+`task_links` est une table neuve, vide : ses CHECK ne portent sur rien d'existant.
 
 ## 6. Questions ouvertes, avec la décision provisoire
 
