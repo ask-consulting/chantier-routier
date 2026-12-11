@@ -1254,6 +1254,9 @@ export const fr = {
     reasonTooLong: 'Trop long.',
     invalid: 'Un champ de la déclaration n’est pas valide.',
     photoRemoved: 'Une photo de la déclaration manque : relisez-la, puis recommencez.',
+    // A correction refused on the API's rules (#717), the web's words.
+    victimNotOnWorksite: 'Une des personnes choisies n’est pas sur ce chantier.',
+    tooOld: 'Arrivé il y a plus de 7 jours : trop ancien pour l’application.',
     // The web's words (hse.correct, hse.form.correction*, hse.form.errors.*) where the two say alike.
     correctForm: {
       open: 'Corriger la déclaration',
