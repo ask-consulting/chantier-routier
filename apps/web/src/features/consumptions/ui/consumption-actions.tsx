@@ -7,7 +7,7 @@ import { ApiError } from '@/shared/api/http-client';
 import { useRequestId } from '@/shared/lib/request-id';
 import { Alert, Button, ConfirmDialog, Dialog, Field, Select } from '@/shared/ui';
 import { useCancelConsumption, useReplaceConsumption } from '../api/consumptions.queries';
-import { consumptionErrorKey, firstDayBack, quantityProblem } from '../model/consumptions';
+import { consumptionErrorKey, firstDayBack, quantityProblem, quantityText } from '../model/consumptions';
 
 const codeOf = (error: unknown) => (error instanceof ApiError ? error.fields?.[0]?.code : undefined);
 const alreadyCancelled = (error: unknown) => error instanceof ApiError && error.status === 409 && consumptionErrorKey(codeOf(error)) === 'alreadyCancelled';
@@ -65,7 +65,7 @@ function CorrectLine({
   const { requestId, afterFailure } = useRequestId();
   const replace = useReplaceConsumption(worksiteId, line.id);
   const [taskId, setTaskId] = useState(line.taskId);
-  const [quantity, setQuantity] = useState(String(line.quantity));
+  const [quantity, setQuantity] = useState(quantityText(line.quantity));
   const [usedOn, setUsedOn] = useState(line.usedOn);
   const [tried, setTried] = useState(false);
   const problem = quantityProblem(quantity);
