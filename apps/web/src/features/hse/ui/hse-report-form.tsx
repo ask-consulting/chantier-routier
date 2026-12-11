@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
+import { useRequestId } from '@/shared/lib/request-id';
 import { HSE_LIMITS, HseEventKind, HseSeverity } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import { cn } from '@/shared/lib/cn';
@@ -58,8 +59,8 @@ export function HseReportForm({ worksiteId, team, onDone }: { worksiteId: string
   const t = useTranslations('hse.form');
   const kinds = useTranslations('hse.kind');
   const severities = useTranslations('hse.severity');
-  // One key while the form is open: sent again after a cut, it is the same report.
-  const [requestId] = useState(() => crypto.randomUUID());
+  // Kept after a cut or a 5xx — sent again, it is the same report; renewed after a refusal.
+  const { requestId, afterFailure } = useRequestId();
   const [draft, setDraft] = useState<HseDraft>(() => ({
     kind: HseEventKind.ACCIDENT,
     occurredAt: localInputValue(new Date()),
@@ -92,7 +93,7 @@ export function HseReportForm({ worksiteId, team, onDone }: { worksiteId: string
     if (hseDraftProblems(draft, new Date()).length > 0 || (accident && team === null)) {
       return;
     }
-    create.mutate(hseBody(draft, requestId), { onSuccess: onDone });
+    create.mutate(hseBody(draft, requestId), { onSuccess: onDone, onError: afterFailure });
   };
 
   const unplaced = problems.filter((problem) => !['occurredAt', 'place', 'description', 'victims', 'severity', 'immediateActions'].includes(problem.field));

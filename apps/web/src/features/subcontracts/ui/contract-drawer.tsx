@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { useRequestId } from '@/shared/lib/request-id';
 import { useTranslations } from 'next-intl';
 import { SUBCONTRACT_LABEL_MAX, SUBCONTRACT_REASON_MAX } from '@chantia/shared';
 import { Alert, Button, Checkbox, Drawer, Field, Select } from '@/shared/ui';
@@ -15,24 +16,17 @@ const ALIASES = { retentionRateBp: 'retention' } as const;
  * Works handed to a company (docs/35 §3.2): a supplier of the directory, a
  * label, the contract's own amount — never computed from the schedule — a
  * retention rate, 0 unless typed, and the lowest lines of the planning it
- * covers. One request id while the draft stays as sent: a send retried after
- * a lost answer is one contract, not two; a draft changed after a failure is
- * a new request.
+ * covers. The request id is kept after a send without an answer, and
+ * renewed after a refusal (`useRequestId`): never two contracts for one.
  */
 export function ContractDrawer({ worksiteId, leaves, onClose }: { worksiteId: string; leaves: readonly LeafLine[]; onClose: () => void }) {
   const t = useTranslations('subcontracts');
   const suppliers = useSupplierOptions();
   const create = useCreateSubcontract(worksiteId);
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const { requestId, afterFailure } = useRequestId();
   const [tried, setTried] = useState(false);
   const [draft, setDraft] = useState<ContractDraft>({ supplierId: '', label: '', amount: '', retention: '', taskIds: [] });
-  const set = (patch: Partial<ContractDraft>) => {
-    // Changed after a send that failed: a new request — the same id would give back what the first one kept, not what is typed now.
-    if (create.isError) {
-      setRequestId(crypto.randomUUID());
-    }
-    setDraft((current) => ({ ...current, ...patch }));
-  };
+  const set = (patch: Partial<ContractDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const local = contractProblems(draft);
   const problems = shownProblems(tried, local, create.error, FIELDS, ALIASES);
@@ -51,7 +45,7 @@ export function ContractDrawer({ worksiteId, leaves, onClose }: { worksiteId: st
     if (local.length > 0) {
       return;
     }
-    create.mutate(contractBody(draft, requestId), { onSuccess: onClose });
+    create.mutate(contractBody(draft, requestId), { onSuccess: onClose, onError: afterFailure });
   };
 
   return (

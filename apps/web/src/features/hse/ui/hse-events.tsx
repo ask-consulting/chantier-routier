@@ -9,7 +9,7 @@ import { formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
 import { useHseEvents } from '../api/hse.queries';
-import type { HseTeamMember } from '../model/hse-form';
+import { isolate, type HseTeamMember } from '../model/hse-form';
 import { HseReportForm } from './hse-report-form';
 
 const when = (iso: string, locale: Locale) =>
@@ -116,7 +116,7 @@ function HseEventRow({ event, open, onToggle }: { event: IHseEvent; open: boolea
           {event.photoCount > 0 && <p>{t('photos', { count: event.photoCount })}</p>}
           <p className="text-fg-muted">
             {event.reportedByLabel
-              ? t('reportedBy', { name: event.reportedByLabel, date: when(event.reportedAt, locale) })
+              ? t('reportedBy', { name: isolate(event.reportedByLabel), date: when(event.reportedAt, locale) })
               : t('reportedNoAuthor', { date: when(event.reportedAt, locale) })}
           </p>
           {event.cancelled && (
@@ -154,7 +154,7 @@ function HseEventRow({ event, open, onToggle }: { event: IHseEvent; open: boolea
                   <li key={action.id} className="flex flex-wrap items-center gap-2">
                     <Badge tone={action.doneAt ? 'success' : 'neutral'}>{t(action.doneAt ? 'actionDone' : 'actionOpen')}</Badge>
                     {action.text && <bdi>{action.text}</bdi>}
-                    {action.ownerLabel && <span className="text-fg-muted">{t('actionOwner', { name: action.ownerLabel })}</span>}
+                    {action.ownerLabel && <span className="text-fg-muted">{t('actionOwner', { name: isolate(action.ownerLabel) })}</span>}
                     {action.dueOn && <span className="text-fg-muted">{t('actionDue', { date: formatDate(action.dueOn, locale) })}</span>}
                   </li>
                 ))}
