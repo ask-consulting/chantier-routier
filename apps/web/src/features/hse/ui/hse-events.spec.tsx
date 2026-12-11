@@ -327,6 +327,12 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
     show();
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Corriger la déclaration' }));
+    // The picker stops at the reporting, not at now.
+    const reportedLocal = new Date('2026-11-25T09:00:00.000Z');
+    const pad = (value: number) => String(value).padStart(2, '0');
+    expect(screen.getByLabelText('Quand').getAttribute('max')).toBe(
+      `${reportedLocal.getFullYear()}-${pad(reportedLocal.getMonth() + 1)}-${pad(reportedLocal.getDate())}T${pad(reportedLocal.getHours())}:${pad(reportedLocal.getMinutes())}`,
+    );
     fireEvent.change(screen.getByLabelText('Pourquoi la corriger'), { target: { value: 'Lieu précisé' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la correction' }));
     await waitFor(() => expect(api.history.put).toHaveLength(1));
