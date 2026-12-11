@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { HseEventKind, HseSeverity } from '@chantia/shared';
+import { ActivityLog } from '@shared/activity/activity-log';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { HseRequestIdTakenException, VictimNotOnWorksiteException } from '../domain/hse.exceptions';
 import { HseEventRow, HsePort, NewHseEvent } from '../domain/hse.port';
@@ -62,6 +63,17 @@ export class HseRepository implements HsePort {
         const created = await tx.hseEvent.create({
           data: { ...data, victims: { create: victims.map((workerId) => ({ workerId })) } },
           include: WITH_VICTIMS,
+        });
+        // Told in the feed with it (docs/36 §5.3): its kind alone — no severity, no victim, no text.
+        const task = created.taskId ? await tx.worksiteTask.findUniqueOrThrow({ where: { id: created.taskId }, select: { id: true, label: true } }) : null;
+        await ActivityLog.record(tx, event.organizationId, {
+          worksiteId: event.worksiteId,
+          kind: 'hse.reported',
+          occurredAt: created.reportedAt,
+          actorId: event.reportedById,
+          task,
+          subject: { id: created.id, label: null },
+          params: { kind: event.kind },
         });
         return toRow(created);
       });
