@@ -1392,6 +1392,7 @@
     "purchases": "الشراءات",
     "costs": "التكاليف",
     "worksite": "إعدادات الحضيرة",
+    "hse": "السلامة",
     "feed": "آخر الأخبار",
     "notifications": "الإشعارات",
     "settings": "الإعدادات",
@@ -2335,6 +2336,76 @@
       "notYours": "ما عندكش الحق هذا في الحضيرة هذي.",
       "invalid": "خانة موش مقبولة. ثبّت في الإدخال.",
       "failed": "التسجيل ما نجحش. عاود."
+    }
+  },
+  "hse": {
+    "noAccess": "ما عندكش الحق",
+    "noAccessDescription": "الحوادث تتشاف بالحق « يشوف الحوادث » ولا « يصرّح بحادث ».",
+    "ownOnly": "تشوف كان التصاريح اللي عملتهم إنت.",
+    "report": "صرّح بحادث",
+    "forbidden": "ما عادش عندك الحق تشوف الحوادث متاع الحضيرة هذي.",
+    "loadError": "ما نجمناش نقراو التصاريح. عاود.",
+    "emptyTitle": "حتى تصريح",
+    "emptyDescription": "الحوادث والحاجات اللي كادت تولّي حوادث في الحضيرة هذي يظهرو هنا.",
+    "kind": {
+      "accident": "حادث",
+      "near_miss": "حاجة كادت تولّي حادث"
+    },
+    "severity": {
+      "first_aid": "داواوه في الحضيرة",
+      "medical": "شافو طبيب، بلا راحة",
+      "lost_time": "عطاوه راحة من الخدمة",
+      "serious": "هزّوه للسبيطار، ولا أكثر"
+    },
+    "state": {
+      "open": "مازال فما حاجات تتعمل",
+      "closed": "تسكّر"
+    },
+    "cancelled": "تبطّل",
+    "anonymised": "التفاصيل تنحّاو كي وفات مدّة الحفظ.",
+    "victims": "المجروحين:",
+    "victimSeparator": "، ",
+    "immediateActions": "شنوّة تعمل في بلاصتو:",
+    "photos": "{count, plural, zero {حتى تصويرة} one {تصويرة وحدة} two {زوز تصاور} few {# تصاور} many {# تصويرة} other {# تصويرة}}",
+    "reportedBy": "صرّح بيه {name} في {date}",
+    "reportedNoAuthor": "تصرّح بيه في {date}",
+    "cancelledOn": "تبطّل في {date}.",
+    "correctedOn": "تصلّح في {date}.",
+    "actions": "الحاجات اللي تقرّرت",
+    "actionDone": "تعملت",
+    "actionOpen": "مازالت",
+    "actionOwner": "على {name}",
+    "actionDue": "قبل {date}",
+    "notification": "حادث تصرّح بيه في {worksite}",
+    "form": {
+      "kind": "شنوّة صار",
+      "occurredAt": "وقتاش صار",
+      "description": "شنوّة صار بالضبط",
+      "descriptionHint": "اكتب اللي صار، موش شكون الغالط.",
+      "victims": "شكون تجرح",
+      "teamUnreadable": "ما نجمناش نقراو الفريق متاع اليوم: الحادث ما يتصرّحش بيه من هنا. الحاجة اللي كادت تولّي حادث تنجم.",
+      "teamEmpty": "حتى حد مبرمج في الحضيرة هذي اليوم.",
+      "severity": "قدّاش خطير",
+      "severityChoose": "اختار",
+      "place": "وين",
+      "placeHint": "مثلا: PK 2+300، على اليمين",
+      "immediateActions": "شنوّة تعمل في بلاصتو",
+      "photosOnPhone": "التصاور تتزاد من التليفون.",
+      "failed": "التصريح ما تبعثش. عاود جرّب.",
+      "cancel": "بطّل",
+      "send": "ابعث التصريح",
+      "errors": {
+        "descriptionRequired": "اكتب شنوّة صار.",
+        "tooLong": "طويل برشا.",
+        "invalid": "فما خانة موش صحيحة في التصريح.",
+        "victimsRequired": "اختار شكون تجرح: من واحد لـ{max}.",
+        "victimNotOnWorksite": "واحد من اللي اخترتهم موش في الحضيرة هذي.",
+        "severityRequired": "قول قدّاش خطير.",
+        "occurredInFuture": "الوقت هذا مازال ما جاش.",
+        "occurredTooLongAgo": "صار من أكثر من 7 أيام: قديم برشا للتطبيقة.",
+        "tooManyPhotos": "6 تصاور على الأكثر.",
+        "requestIdTaken": "التصريح هذا تبعث قبل بمحتوى آخر. سكّر الفورمولار وعاود."
+      }
     }
   },
   "payroll": {

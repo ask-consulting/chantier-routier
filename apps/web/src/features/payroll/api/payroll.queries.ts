@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IPayrollSettings, IValidatePayrollLine } from '@chantia/shared';
+import { saveBlob } from '@/shared/lib/save-blob';
+import { exportFileName } from '../model/charge-rate';
 import { closePayrollMonth, fetchPayrollExport, fetchPayrollMonth, fetchPayrollSettings, fetchPayStatement, savePayrollSettings, validatePayrollLine } from './payroll.api';
 
 export const payrollKeys = {
@@ -56,7 +58,12 @@ export function useSavePayrollSettings() {
 export function useExportPayrollMonth(month: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => fetchPayrollExport(month),
+    // Saved here, and nothing returned: the mutation never keeps the file (docs/34 §5, nothing kept).
+    // A month that is not one is neither asked nor saved.
+    mutationFn: async (): Promise<void> => {
+      const name = exportFileName(month);
+      saveBlob(await fetchPayrollExport(month), name);
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: payrollKeys.month(month) }),
   });
 }
