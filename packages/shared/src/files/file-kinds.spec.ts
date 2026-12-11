@@ -4,7 +4,7 @@ import { FILE_KINDS, fileKindAccepts, isFileKind, isFreeFileKind, isUploadableFi
 
 describe('file kinds', () => {
   it('knows the kinds, and nothing else — not even what an object inherits', () => {
-    expect(Object.keys(FILE_KINDS)).toEqual(['site_photo', 'plan', 'report', 'delivery_note', 'expense_receipt', 'journal_photo', 'control_photo', 'dao_document']);
+    expect(Object.keys(FILE_KINDS)).toEqual(['site_photo', 'plan', 'report', 'delivery_note', 'expense_receipt', 'journal_photo', 'control_photo', 'hse_photo', 'dao_document']);
     expect(isFileKind('plan')).toBe(true);
     expect(isFileKind('contract')).toBe(false);
     expect(isFileKind('toString')).toBe(false);
