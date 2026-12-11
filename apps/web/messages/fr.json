@@ -2475,6 +2475,7 @@
       "description": "Ce qui s’est passé",
       "descriptionHint": "Les faits, pas un jugement.",
       "victims": "Qui a été touché",
+      "teamNotAllowed": "L’équipe du jour vient du pointage, que vous ne pouvez pas lire sur ce chantier : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.",
       "teamUnreadable": "L’équipe du jour n’a pas pu être lue : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.",
       "teamEmpty": "Personne n’est pointé sur ce chantier aujourd’hui.",
       "severity": "Gravité",

@@ -4,6 +4,8 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRequestId } from '@/shared/lib/request-id';
 import { HSE_LIMITS, HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
+import { Permission } from '@chantia/shared';
+import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { cn } from '@/shared/lib/cn';
 import { Alert, Button, Checkbox, Field, Select } from '@/shared/ui';
@@ -88,6 +90,8 @@ export function HseReportForm({
   // Kept after a cut or a 5xx — sent again, it is the same report; renewed after a refusal.
   const { requestId, afterFailure } = useRequestId();
   const team = correcting ? correctionTeam(teamRead, correcting) : teamRead;
+  // Today's team comes from the roll call, read under timesheet:read only: without it, said apart from a failed read.
+  const readsTeam = usePermission(Permission.TIMESHEET_READ, worksiteId);
   const [reason, setReason] = useState('');
   const [draft, setDraft] = useState<HseDraft>(() => correcting ? draftOf(correcting) : ({
     kind: HseEventKind.ACCIDENT,
@@ -159,7 +163,7 @@ export function HseReportForm({
           <fieldset className="flex flex-col gap-2" aria-describedby={errorOf('victims') ? 'hse-victims-error' : undefined}>
             <legend className="mb-1.5 text-sm font-medium">{t('victims')}</legend>
             {team === null ? (
-              <Alert tone="signal">{t('teamUnreadable')}</Alert>
+              <Alert tone="signal">{t(readsTeam ? 'teamUnreadable' : 'teamNotAllowed')}</Alert>
             ) : team.length === 0 ? (
               <p className="text-sm text-fg-muted">{t('teamEmpty')}</p>
             ) : (

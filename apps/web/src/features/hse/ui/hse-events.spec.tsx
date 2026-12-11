@@ -281,6 +281,7 @@ describe('reporting from the web (docs/36 §2)', () => {
 
   it('cannot report an accident when the day’s team is unread — a near miss still goes', async () => {
     api.onPost(URL).reply(201, event({ kind: HseEventKind.NEAR_MISS }));
+    rights.held.add('timesheet:read');
     show(null);
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
     expect(screen.getByText(/L’équipe du jour n’a pas pu être lue/)).toBeTruthy();
@@ -291,6 +292,17 @@ describe('reporting from the web (docs/36 §2)', () => {
     fireEvent.click(screen.getByLabelText('Presqu’accident'));
     send();
     await waitFor(() => expect(api.history.post).toHaveLength(1));
+  });
+
+  it('without timesheet:read: the team is not read — said so, never as a failed read; an accident still refused', async () => {
+    show(null);
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    expect(screen.getByText(/vient du pointage, que vous ne pouvez pas lire/)).toBeTruthy();
+    expect(screen.queryByText(/n’a pas pu être lue/)).toBeNull();
+    describeIt('Chute');
+    send();
+    await waitFor(() => expect(screen.getByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy());
+    expect(api.history.post).toHaveLength(0);
   });
 });
 

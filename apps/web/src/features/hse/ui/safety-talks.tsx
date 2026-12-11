@@ -30,17 +30,24 @@ export function SafetyTalks({
   day,
   onDay,
   team,
+  onHolding,
 }: {
   worksiteId: string;
   day: string;
   onDay: (day: string) => void;
-  team: readonly TalkTeamMember[] | null;
+  team: readonly TalkTeamMember[] | null | undefined;
+  /** The form opened or closed: the page reads the day's roll call only while it is open. */
+  onHolding?: (open: boolean) => void;
 }) {
   const t = useTranslations('hse.talk');
   const reports = usePermission(Permission.HSE_REPORT, worksiteId);
   const reads = usePermission(Permission.HSE_READ, worksiteId);
   const talks = useSafetyTalks(worksiteId, reports || reads);
-  const [holding, setHolding] = useState(false);
+  const [holding, setHoldingState] = useState(false);
+  const setHolding = (open: boolean) => {
+    setHoldingState(open);
+    onHolding?.(open);
+  };
   const [replayed, setReplayed] = useState(false);
 
   if (!reports && !reads) {
@@ -167,7 +174,8 @@ export function SafetyTalkForm({
   worksiteId: string;
   day: string;
   onDay: (day: string) => void;
-  team: readonly TalkTeamMember[] | null;
+  /** `undefined`: still being read; `null`: could not be read. */
+  team: readonly TalkTeamMember[] | null | undefined;
   onDone: (replayed?: boolean) => void;
 }) {
   const t = useTranslations('hse.talk');
@@ -249,6 +257,8 @@ export function SafetyTalkForm({
         </p>
         {!readsTeam ? (
           <Alert tone="signal">{t('teamNotAllowed')}</Alert>
+        ) : team === undefined ? (
+          <Skeleton className="h-10" />
         ) : team === null ? (
           <Alert tone="signal">{t('teamUnreadable')}</Alert>
         ) : team.length === 0 ? (
