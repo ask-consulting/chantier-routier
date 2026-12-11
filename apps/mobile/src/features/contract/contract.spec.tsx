@@ -325,13 +325,12 @@ describe('the market’s amounts (docs/28)', () => {
         return [200, AMOUNTS];
       });
     };
-    const backInTheApp = async (alsoStale: boolean) =>
+    const backInTheApp = async () =>
       act(async () => {
         // The rights stale (a minute gone), then the app back in the foreground.
         await queries.invalidateQueries({ queryKey: MY_ACCESS_KEY, refetchType: 'none' });
-        if (alsoStale) {
-          await queries.invalidateQueries({ queryKey: contractKeys.amounts('u1', WS7), refetchType: 'none' });
-        }
+        // The amounts stale too: without the fix, the focus would read them alongside the rights.
+        await queries.invalidateQueries({ queryKey: contractKeys.amounts('u1', WS7), refetchType: 'none' });
         focusManager.setFocused(false);
         focusManager.setFocused(true);
       });
@@ -343,7 +342,7 @@ describe('the market’s amounts (docs/28)', () => {
       await open(<ContractScreen worksiteId={WS7} />, MANAGER);
       expect(await screen.findByText(dt('1 469 135,325 DT'))).toBeTruthy();
       track(READER);
-      await backInTheApp(false);
+      await backInTheApp();
       await waitFor(() => expect(screen.queryByText('Montants du marché')).toBeNull());
       expect(sent).toEqual(['access']);
     });
@@ -354,7 +353,7 @@ describe('the market’s amounts (docs/28)', () => {
       await open(<ContractScreen worksiteId={WS7} />, MANAGER);
       expect(await screen.findByText(dt('1 469 135,325 DT'))).toBeTruthy();
       track(MANAGER);
-      await backInTheApp(true);
+      await backInTheApp();
       await waitFor(() => expect(sent).toEqual(['access']));
       await waitFor(() => expect(sent).toEqual(['access', 'amounts']));
       expect(screen.getByText(dt('1 469 135,325 DT'))).toBeTruthy();
