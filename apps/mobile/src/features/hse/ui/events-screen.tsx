@@ -1,4 +1,4 @@
-import { HseEventKind, Permission, type IHseChange, type IHseEvent } from '@chantia/shared';
+import { HseEventKind, HseSeverity, Permission, type IHseChange, type IHseEvent } from '@chantia/shared';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { momentLabel } from '@/features/activity/model/activity-text';
@@ -8,6 +8,8 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { useHseEvents } from '../queries';
+
+const SEVERITIES: readonly string[] = Object.values(HseSeverity);
 
 /** A name or a text from the API, isolated: it never turns the sentence around it. */
 const isolate = (text: string) => `\u2068${text}\u2069`;
@@ -61,7 +63,8 @@ function EventRow({ event, open, onToggle }: { event: IHseEvent; open: boolean; 
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onToggle} style={styles.head}>
         <Badge tone={event.kind === HseEventKind.ACCIDENT ? 'danger' : 'signal'}>{t(`pending.detail.hse.${event.kind}`)}</Badge>
         <AppText style={{ fontWeight: '700' }}>{momentLabel(event.occurredAt, locale)}</AppText>
-        {event.severity && <Badge>{t(`hse.severity.${event.severity}`)}</Badge>}
+        {/* A severity this phone does not know yet: no badge, never a raw code. */}
+        {event.severity && SEVERITIES.includes(event.severity) && <Badge>{t(`hse.severity.${event.severity}`)}</Badge>}
         <Badge tone={event.cancelled ? 'neutral' : event.state === 'open' ? 'info' : 'success'}>{t(event.cancelled ? 'hse.read.cancelled' : `hse.read.state.${event.state}`)}</Badge>
       </Pressable>
       {open && (
@@ -79,8 +82,9 @@ function EventRow({ event, open, onToggle }: { event: IHseEvent; open: boolean; 
               ? t('hse.read.reportedNoAuthor', { date: momentLabel(event.reportedAt, locale) })
               : t('hse.read.reportedBy', { name: isolate(event.reportedByLabel), date: momentLabel(event.reportedAt, locale) })}
           </AppText>
-          {event.corrections.map((change) => (
-            <AppText key={change.at} variant="muted">
+          {event.corrections.map((change, index) => (
+            // Two corrections may share an instant: the place in the list keeps each its own.
+            <AppText key={`${change.at}-${index}`} variant="muted">
               {t('hse.read.corrected', { date: momentLabel(change.at, locale), reason: reason(change) })}
             </AppText>
           ))}

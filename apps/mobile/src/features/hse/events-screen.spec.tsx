@@ -90,9 +90,9 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     await unfold();
     expect(screen.getByText('Blessés : \u2068Hedi Jaziri\u2069')).toBeTruthy();
     expect(screen.getByText('2 photos')).toBeTruthy();
-    expect(screen.getByText(/Corrigé le .* — motif : \u2068Mauvais PK\u2069/)).toBeTruthy();
+    expect(screen.getByText(/Corrigée le .* — motif : \u2068Mauvais PK\u2069/)).toBeTruthy();
     expect(screen.getByText('Suites : 1 faite sur 1')).toBeTruthy();
-    expect(screen.getByText(/Déclaré par \u2068Amel Ben Salah\u2069/)).toBeTruthy();
+    expect(screen.getByText(/Déclarée par \u2068Amel Ben Salah\u2069/)).toBeTruthy();
     await view.unmount();
   });
 
@@ -104,7 +104,7 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     await unfold();
     expect(screen.getByText('Blessés : réservé')).toBeTruthy();
     expect(screen.getByText('2 photos — réservées')).toBeTruthy();
-    expect(screen.getByText(/Corrigé le .* — motif : réservé$/)).toBeTruthy();
+    expect(screen.getByText(/Corrigée le .* — motif : réservé$/)).toBeTruthy();
     expect(screen.queryByText(/Hedi|Mauvais PK/)).toBeNull();
     await view.unmount();
   });
@@ -116,6 +116,28 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     const view = await open();
     await unfold();
     expect(screen.getByText(/Close sans suite le .* — motif : réservé$/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('a severity this phone does not know: no badge, the report still shown', async () => {
+    api.onGet(URL).reply(200, [{ ...full, severity: 'fatal' }]);
+    const view = await open();
+    expect(await screen.findByText('Accident')).toBeTruthy();
+    expect(screen.queryByText(/fatal|hse\.severity/)).toBeNull();
+    await view.unmount();
+  });
+
+  it('two corrections at the same instant: both shown', async () => {
+    const twice = [full.corrections[0]!, { ...full.corrections[0]!, reason: 'Mauvaise heure' }];
+    api.onGet(URL).reply(200, [{ ...full, corrections: twice }]);
+    // Same keys still render both, with a warning: the warning is the failure.
+    const warned = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const view = await open();
+    await unfold();
+    expect(warned.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+    warned.mockRestore();
+    expect(screen.getByText(/motif : \u2068Mauvais PK\u2069/)).toBeTruthy();
+    expect(screen.getByText(/motif : \u2068Mauvaise heure\u2069/)).toBeTruthy();
     await view.unmount();
   });
 
