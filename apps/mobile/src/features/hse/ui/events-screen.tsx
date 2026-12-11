@@ -8,7 +8,7 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { useHseEvents } from '../queries';
-import { useNotKnown } from './not-known';
+import { useNotKnown } from '@/features/session/ui/not-known';
 
 const SEVERITIES: readonly string[] = Object.values(HseSeverity);
 

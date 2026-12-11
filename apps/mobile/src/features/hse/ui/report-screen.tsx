@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { useHseTeam } from '../team';
-import { useNotKnown } from './not-known';
+import { useNotKnown } from '@/features/session/ui/not-known';
 import { formatDay } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';

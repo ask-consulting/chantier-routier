@@ -187,6 +187,14 @@ describe('the day’s safety talk (docs/36 §3)', () => {
     await view.unmount();
   });
 
+  it('the days offered: today and the seven before, as talkDateInRange takes them — never the eighth', async () => {
+    const view = await open();
+    await screen.findByText('Sami Gharbi');
+    expect(screen.getByText(formatDay(dayOf(new Date(), 7), 'fr'))).toBeTruthy();
+    expect(screen.queryByText(formatDay(dayOf(new Date(), 8), 'fr'))).toBeNull();
+    await view.unmount();
+  });
+
   it('the flag closed: the route sends home, no screen', async () => {
     searchParams.worksite = WS;
     mockReady = false;

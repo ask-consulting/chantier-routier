@@ -1103,6 +1103,11 @@ export const fr = {
     problem: { label: 'Signaler un problème', hint: 'Panne, retard, accident' },
     talk: { label: 'Causerie sécurité', hint: 'Le sujet du jour, qui était là' },
   },
+  notKnown: {
+    reading: 'Lecture de vos droits et de vos chantiers…',
+    failed: 'Vos droits ou vos chantiers n’ont pas pu être lus.',
+    again: 'Réessayer',
+  },
   siteEquipment: {
     open: 'Engins sur le chantier',
     title: 'Engins sur le chantier',
@@ -1111,7 +1116,8 @@ export const fr = {
     chooseWorksite: 'Sur quel chantier ?',
     loading: 'Lecture des engins…',
     failed: 'Les engins n’ont pas pu être lus.',
-    none: 'Aucun engin affecté ce mois-ci.',
+    none: 'Aucun engin sur ce chantier, ni à venir, ni parti depuis moins d’un mois.',
+    cut: { one: 'Liste coupée : seule la première affectation est lue. Le reste est sur le web.', other: 'Liste coupée : seules les {count} premières affectations sont lues. Le reste est sur le web.' },
     period: { now: 'Sur le chantier', next: 'À venir', past: 'Partis depuis moins d’un mois' },
     fleetNumber: 'N° de parc {number}',
     dates: 'Du {start} au {end}',
@@ -1221,10 +1227,6 @@ export const fr = {
       medical: 'Vu par un médecin, sans arrêt',
       lost_time: 'Arrêt de travail',
       serious: 'Hospitalisation, ou pire',
-    },
-    unknown: {
-      reading: 'Lecture de vos droits et de vos chantiers…',
-      failed: 'Vos droits ou vos chantiers n’ont pas pu être lus.',
     },
     read: {
       open: 'Déclarations de sécurité',
