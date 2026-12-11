@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { Permission } from '@chantia/shared';
 import {
@@ -17,11 +18,13 @@ import {
   PhotoIcon,
   PurchaseIcon,
   RollerIcon,
+  SafetyIcon,
   SettingsIcon,
   WorksiteIcon,
 } from '@/shared/lib/icons';
 import { SidebarNavItem } from '@/shared/ui';
-import { Can } from '@/features/auth';
+import { Can, usePermissions } from '@/features/auth';
+import { HSE_READY } from '@/features/hse';
 
 /**
  * The current worksite's sections — the one list, rendered by the desktop rail
@@ -56,10 +59,29 @@ export const NAV = [
   },
   // The figures for whoever reads the worksite; the money inside, only with budget:read.
   { href: '/costs', key: 'costs', Icon: CostIcon, permission: Permission.WORKSITE_READ },
+  // Whoever reports or reads the safety reports (docs/36); nothing of it while HSE_READY is closed.
+  ...(HSE_READY ? [{ href: '/hse', key: 'hse', Icon: SafetyIcon, anyPermission: [Permission.HSE_REPORT, Permission.HSE_READ] }] : []),
   { href: '/worksite', key: 'worksite', Icon: WorksiteIcon },
   { href: '/feed', key: 'feed', Icon: PhotoIcon },
   { href: '/notifications', key: 'notifications', Icon: NotificationIcon },
 ] as const;
+
+/** An entry shown with any one of its permissions, held somewhere — the page itself checks this worksite. */
+function AnyOf({ permissions, children }: { permissions: readonly Permission[]; children: ReactNode }) {
+  const held = usePermissions();
+  return <>{permissions.some((permission) => held.includes(permission)) ? children : null}</>;
+}
+
+/** An entry as its permissions allow: all of `permission`, or one of `anyPermission`, or none asked. */
+export function NavGate({ entry, children }: { entry: { href: string; permission?: Permission | readonly Permission[]; anyPermission?: readonly Permission[] }; children: ReactNode }) {
+  if (entry.permission !== undefined) {
+    return <Can permission={entry.permission}>{children}</Can>;
+  }
+  if (entry.anyPermission !== undefined) {
+    return <AnyOf permissions={entry.anyPermission}>{children}</AnyOf>;
+  }
+  return <>{children}</>;
+}
 
 export const SETTINGS_LINK = { href: '/settings', key: 'settings', Icon: SettingsIcon } as const;
 
@@ -68,16 +90,11 @@ export function NavLinks() {
 
   return (
     <>
-      {NAV.map(({ href, key, Icon, ...rest }) => {
-        const item = <SidebarNavItem key={href} href={href} label={t(key)} icon={Icon} />;
-        return 'permission' in rest ? (
-          <Can key={href} permission={rest.permission}>
-            {item}
-          </Can>
-        ) : (
-          item
-        );
-      })}
+      {NAV.map((entry) => (
+        <NavGate key={entry.href} entry={entry}>
+          <SidebarNavItem href={entry.href} label={t(entry.key)} icon={entry.Icon} />
+        </NavGate>
+      ))}
     </>
   );
 }

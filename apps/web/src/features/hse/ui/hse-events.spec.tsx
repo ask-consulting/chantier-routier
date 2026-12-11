@@ -1,0 +1,212 @@
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import MockAdapter from 'axios-mock-adapter';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
+import { apiClient } from '@/shared/api/http-client';
+import { renderWithProviders } from '@/test/render';
+
+/** The rights held, on this worksite only: another one's open nothing here. */
+const rights = vi.hoisted(() => ({ held: new Set<string>() }));
+vi.mock('@/features/auth', () => ({
+  usePermission: (permission: string, worksiteId?: string) => worksiteId === 'ws-1' && rights.held.has(permission),
+}));
+import { HseEvents } from './hse-events';
+
+const URL = '/worksites/ws-1/hse-events';
+const TEAM = [
+  { workerId: 'w-1', name: 'Karim Benali' },
+  { workerId: 'w-2', name: 'Sami Trabelsi' },
+];
+const event = (over: Partial<IHseEvent> = {}): IHseEvent => ({
+  id: 'e-1',
+  worksiteId: 'ws-1',
+  kind: HseEventKind.ACCIDENT,
+  occurredAt: '2026-12-10T08:30:00.000Z',
+  taskId: null,
+  place: 'PK 2+300',
+  description: 'Chute depuis le marchepied du camion.',
+  victims: null,
+  severity: null,
+  immediateActions: null,
+  photos: null,
+  photoCount: 3,
+  reportedByLabel: 'Sami G.',
+  reportedAt: '2026-12-10T09:00:00.000Z',
+  cancelled: null,
+  corrections: [{ at: '2026-12-10T11:00:00.000Z', byLabel: 'Amel B.', reason: null }],
+  actions: [],
+  state: 'open',
+  updatedAt: '2026-12-10T11:00:00.000Z',
+  ...over,
+});
+
+let api: MockAdapter;
+beforeEach(() => {
+  rights.held = new Set();
+  api = new MockAdapter(apiClient);
+});
+afterEach(() => {
+  api.restore();
+  cleanup();
+});
+
+const show = (team: typeof TEAM | null = TEAM) => renderWithProviders(<HseEvents worksiteId="ws-1" team={team} />);
+const open = async (when = /PK 2\+300/) => fireEvent.click(await screen.findByRole('button', { name: when }));
+const posted = () => api.history.post.map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
+
+describe('who sees the reports (docs/36 §5)', () => {
+  it('shows nothing, and asks nothing, without hse:report nor hse:read on this worksite', async () => {
+    show();
+    expect(await screen.findByText('Accès refusé')).toBeTruthy();
+    expect(api.history.get).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Déclarer un accident' })).toBeNull();
+  });
+
+  it('shows its author what they sent: no name, the photos counted, a correction’s day — and says the list is theirs', async () => {
+    rights.held = new Set(['hse:report']);
+    api.onGet(URL).reply(200, [event()]);
+    show();
+    expect(await screen.findByText('Vous voyez les déclarations que vous avez faites.')).toBeTruthy();
+    await open();
+    const detail = screen.getByText('Chute depuis le marchepied du camion.').closest('div') as HTMLElement;
+    expect(within(detail).getByText('3 photos')).toBeTruthy();
+    expect(within(detail).queryByText(/Blessés/)).toBeNull();
+    expect(within(detail).getByText(/^Corrigé le .*\.$/)).toBeTruthy();
+    // Withheld, the severity is left out — never a guess in its place.
+    expect(screen.queryByText('Soins sur place')).toBeNull();
+  });
+
+  it('names the hurt, the severity and why it was corrected under hse:read', async () => {
+    rights.held = new Set(['hse:read']);
+    api.onGet(URL).reply(200, [
+      event({
+        victims: [
+          { workerId: 'w-1', name: 'Karim Benali' },
+          { workerId: 'w-2', name: 'Sami Trabelsi' },
+        ],
+        severity: HseSeverity.LOST_TIME,
+        photos: [{ id: 'f-1' }, { id: 'f-2' }, { id: 'f-3' }],
+        corrections: [{ at: '2026-12-10T11:00:00.000Z', byLabel: 'Amel B.', reason: 'Heure corrigée' }],
+      }),
+    ]);
+    show();
+    await open();
+    expect(screen.getByText('Arrêt de travail')).toBeTruthy();
+    expect(screen.getByText('Blessés :').textContent).toBe('Blessés : Karim Benali, Sami Trabelsi');
+    expect(screen.getByText('Karim Benali').tagName).toBe('BDI');
+    expect(screen.getByText('Heure corrigée')).toBeTruthy();
+    // Read only: no form without hse:report.
+    expect(screen.queryByRole('button', { name: 'Déclarer un accident' })).toBeNull();
+    expect(screen.queryByText('Vous voyez les déclarations que vous avez faites.')).toBeNull();
+  });
+
+  it('says a report cancelled, one without its author, and one anonymised', async () => {
+    rights.held = new Set(['hse:read']);
+    api.onGet(URL).reply(200, [event({ cancelled: { at: '2026-12-10T12:00:00.000Z', byLabel: null, reason: 'Doublon' }, reportedByLabel: null, description: null, place: null })]);
+    show();
+    await open(/Annulé/);
+    expect(screen.getByText(/^Déclaré le /)).toBeTruthy();
+    expect(screen.getByText('Le détail a été retiré à la fin de sa conservation.')).toBeTruthy();
+    expect(screen.getByText('Doublon')).toBeTruthy();
+  });
+
+  it('says a right taken back apart from a failure', async () => {
+    rights.held = new Set(['hse:read']);
+    api.onGet(URL).reply(403, { statusCode: 403, message: 'Forbidden' });
+    show();
+    expect(await screen.findByText('Vous n’avez plus accès aux accidents de ce chantier.')).toBeTruthy();
+  });
+});
+
+describe('reporting from the web (docs/36 §2)', () => {
+  beforeEach(() => {
+    rights.held = new Set(['hse:report']);
+    api.onGet(URL).reply(200, []);
+  });
+  const describeIt = (text: string) => fireEvent.change(screen.getByLabelText('Ce qui s’est passé'), { target: { value: text } });
+  const send = () => fireEvent.click(screen.getByRole('button', { name: 'Envoyer la déclaration' }));
+
+  it('asks who was hurt and how badly before sending an accident — nothing goes before', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    describeIt('Chute');
+    send();
+    expect(await screen.findByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy();
+    expect(screen.getByText('Dites la gravité.')).toBeTruthy();
+    await waitFor(() => expect(api.history.post).toHaveLength(0));
+  });
+
+  it('sends the victims picked in the team, the severity, the instant — then reads the list again', async () => {
+    api.onPost(URL).reply(201, event());
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    describeIt('  Chute depuis le marchepied.  ');
+    fireEvent.click(screen.getByLabelText('Sami Trabelsi'));
+    fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'medical' } });
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    const [body] = posted();
+    expect(body).toMatchObject({ kind: 'accident', description: 'Chute depuis le marchepied.', victims: ['w-2'], severity: 'medical', place: null, immediateActions: null });
+    expect(body!.requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(new Date(body!.occurredAt as string).toISOString()).toBe(body!.occurredAt);
+    await waitFor(() => expect(api.history.get.length).toBeGreaterThan(1));
+    // Sent: the form closes.
+    expect(await screen.findByRole('button', { name: 'Déclarer un accident' })).toBeTruthy();
+  });
+
+  it('sends a near miss with no victim nor severity, and offers none to pick', async () => {
+    api.onPost(URL).reply(201, event({ kind: HseEventKind.NEAR_MISS }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    fireEvent.click(screen.getByLabelText('Presqu’accident'));
+    expect(screen.queryByLabelText('Karim Benali')).toBeNull();
+    expect(screen.queryByLabelText('Gravité')).toBeNull();
+    describeIt('Le godet est passé près du piéton.');
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    const [body] = posted();
+    expect(body!.kind).toBe('near_miss');
+    expect('victims' in body!).toBe(false);
+    expect('severity' in body!).toBe(false);
+  });
+
+  it('keeps one requestId while the form is open: sent again after a failure, it is the same report', async () => {
+    api.onPost(URL).replyOnce(500).onPost(URL).replyOnce(201, event({ kind: HseEventKind.NEAR_MISS }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    fireEvent.click(screen.getByLabelText('Presqu’accident'));
+    describeIt('Le godet est passé près du piéton.');
+    send();
+    expect(await screen.findByText('La déclaration n’a pas été envoyée. Réessayez.')).toBeTruthy();
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(2));
+    const [first, second] = posted();
+    expect(second!.requestId).toBe(first!.requestId);
+  });
+
+  it('says the API’s refusal under its field', async () => {
+    api.onPost(URL).reply(400, { statusCode: 400, message: 'invalid', errors: [{ field: 'victims', code: 'hse.errors.victimNotOnWorksite' }] });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    describeIt('Chute');
+    fireEvent.click(screen.getByLabelText('Karim Benali'));
+    fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'first_aid' } });
+    send();
+    expect(await screen.findByText('Une des personnes choisies n’est pas sur ce chantier.')).toBeTruthy();
+    expect(screen.queryByText('La déclaration n’a pas été envoyée. Réessayez.')).toBeNull();
+  });
+
+  it('cannot report an accident when the day’s team is unread — a near miss still goes', async () => {
+    api.onPost(URL).reply(201, event({ kind: HseEventKind.NEAR_MISS }));
+    show(null);
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    expect(screen.getByText(/L’équipe du jour n’a pas pu être lue/)).toBeTruthy();
+    describeIt('Chute');
+    send();
+    await waitFor(() => expect(screen.getByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy());
+    expect(api.history.post).toHaveLength(0);
+    fireEvent.click(screen.getByLabelText('Presqu’accident'));
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+  });
+});
