@@ -38,11 +38,12 @@ describe('the « + » sheet, in the account’s language', () => {
     await view.unmount();
   });
 
-  it('in French: the same rows', async () => {
+  it('in French: the same rows; the safety talk « Bientôt », disabled, while the flag is closed', async () => {
     const view = await sheet('fr');
     expect(screen.getByText('Ajouter')).toBeTruthy();
+    expect(screen.getByText('Causerie sécurité').parent?.parent?.props.accessibilityState).toEqual({ disabled: true });
     expect(screen.getByText('Pointer l’équipe')).toBeTruthy();
-    expect(screen.getByText('Bientôt')).toBeTruthy();
+    expect(screen.getAllByText('Bientôt')).toHaveLength(2);
     await view.unmount();
   });
 });

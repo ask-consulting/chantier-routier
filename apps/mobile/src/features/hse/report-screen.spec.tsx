@@ -300,7 +300,7 @@ describe('the « + » entry', () => {
         <AddSheet />
       </I18nProvider>,
     );
-    expect(screen.getByText('Bientôt')).toBeTruthy();
+    expect(screen.getAllByText('Bientôt')).toHaveLength(2);
     expect(screen.getByText('Signaler un problème').parent?.parent?.props.accessibilityState).toEqual({ disabled: true });
     await closed.unmount();
     mockReady = true;
@@ -312,6 +312,8 @@ describe('the « + » entry', () => {
     expect(screen.queryByText('Bientôt')).toBeNull();
     await fireEvent.press(screen.getByText('Signaler un problème'));
     expect(router.push).toHaveBeenCalledWith('/hse');
+    await fireEvent.press(screen.getByText('Causerie sécurité'));
+    expect(router.push).toHaveBeenLastCalledWith('/safety-talk');
     await open.unmount();
     mockReady = false;
   });

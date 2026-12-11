@@ -1101,6 +1101,7 @@ export const fr = {
     delivery: { label: 'Livraison de matières', hint: 'Ce qui est arrivé sur le chantier' },
     journal: { label: 'Journal de chantier', hint: 'Travaux faits, incident, visite' },
     problem: { label: 'Signaler un problème', hint: 'Panne, retard, accident' },
+    talk: { label: 'Causerie sécurité', hint: 'Le sujet du jour, qui était là' },
   },
   myDay: {
     title: 'Ma journée',
@@ -1256,6 +1257,8 @@ export const fr = {
         housekeeping: 'Ordre et propreté',
       },
       otherTopic: 'Autre sujet',
+      chooseWorksite: 'Sur quel chantier ?',
+      noWorksite: 'Aucun chantier où vous pouvez tenir une causerie.',
       who: { one: 'Qui était là : {count} personne', other: 'Qui était là : {count} personnes' },
       teamEmpty: 'Personne n’est pointé sur ce chantier ce jour-là.',
       teamUnreadable: 'L’équipe de ce jour n’a pas pu être lue : la causerie s’enregistre en ligne, ou après le pointage du jour.',
