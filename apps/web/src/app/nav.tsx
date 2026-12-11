@@ -20,11 +20,13 @@ import {
   RollerIcon,
   SafetyIcon,
   SettingsIcon,
+  SubcontractIcon,
   WorksiteIcon,
 } from '@/shared/lib/icons';
 import { SidebarNavItem } from '@/shared/ui';
 import { Can, usePermissions } from '@/features/auth';
 import { HSE_READY } from '@/features/hse';
+import { SUBCONTRACTS_READY } from '@/features/subcontracts';
 
 /**
  * The current worksite's sections — the one list, rendered by the desktop rail
@@ -46,6 +48,8 @@ export const NAV = [
   { href: '/equipment', key: 'equipment', Icon: RollerIcon, permission: Permission.EQUIPMENT_READ },
   { href: '/materials', key: 'materials', Icon: MaterialIcon, permission: Permission.MATERIAL_READ },
   { href: '/purchases', key: 'purchases', Icon: PurchaseIcon, permission: Permission.PURCHASE_READ },
+  // Behind its flag until the API serves the contracts (docs/35, step 3).
+  ...(SUBCONTRACTS_READY ? [{ href: '/subcontracts', key: 'subcontracts', Icon: SubcontractIcon, permission: Permission.PURCHASE_READ }] : []),
   { href: '/expenses', key: 'expenses', Icon: ExpenseIcon, permission: Permission.EXPENSE_READ },
   { href: '/journal', key: 'journal', Icon: JournalIcon, permission: Permission.JOURNAL_READ },
   { href: '/contract', key: 'contract', Icon: ChecklistIcon, permission: Permission.CONTRACT_READ },

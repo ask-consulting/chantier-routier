@@ -27,6 +27,7 @@ export {
   Route as LinearIcon,
   StickyNote as NoteIcon,
   ShoppingCart as PurchaseIcon,
+  Handshake as SubcontractIcon,
   BrickWall as MaterialIcon,
   Receipt as ExpenseIcon,
   NotebookPen as JournalIcon,
