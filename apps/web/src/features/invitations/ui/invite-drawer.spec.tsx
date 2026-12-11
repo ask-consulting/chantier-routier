@@ -37,6 +37,8 @@ let mock: MockAdapter;
 /** Handlers only ever add — the first one registered always wins — so a fresh reply means a fresh mock. */
 const PROFILES = [
   { id: 'admin', name: 'Administrateur', isAdmin: true, baseKey: 'admin', permissions: [], description: null, userCount: 1 },
+  // The old base « Ouvrier », still in a company made before #693: never offered — and first here, so the default would take it.
+  { id: 'ouvrier', name: 'Ouvrier', isAdmin: false, baseKey: 'worker', permissions: ['worksite:read'], description: null, userCount: 3 },
   { id: 'chef', name: 'Chef de chantier', isAdmin: false, baseKey: 'foreman', permissions: ['worksite:read'], description: null, userCount: 2 },
   { id: 'sec', name: 'Secrétaire', isAdmin: false, baseKey: null, permissions: [], description: null, userCount: 0 },
   // The project lead's: changes the company (workers, clients…).
@@ -161,6 +163,31 @@ describe('InviteDrawer', () => {
     const offered = Array.from((screen.getByLabelText('Profil') as HTMLSelectElement).options).map((option) => option.value);
     expect(offered).toEqual(['chef', 'sec']);
     administrator = true;
+  });
+
+  it('never offers the old base « Ouvrier », to an administrator or anybody else', async () => {
+    for (const asAdministrator of [true, false]) {
+      administrator = asAdministrator;
+      renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+      await fill();
+      const offered = Array.from((screen.getByLabelText('Profil') as HTMLSelectElement).options).map((option) => option.value);
+      expect(offered).not.toContain('ouvrier');
+      cleanup();
+    }
+    administrator = true;
+  });
+
+  it('a role with no base profile refused (400 roleWithoutProfile): « choose a profile », never « a field is wrong »', async () => {
+    mockReply(400, {
+      statusCode: 400,
+      message: 'This role has no base profile: give the account a profile',
+      errors: [{ field: 'accesses', code: 'access.errors.roleWithoutProfile', message: 'x' }],
+    });
+    renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+    await fill();
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer l’invitation' }));
+    expect(await screen.findByText('Choisissez un profil pour ce compte.')).toBeTruthy();
+    expect(screen.queryByText('Vérifiez les champs : l’un d’eux n’est pas accepté.')).toBeNull();
   });
 
   it('will not invite somebody to work on worksites without one', async () => {

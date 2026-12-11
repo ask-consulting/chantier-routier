@@ -396,6 +396,7 @@
     "localeHint": "Langue du mail et de l’interface.",
     "error": {
       "emailAlreadyUsed": "Cette adresse est déjà utilisée par un compte.",
+      "roleWithoutProfile": "Choisissez un profil pour ce compte.",
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
       "unknown": "L’invitation n’a pas pu être créée."
     },

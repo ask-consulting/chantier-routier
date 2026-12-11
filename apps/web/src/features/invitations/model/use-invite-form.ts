@@ -17,7 +17,7 @@ import { useCreateInvitation, useProfiles } from '../api/invitation.queries';
  * would drag wording into a layer meant to hold none — and would make this
  * untestable without a translation provider.
  */
-export type InviteErrorKey = 'emailAlreadyUsed' | 'invalidInput' | 'unknown';
+export type InviteErrorKey = 'emailAlreadyUsed' | 'roleWithoutProfile' | 'invalidInput' | 'unknown';
 
 /**
  * Per-field messages are keys under `form.errors.*` — the same namespace the
@@ -54,6 +54,9 @@ const EMPTY: InviteFormValues = {
  * The accesses sent with it are what decides; the role only names the account.
  */
 export function roleFor(profile: IAccessProfile | undefined): UserRole {
+  // `worker` stays the role of a profile of the company's own: the role grants
+  // nothing (#693), the access sent with it does — and one always goes, the
+  // profile being required to send (`inviteSchema`).
   if (profile?.isAdmin) {
     return UserRole.ADMIN;
   }
@@ -83,11 +86,14 @@ export function useInviteForm(open = true) {
   // What this account may give: an administrator, every profile; anybody else,
   // none that makes an administrator or changes the company (the project
   // lead's base profile among them). The API refuses the same.
+  // Never the old base « Ouvrier » (`worker`): a worker has no account (PO,
+  // 2026-12-11) — the profile stays in the companies made before, until the
+  // data migration, but is never given again.
   const offered = useMemo(
     () =>
-      administrator
-        ? fetched.data
-        : fetched.data?.filter((profile) => !profile.isAdmin && !carriesCompanyPrivilege(profile.permissions)),
+      fetched.data
+        ?.filter((profile) => profile.baseKey !== UserRole.WORKER)
+        .filter((profile) => administrator || (!profile.isAdmin && !carriesCompanyPrivilege(profile.permissions))),
     [administrator, fetched.data],
   );
   const profiles = { ...fetched, data: offered };
@@ -192,6 +198,10 @@ function toErrorKey(caught: unknown): InviteErrorKey {
   // say which. Everything else is either a typo (400) or not their problem.
   if (caught.status === 409) {
     return 'emailAlreadyUsed';
+  }
+  // A role with no base profile and no access (#693): said as such, never « a field is wrong ».
+  if (caught.fields?.some((field) => field.code === 'access.errors.roleWithoutProfile')) {
+    return 'roleWithoutProfile';
   }
   return caught.status === 400 ? 'invalidInput' : 'unknown';
 }
