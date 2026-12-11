@@ -1390,6 +1390,7 @@ export const ar = {
     stale: 'التصريح تبدّل قبلك: اقراه، وبعد عاود.',
     reasonRequired: 'قول علاش.',
     reasonTooLong: 'طويل برشا.',
+    invalid: 'فما خانة موش صحيحة في التصريح.',
     photoRemoved: 'تصويرة من التصريح ناقصة: اقراه، وبعد عاود.',
     correctForm: {
       open: 'صلّح التصريح',

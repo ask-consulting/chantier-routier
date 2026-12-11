@@ -1252,6 +1252,7 @@ export const fr = {
     stale: 'La déclaration a changé entre-temps : relisez-la, puis recommencez.',
     reasonRequired: 'Dites pourquoi.',
     reasonTooLong: 'Trop long.',
+    invalid: 'Un champ de la déclaration n’est pas valide.',
     photoRemoved: 'Une photo de la déclaration manque : relisez-la, puis recommencez.',
     // The web's words (hse.correct, hse.form.correction*, hse.form.errors.*) where the two say alike.
     correctForm: {

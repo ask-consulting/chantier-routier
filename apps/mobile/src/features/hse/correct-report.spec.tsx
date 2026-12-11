@@ -190,6 +190,7 @@ describe('correcting a report, under hse:manage (docs/36 §5)', () => {
     ['offline', (mock: MockAdapter) => mock.onPut(PUT).networkError(), 'Pas de réseau : la correction se fait en ligne seulement.'],
     ['why refused (cancelNeedsReason as the web)', (mock: MockAdapter) => mock.onPut(PUT).reply(400, { statusCode: 400, message: 'bad', errors: [{ field: 'reason', code: 'hse.errors.reasonRequired', message: 'bad' }] }), 'Dites pourquoi.'],
     ['why too long', (mock: MockAdapter) => mock.onPut(PUT).reply(400, { statusCode: 400, message: 'bad', errors: [{ field: 'reason', code: 'hse.errors.reasonTooLong', message: 'bad', params: { max: 500 } }] }), 'Trop long.'],
+    ['a field refused for a reason this phone has no words for', (mock: MockAdapter) => mock.onPut(PUT).reply(400, { statusCode: 400, message: 'bad', errors: [{ field: 'place', code: 'hse.errors.somethingNew', message: 'bad' }] }), 'Un champ de la déclaration n’est pas valide.'],
     ['any other refusal', (mock: MockAdapter) => mock.onPut(PUT).reply(500, { statusCode: 500, message: 'boom' }), 'La correction n’a pas abouti. Réessayez.'],
   ])('%s: said, the form kept open', async (_, answer, said) => {
     manager();
