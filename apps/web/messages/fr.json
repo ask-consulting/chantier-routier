@@ -1474,6 +1474,7 @@
     "subcontracts": "Sous-traitance",
     "costs": "Coûts",
     "worksite": "Réglages du chantier",
+    "hse": "Sécurité",
     "feed": "Fil d'activité",
     "notifications": "Notifications",
     "settings": "Paramètres",
@@ -2417,6 +2418,76 @@
       "notYours": "Vous n’avez pas ce droit sur ce chantier.",
       "invalid": "Un champ n’est pas accepté. Vérifiez la saisie.",
       "failed": "L’enregistrement a échoué. Réessayez."
+    }
+  },
+  "hse": {
+    "noAccess": "Accès refusé",
+    "noAccessDescription": "Les accidents se lisent avec le droit « Voir les accidents » ou « Déclarer un accident ».",
+    "ownOnly": "Vous voyez les déclarations que vous avez faites.",
+    "report": "Déclarer un accident",
+    "forbidden": "Vous n’avez plus accès aux accidents de ce chantier.",
+    "loadError": "Les déclarations n’ont pas pu être lues. Réessayez.",
+    "emptyTitle": "Aucune déclaration",
+    "emptyDescription": "Les accidents et les presqu’accidents déclarés sur ce chantier s’affichent ici.",
+    "kind": {
+      "accident": "Accident",
+      "near_miss": "Presqu’accident"
+    },
+    "severity": {
+      "first_aid": "Soins sur place",
+      "medical": "Vu par un médecin, sans arrêt",
+      "lost_time": "Arrêt de travail",
+      "serious": "Hospitalisation, ou pire"
+    },
+    "state": {
+      "open": "Suites en cours",
+      "closed": "Clos"
+    },
+    "cancelled": "Annulé",
+    "anonymised": "Le détail a été retiré à la fin de sa conservation.",
+    "victims": "Blessés :",
+    "victimSeparator": ", ",
+    "immediateActions": "Fait tout de suite :",
+    "photos": "{count, plural, one {# photo} other {# photos}}",
+    "reportedBy": "Déclaré par {name} le {date}",
+    "reportedNoAuthor": "Déclaré le {date}",
+    "cancelledOn": "Annulé le {date}.",
+    "correctedOn": "Corrigé le {date}.",
+    "actions": "Suites décidées",
+    "actionDone": "Faite",
+    "actionOpen": "À faire",
+    "actionOwner": "par {name}",
+    "actionDue": "pour le {date}",
+    "notification": "Accident déclaré sur {worksite}",
+    "form": {
+      "kind": "Ce qui est arrivé",
+      "occurredAt": "Quand",
+      "description": "Ce qui s’est passé",
+      "descriptionHint": "Les faits, pas un jugement.",
+      "victims": "Qui a été touché",
+      "teamUnreadable": "L’équipe du jour n’a pas pu être lue : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.",
+      "teamEmpty": "Personne n’est prévu sur ce chantier aujourd’hui.",
+      "severity": "Gravité",
+      "severityChoose": "Choisir",
+      "place": "Où",
+      "placeHint": "Par exemple : PK 2+300, côté droit",
+      "immediateActions": "Ce qui a été fait tout de suite",
+      "photosOnPhone": "Les photos s’ajoutent depuis le téléphone.",
+      "failed": "La déclaration n’a pas été envoyée. Réessayez.",
+      "cancel": "Annuler",
+      "send": "Envoyer la déclaration",
+      "errors": {
+        "descriptionRequired": "Dites ce qui s’est passé.",
+        "tooLong": "Trop long.",
+        "invalid": "Un champ de la déclaration n’est pas valide.",
+        "victimsRequired": "Choisissez qui a été touché : de 1 à {max} personnes.",
+        "victimNotOnWorksite": "Une des personnes choisies n’est pas sur ce chantier.",
+        "severityRequired": "Dites la gravité.",
+        "occurredInFuture": "Cette heure n’est pas encore passée.",
+        "occurredTooLongAgo": "Arrivé il y a plus de 7 jours : trop ancien pour l’application.",
+        "tooManyPhotos": "6 photos au plus.",
+        "requestIdTaken": "Cette déclaration a déjà été envoyée avec un autre contenu. Fermez le formulaire et recommencez."
+      }
     }
   },
   "payroll": {

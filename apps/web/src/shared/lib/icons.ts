@@ -80,6 +80,7 @@ export {
 
   // --- Feedback -------------------------------------------------------------
   TriangleAlert as WarningIcon,
+  ShieldAlert as SafetyIcon,
   CircleAlert as ErrorIcon,
   CircleCheck as SuccessIcon,
   Info as InfoIcon,

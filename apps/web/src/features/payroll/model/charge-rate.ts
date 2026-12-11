@@ -1,4 +1,4 @@
-import { EMPLOYER_CHARGE_RATE_MAX_BP, isEmployerChargeRate } from '@chantia/shared';
+import { EMPLOYER_CHARGE_RATE_MAX_BP, isEmployerChargeRate, isMonth } from '@chantia/shared';
 
 /**
  * The employer charge rate as typed (docs/34 §4.2): a percent with at most two
@@ -32,8 +32,17 @@ export function chargeRateField(bp: number | null | undefined): string {
 /** The highest rate, as the field says it: « 100 ». */
 export const CHARGE_RATE_MAX_PERCENT = EMPLOYER_CHARGE_RATE_MAX_BP / 100;
 
-/** The file's name, made here, never read from the answer: `paie-2026-11.csv` (docs/34 §6.2). */
-export const exportFileName = (month: string) => `paie-${month}.csv`;
+/**
+ * The file's name, made here, never read from the answer: `paie-2026-11.csv`
+ * (docs/34 §6.2). A month that is not one (`isMonth`) names nothing: it throws
+ * — the screen only ever asks a month read from its address and checked.
+ */
+export function exportFileName(month: string): string {
+  if (!isMonth(month)) {
+    throw new RangeError('exportFileName: a month is YYYY-MM');
+  }
+  return `paie-${month}.csv`;
+}
 
 /** The rate as read on the screen: « 25,75 % », in the page's language. Never called with `null`: that is « non réglé ». */
 export const formatChargeRate = (bp: number, locale: string) => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }).format(bp / 10_000);

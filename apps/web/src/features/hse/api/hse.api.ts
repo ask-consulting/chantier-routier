@@ -1,0 +1,18 @@
+import type { ICreateHseEvent, IHseEvent } from '@chantia/shared';
+import { apiFetch } from '@/shared/api/http-client';
+
+/**
+ * PROVISIONAL routes (docs/36 §6): the back names them in its first HSE PR.
+ * The reports of a worksite — under `hse:read`, all of them; with `hse:report`
+ * alone, the caller's own. Never kept in the browser's storage.
+ */
+const eventsPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/hse-events`;
+
+export function fetchHseEvents(worksiteId: string): Promise<IHseEvent[]> {
+  return apiFetch<IHseEvent[]>(eventsPath(worksiteId));
+}
+
+/** `hse:report` on this worksite. The same `requestId` sent again gives the same report, never a second one. */
+export function createHseEvent(worksiteId: string, body: ICreateHseEvent): Promise<IHseEvent> {
+  return apiFetch<IHseEvent>(eventsPath(worksiteId), { method: 'POST', data: body });
+}

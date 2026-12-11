@@ -4,7 +4,7 @@ import { ACTIVITY_FEED_READY, ActivityFeed } from '@/features/activity';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Permission, taskOptions, WorksiteStatus } from '@chantia/shared';
+import { Permission, siteToday, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
 import { Can, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
@@ -24,7 +24,8 @@ import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
 import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
 import { Subcontracts } from '@/features/subcontracts';
-import { TeamPage, WorkerMonth } from '@/features/team';
+import { TeamPage, useAttendanceDay, WorkerMonth } from '@/features/team';
+import { HseEvents } from '@/features/hse';
 import { useWorksite, WorksitePage } from '@/features/worksites';
 import { TaskBudgets, WorksiteCostDashboard } from '@/features/costs';
 
@@ -408,6 +409,34 @@ export function WorksiteSettingsScreen() {
           ClientContacts={ClientContacts}
           Members={WorksiteMembers}
         />
+      )}
+    </CurrentWorksite>
+  );
+}
+
+/**
+ * The worksite's safety reports (docs/36), behind `HSE_READY`. The victims of
+ * a report are picked from the day's roll call — who is on the worksite today
+ * (PROVISIONAL: the contract names no team route; the API checks again that
+ * each one is on the worksite). Read only for whoever may report: unread, or
+ * refused (no `timesheet:read`), an accident cannot be reported from here.
+ */
+function HseOnSite({ worksiteId }: { worksiteId: string }) {
+  const reports = usePermission(Permission.HSE_REPORT, worksiteId);
+  const day = useAttendanceDay(reports ? worksiteId : null, siteToday(new Date()));
+  const team = day.isSuccess ? day.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName })) : null;
+  return <HseEvents worksiteId={worksiteId} team={team} />;
+}
+
+/** The page itself answers 404 while `HSE_READY` is closed (`app/hse/page.tsx`). */
+export function HseScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('hse')} name={worksite.name}>
+          <HseOnSite worksiteId={worksite.id} />
+        </Section>
       )}
     </CurrentWorksite>
   );
