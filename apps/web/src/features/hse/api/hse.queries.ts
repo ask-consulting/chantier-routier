@@ -7,6 +7,7 @@ import { addHseAction, cancelHseEvent, closeHseEvent, correctHseEvent, createHse
 export const hseKeys = {
   all: ['hse'] as const,
   events: (worksiteId: string) => [...hseKeys.all, worksiteId] as const,
+  /** Under the reports' key: a write read again invalidates it too — an owner gone from the worksite drops off the list. */
   owners: (worksiteId: string) => [...hseKeys.all, worksiteId, 'owners'] as const,
 };
 

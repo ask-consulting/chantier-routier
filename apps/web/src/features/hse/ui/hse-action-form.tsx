@@ -51,10 +51,9 @@ export function HseActionForm({ worksiteId, event, onDone }: { worksiteId: strin
     add.mutate(actionBody(draft), {
       onSuccess: onDone,
       onError: (error) => {
-        // Gone from the worksite in between: the list read again, the choice taken off.
+        // Gone from the worksite in between: the choice taken off. The owners are read again with the reports (their key is under the reports').
         if (error instanceof ApiError && error.status === 400 && error.fields?.some((field) => field.field === 'ownerId')) {
           setDraft((current) => ({ ...current, ownerId: '' }));
-          void owners.refetch();
         }
       },
     });
