@@ -185,7 +185,7 @@ export function ReportScreen() {
       )}
       {error && (
         <View accessibilityRole="alert" style={[styles.box, { backgroundColor: colors.dangerSubtle }]}>
-          <AppText style={{ color: colors.dangerOnSubtle }}>{t(error)}</AppText>
+          <AppText style={{ color: colors.dangerOnSubtle }}>{t(error, { max: HSE_LIMITS.victimsMax })}</AppText>
         </View>
       )}
       {sent && !error && <AppText>{t('hse.form.queued')}</AppText>}

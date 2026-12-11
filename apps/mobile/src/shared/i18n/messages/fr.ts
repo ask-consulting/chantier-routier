@@ -1304,7 +1304,8 @@ export const fr = {
       discard: 'Retirer du téléphone',
       descriptionRequired: 'Dites ce qui s’est passé.',
       problem: {
-        victimsRequired: 'Choisissez qui a été blessé : de 1 à 10.',
+        // The web's words (hse.form.errors.victimsRequired): the limit from shared, never written here.
+        victimsRequired: 'Choisissez qui a été touché : de 1 à {max} personnes.',
         severityRequired: 'Dites la gravité.',
         occurredInFuture: 'Cette heure n’est pas encore passée.',
         occurredTooLongAgo: 'Plus de 7 jours : trop ancienne pour l’app, donnez-la au conducteur.',
