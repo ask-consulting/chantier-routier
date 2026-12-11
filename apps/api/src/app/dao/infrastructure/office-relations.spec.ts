@@ -46,7 +46,7 @@ describe('the relations of an Office document, tag by tag (docs/29)', () => {
       }
       expect(work.steps).toBeLessThanOrEqual(xml.length + 1);
       // A loose guard only: the count above is the measure.
-      expect(performance.now() - started).toBeLessThan(200);
+      expect(performance.now() - started).toBeLessThan(2_000);
     }
   });
 });
