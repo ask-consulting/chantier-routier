@@ -11,7 +11,7 @@ import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { talkDays } from '../model/occurred';
 import { useHseQueue } from '../offline/queue-provider';
-import { useHseTeam } from '../team';
+import { useHseTeam, useReadsRollCall } from '../team';
 import { useNotKnown } from '@/features/session/ui/not-known';
 
 /**
@@ -80,6 +80,7 @@ export function TalkScreen({
   const reports = allows(Permission.HSE_REPORT, worksiteId);
   // Without hse:report — a deep link — nothing is asked of the API.
   const team = useHseTeam(user?.id ?? '', worksiteId, day, reports);
+  const readsRollCall = useReadsRollCall(worksiteId);
   const pending = queue.talks.filter((talk) => talk.worksiteId === worksiteId);
   const notKnown = useNotKnown();
 
@@ -164,7 +165,7 @@ export function TalkScreen({
           </View>
         )
       ) : (
-        <AppText variant="muted">{t(team.isError ? 'hse.talk.teamUnreadable' : 'hse.talk.teamLoading')}</AppText>
+        <AppText variant="muted">{t(!readsRollCall ? 'hse.talk.teamNotAllowed' : team.isError ? 'hse.talk.teamUnreadable' : 'hse.talk.teamLoading')}</AppText>
       )}
       <TextInput accessibilityLabel={t('hse.talk.notes')} placeholder={t('hse.talk.notes')} placeholderTextColor={colors.fgSubtle} value={notes} onChangeText={setNotes} maxLength={HSE_LIMITS.talkNotesMax} multiline style={field} />
       {problem && <AppText style={{ color: colors.dangerOnSubtle }}>{t(problem)}</AppText>}

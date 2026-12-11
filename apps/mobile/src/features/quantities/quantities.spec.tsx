@@ -242,7 +242,7 @@ describe('the quantities of the day, on the phone', () => {
     expect(JSON.stringify(kept)).not.toMatch(/unitPrice|plannedValue|45000|4500000/);
     // Nor on the phone, where the items are kept for an entry without network.
     const stored = await AsyncStorage.multiGet(await AsyncStorage.getAllKeys());
-    expect(stored.some(([key]) => key.includes('quantities.items.enrobe'))).toBe(true);
+    expect(stored.some(([key]) => key.includes('quantities.items.rn7.enrobe'))).toBe(true);
     expect(JSON.stringify(stored)).not.toMatch(/unitPrice|plannedValue|45000|4500000/);
     expect(screen.queryByText(/45/)).toBeNull();
   });

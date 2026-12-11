@@ -197,6 +197,25 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     await view.unmount();
   });
 
+  it('without timesheet:read: the roll call never asked, an accident not from here — why said', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT]));
+    const view = await render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SessionProvider>
+          <HseQueueProvider>
+            <I18nProvider accountLocale="fr" known>
+              <ReportScreen />
+            </I18nProvider>
+          </HseQueueProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('L’équipe du jour vient du pointage, que vous ne pouvez pas lire sur ce chantier : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.history.get.filter((request) => request.url?.includes('/attendance/'))).toEqual([]);
+    await view.unmount();
+  });
+
   it('no worksite where the account may report: said, nothing to fill', async () => {
     api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ]));
     const view = await render(

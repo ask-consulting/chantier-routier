@@ -1,5 +1,5 @@
 import { grantAllows, Permission, type IAccessGrant } from '@chantia/shared';
-import { forget, keptNames } from './device-store';
+import { forget, keep, keptNames, read } from './device-store';
 
 /**
  * Every shelf the phone keeps for one worksite under a right — its name,
@@ -15,7 +15,17 @@ export const SHELVES = {
   expenseWorkers: 'expenses.workers.',
   deliveryOrders: 'deliveries.orders.',
   attendanceDay: 'attendance.day.',
+  equipmentDay: 'equipmentDay.day.',
+  consumptionChoices: 'consumptions.choices.',
+  journalDay: 'journal.day.',
+  plan: 'planning.',
+  worksite: 'worksites.one.',
+  deadline: 'worksites.deadline.',
+  taskItems: 'quantities.items.',
 } as const;
+
+/** Lists of worksites kept whole: each worksite in them, `{ id }`, under `worksite:read` on it. */
+export const LISTS = { worksites: 'worksites.list', attendanceWorksites: 'attendance.worksites' } as const;
 
 type Shelf = keyof typeof SHELVES;
 
@@ -37,6 +47,21 @@ const RULES: Record<Shelf, (grant: IAccessGrant, worksiteId: string) => boolean>
   deliveryOrders: (grant, id) => onWorksite(grant, id, Permission.PURCHASE_READ),
   // GET /worksites/:id/attendance/:date — timesheet:read.
   attendanceDay: (grant, id) => onWorksite(grant, id, Permission.TIMESHEET_READ),
+  // GET /worksites/:id/equipment-day — not served yet: docs/30 §5 asks equipment:log or worksite:read, and the guard worksite:read.
+  equipmentDay: (grant, id) => grantAllows(grant, Permission.WORKSITE_READ, id),
+  // GET /worksites/:id/task-materials — worksite:read — merged with GET /material-catalog and GET /materials —
+  // material:read, the company's: the labels kept may come from either, so both.
+  consumptionChoices: (grant, id) => grantAllows(grant, Permission.WORKSITE_READ, id) && grantAllows(grant, Permission.MATERIAL_READ),
+  // GET /worksites/:id/journal/:date — journal:read.
+  journalDay: (grant, id) => onWorksite(grant, id, Permission.JOURNAL_READ),
+  // GET /worksites/:id/plan — worksite:read.
+  plan: (grant, id) => grantAllows(grant, Permission.WORKSITE_READ, id),
+  // GET /my-worksites/:id — worksite:read.
+  worksite: (grant, id) => grantAllows(grant, Permission.WORKSITE_READ, id),
+  // From GET /worksites/:id/contract — contract:read.
+  deadline: (grant, id) => onWorksite(grant, id, Permission.CONTRACT_READ),
+  // GET /worksite-tasks/:id/contract-items — contract:read on the task's worksite (@WorksiteOf).
+  taskItems: (grant, id) => onWorksite(grant, id, Permission.CONTRACT_READ),
 };
 
 const onWorksite = (grant: IAccessGrant, worksiteId: string, permission: Permission) =>
@@ -53,6 +78,19 @@ export async function purgeByRights(accountId: string, grant: IAccessGrant): Pro
       const worksiteId = name.slice(prefix.length).split('.')[0] ?? '';
       if (!RULES[shelf](grant, worksiteId)) {
         await forget(accountId, name);
+      }
+    }
+  }
+  for (const name of Object.values(LISTS)) {
+    const stored = await read<unknown>(accountId, name);
+    if (stored && Array.isArray(stored.value)) {
+      const left = stored.value.filter((one: unknown) => {
+        const id = typeof one === 'object' && one !== null ? (one as { id?: unknown }).id : undefined;
+        return typeof id === 'string' && grantAllows(grant, Permission.WORKSITE_READ, id);
+      });
+      if (left.length !== stored.value.length) {
+        // Its age kept: a list cut down is no fresher than it was.
+        await keep(accountId, name, left, stored.savedAt);
       }
     }
   }

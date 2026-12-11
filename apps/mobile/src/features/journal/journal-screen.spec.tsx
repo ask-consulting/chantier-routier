@@ -35,7 +35,7 @@ const worksite = (id: string, name: string) => ({ id, code: id.toUpperCase(), na
 /** Writes the journal of rn7; on villa, only reads the worksite. */
 const WRITER = {
   accesses: [
-    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.JOURNAL_WRITE], allWorksites: false, worksiteIds: ['rn7'] },
+    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.JOURNAL_WRITE, Permission.JOURNAL_READ], allWorksites: false, worksiteIds: ['rn7'] },
     { profileId: 'p2', profileName: 'Lecture', permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['villa'] },
   ],
 };
