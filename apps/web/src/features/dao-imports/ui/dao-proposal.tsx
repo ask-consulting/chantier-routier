@@ -33,6 +33,7 @@ export function DaoProposalReview({ draft, proposal, ClientPicker }: { draft: ID
   const version = draft.version !== undefined && draft.version >= 1 ? draft.version : null;
   const editable = DAO_PROPOSAL_EDIT_READY && contract && worksite && draft.worksiteId === null && version !== null;
   const [edits, setEdits] = useState<ProposalEdits>(NO_EDITS);
+  const [open, setOpen] = useState<OpenRow>(null);
   const shown = edited(proposal, edits);
   const save = usePutDaoProposal(draft.id);
   const refused = refusedPaths(save.error);
@@ -65,7 +66,7 @@ export function DaoProposalReview({ draft, proposal, ClientPicker }: { draft: ID
         read={proposal}
         fileNames={fileNames}
         withPrices={withPrices}
-        edit={editable ? { edits, onItem, onSection, refused } : null}
+        edit={editable ? { edits, open, setOpen, onItem, onSection, refused } : null}
       />
       {withPrices && <Totals proposal={shown} />}
       {editable && version !== null && (hasEdits(edits) || save.isError) && (
@@ -85,7 +86,7 @@ export function DaoProposalReview({ draft, proposal, ClientPicker }: { draft: ID
         <DaoWorksiteMade worksiteId={draft.worksiteId} />
       ) : (
         editable &&
-        version !== null && <DaoValidate draft={draft} version={version} proposal={proposal} unsaved={hasEdits(edits)} ClientPicker={ClientPicker} />
+        version !== null && <DaoValidate draft={draft} version={version} proposal={proposal} unsaved={hasEdits(edits) || open !== null} ClientPicker={ClientPicker} />
       )}
     </div>
   );
@@ -201,8 +202,13 @@ function Facts({ proposal, fileNames, withPrices }: { proposal: IDaoProposal; fi
   );
 }
 
+/** The line or the chapter whose boxes are open — one at a time. */
+type OpenRow = { kind: 'item' | 'section'; index: number } | null;
+
 interface ItemsEdit {
   edits: ProposalEdits;
+  open: OpenRow;
+  setOpen: (open: OpenRow) => void;
   onItem: (index: number, edit: ItemEdit | null) => void;
   onSection: (index: number, label: string | null) => void;
   refused: Refused;
@@ -213,7 +219,9 @@ function Items({ proposal, read, fileNames, withPrices, edit }: { proposal: IDao
   const c = useTranslations('contract');
   const locale = useLocale() as Locale;
   // One line or one chapter open at a time: its boxes in place of its cells.
-  const [open, setOpen] = useState<{ kind: 'item' | 'section'; index: number } | null>(null);
+  // Held by the screen, which counts a line still being typed as not saved.
+  const open = edit?.open ?? null;
+  const setOpen = (next: OpenRow) => edit?.setOpen(next);
   const duplicated = new Set([...duplicateItemNumbers(proposal.items).values()].flat());
   const known = new Set(proposal.sections.map((section) => section.number));
   const groups: { key: string; at: number | null; title: string | null; source: IDaoSource | null; rows: { item: IDaoProposedItem; index: number }[] }[] = proposal.sections.map((section, at) => ({

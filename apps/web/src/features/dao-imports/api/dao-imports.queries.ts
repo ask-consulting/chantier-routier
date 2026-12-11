@@ -63,7 +63,9 @@ export function usePutDaoProposal(id: string) {
 /**
  * « Créer le chantier »: the draft read again after, whatever came back — made,
  * it now names its worksite; refused for a draft changed or validated
- * meanwhile (409), what stands now is shown.
+ * meanwhile (409), what stands now is shown. After a cut (no answer, or the
+ * server's 5xx) the worksite may have been made all the same: read again, a
+ * draft that names it shows « Ouvrir le chantier » rather than the error.
  */
 export function useValidateDaoImport(id: string) {
   const queryClient = useQueryClient();
@@ -76,7 +78,7 @@ export function useValidateDaoImport(id: string) {
     mutationFn: (body: IValidateDaoImport) => validateDaoImport(id, body),
     onSuccess: readAgain,
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 409) {
+      if (!(error instanceof ApiError) || error.status === 409 || error.status >= 500) {
         void readAgain();
       }
     },

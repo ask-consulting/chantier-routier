@@ -5,6 +5,7 @@ import { Permission, type IDaoImport, type IDaoProposal } from '@chantia/shared'
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { StubClientPicker } from './client-picker.stub';
+import { useDaoImport } from '../api/dao-imports.queries';
 import { DaoProposalReview } from './dao-proposal';
 import { DaoValidate } from './dao-validate';
 
@@ -123,6 +124,21 @@ describe('« Créer le chantier » from a read draft (docs/29)', () => {
     expect(changed!.requestId).not.toBe(first!.requestId);
   });
 
+  it('after a cut where the worksite was made all the same, reads the draft again and offers it — never « Réessayez »', async () => {
+    api.onGet(`/dao-imports/${ID}`).replyOnce(200, draft);
+    api.onGet(`/dao-imports/${ID}`).reply(200, { ...draft, worksiteId: 'w-9', validatedAt: '2026-12-11T10:00:00.000Z' });
+    api.onPost(URL).networkError();
+    function Live() {
+      const { data } = useDaoImport(ID);
+      return data?.proposal ? <DaoProposalReview draft={data} proposal={data.proposal} ClientPicker={StubClientPicker} /> : null;
+    }
+    renderWithProviders(<Live />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Créer le chantier' }));
+    expect((await screen.findByRole('link', { name: 'Ouvrir le chantier' })).getAttribute('href')).toBe('/worksites/w-9');
+    expect(screen.queryByText('Le chantier n’a pas pu être créé. Réessayez.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Créer le chantier' })).toBeNull();
+  });
+
   it('draws a new key after the API said the key was taken', async () => {
     api.onPost(URL).replyOnce(...refusal(409, 'requestId', 'daoImport.errors.requestIdTaken'));
     api.onPost(URL).reply(200, { worksiteId: 'w-9' });
@@ -158,6 +174,21 @@ describe('the worksite on screen 2', () => {
     state.held = new Set([Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE]);
     renderWithProviders(<DaoProposalReview draft={draft} proposal={proposal} ClientPicker={StubClientPicker} />);
     expect(screen.getByRole('button', { name: 'Créer le chantier' })).toBeTruthy();
+  });
+
+  it('keeps « Créer » closed while a line is still being typed — a value not applied is never lost in silence', () => {
+    state.held = new Set([Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE, Permission.BUDGET_READ]);
+    const withLine: IDaoProposal = {
+      ...proposal,
+      items: [{ section: null, number: 'A.1', label: 'Décapage', unit: 'm²', contractQuantity: 100, unitPrice: 1_250_000, source: null }],
+    };
+    renderWithProviders(<DaoProposalReview draft={{ ...draft, proposal: withLine }} proposal={withLine} ClientPicker={StubClientPicker} />);
+    expect(create().disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Corriger l’article A.1' }));
+    expect(create().disabled).toBe(true);
+    expect(screen.getByText('Enregistrez d’abord vos corrections : le chantier se crée à partir de la proposition enregistrée.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+    expect(create().disabled).toBe(false);
   });
 
   it('offers no card for a draft without the version read: the API takes 1 at least, never 0', () => {
