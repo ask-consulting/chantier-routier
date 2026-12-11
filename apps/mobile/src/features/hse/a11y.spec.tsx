@@ -37,7 +37,7 @@ const event: IHseEvent = {
   id: 'e1', worksiteId: WS, kind: HseEventKind.ACCIDENT, occurredAt: '2026-12-10T08:30:00.000Z', taskId: null, place: null, description: 'طاح في الحفرة', victims: null, severity: HseSeverity.FIRST_AID,
   immediateActions: null, photos: null, photoCount: 0, reportedByLabel: null, reportedAt: '2026-12-10T09:00:00.000Z', cancelled: null, closing: null, corrections: [], actions: [], state: 'open' as IHseEvent['state'], updatedAt: '2026-12-10T09:00:00.000Z',
 };
-const grant = (worksiteIds: string[]) => ({ accesses: [{ profileId: 'p1', profileName: 'شاف', permissions: [Permission.WORKSITE_READ, Permission.HSE_REPORT, Permission.HSE_READ], allWorksites: false, worksiteIds }] });
+const grant = (worksiteIds: string[]) => ({ accesses: [{ profileId: 'p1', profileName: 'شاف', permissions: [Permission.WORKSITE_READ, Permission.HSE_REPORT, Permission.HSE_READ, Permission.TIMESHEET_READ], allWorksites: false, worksiteIds }] });
 
 let api: MockAdapter;
 let renewals: MockAdapter;

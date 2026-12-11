@@ -14,7 +14,7 @@ import { ACTIVITY_FEED_READY } from './ready';
 import { ActivityFeed } from './ui/activity-feed';
 
 const BASE = 'https://api.test';
-const URL = `${BASE}/worksites/rn7/activity`;
+const URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/activity`;
 /** A line, worded — `null` (a kind not worded) fails here, never passes as an empty line. */
 jest.mock('@chantia/shared', () => {
   const actual = jest.requireActual<typeof import('@chantia/shared')>('@chantia/shared');
@@ -75,7 +75,7 @@ async function open(locale: 'fr' | 'ar' = 'fr') {
   return render(
     <QueryClientProvider client={client}>
       <I18nProvider accountLocale={locale} known>
-        <ActivityFeed accountId="u1" worksiteId="rn7" />
+        <ActivityFeed accountId="u1" worksiteId="00000000-0000-4000-8000-0000000007a7" />
       </I18nProvider>
     </QueryClientProvider>,
   );
@@ -191,7 +191,7 @@ describe('the worksite’s activity', () => {
     await fireEvent.press(screen.getByText('Actualiser'));
     await screen.findByText(/Caniveaux/);
     expect(lines()).toEqual(['« Caniveaux » marquée faite', '« Bordures » marquée faite', '« Regards » marquée faite']);
-    const held = client.getQueryData<{ pages: unknown[]; pageParams: unknown[] }>(activityKey('u1', 'rn7'))!;
+    const held = client.getQueryData<{ pages: unknown[]; pageParams: unknown[] }>(activityKey('u1', '00000000-0000-4000-8000-0000000007a7'))!;
     expect(held.pages).toHaveLength(held.pageParams.length);
 
     await fireEvent.press(screen.getByText('Actualiser'));
@@ -205,7 +205,7 @@ describe('the worksite’s activity', () => {
     const view = await open();
     expect(await screen.findByText('L’activité se lit en ligne : rien n’est gardé sur le téléphone.')).toBeTruthy();
     expect(api.history.get).toEqual([]);
-    const kept = client.getQueryCache().find({ queryKey: activityKey('u1', 'rn7') })!;
+    const kept = client.getQueryCache().find({ queryKey: activityKey('u1', '00000000-0000-4000-8000-0000000007a7') })!;
     expect(kept.options).toMatchObject({ networkMode: 'online', gcTime: 60_000 });
     await view.unmount();
   });

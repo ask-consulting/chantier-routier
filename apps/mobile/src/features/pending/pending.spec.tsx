@@ -54,7 +54,7 @@ const worksite = (id: string, name: string): IMyWorksite => ({
 });
 const expense = (more: Partial<QueuedExpense> = {}): QueuedExpense => ({
   key: K(1),
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   worksiteName: 'RN7 nord',
   type: ExpenseType.FUEL,
   amount: 12_500,
@@ -70,7 +70,7 @@ const expense = (more: Partial<QueuedExpense> = {}): QueuedExpense => ({
 });
 const check = (more: Partial<QueuedCheck> = {}): QueuedCheck => ({
   key: K(9),
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   taskId: 'plaque',
   taskLabel: 'Essai de plaque',
   result: ControlResult.ACCEPTED,
@@ -97,9 +97,9 @@ beforeEach(async () => {
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
   api.onGet(`${BASE}/me/access`).reply(200, {
-    accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.EXPENSE_RECORD], allWorksites: false, worksiteIds: ['rn7'] }],
+    accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.EXPENSE_RECORD], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }],
   });
-  api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('rn7', 'RN7 nord')]);
+  api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('00000000-0000-4000-8000-0000000007a7', 'RN7 nord')]);
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -169,10 +169,10 @@ describe('« Envois en attente » (docs/23)', () => {
     const LTR = (text: string) => `\u2066${text}\u2069`;
     const refusedLater = { queuedAt: Date.now() - 20_000, attempts: 1, nextTryAt: Date.now() };
     await keepConsumptions('u1', [
-      { key: K(20), worksiteId: 'rn7', taskId: 'base', taskLabel: 'Couche de base', materialId: 'm1', materialName: 'Ciment', unit: MaterialUnit.BAG, quantity: 5, usedOn: '2026-12-07', ...refusedLater, refused: 'materialUnknown' },
+      { key: K(20), worksiteId: '00000000-0000-4000-8000-0000000007a7', taskId: 'base', taskLabel: 'Couche de base', materialId: 'm1', materialName: 'Ciment', unit: MaterialUnit.BAG, quantity: 5, usedOn: '2026-12-07', ...refusedLater, refused: 'materialUnknown' },
     ]);
     await keepQuantities('u1', [
-      { key: K(21), worksiteId: 'rn7', taskId: 'base', taskLabel: 'Bordures', shareId: 's1', itemNumber: '3.1', unit: 'ml', doneOn: '2026-12-07', quantity: 40, pkStartM: null, pkEndM: null, note: null, ...refusedLater, refused: 'invalid' },
+      { key: K(21), worksiteId: '00000000-0000-4000-8000-0000000007a7', taskId: 'base', taskLabel: 'Bordures', shareId: 's1', itemNumber: '3.1', unit: 'ml', doneOn: '2026-12-07', quantity: 40, pkStartM: null, pkEndM: null, note: null, ...refusedLater, refused: 'invalid' },
     ]);
     await open('ar');
     expect(await screen.findByText(new RegExp(`${LTR('5 كياس')}`))).toBeTruthy();
@@ -210,7 +210,7 @@ describe('« Envois en attente » (docs/23)', () => {
   });
 
   it('offers « Réessayer maintenant » online only, and sends it under its key', async () => {
-    api.onPost(`${BASE}/worksites/rn7/expenses`).reply(201, { id: 'e1' });
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/expenses`).reply(201, { id: 'e1' });
     await keepQueue('u1', [expense({ attempts: 1, nextTryAt: Date.now() + 60_000 })]);
     await open();
     expect(await screen.findByText(/^Nouvel essai à /)).toBeTruthy();
@@ -237,7 +237,7 @@ describe('« Envois en attente » (docs/23)', () => {
   describe('the roll call’s taps (PR 3)', () => {
     // The roll call's ids are UUIDs (isQueuedTap): its own worksite, named like the other.
     const SITE = K(20);
-    beforeEach(() => api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('rn7', 'RN7 nord'), worksite(SITE, 'RN7 nord')]));
+    beforeEach(() => api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('00000000-0000-4000-8000-0000000007a7', 'RN7 nord'), worksite(SITE, 'RN7 nord')]));
     const tap = (more: Partial<QueuedTap> = {}): QueuedTap => ({
       worksiteId: SITE,
       date: '2026-12-06',

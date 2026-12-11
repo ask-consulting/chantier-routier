@@ -53,8 +53,8 @@ describe('the switch', () => {
     expect(jest.requireActual<typeof import('./ready')>('./ready').CONSUMPTION_READY).toBe(true);
   });
 });
-const NEEDS_URL = `${BASE}/worksites/rn7/task-materials`;
-const RECORD_URL = `${BASE}/worksites/rn7/material-consumptions`;
+const NEEDS_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/task-materials`;
+const RECORD_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/material-consumptions`;
 const FOREMAN = [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD, Permission.MATERIAL_READ, Permission.CONSUMPTION_RECORD];
 const LTR = (text: string) => `${String.fromCharCode(0x2066)}${text}${String.fromCharCode(0x2069)}`;
 
@@ -107,8 +107,8 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-async function open(ui: React.ReactElement = <ConsumptionScreen worksiteId="rn7" taskId="base" taskLabel="Couche de base" />, permissions = FOREMAN, locale: string | null = null) {
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: ['rn7'] }] });
+async function open(ui: React.ReactElement = <ConsumptionScreen worksiteId="00000000-0000-4000-8000-0000000007a7" taskId="base" taskLabel="Couche de base" />, permissions = FOREMAN, locale: string | null = null) {
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
@@ -124,7 +124,7 @@ async function open(ui: React.ReactElement = <ConsumptionScreen worksiteId="rn7"
     </QueryClientProvider>,
   );
 }
-const posts = () => api.history.post.filter((call) => call.url?.endsWith('/worksites/rn7/material-consumptions')).map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
+const posts = () => api.history.post.filter((call) => call.url?.endsWith('/worksites/00000000-0000-4000-8000-0000000007a7/material-consumptions')).map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
 
 async function enter(quantity: string) {
   await fireEvent.press(await screen.findByText('Grave'));
@@ -138,7 +138,7 @@ describe('the entry', () => {
     await open();
     await fireEvent.press(await screen.findByText('Grave'));
     expect(screen.getByText(`Prévu sur la tâche : ${LTR('35 t')}`)).toBeTruthy();
-    expect((await readChoices('u1', 'rn7', 'base'))?.value.map((choice) => choice.materialId)).toEqual(['grave', 'sable', 'own-1']);
+    expect((await readChoices('u1', '00000000-0000-4000-8000-0000000007a7', 'base'))?.value.map((choice) => choice.materialId)).toEqual(['grave', 'sable', 'own-1']);
     expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toMatch(/unitPrice|plannedCost|42000|1470000/);
     await screen.unmount();
   });
@@ -215,7 +215,7 @@ describe('a refusal', () => {
   it('kept on the phone, is shown on its task and can be taken off', async () => {
     const queued: QueuedConsumption = {
       key: '00000000-0000-4000-8000-000000000099',
-      worksiteId: 'rn7',
+      worksiteId: '00000000-0000-4000-8000-0000000007a7',
       taskId: 'base',
       taskLabel: 'Couche de base',
       materialId: 'grave',
@@ -341,22 +341,22 @@ describe('from the progress screen', () => {
 
   it('offers « Matériaux » once the API is there, under consumption:record', async () => {
     mockReady = true;
-    api.onGet(`${BASE}/worksites/rn7/plan`).reply(200, PLAN);
-    await open(<ProgressScreen worksiteId="rn7" />);
+    api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`).reply(200, PLAN);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await fireEvent.press(await screen.findByLabelText('Matériaux consommés : Couche de base'));
-    expect(router.push).toHaveBeenCalledWith({ pathname: '/consumption', params: { worksite: 'rn7', task: 'base', label: 'Couche de base' } });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/consumption', params: { worksite: '00000000-0000-4000-8000-0000000007a7', task: 'base', label: 'Couche de base' } });
     await screen.unmount();
   });
 
   it('offers nothing without the right, nor before the API is there', async () => {
     mockReady = true;
-    api.onGet(`${BASE}/worksites/rn7/plan`).reply(200, PLAN);
-    const without = await open(<ProgressScreen worksiteId="rn7" />, [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD]);
+    api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`).reply(200, PLAN);
+    const without = await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD]);
     expect(await screen.findByText('Couche de base')).toBeTruthy();
     expect(screen.queryByText('Matériaux')).toBeNull();
     await without.unmount();
     mockReady = false;
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('Couche de base')).toBeTruthy();
     expect(screen.queryByText('Matériaux')).toBeNull();
     await screen.unmount();

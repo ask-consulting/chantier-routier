@@ -91,6 +91,7 @@ describe('what is said before sending', () => {
   it('says a code it does not know as « invalid », never the raw code', () => {
     expect(hseErrorKey(HSE_ERRORS.victimNotOnWorksite)).toBe('victimNotOnWorksite');
     expect(hseErrorKey(HSE_ERRORS.requestIdTaken)).toBe('requestIdTaken');
+    expect(hseErrorKey(HSE_ERRORS.photoRemoved)).toBe('photoRemoved');
     expect(hseErrorKey('hse.errors.somethingNew')).toBe('invalid');
   });
 });

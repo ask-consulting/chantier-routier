@@ -1,5 +1,6 @@
 import { ControlResult, TASK_LINK_LAG_MAX, TASK_LINK_LAG_MIN, TASK_LINKS_MAX, type ITaskLink, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { forget, keep, read } from '@/shared/offline/device-store';
+import { SHELVES } from '@/shared/offline/kept-under-rights';
 import type { Plan, PlanLine, PlanLink } from './model/planning';
 import { PLAN_LINKS_READY } from './links-ready';
 
@@ -10,7 +11,7 @@ import { PLAN_LINKS_READY } from './links-ready';
  * its result and day — not its comment, not who made it. With the links open
  * (docs/33), the actual dates and the links too: ids and days, nothing more.
  */
-const name = (worksiteId: string) => `planning.${worksiteId}`;
+const name = (worksiteId: string) => `${SHELVES.plan}${worksiteId}`;
 
 const FIELDS = new Set(['id', 'level', 'label', 'isControl', 'plannedStart', 'plannedEnd', 'progress', 'progressFromQuantities', 'progressBy', 'measure', 'completionId', 'doneAt', 'lastCheck', 'actualStart', 'actualEnd', 'children']);
 const LINK_FIELDS = new Set(['predecessorId', 'successorId', 'lagDays']);

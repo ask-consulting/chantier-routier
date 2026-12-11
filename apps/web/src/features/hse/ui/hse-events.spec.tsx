@@ -353,6 +353,19 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
     });
   });
 
+  it('a photo of the report missing by the time it reaches the API: said, never the raw code', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [whole()]);
+    api.onPut(`${URL}/e-1`).reply(400, { statusCode: 400, message: 'x', errors: [{ field: 'photoIds', code: 'hse.errors.photoRemoved', message: 'x' }] });
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Corriger la déclaration' }));
+    fireEvent.change(screen.getByLabelText('Pourquoi la corriger'), { target: { value: 'Lieu précisé' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la correction' }));
+    expect(await screen.findByText('Une photo de la déclaration manque : relisez-la, puis recommencez.')).toBeTruthy();
+    expect(screen.queryByText(/photoRemoved/)).toBeNull();
+  });
+
   it('judges a correction on the clock of the reporting — ten days on, a report of then is not too old', async () => {
     rights.held = new Set(['hse:read', 'hse:manage']);
     const old = whole({ occurredAt: '2026-11-25T08:00:00.000Z', reportedAt: '2026-11-25T09:00:00.000Z' });

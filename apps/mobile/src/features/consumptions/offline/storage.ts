@@ -1,11 +1,12 @@
 import { MATERIAL_UNITS } from '@chantia/shared';
 import { keep, read, whenExpired } from '@/shared/offline/device-store';
+import { SHELVES } from '@/shared/offline/kept-under-rights';
 import { givenUpList } from '@/shared/offline/given-up';
 import type { MaterialChoice } from '../model/consumption';
 import { isQueuedConsumption, splitByAge, type QueuedConsumption } from './queue';
 
 const QUEUE = 'consumptions.queue';
-const choicesName = (worksiteId: string, taskId: string) => `consumptions.choices.${worksiteId}.${taskId}`;
+const choicesName = (worksiteId: string, taskId: string) => `${SHELVES.consumptionChoices}${worksiteId}.${taskId}`;
 
 const dropped = givenUpList('consumptions.dropped', /^[A-Za-z0-9-]{1,64}$/);
 

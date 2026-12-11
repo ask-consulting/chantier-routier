@@ -47,17 +47,17 @@ const worksite = (id: string, name: string): IMyWorksite => ({
   nextSteps: [],
   memberCount: 3,
 });
-/** Records expenses on rn7; on villa, only reads the worksite. */
+/** Records expenses on 00000000-0000-4000-8000-0000000007a7; on villa, only reads the worksite. */
 const RECORDER = {
   accesses: [
-    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.EXPENSE_RECORD, Permission.FILE_UPLOAD], allWorksites: false, worksiteIds: ['rn7'] },
+    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.EXPENSE_RECORD, Permission.FILE_UPLOAD], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] },
     { profileId: 'p2', profileName: 'Lecture', permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['villa'] },
   ],
 };
-const EXPENSES_URL = `${BASE}/worksites/rn7/expenses`;
+const EXPENSES_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/expenses`;
 const recorded = (over: Partial<IExpense> = {}): IExpense => ({
   id: 'e1',
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   type: ExpenseType.FUEL,
   amount: 12_500,
   spentOn: '2026-12-06',
@@ -90,7 +90,7 @@ beforeEach(async () => {
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, ME);
   api.onGet(`${BASE}/me/access`).reply(200, RECORDER);
-  api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('villa', 'Villa Gammarth'), worksite('rn7', 'RN7 nord')]);
+  api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('villa', 'Villa Gammarth'), worksite('00000000-0000-4000-8000-0000000007a7', 'RN7 nord')]);
   api.onGet(`${EXPENSES_URL}/mine`).reply(200, []);
 });
 let clock: jest.SpyInstance | undefined;
@@ -137,7 +137,7 @@ async function fill(amount: string) {
   await fireEvent.press(screen.getByText('De ma poche'));
 }
 
-const posted = () => api.history.post.filter((request) => request.url?.endsWith('/worksites/rn7/expenses')).map((request) => JSON.parse(request.data as string));
+const posted = () => api.history.post.filter((request) => request.url?.endsWith('/worksites/00000000-0000-4000-8000-0000000007a7/expenses')).map((request) => JSON.parse(request.data as string));
 
 describe('the amount, as written in Tunisia (the shared rule the screen reads with)', () => {
   it.each([
@@ -229,7 +229,7 @@ describe('an expense, online', () => {
   it('sends again under the same key, the receipt once, after a server error', async () => {
     picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg', width: 3000, height: 4000 }];
     files.set('file:///camera/recu.jpg', { modificationTime: 0 });
-    api.onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f1' });
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(201, { id: 'f1' });
     api.onPost(EXPENSES_URL).replyOnce(500, {}).onPost(EXPENSES_URL).reply(201, recorded({ hasReceipt: true }));
     await open();
     await screen.findByText('RN7 nord');
@@ -250,7 +250,7 @@ describe('an expense, online', () => {
   });
 
   it('leaves no photo behind: the camera’s original once prepared, the one replaced, the one sent', async () => {
-    api.onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f1' });
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(201, { id: 'f1' });
     api.onPost(EXPENSES_URL).reply(201, recorded({ hasReceipt: true }));
     await open();
     await screen.findByText('RN7 nord');
@@ -301,7 +301,7 @@ describe('an expense, online', () => {
   });
 
   it('gives up what waited past seven days, its receipt with it, and says so until read', async () => {
-    const old: QueuedExpense = { key: '00000000-0000-4000-8000-000000000099', worksiteId: 'rn7', worksiteName: 'RN7 nord', type: ExpenseType.FUEL, amount: 5_000, spentOn: '2026-11-20', label: null, supplier: null, paidFrom: ExpensePaidFrom.WORKSITE_CASH, withPhoto: true, queuedAt: Date.now() - 8 * 86_400_000, attempts: 3, nextTryAt: 0 };
+    const old: QueuedExpense = { key: '00000000-0000-4000-8000-000000000099', worksiteId: '00000000-0000-4000-8000-0000000007a7', worksiteName: 'RN7 nord', type: ExpenseType.FUEL, amount: 5_000, spentOn: '2026-11-20', label: null, supplier: null, paidFrom: ExpensePaidFrom.WORKSITE_CASH, withPhoto: true, queuedAt: Date.now() - 8 * 86_400_000, attempts: 3, nextTryAt: 0 };
     await keepQueue('u1', [old]);
     files.set('file:///prepared.jpg', { modificationTime: Date.now() });
     await keepPhoto('u1', '00000000-0000-4000-8000-000000000099', 'file:///prepared.jpg', 'expenses');
@@ -319,7 +319,7 @@ describe('an expense, online', () => {
     picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
     files.set('file:///camera/recu.jpg', { modificationTime: 0 });
     let answer: (value: [number, object]) => void = () => undefined;
-    api.onPost(`${BASE}/worksites/rn7/files`).reply(() => new Promise((resolve) => (answer = resolve)));
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(() => new Promise((resolve) => (answer = resolve)));
     api.onPost(EXPENSES_URL).reply(201, recorded());
     await open();
     await screen.findByText('RN7 nord');
@@ -341,7 +341,7 @@ describe('an expense, online', () => {
   it('sends a refused key again as a new expense, under a new key, its receipt with it', async () => {
     picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
     files.set('file:///camera/recu.jpg', { modificationTime: 0 });
-    api.onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f1' });
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(201, { id: 'f1' });
     api
       .onPost(EXPENSES_URL)
       .replyOnce(409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] })
@@ -367,7 +367,7 @@ describe('an expense, online', () => {
   it('sends its receipt again when the API holds that file as another expense’s: nothing was recorded under this key', async () => {
     picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
     files.set('file:///camera/recu.jpg', { modificationTime: 0 });
-    api.onPost(`${BASE}/worksites/rn7/files`).replyOnce(201, { id: 'f1' }).onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f2' });
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).replyOnce(201, { id: 'f1' }).onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(201, { id: 'f2' });
     api
       .onPost(EXPENSES_URL)
       .replyOnce(409, { message: 'x', errors: [{ field: 'receiptFileId', code: 'expenses.errors.receiptTaken' }] })
@@ -394,7 +394,7 @@ describe('an expense, online', () => {
   it('sends its receipt again from the phone when the API refuses the file sent — a phone days late, the file purged', async () => {
     picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
     files.set('file:///camera/recu.jpg', { modificationTime: 0 });
-    api.onPost(`${BASE}/worksites/rn7/files`).replyOnce(201, { id: 'f1' }).onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f2' });
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).replyOnce(201, { id: 'f1' }).onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(201, { id: 'f2' });
     api
       .onPost(EXPENSES_URL)
       .replyOnce(400, { message: 'x', errors: [{ field: 'receiptFileId', code: 'form.errors.invalid' }] })
@@ -421,7 +421,7 @@ describe('an expense, online', () => {
   it('holds it for the person when the file is refused and the receipt has left the phone', async () => {
     picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
     files.set('file:///camera/recu.jpg', { modificationTime: 0 });
-    api.onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f1' });
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(201, { id: 'f1' });
     api.onPost(EXPENSES_URL).replyOnce(400, { message: 'x', errors: [{ field: 'receiptFileId', code: 'form.errors.invalid' }] });
     await open();
     await screen.findByText('RN7 nord');
@@ -443,7 +443,7 @@ describe('an expense, online', () => {
     picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
     files.set('file:///camera/recu.jpg', { modificationTime: 0 });
     let id = 0;
-    api.onPost(`${BASE}/worksites/rn7/files`).reply(() => [201, { id: `f${(id += 1)}` }]);
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(() => [201, { id: `f${(id += 1)}` }]);
     api.onPost(EXPENSES_URL).reply(400, { message: 'x', errors: [{ field: 'receiptFileId', code: 'form.errors.invalid' }] });
     await open();
     await screen.findByText('RN7 nord');
@@ -465,7 +465,7 @@ describe('an expense, online', () => {
   it('holds an expense whose receipt left the phone: sent only once the person retakes it, or says to send without', async () => {
     picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
     files.set('file:///camera/recu.jpg', { modificationTime: 0 });
-    api.onPost(`${BASE}/worksites/rn7/files`).reply(201, { id: 'f2' });
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(201, { id: 'f2' });
     api.onPost(EXPENSES_URL).reply(201, recorded({ hasReceipt: true }));
     await open();
     await screen.findByText('RN7 nord');
@@ -521,7 +521,7 @@ describe('an expense, online', () => {
     picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
     files.set('file:///camera/recu.jpg', { modificationTime: 0 });
     let answer: (value: [number, object]) => void = () => undefined;
-    api.onPost(`${BASE}/worksites/rn7/files`).reply(() => new Promise((resolve) => (answer = resolve)));
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(() => new Promise((resolve) => (answer = resolve)));
     api.onPost(EXPENSES_URL).replyOnce(500, {});
     await open();
     await screen.findByText('RN7 nord');
@@ -568,7 +568,7 @@ describe('an expense, online', () => {
 
   describe('an advance and its worker (docs/21 §3)', () => {
     const ZIED = '00000000-0000-4000-8000-0000000000a7';
-    const WORKERS_URL = `${BASE}/worksites/rn7/expenses/workers`;
+    const WORKERS_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/expenses/workers`;
     async function advance(amount = '50') {
       await fireEvent.changeText(await screen.findByLabelText('Montant'), amount);
       await fireEvent.press(screen.getByText('Avance'));
@@ -659,7 +659,7 @@ describe('an expense, online', () => {
       await screen.findByText('RN7 nord');
       await advance();
       await fireEvent.press(await screen.findByText('Zied Hammami'));
-      await act(async () => void (await queries.refetchQueries({ queryKey: ['expenses', 'u1', 'workers', 'rn7'] })));
+      await act(async () => void (await queries.refetchQueries({ queryKey: ['expenses', 'u1', 'workers', '00000000-0000-4000-8000-0000000007a7'] })));
       await waitFor(() => expect(screen.queryByText('Zied Hammami')).toBeNull());
       await fireEvent.press(screen.getByText('Enregistrer la dépense'));
       expect(await screen.findByText('Choisissez l’ouvrier qui reçoit l’avance.')).toBeTruthy();

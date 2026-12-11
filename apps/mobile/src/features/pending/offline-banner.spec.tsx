@@ -12,7 +12,7 @@ const row = (key: string, state: PendingRow['state']): PendingRow => ({
   key,
   state,
   queuedAt: 1,
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   what: 'pending.what.quantity',
   detail: { key: 'pending.detail.done', values: { task: 'Enrobés' } },
 });

@@ -33,7 +33,7 @@ function queueOf(kept: Item[], source = 'test') {
     }),
     describe: (one) => ({
       queuedAt: one.queuedAt ?? 0,
-      worksiteId: 'rn7',
+      worksiteId: '00000000-0000-4000-8000-0000000007a7',
       what: 'test.what',
       detail: { key: 'test.detail', values: {} },
       ...(one.refused === undefined ? {} : { refusal: one.refused }),
