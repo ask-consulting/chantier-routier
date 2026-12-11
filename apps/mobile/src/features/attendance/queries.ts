@@ -1,9 +1,9 @@
+import { daysBefore, worked } from '@chantia/shared';
 import type { IAttendanceDay, IAttendancePosition, IRecordAttendance } from '@chantia/shared';
 import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
 import { attendanceKeys, fetchAttendanceDay, fetchMyWorksites, recordAttendance, validateAttendanceDay } from './api';
-import { daysBefore, worked } from './model/like-yesterday';
 import { keepDay, keepWorksites, keptDay, keptWorksites, readDay, readWorksites, type KeptDay, type KeptWorksite } from './offline/storage';
 
 export type { Read } from '@/shared/offline/from-api-or-phone';
