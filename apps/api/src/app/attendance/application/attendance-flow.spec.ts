@@ -224,6 +224,21 @@ describe('tapping a worker', () => {
     expect(port.record.mock.calls.map((call) => call[0].rate)).toEqual([128_000, 140_000]);
   });
 
+  it('freezes no rate from a line out of bounds — copied from an old hourly rate: the day is at no rate', async () => {
+    port.findRateHistory.mockResolvedValue([
+      { payMode: PayMode.HOUR, rate: 18_500, effectiveFrom: '2026-01-01' },
+      { payMode: PayMode.HOUR, rate: 2_000_000_000, effectiveFrom: '2026-11-01' },
+    ]);
+    await record('karim', { present: true });
+    await record('karim', { present: true }, { date: '2026-10-31' });
+
+    // Not the older line in its place: no rate, to set again.
+    expect(port.record.mock.calls.map((call) => [call[0].payMode, call[0].rate])).toEqual([
+      [null, null],
+      [PayMode.HOUR, 18_500],
+    ]);
+  });
+
   it('freezes no rate on an absence', async () => {
     await record('karim', { present: false });
 

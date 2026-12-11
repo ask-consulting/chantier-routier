@@ -54,6 +54,10 @@ export function workerPayProblem(
   if (hourlyRate !== undefined && current?.payBasis === PayBasis.DAY) {
     return { field: 'hourlyRate', code: PAYROLL_ERRORS.hourlyRateOnDaily };
   }
+  // Bounded as `pay.rate` and `ck_workers_rate`: past them, a 400 — not the base's refusal.
+  if (hourlyRate !== undefined && !isPayrollAmount(hourlyRate, { aboveZero: true })) {
+    return { field: 'hourlyRate', code: PAYROLL_ERRORS.rateInvalid, params: { max: PAYROLL_AMOUNT_MAX } };
+  }
   if (body.pay === undefined) {
     return null;
   }
