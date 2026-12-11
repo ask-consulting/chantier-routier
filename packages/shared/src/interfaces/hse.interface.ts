@@ -159,18 +159,24 @@ export interface IHseOwner {
  * another screen: one needing workers reads their own route, under their
  * own right.
  *
- * - **Right**: `hse:report` on this worksite. An outside party's account
- *   and the WORKER profile: 403. A worksite out of the account's reach, or
- *   another company's: 404.
- * - **Source**: the workers **assigned** to the worksite on `date` — not the
- *   roll call: one assigned but absent is listed, nothing says who was there.
+ * - **Right**: `hse:report` on this worksite, by the grant alone. The base
+ *   WORKER profile does not hold it, so it gets 403 by that right — no rule
+ *   is written on a profile's name. An outside party's account: 403 too.
+ * - **Answers, in this order**: a worksite out of the account's reach, or
+ *   another company's, 404; then the right, 403; then `date`, 400.
+ * - **Source**: the workers **assigned to the worksite when it is read** —
+ *   the same source as the `victimNotOnWorksite` check of a report. An
+ *   assignment is deleted for good, with no history: who was assigned on a
+ *   past day cannot be told, and nothing here claims it. Not the roll call
+ *   either: one assigned but absent is listed, nothing says who was there.
  * - **Content**: `IHseTeamMember[]`, ordered by name — those two fields and
  *   no other: no rate, no position, no phone, no presence. The API builds
- *   each item field by field, never by spreading a row.
- * - **`date`**: the site's day of the accident, required, bounded as a
- *   report is (`reportDateInRange`): missing or not a day, 400
- *   `form.errors.invalid`; out of range, 400 `reportDateOutOfRange` — both
- *   on field `date`.
+ *   each item field by field, never by spreading a row. Served with
+ *   `Cache-Control: no-store`.
+ * - **`date`**: the site's day of the accident, required, and used only to
+ *   bound the asking, as a report is bounded (`reportDateInRange`) — it
+ *   picks no other team: missing or not a day, 400 `form.errors.invalid`;
+ *   out of range, 400 `reportDateOutOfRange` — both on field `date`.
  *
  * A screen keeping it offline adds it to the phone's rights table under
  * `hse:report` on the worksite, like any shelf kept under a right.
