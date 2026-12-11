@@ -51,6 +51,15 @@ describe('the worksite’s activity feed (docs/26)', () => {
     expect(api.history.get[0]!.url).toBe(FIRST);
   });
 
+  it('says « Un compte » for an account named by nothing — never a blank', async () => {
+    api.onGet(FIRST).reply(200, page([done('a2', 'Bordures T2', '  '), done('a1', 'Regards', '')]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    expect(await screen.findByText('« Bordures T2 » marquée faite', BARE)).toBeTruthy();
+    for (const row of rows()) {
+      expect(within(row).getByText('Un compte')).toBeTruthy();
+    }
+  });
+
   it('lets the page’s direction stand: no line guesses its own from a name', async () => {
     api.onGet(FIRST).reply(200, page([done('a1', 'طريق')]));
     renderWithProviders(<ActivityFeed worksiteId={WS} />);

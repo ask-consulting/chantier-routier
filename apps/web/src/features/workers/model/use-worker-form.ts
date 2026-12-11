@@ -1,12 +1,13 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { grantAllowsCompanyWide, Permission, type IWorker } from '@chantia/shared';
+import { grantAllowsCompanyWide, PayBasis, Permission, siteToday, type IWorker } from '@chantia/shared';
 import { useAccessGrant } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { useCreateWorker, useUpdateWorker } from '../api/worker.queries';
+import { payBody, payFailure, payProblem, WORKER_PAY_READY, type CurrentPay, type PayProblemKey } from './worker-pay';
 
 /**
  * Why a worker could not be saved, as a key under `workers.*`.
@@ -19,22 +20,36 @@ export type WorkerErrorKey = 'invalidInput' | 'unknown' | 'stale' | 'rateNeedsPa
 export interface WorkerFormValues {
   name: string;
   qualification: string;
-  /** Kept as the raw input string; parsed at submission. Empty is not zero. */
-  hourlyRate: string;
+  /**
+   * The amount, kept as the raw input string; parsed at submission. Empty is
+   * not zero. By the hour while the file does not say the way
+   * (`WORKER_PAY_READY` closed); else by `payBasis`.
+   */
+  rate: string;
+  /** How they are paid — only offered with `WORKER_PAY_READY`. */
+  payBasis: PayBasis;
+  /** `YYYY-MM-DD`, the site's today or later: when a new pay starts, on a change. */
+  effectiveFrom: string;
+  /** Why the pay changes: asked on a change, not for a first pay. */
+  reason: string;
   active: boolean;
 }
 
-function valuesOf(worker: IWorker | null, currentRate: number | null | undefined): WorkerFormValues {
+function valuesOf(worker: IWorker | null, current: CurrentPay | null | undefined, today: string): WorkerFormValues {
+  const pay = { payBasis: current?.payBasis ?? PayBasis.HOUR, effectiveFrom: today, reason: '' };
+  // Closed, the box is the hourly rate: a file paid otherwise leaves it blank.
+  const shown = current && (WORKER_PAY_READY || current.payBasis === PayBasis.HOUR) ? current : null;
   return worker
     ? {
         name: worker.name,
         qualification: worker.qualification ?? '',
         // The rate comes from the pay (`GET /payroll/rates`), not the worker:
         // not read, or still to be set — blank either way, « unchanged ».
-        hourlyRate: currentRate == null ? '' : String(fromStoredAmount(currentRate)),
+        rate: shown === null ? '' : String(fromStoredAmount(shown.rate)),
+        ...pay,
         active: worker.active,
       }
-    : { name: '', qualification: '', hourlyRate: '', active: true };
+    : { name: '', qualification: '', rate: '', ...pay, active: true };
 }
 
 /**
@@ -52,9 +67,11 @@ function valuesOf(worker: IWorker | null, currentRate: number | null | undefined
  * zero or a blank is refused before it ever reaches the network — but the API
  * remains the only source of truth for anything past that.
  */
-export function useWorkerForm(worker: IWorker | null = null, currentRate?: number | null) {
-  const [values, setValues] = useState<WorkerFormValues>(() => valuesOf(worker, currentRate));
+export function useWorkerForm(worker: IWorker | null = null, current?: CurrentPay | null) {
+  const [today] = useState(() => siteToday(new Date()));
+  const [values, setValues] = useState<WorkerFormValues>(() => valuesOf(worker, current, today));
   const [error, setError] = useState<WorkerErrorKey | null>(null);
+  const [payError, setPayError] = useState<PayProblemKey | null>(null);
   const create = useCreateWorker();
   const update = useUpdateWorker();
   const pending = create.isPending || update.isPending;
@@ -68,26 +85,38 @@ export function useWorkerForm(worker: IWorker | null = null, currentRate?: numbe
     // The refusal was about what was in the boxes; the moment one changes, it
     // is stale.
     setError(null);
+    setPayError(null);
   }, []);
 
   const reset = useCallback(() => {
-    setValues(valuesOf(worker, currentRate));
+    setValues(valuesOf(worker, current, today));
     setError(null);
+    setPayError(null);
     create.reset();
     update.reset();
-  }, [worker, currentRate, create, update]);
+  }, [worker, current, today, create, update]);
 
   const grant = useAccessGrant();
   // A rate is pay (docs/21): set by whoever manages the pay. Anybody else adds
   // or edits the person, and the rate stays as it is — still to be set, for a
   // new one.
-  const maySetRate = grant !== null && grantAllowsCompanyWide(grant, Permission.PAYROLL_MANAGE);
-  const parsedRate = Number(values.hourlyRate);
-  const rateBlank = !maySetRate || values.hourlyRate.trim().length === 0;
+  // Closed, a file paid by the day or the month keeps its pay: the hourly box
+  // would only be refused (`hourlyRateOnDaily`, `hourlyRateOnMonthly`).
+  const paidOtherwise = !WORKER_PAY_READY && current != null && current.payBasis !== PayBasis.HOUR;
+  const maySetRate = grant !== null && grantAllowsCompanyWide(grant, Permission.PAYROLL_MANAGE) && !paidOtherwise;
+  const parsedRate = Number(values.rate);
+  const rateBlank = !maySetRate || values.rate.trim().length === 0;
   // Blank is « unchanged » on an edit, « still to be set » on a creation by
   // somebody who may not set it; whoever may, gives one to a new worker.
   const rateOk = rateBlank ? isEditing || !maySetRate : Number.isFinite(parsedRate) && parsedRate > 0;
-  const isComplete = values.name.trim().length > 0 && rateOk;
+  const pay =
+    WORKER_PAY_READY && !rateBlank && rateOk
+      ? payBody({ payBasis: values.payBasis, rate: toStoredAmount(parsedRate), effectiveFrom: values.effectiveFrom, reason: values.reason }, current, isEditing)
+      : undefined;
+  // A change of a pay that exists: from a day, with a reason (docs/21).
+  const changesPay = pay !== undefined && isEditing && current != null;
+  const problem = payProblem(pay, current, today);
+  const isComplete = values.name.trim().length > 0 && rateOk && problem === null;
 
   /**
    * Returns whether it worked, so the drawer knows to close — there is no
@@ -99,15 +128,17 @@ export function useWorkerForm(worker: IWorker | null = null, currentRate?: numbe
       return false;
     }
     setError(null);
+    setPayError(null);
 
     // The rate goes only when it changed: sent as it was read, an old copy of
     // it would come back in silence, with a line of history nobody asked for.
     const rate = rateBlank ? undefined : toStoredAmount(parsedRate);
-    const rateChanged = rate !== undefined && !(isEditing && rate === currentRate);
+    const rateChanged = rate !== undefined && !(isEditing && rate === current?.rate);
     const payload = {
       name: values.name.trim(),
       qualification: values.qualification.trim() || null,
-      ...(rateChanged ? { hourlyRate: rate } : {}),
+      // Open, the way and the amount go together as `pay`; closed, the hourly rate as before.
+      ...(WORKER_PAY_READY ? (pay ? { pay } : {}) : rateChanged ? { hourlyRate: rate } : {}),
       active: values.active,
     };
 
@@ -122,12 +153,34 @@ export function useWorkerForm(worker: IWorker | null = null, currentRate?: numbe
       }
       return true;
     } catch (caught) {
-      setError(toErrorKey(caught));
+      const refused = payFailure(caught);
+      if (refused !== null) {
+        setPayError(refused);
+      } else {
+        setError(toErrorKey(caught));
+      }
       return false;
     }
   }
 
-  return { values, setValue, reset, submit, isComplete, pending, error, isEditing, maySetRate };
+  return {
+    values,
+    setValue,
+    reset,
+    submit,
+    isComplete,
+    pending,
+    error,
+    isEditing,
+    maySetRate,
+    paidOtherwise,
+    today,
+    changesPay,
+    /** The screen's own check first, then the API's — the same rule. */
+    payError: problem ?? payError,
+    /** A new pay dated later: the file keeps the one in force until then. */
+    startsLater: changesPay && values.effectiveFrom > today,
+  };
 }
 
 function toErrorKey(caught: unknown): WorkerErrorKey {

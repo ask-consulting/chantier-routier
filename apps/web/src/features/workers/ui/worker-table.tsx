@@ -1,12 +1,13 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { Permission, type IWorker } from '@chantia/shared';
+import { PayBasis, Permission, type IWorker } from '@chantia/shared';
 import { Badge, Card, CardBody, TD, TH, THead, TRow, Table } from '@/shared/ui';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
-import { rateOf, usePayrollRates, type PayrollRate } from '@/shared/api/payroll-rates';
+import { usePayrollRates, type PayrollRate } from '@/shared/api/payroll-rates';
+import { currentPayOf } from '../model/worker-pay';
 import { workerStatusTone } from '../model/worker-display';
 import { WorkerActions } from './worker-actions';
 
@@ -40,14 +41,20 @@ export function WorkerList({
 /** A worker's rate where it shows: a figure, « to set », or nothing while it is not read. */
 function Rate({ rates, workerId, locale, format }: { rates: readonly PayrollRate[]; workerId: string; locale: Locale; format: 'cell' | 'line' }) {
   const t = useTranslations('workers');
-  const rate = rateOf(rates, workerId);
-  if (rate === null) {
+  // By its way of paying: an hour, a day or a month — an API that does not say it gives the hour.
+  const pay = currentPayOf(rates, workerId);
+  if (pay === null) {
     return <Badge tone="signal">{t('rateToSet')}</Badge>;
   }
-  if (rate === undefined) {
+  if (pay === undefined) {
     return null;
   }
-  return format === 'cell' ? <>{formatAmount(rate, locale, 3)}</> : <p className="text-xs text-fg-muted">{t('hourlyRateValue', { amount: formatAmount(rate, locale, 3) })}</p>;
+  const amount = formatAmount(pay.rate, locale, 3);
+  // The column says « per hour » in its head: another way says its own.
+  if (format === 'cell' && pay.payBasis === PayBasis.HOUR) {
+    return <>{amount}</>;
+  }
+  return format === 'cell' ? <>{t(`rateValue.${pay.payBasis}`, { amount })}</> : <p className="text-xs text-fg-muted">{t(`rateValue.${pay.payBasis}`, { amount })}</p>;
 }
 
 function WorkerTable({
