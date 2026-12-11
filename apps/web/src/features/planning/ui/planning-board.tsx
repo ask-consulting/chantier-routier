@@ -269,7 +269,10 @@ export function PlanningBoard({
               const said = `${task.label} · ${formatDate(task.plannedStart, locale)} – ${formatDate(task.plannedEnd, locale)}${late ? ` · ${t('contractEnd.endsLate')}` : ''}`;
               const expected = schedule?.lines.get(task.id);
               if (bar && expected) {
-                const after = (before.get(task.id) ?? []).flatMap((link) => labels.get(link.predecessorId) ?? []);
+                // The line that pushes it first, then the others in the links' order — as the phone says it.
+                const waits = (before.get(task.id) ?? []).map((link) => link.predecessorId);
+                const ordered = expected.pushedBy !== null && waits.includes(expected.pushedBy) ? [expected.pushedBy, ...waits.filter((id) => id !== expected.pushedBy)] : waits;
+                const after = ordered.flatMap((id) => labels.get(id) ?? []);
                 return (
                   <ScheduledRow
                     key={task.id}

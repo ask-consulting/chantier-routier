@@ -55,7 +55,7 @@ describe('the planning with its links (docs/33 §3.6)', () => {
   it('says each line to a screen reader: planned, expected, its delay, what it waits for, critical', () => {
     open();
     expect(expectedBar('Compactage').getAttribute('aria-label')).toBe(
-      `Compactage · prévu du ${formatDate('2027-01-09', 'fr')} au ${formatDate('2027-01-12', 'fr')} · attendu au ${formatDate('2027-01-23', 'fr')} · 11 jours de retard · après « \u2068Terrassement\u2069 » · sur le chemin critique`,
+      `Compactage · prévu du ${formatDate('2027-01-09', 'fr')} au ${formatDate('2027-01-12', 'fr')} · attendu au ${formatDate('2027-01-23', 'fr')} · 11 jours après la date prévue · après « \u2068Terrassement\u2069 » · décide de la date de fin`,
     );
     // On time and beside the path: no delay, nothing before it, not critical.
     expect(expectedBar('Bordures').getAttribute('aria-label')).toBe(`Bordures · prévu du ${formatDate('2027-01-16', 'fr')} au ${formatDate('2027-01-20', 'fr')} · attendu au ${formatDate('2027-01-20', 'fr')}`);
@@ -63,9 +63,22 @@ describe('the planning with its links (docs/33 §3.6)', () => {
 
   it('writes « +N j » at the end of a line that slips, for whoever does not see the red', () => {
     open();
-    expect(screen.getAllByTestId('slip').map((each) => each.textContent)).toEqual(['+11 j', '+11 j']);
+    expect(screen.getAllByTestId('slip').map((each) => each.textContent)).toEqual(['\u2066+11 j\u2069', '\u2066+11 j\u2069']);
     expect(expectedBar('Compactage').getAttribute('data-slip')).toBe('true');
     expect(expectedBar('Bordures').hasAttribute('data-slip')).toBe(false);
+  });
+
+  it('names first the line that pushes it, then the others in the links’ order — as the phone does', () => {
+    // « Bordures » comes first among the links but pushes nothing (20 days before); « Terrassement » pushes « Compactage ».
+    open({ links: [link('l2', 'Bordures', 'Compactage', -20), ...LINKS] });
+    expect(expectedBar('Compactage').getAttribute('aria-label')).toMatch(/après « \u2068Terrassement\u2069 », « \u2068Bordures\u2069 »/);
+  });
+
+  it('in Arabic, the delay takes its plural form — the words of the phone (#623)', () => {
+    open({ locale: 'ar' });
+    expect(screen.getAllByTestId('slip').map((each) => each.textContent)).toEqual(['\u2066+11\u2069 نهار', '\u2066+11\u2069 نهار']);
+    expect(expectedBar('Compactage').getAttribute('aria-label')).toContain('تكمل 11 نهار بعد الوقت اللي كان مقرّر');
+    expect(expectedBar('Compactage').getAttribute('aria-label')).toContain('هي اللي تقرّر وقتاش تكمل الحضيرة');
   });
 
   it('draws an elbow from the predecessor’s expected end to its successor’s start, never read', () => {
@@ -80,14 +93,14 @@ describe('the planning with its links (docs/33 §3.6)', () => {
     expect(toX).toBe(fromX);
   });
 
-  it('marks the critical lines, and shows them alone on « Chemin critique »', () => {
+  it('marks the critical lines, and shows them alone on « Ce qui décide de la fin »', () => {
     open();
     expect(treeRow('Terrassement').getAttribute('data-critical')).toBe('true');
     expect(treeRow('Bordures').hasAttribute('data-critical')).toBe(false);
     // The same width of border on every line: a critical one is marked, never shifted against the others.
     expect(treeRow('Bordures').className.split(' ')).toContain('border-s-4');
     expect(treeRow('Bordures').className.split(' ')).toContain('border-transparent');
-    const filter = screen.getByRole('button', { name: 'Chemin critique' });
+    const filter = screen.getByRole('button', { name: 'Ce qui décide de la fin' });
     fireEvent.click(filter);
     expect(filter.getAttribute('aria-pressed')).toBe('true');
     const tree = screen.getByRole('list', { name: 'Lignes du planning' });
@@ -112,7 +125,7 @@ describe('the planning with its links (docs/33 §3.6)', () => {
 
   it('without links — the switch closed — is the chart of before: one bar a line, no filter, no arrow', () => {
     open({ links: null });
-    expect(screen.queryByRole('button', { name: 'Chemin critique' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ce qui décide de la fin' })).toBeNull();
     expect(screen.queryByTestId('link-arrows')).toBeNull();
     expect(screen.queryByTestId('slip')).toBeNull();
     expect(screen.getByRole('img', { name: new RegExp(`^Compactage · ${formatDate('2027-01-09', 'fr')}`) })).toBeTruthy();

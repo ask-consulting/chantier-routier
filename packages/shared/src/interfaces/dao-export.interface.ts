@@ -59,11 +59,19 @@ export function csvTextCell(text: string): string {
  * text cell: no formula can start one, and a negative stays a number.
  */
 export function csvNumber(value: number): string {
+  // NaN or Infinity would be written as a word in a number column: a bug upstream, never a figure.
+  if (!Number.isFinite(value)) {
+    throw new RangeError('csvNumber: not a finite number');
+  }
   return value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 }).replace('.', DAO_EXPORT_CSV.decimal);
 }
 
 /** Millimes as dinars, three decimals: `1234567` is `1234,567`, `-1500` is `-1,500`. */
 export function csvDinars(millimes: number): string {
+  // Money is a count of millimes: a fraction, NaN or a value past 2^53 is a bug upstream, never written.
+  if (!Number.isSafeInteger(millimes)) {
+    throw new RangeError('csvDinars: not a safe integer of millimes');
+  }
   const sign = millimes < 0 ? '-' : '';
   const whole = Math.abs(millimes);
   return `${sign}${Math.trunc(whole / 1000)}${DAO_EXPORT_CSV.decimal}${String(whole % 1000).padStart(3, '0')}`;

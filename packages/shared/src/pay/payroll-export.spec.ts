@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PayBasis } from '../enums/plan.enums';
 import { csvDinars, csvNumber } from '../interfaces/dao-export.interface';
-import type { IPayrollLine } from '../interfaces/payroll.interface';
+import { EMPLOYER_CHARGE_RATE_MAX_BP, isEmployerChargeRate, type IPayrollLine } from '../interfaces/payroll.interface';
 import { employerChargeBase, employerCharges, employerCostOf } from './employer-cost';
 import { exportCompanyName, payrollExportDisposition, PAYROLL_EXPORT_NAME_MAX, rfc5987Value } from './payroll-export-name';
 import { PAYROLL_CSV_COLUMNS, payrollCsv } from './payroll-csv';
@@ -56,6 +56,21 @@ describe('the numbers of a CSV, in shared now (docs/34 §3.1)', () => {
   it.each([[1200.5, '1200,5'], [25.75, '25,75'], [0, '0']])('writes %d as %s', (value, text) => {
     expect(csvNumber(value)).toBe(text);
   });
+  it.each([[1.5], [Number.NaN], [Number.POSITIVE_INFINITY], [2 ** 53]])('refuses %d millimes: money is a safe integer', (value) => {
+    expect(() => csvDinars(value)).toThrow(RangeError);
+  });
+  it.each([[Number.NaN], [Number.POSITIVE_INFINITY], [Number.NEGATIVE_INFINITY]])('refuses %d as a number', (value) => {
+    expect(() => csvNumber(value)).toThrow(RangeError);
+  });
+});
+
+describe('isEmployerChargeRate', () => {
+  it.each([[0], [4250], [EMPLOYER_CHARGE_RATE_MAX_BP]])('takes %d basis points', (bp) => {
+    expect(isEmployerChargeRate(bp)).toBe(true);
+  });
+  it.each([[-1], [EMPLOYER_CHARGE_RATE_MAX_BP + 1], [12.5], [Number.NaN], ['4250'], [null]])('refuses %s', (bp) => {
+    expect(isEmployerChargeRate(bp)).toBe(false);
+  });
 });
 
 describe('payrollCsv', () => {
@@ -84,7 +99,7 @@ describe('payrollCsv', () => {
 
   it('ends with a total row, each column the sum of the lines — to the millime, never worked out on the total', () => {
     const total = rows(payrollCsv(month)).at(-1)!;
-    expect(total.slice(0, 3)).toEqual(['2026-11', 'Total', '']);
+    expect(total.slice(0, 3)).toEqual(['2026-11', 'Total du mois', '']);
     // 160,1 + 0,2 written as 160,3, not 160,29999999999998.
     expect(total.slice(3, 6)).toEqual(['40', '160,3', '0,25']);
     expect(total.slice(6, 14)).toEqual(['1001,001', '0,000', '-2,002', '0,000', '0,000', '0,000', '1001,001', '-1,001']);

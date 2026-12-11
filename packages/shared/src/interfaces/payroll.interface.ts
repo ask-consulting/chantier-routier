@@ -156,6 +156,9 @@ export interface IPayrollSettings {
 /** The highest employer charge rate: 100 %, in basis points. */
 export const EMPLOYER_CHARGE_RATE_MAX_BP = 10_000;
 
+/** An employer charge rate the API keeps: whole basis points, 0 to `EMPLOYER_CHARGE_RATE_MAX_BP` — the DTO and the form read the same bound. */
+export const isEmployerChargeRate = (bp: unknown): bp is number => Number.isInteger(bp) && (bp as number) >= 0 && (bp as number) <= EMPLOYER_CHARGE_RATE_MAX_BP;
+
 /** The last export of a month (docs/34 §5): when, by whom — read from the directory — and how many lines. */
 export interface IPayrollLastExport {
   at: string;

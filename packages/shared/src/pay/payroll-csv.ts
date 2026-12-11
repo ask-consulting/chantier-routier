@@ -33,7 +33,8 @@ export const PAYROLL_CSV_COLUMNS = [
 ] as const;
 
 /** The total row's label, in the « Ouvrier » column. */
-export const PAYROLL_CSV_TOTAL = 'Total';
+// « Total du mois », never « Total » alone: a worker may be named so.
+export const PAYROLL_CSV_TOTAL = 'Total du mois';
 
 const BASIS: Record<PayBasis, string> = {
   [PayBasis.HOUR]: 'à l’heure',
