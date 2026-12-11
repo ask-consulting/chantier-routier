@@ -126,6 +126,14 @@ describe('the current worksite', () => {
     expect(await screen.findByRole('heading', { name: 'Route RR 117' })).toBeTruthy();
   });
 
+  it('caps the bar\'s button to its slot, its name cut — a button is as wide as its text otherwise, and pushed a phone\'s page sideways (#604)', async () => {
+    // jsdom lays nothing out: the classes are the guard here, the width was measured in a browser at 375 px.
+    mount();
+    const button = await screen.findByRole('button', { name: /Route RR 117 — changer de chantier/ });
+    expect(button.className.split(/\s+/)).toEqual(expect.arrayContaining(['max-w-full', 'min-w-0']));
+    expect(within(button).getByText('Route RR 117').className.split(/\s+/)).toContain('truncate');
+  });
+
   it('opens on the worksite remembered', async () => {
     mount(B);
     expect(await screen.findByRole('heading', { name: 'Villa R+1' })).toBeTruthy();

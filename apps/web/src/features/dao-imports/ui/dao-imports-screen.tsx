@@ -14,6 +14,7 @@ import { useDaoImport, useDaoImports, useReadDaoImportAgain, useUploadDaoImport 
 import { DAO_EXPORTS_READY } from '../model/ready';
 import { DaoExports } from './dao-exports';
 import { DaoProposalReview } from './dao-proposal';
+import type { ClientPicker } from './dao-validate';
 import { checkDaoFiles, DOCUMENT_LIMITS, kindOf, megabytes, SHEET_LIMITS, sortChosen, type DaoFileKind, type DaoFilesSorted, type DaoZone } from '../model/dao-files';
 
 /** A draft's id, as the API writes it: anything else in the address opens the list. */
@@ -47,14 +48,14 @@ function useCanUpload(): boolean {
  * background, and the drafts left to take up again. One draft in
  * `?draft=<id>`, so that the browser's back goes back to the list.
  */
-export function DaoImportsScreen() {
+export function DaoImportsScreen({ ClientPicker }: { ClientPicker: ClientPicker }) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const asked = params.get('draft');
   const draft = asked && ID.test(asked) ? asked : null;
   const open = (id: string) => router.push(`${pathname}?${new URLSearchParams({ draft: id }).toString()}`);
-  return draft ? <Draft id={draft} onBack={() => router.push(pathname)} /> : <Drafts onOpen={open} />;
+  return draft ? <Draft id={draft} onBack={() => router.push(pathname)} ClientPicker={ClientPicker} /> : <Drafts onOpen={open} />;
 }
 
 function Drafts({ onOpen }: { onOpen: (id: string) => void }) {
@@ -331,7 +332,7 @@ function readAgainRefusal(error: unknown): string {
   return 'errors.readAgainOther';
 }
 
-function Draft({ id, onBack }: { id: string; onBack: () => void }) {
+function Draft({ id, onBack, ClientPicker }: { id: string; onBack: () => void; ClientPicker: ClientPicker }) {
   const t = useTranslations('daoImports');
   const locale = useLocale() as Locale;
   const canUpload = useCanUpload();
@@ -401,7 +402,7 @@ function Draft({ id, onBack }: { id: string; onBack: () => void }) {
           </div>
         </CardBody>
       </Card>
-      {data.status === 'ready' && data.proposal && <DaoProposalReview draft={data} proposal={data.proposal} />}
+      {data.status === 'ready' && data.proposal && <DaoProposalReview draft={data} proposal={data.proposal} ClientPicker={ClientPicker} />}
       {/* What was read, exported — for whoever reads the draft; validated or not, the API answers the same. */}
       {DAO_EXPORTS_READY && data.status === 'ready' && (
         <Card>

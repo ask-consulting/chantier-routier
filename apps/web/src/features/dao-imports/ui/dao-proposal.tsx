@@ -10,6 +10,7 @@ import { Alert, Button, Card, CardBody, CardHeader, CardTitle, Table, TD, TH, TH
 import { usePutDaoProposal } from '../api/dao-imports.queries';
 import { changedFields, checkItem, checkSectionLabel, edited, hasEdits, NO_EDITS, putOf, typedOf, type ItemEdit, type ItemProblem, type ProposalEdits, type TypedItem } from '../model/proposal-edit';
 import { DAO_PROPOSAL_EDIT_READY } from '../model/ready';
+import { DaoValidate, DaoWorksiteMade, type ClientPicker } from './dao-validate';
 
 /**
  * Screen 2 of docs/28 and docs/29: what a `ready` draft proposes, to check
@@ -21,15 +22,18 @@ import { DAO_PROPOSAL_EDIT_READY } from '../model/ready';
  * shown at once — alerts and totals with it — marked « modifiée », and saved
  * as one whole proposal, or given up whole.
  */
-export function DaoProposalReview({ draft, proposal }: { draft: IDaoImport; proposal: IDaoProposal }) {
+export function DaoProposalReview({ draft, proposal, ClientPicker }: { draft: IDaoImport; proposal: IDaoProposal; ClientPicker: ClientPicker }) {
   const fileNames: FileNames = new Map(draft.files.map((file) => [file.id, { name: file.originalName, kind: file.kind }]));
   // The rule the API applies, from the grant: `budget:read` on every worksite. The API leaves the amounts out otherwise.
   const withPrices = usePermissionEverywhere(Permission.BUDGET_READ);
   // The right to send a tender is the right to correct it: a worksite and its contract, everywhere.
   const contract = usePermissionEverywhere(Permission.CONTRACT_MANAGE);
   const worksite = usePermissionEverywhere(Permission.WORKSITE_MANAGE);
-  const editable = DAO_PROPOSAL_EDIT_READY && contract && worksite && draft.worksiteId === null;
+  // The version read goes with every write, 1 at least as the API asks: without it, nothing is offered to write — never a 0 sent.
+  const version = draft.version !== undefined && draft.version >= 1 ? draft.version : null;
+  const editable = DAO_PROPOSAL_EDIT_READY && contract && worksite && draft.worksiteId === null && version !== null;
   const [edits, setEdits] = useState<ProposalEdits>(NO_EDITS);
+  const [open, setOpen] = useState<OpenRow>(null);
   const shown = edited(proposal, edits);
   const save = usePutDaoProposal(draft.id);
   const refused = refusedPaths(save.error);
@@ -62,20 +66,27 @@ export function DaoProposalReview({ draft, proposal }: { draft: IDaoImport; prop
         read={proposal}
         fileNames={fileNames}
         withPrices={withPrices}
-        edit={editable ? { edits, onItem, onSection, refused } : null}
+        edit={editable ? { edits, open, setOpen, onItem, onSection, refused } : null}
       />
       {withPrices && <Totals proposal={shown} />}
-      {editable && (hasEdits(edits) || save.isError) && (
+      {editable && version !== null && (hasEdits(edits) || save.isError) && (
         <SaveBar
           pending={save.isPending}
           error={save.error}
           dirty={hasEdits(edits)}
-          onSave={() => save.mutate(putOf(draft.version ?? 0, shown, withPrices), { onSuccess: () => setEdits(NO_EDITS) })}
+          onSave={() => save.mutate(putOf(version, shown, withPrices), { onSuccess: () => setEdits(NO_EDITS) })}
           onReset={() => {
             save.reset();
             setEdits(NO_EDITS);
           }}
         />
+      )}
+      {/* The worksite this draft made, or the way to make it from the proposal kept. */}
+      {draft.worksiteId !== null ? (
+        <DaoWorksiteMade worksiteId={draft.worksiteId} />
+      ) : (
+        editable &&
+        version !== null && <DaoValidate draft={draft} version={version} proposal={proposal} unsaved={hasEdits(edits) || open !== null} ClientPicker={ClientPicker} />
       )}
     </div>
   );
@@ -191,8 +202,13 @@ function Facts({ proposal, fileNames, withPrices }: { proposal: IDaoProposal; fi
   );
 }
 
+/** The line or the chapter whose boxes are open — one at a time. */
+type OpenRow = { kind: 'item' | 'section'; index: number } | null;
+
 interface ItemsEdit {
   edits: ProposalEdits;
+  open: OpenRow;
+  setOpen: (open: OpenRow) => void;
   onItem: (index: number, edit: ItemEdit | null) => void;
   onSection: (index: number, label: string | null) => void;
   refused: Refused;
@@ -203,7 +219,9 @@ function Items({ proposal, read, fileNames, withPrices, edit }: { proposal: IDao
   const c = useTranslations('contract');
   const locale = useLocale() as Locale;
   // One line or one chapter open at a time: its boxes in place of its cells.
-  const [open, setOpen] = useState<{ kind: 'item' | 'section'; index: number } | null>(null);
+  // Held by the screen, which counts a line still being typed as not saved.
+  const open = edit?.open ?? null;
+  const setOpen = (next: OpenRow) => edit?.setOpen(next);
   const duplicated = new Set([...duplicateItemNumbers(proposal.items).values()].flat());
   const known = new Set(proposal.sections.map((section) => section.number));
   const groups: { key: string; at: number | null; title: string | null; source: IDaoSource | null; rows: { item: IDaoProposedItem; index: number }[] }[] = proposal.sections.map((section, at) => ({

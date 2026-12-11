@@ -5,6 +5,7 @@ import { contractTotals, Permission, type IDaoImport, type IDaoProposal, type ID
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { useDaoImport } from '../api/dao-imports.queries';
+import { StubClientPicker } from './client-picker.stub';
 import { DaoProposalReview } from './dao-proposal';
 
 const state = vi.hoisted(() => ({ held: new Set<string>() }));
@@ -72,7 +73,7 @@ const unpriced: IDaoProposal = {
   items: items.map(({ unitPrice: _price, ...rest }) => rest),
 };
 
-const view = (proposal: IDaoProposal) => renderWithProviders(<DaoProposalReview draft={{ ...draft, proposal }} proposal={proposal} />);
+const view = (proposal: IDaoProposal) => renderWithProviders(<DaoProposalReview draft={{ ...draft, proposal }} proposal={proposal} ClientPicker={StubClientPicker} />);
 const row = (text: string) => screen.getAllByText(text).map((cell) => cell.closest('tr')).find(Boolean) as HTMLElement;
 const bare = (text: string | null | undefined) => (text ?? '').replace(/[\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -168,7 +169,7 @@ describe('screen 2 — a ready draft, read only', () => {
 describe('screen 2 — corrections, saved as one proposal (docs/29, #550)', () => {
   const MAKES = [Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE];
   const PUT = `/dao-imports/${draft.id}/proposal`;
-  const versioned = (proposal: IDaoProposal) => renderWithProviders(<DaoProposalReview draft={{ ...draft, proposal, version: 3 }} proposal={proposal} />);
+  const versioned = (proposal: IDaoProposal) => renderWithProviders(<DaoProposalReview draft={{ ...draft, proposal, version: 3 }} proposal={proposal} ClientPicker={StubClientPicker} />);
   const correct = (number: string) => fireEvent.click(screen.getAllByRole('button', { name: `Corriger l’article ${number}` })[0]!);
   const box = (name: string) => screen.getByRole('textbox', { name });
   const type = (name: string, value: string) => fireEvent.change(box(name), { target: { value } });
@@ -260,7 +261,7 @@ describe('screen 2 — corrections, saved as one proposal (docs/29, #550)', () =
     // As on the screen: the draft shown is the one its query holds.
     function Screen() {
       const { data } = useDaoImport(draft.id);
-      return data?.proposal ? <DaoProposalReview draft={data} proposal={data.proposal} /> : null;
+      return data?.proposal ? <DaoProposalReview draft={data} proposal={data.proposal} ClientPicker={StubClientPicker} /> : null;
     }
     renderWithProviders(<Screen />);
     await screen.findByText('Décapage');
@@ -295,8 +296,20 @@ describe('screen 2 — corrections, saved as one proposal (docs/29, #550)', () =
     cleanup();
 
     state.held = new Set(MAKES);
-    renderWithProviders(<DaoProposalReview draft={{ ...draft, proposal: unpriced, version: 3, worksiteId: 'ws-1' }} proposal={unpriced} />);
+    renderWithProviders(<DaoProposalReview draft={{ ...draft, proposal: unpriced, version: 3, worksiteId: 'ws-1' }} proposal={unpriced} ClientPicker={StubClientPicker} />);
     expect(screen.queryByRole('button', { name: /^Corriger/ })).toBeNull();
     expect(screen.queryByText(/Les prix restent attachés/)).toBeNull();
+  });
+
+  it('offers no correction without the version read: the API takes 1 at least, so a 0 is never sent', () => {
+    state.held = new Set(MAKES);
+    versioned(priced);
+    expect(screen.getAllByRole('button', { name: /^Corriger/ }).length).toBeGreaterThan(0);
+    cleanup();
+    for (const version of [undefined, 0]) {
+      renderWithProviders(<DaoProposalReview draft={{ ...draft, proposal: priced, version }} proposal={priced} ClientPicker={StubClientPicker} />);
+      expect(screen.queryByRole('button', { name: /^Corriger/ })).toBeNull();
+      cleanup();
+    }
   });
 });
