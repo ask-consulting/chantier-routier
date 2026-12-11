@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { AbsenceKind, AbsencePart, PayMode, SalaryChangeRule } from '../enums/plan.enums';
+import { monthlyPay, monthSalary, referenceHourlyRate, salaryOn, withheldOn, type MonthlyDay } from './monthly';
+import { regularization } from './payroll';
+
+const SALARY = [{ rate: 1_300_000, effectiveFrom: '2026-01-01' }];
+const absent = (date: string, kind: AbsenceKind | null, part = AbsencePart.FULL): MonthlyDay => ({
+  date,
+  present: false,
+  absence: kind === null ? null : { kind, part },
+});
+const here = (date: string): MonthlyDay => ({ date, present: true, absence: null });
+
+describe('monthlyPay', () => {
+  it('pays the salary whole with nothing withheld — a date with no line, a paid leave, an absence with no reason', () => {
+    const pay = monthlyPay('2027-03', SALARY, SalaryChangeRule.PRORATA, [here('2027-03-01'), absent('2027-03-02', AbsenceKind.PAID_LEAVE), absent('2027-03-03', null)]);
+    expect(pay).toEqual({ salary: 1_300_000, withheldDays: 0, deduction: 0, base: 1_300_000, untypedAbsences: 1 });
+  });
+
+  it('withholds a whole day unpaid or unjustified at the salary over 26, and half for a half day', () => {
+    const pay = monthlyPay('2027-03', SALARY, SalaryChangeRule.PRORATA, [
+      absent('2027-03-02', AbsenceKind.UNPAID_LEAVE),
+      absent('2027-03-03', AbsenceKind.UNJUSTIFIED, AbsencePart.HALF),
+    ]);
+    // 1.5 × 1 300 000 / 26 = 75 000.
+    expect(pay).toMatchObject({ withheldDays: 1.5, deduction: 75_000, base: 1_225_000, untypedAbsences: 0 });
+  });
+
+  it('withholds nothing for a whole day absent here and present on another worksite, and counts a date once', () => {
+    expect(withheldOn([absent('2027-03-02', AbsenceKind.UNJUSTIFIED), here('2027-03-02')])).toBe(0);
+    expect(withheldOn([absent('2027-03-02', AbsenceKind.UNJUSTIFIED, AbsencePart.HALF), here('2027-03-02')])).toBe(0.5);
+    expect(withheldOn([absent('2027-03-02', AbsenceKind.UNJUSTIFIED), absent('2027-03-02', AbsenceKind.UNPAID_LEAVE)])).toBe(1);
+  });
+
+  it('withholds at most 26 days, and never pays below zero', () => {
+    const days = Array.from({ length: 31 }, (_, at) => absent(`2027-03-${String(at + 1).padStart(2, '0')}`, AbsenceKind.UNJUSTIFIED));
+    expect(monthlyPay('2027-03', SALARY, SalaryChangeRule.PRORATA, days)).toMatchObject({ withheldDays: 26, deduction: 1_300_000, base: 0 });
+  });
+
+  it('withholds a day at the salary in force that day, and reads only the month asked', () => {
+    const raised = [...SALARY, { rate: 2_600_000, effectiveFrom: '2027-03-15' }];
+    const pay = monthlyPay('2027-03', raised, SalaryChangeRule.WHOLE_MONTH, [
+      absent('2027-03-02', AbsenceKind.UNJUSTIFIED),
+      absent('2027-03-16', AbsenceKind.UNJUSTIFIED),
+      absent('2027-04-01', AbsenceKind.UNJUSTIFIED),
+    ]);
+    expect(pay).toMatchObject({ salary: 2_600_000, withheldDays: 2, deduction: 50_000 + 100_000 });
+  });
+});
+
+describe('monthSalary', () => {
+  // March 2027: Monday the 1st; Sundays the 7th, 14th, 21st, 28th — 27 working days.
+  const raised = [...SALARY, { rate: 2_600_000, effectiveFrom: '2027-03-15' }];
+
+  it('pays each salary for its share of the 26 days with prorata: old × j / 26 + new × (26 − j) / 26', () => {
+    // 12 working days before the 15th.
+    expect(monthSalary('2027-03', raised, SalaryChangeRule.PRORATA)).toBe(Math.round((1_300_000 * 12 + 2_600_000 * 14) / 26));
+  });
+
+  it('pays the new salary the whole month with wholeMonth', () => {
+    expect(monthSalary('2027-03', raised, SalaryChangeRule.WHOLE_MONTH)).toBe(2_600_000);
+  });
+
+  it('counts j at most 26, and fills a short month with the last salary', () => {
+    // The 31st is the 27th working day: a change on it comes too late for March.
+    expect(monthSalary('2027-03', [...SALARY, { rate: 2_600_000, effectiveFrom: '2027-03-31' }], SalaryChangeRule.PRORATA)).toBe(1_300_000);
+    // February 2027: 24 working days; a change on the 15th leaves 12 before it.
+    expect(monthSalary('2027-02', raised.map((line, at) => (at === 1 ? { ...line, effectiveFrom: '2027-02-15' } : line)), SalaryChangeRule.PRORATA)).toBe(
+      Math.round((1_300_000 * 12 + 2_600_000 * 14) / 26),
+    );
+  });
+
+  it('pays nothing for the days before the first salary: a worker taken on in the month', () => {
+    expect(salaryOn([{ rate: 2_600_000, effectiveFrom: '2027-03-15' }], '2027-03-14')).toBe(0);
+    expect(monthSalary('2027-03', [{ rate: 2_600_000, effectiveFrom: '2027-03-15' }], SalaryChangeRule.PRORATA)).toBe(1_400_000);
+  });
+});
+
+describe('referenceHourlyRate', () => {
+  it('is the rate by the hour, the day over 8, the salary over 26 × 8, and none by the task', () => {
+    expect(referenceHourlyRate(PayMode.HOUR, 6_500)).toBe(6_500);
+    expect(referenceHourlyRate(PayMode.DAY, 52_000)).toBe(6_500);
+    expect(referenceHourlyRate(PayMode.MONTH, 1_352_000)).toBe(6_500);
+    expect(referenceHourlyRate(PayMode.TASK, 900_000)).toBeNull();
+  });
+});
+
+describe('the regularization of a validated month (docs/21)', () => {
+  it('is the new calculation less the one frozen at the closing — never less the amount retained', () => {
+    // Worked out 1 000 dinars, retained 900, a day corrected since: 1 100.
+    const frozen = 1_000_000;
+    const retained = 900_000;
+    const plus = regularization(frozen, 1_100_000);
+    expect(plus).toBe(100_000);
+    // The accountant's correction stays: 900 + 100 = 1 000 paid in all.
+    expect(retained + plus).toBe(1_000_000);
+  });
+});
