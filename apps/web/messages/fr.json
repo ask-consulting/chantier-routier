@@ -2950,7 +2950,8 @@
       "errors": {
         "notReady": "La lecture n’est pas terminée : l’export viendra après.",
         "gone": "Ce DAO n’est plus là, ou vous n’y avez plus accès.",
-        "failed": "L’export n’a pas pu être fait. Réessayez."
+        "notExportable": "Une ligne du bordereau a une quantité ou un montant qui ne s’écrit pas : corrigez-la dans la proposition, puis exportez.",
+      "failed": "L’export n’a pas pu être fait. Réessayez."
       }
     },
     "review": {

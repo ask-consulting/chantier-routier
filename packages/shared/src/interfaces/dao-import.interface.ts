@@ -98,6 +98,15 @@ export const DAO_IMPORT_ERRORS = {
   pricesNeedBudget: 'daoImport.errors.pricesNeedBudget',
   /** 409 on `…/validate`, field `requestId`: the key already validated with another body. */
   requestIdTaken: 'daoImport.errors.requestIdTaken',
+  /**
+   * 422 on `…/exports/bordereau.csv`, field `items`, `params: { indexes }` —
+   * the lines' positions: a quantity that is not a finite number, or an amount
+   * past the safe integers of millimes (`csvNumber`, `csvDinars`). Never a
+   * 500, never a file cut short. A status of its own: the file is asked as a
+   * blob, and the screen tells the refusals apart by status alone — 409 is
+   * already « not read yet ».
+   */
+  notExportable: 'daoImport.errors.notExportable',
 } as const;
 
 /** Why a draft is `failed`: a key, never the provider's words. */
