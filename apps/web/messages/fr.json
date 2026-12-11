@@ -441,7 +441,7 @@
     "startsLater": "La fiche garde la paie actuelle jusqu’au {date} : la nouvelle est notée dans l’historique et s’applique ce jour-là.",
     "payReason": "Motif du changement",
     "payErrors": {
-      "rateInvalid": "Écrivez un montant en dinars, au-dessus de zéro et de {amountMax} au plus.",
+      "rateInvalid": "Écrivez un montant en dinars, au-dessus de zéro, et {amountMax} au plus.",
       "effectiveFromPast": "Choisissez aujourd’hui ou un jour suivant.",
       "basisChangeFromToday": "Un autre mode de paie commence aujourd’hui : seul un nouveau montant peut être daté plus tard.",
       "reasonRequired": "Dites pourquoi la paie change.",
