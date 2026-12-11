@@ -22,7 +22,7 @@ export function CancelDialog({ reimbursement, onClose }: { reimbursement: IReimb
   return (
     <Dialog
       open
-      title={t('cancelTitle', { amount: formatAmount(reimbursement.amount, locale, 3), date: formatDate(reimbursement.paidOn, locale) })}
+      title={t('cancelTitle', { amount: formatAmount(reimbursement.amount, locale), date: formatDate(reimbursement.paidOn, locale) })}
       closeLabel={t('close')}
       busy={cancel.isPending}
       onClose={onClose}

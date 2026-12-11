@@ -134,7 +134,7 @@ describe('TaskMaterials', () => {
   it('shows what each task needs, in its unit, and what the phase costs', async () => {
     renderWithProviders(<TaskMaterials worksiteId={ID} initialPhaseIndex={0} />);
 
-    expect(await screen.findByText(/Ciment · 120 sacs · 2\s220/)).toBeTruthy();
+    expect(await screen.findByText(/Ciment · 120 sacs · \W*2\s220/)).toBeTruthy();
     expect(screen.getByText('Sable de oued · 2,5 t')).toBeTruthy();
     expect(screen.getByText('Matières prévues sur la phase :')).toBeTruthy();
   });
@@ -179,7 +179,7 @@ describe('TaskMaterials', () => {
     fireEvent.change(within(dialog).getByLabelText('Prix unitaire prévu'), {
       target: { value: '45' },
     });
-    expect(within(dialog).getByText(/Coût prévu : 562,500/)).toBeTruthy();
+    expect(within(dialog).getByText(/Coût prévu : \W*562,500/)).toBeTruthy();
     fireEvent.click(save);
 
     await waitFor(() => expect(mock.history.post).toHaveLength(1));

@@ -304,7 +304,7 @@ function EquipmentForm({
           {form.preview && (
             <p className="rounded-control bg-surface-muted px-3 py-2 text-sm text-fg-muted">
               {t('dailyCostPreview', {
-                amount: formatAmount(form.preview.dailyCost, locale, 3),
+                amount: formatAmount(form.preview.dailyCost, locale),
               })}
               {form.preview.depreciationEndDate &&
                 ` ${t('depreciationEndPreview', {
