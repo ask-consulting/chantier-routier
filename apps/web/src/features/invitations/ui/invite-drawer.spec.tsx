@@ -172,7 +172,10 @@ describe('InviteDrawer', () => {
     expect((screen.getByLabelText('Profil') as HTMLSelectElement).value).toBe('admin');
     administrator = false;
     view.rerender(<InviteDrawer open onClose={() => {}} />);
-    await waitFor(() => expect((screen.getByLabelText('Profil') as HTMLSelectElement).value).toBe('chef'));
+    // What is sent, not what the select shows: a select draws its first option for a value it lacks.
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer l’invitation' }));
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]?.data as string)).toMatchObject({ role: UserRole.FOREMAN, accesses: [{ profileId: 'chef' }] });
     administrator = true;
   });
 
