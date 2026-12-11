@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { baseGrant, DEFAULT_WORK_HOURS, IRecordAttendance, PayMode, UserRole } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, ATTENDANCE_AUTO_REASONS, baseGrant, DEFAULT_WORK_HOURS, IRecordAttendance, PayMode, UserRole } from '@chantia/shared';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
+  AbsenceWhilePresentException,
   AttendanceDayLockedException,
   AttendanceInFutureException,
   CorrectionReasonRequiredException,
@@ -9,7 +11,7 @@ import {
   RollCallNotForWorkersException,
   TaskNotForWorkerException,
 } from '../domain/exceptions/attendance.exceptions';
-import type { DayRow, RosterRow } from '../domain/ports/attendance.port';
+import type { DayKey, DayRow, DayWrite, HeldDay, RosterRow } from '../domain/ports/attendance.port';
 import { assembleDay } from './attendance-day';
 import {
   GetAttendanceDayHandler,
@@ -32,6 +34,22 @@ const port = {
   findRateHistory: vi.fn(),
   findWorksiteWorker: vi.fn(),
   findWorkerDays: vi.fn(),
+};
+
+/**
+ * What the handler decided to write, under the lock: the row, its correction,
+ * and the version of the row held. The fake lock holds the worker's row the
+ * handler's own read of the day returned.
+ */
+const recorded = vi.fn();
+const recordUnderLock = async (key: DayKey, decide: (held: HeldDay | null) => Promise<DayWrite>) => {
+  const rows: DayRow[] = (await port.findDay.mock.results.at(-1)?.value) ?? [];
+  const row = rows.find((one) => one.workerId === key.workerId);
+  const held = row
+    ? { present: row.present, hours: row.hours, taskId: row.taskId, absence: row.absence, updatedAt: row.updatedAt }
+    : null;
+  const { row: written, correction } = await decide(held);
+  recorded(written, correction, held?.updatedAt ?? null);
 };
 
 const DAY = '2026-11-20';
@@ -78,6 +96,8 @@ const row = (over: Partial<DayRow>): DayRow => ({
   present: true,
   hours: 8,
   taskId: 'base',
+  absence: null,
+  updatedAt: new Date('2026-11-20T09:00:00.000Z'),
   validatedAt: null,
   validatedById: null,
   corrections: [],
@@ -89,6 +109,7 @@ beforeEach(() => {
   port.worksiteExists.mockResolvedValue(true);
   port.findRoster.mockResolvedValue(ROSTER);
   port.findDay.mockResolvedValue([]);
+  port.record.mockImplementation(recordUnderLock);
   // 128 DT a day since November, raised to 140 DT from 1 December.
   port.findRateHistory.mockResolvedValue([
     { payMode: PayMode.DAY, rate: 128_000, effectiveFrom: '2026-11-01' },
@@ -202,7 +223,7 @@ describe('tapping a worker', () => {
   it('records the present for a full day, on the only task they are on', async () => {
     await record('karim', { present: true });
 
-    expect(port.record).toHaveBeenCalledWith({
+    expect(recorded).toHaveBeenCalledWith({
       organizationId: 'org',
       worksiteId: 'ws',
       workerId: 'karim',
@@ -210,9 +231,10 @@ describe('tapping a worker', () => {
       present: true,
       hours: DEFAULT_WORK_HOURS,
       taskId: 'base',
+      absence: null,
       payMode: PayMode.DAY,
       rate: 128_000,
-    }, undefined);
+    }, undefined, null);
     // The day's rate comes from the task's history, not the worksite's.
     expect(port.findRateHistory).toHaveBeenCalledWith('karim', 'ws', 'base');
   });
@@ -221,13 +243,13 @@ describe('tapping a worker', () => {
     await record('karim', { present: true });
     await record('karim', { present: true }, { date: '2026-12-01' });
 
-    expect(port.record.mock.calls.map((call) => call[0].rate)).toEqual([128_000, 140_000]);
+    expect(recorded.mock.calls.map((call) => call[0].rate)).toEqual([128_000, 140_000]);
   });
 
   it('freezes no rate on an absence', async () => {
     await record('karim', { present: false });
 
-    expect(port.record.mock.calls[0]?.[0]).toMatchObject({ payMode: null, rate: null });
+    expect(recorded.mock.calls[0]?.[0]).toMatchObject({ payMode: null, rate: null });
     expect(port.findRateHistory).not.toHaveBeenCalled();
   });
 
@@ -241,14 +263,14 @@ describe('tapping a worker', () => {
     port.findRateHistory.mockResolvedValue([]);
     await record('karim', { present: true });
 
-    expect(port.record.mock.calls[0]?.[0]).toMatchObject({ payMode: null, rate: null });
+    expect(recorded.mock.calls[0]?.[0]).toMatchObject({ payMode: null, rate: null });
   });
 
   it('leaves the task open when there are several, and takes the one picked', async () => {
     await record('sami', { present: true, hours: 4 });
     await record('sami', { present: true, taskId: 'bordures' });
 
-    expect(port.record.mock.calls.map((call) => [call[0].hours, call[0].taskId])).toEqual([
+    expect(recorded.mock.calls.map((call) => [call[0].hours, call[0].taskId])).toEqual([
       [4, null],
       [DEFAULT_WORK_HOURS, 'bordures'],
     ]);
@@ -257,19 +279,19 @@ describe('tapping a worker', () => {
   it('puts the worksite’s own crew on the worksite itself, a general cost', async () => {
     await record('nabil', { present: true });
 
-    expect(port.record.mock.calls[0]?.[0]).toMatchObject({ workerId: 'nabil', taskId: null, hours: 8 });
+    expect(recorded.mock.calls[0]?.[0]).toMatchObject({ workerId: 'nabil', taskId: null, hours: 8 });
   });
 
   it('takes « no task » as a choice, even for a worker who has one', async () => {
     await record('karim', { present: true, taskId: null });
 
-    expect(port.record.mock.calls[0]?.[0]).toMatchObject({ workerId: 'karim', taskId: null });
+    expect(recorded.mock.calls[0]?.[0]).toMatchObject({ workerId: 'karim', taskId: null });
   });
 
   it('records the absent with no hours and no task', async () => {
     await record('karim', { present: false, hours: 8, taskId: 'base' });
 
-    expect(port.record.mock.calls[0]?.[0]).toMatchObject({ present: false, hours: 0, taskId: null });
+    expect(recorded.mock.calls[0]?.[0]).toMatchObject({ present: false, hours: 0, taskId: null });
   });
 
   it('refuses a task the worker is not on', async () => {
@@ -286,7 +308,7 @@ describe('tapping a worker', () => {
     port.findDay.mockResolvedValue([row({ workerId: 'walid' })]);
     await record('walid', { present: false });
 
-    expect(port.record.mock.calls[0]?.[0]).toMatchObject({ workerId: 'walid', present: false });
+    expect(recorded.mock.calls[0]?.[0]).toMatchObject({ workerId: 'walid', present: false });
   });
 
   it('refuses a day still to come', async () => {
@@ -302,7 +324,7 @@ describe('tapping a worker', () => {
       AttendanceDayLockedException,
     );
     await record('karim', { present: false, reason: 'Oubli' }, { mayCorrect: true });
-    expect(port.record).toHaveBeenCalledTimes(1);
+    expect(recorded).toHaveBeenCalledTimes(1);
   });
 
   describe('correcting a validated day', () => {
@@ -318,25 +340,25 @@ describe('tapping a worker', () => {
       await expect(correct({ present: false, reason: '   ' })).rejects.toThrow(
         CorrectionReasonRequiredException,
       );
-      expect(port.record).not.toHaveBeenCalled();
+      expect(recorded).not.toHaveBeenCalled();
     });
 
     it('keeps who corrected, why, and what the day said before', async () => {
       await correct({ present: false, reason: '  Absent, oublié le matin  ' });
 
-      expect(port.record.mock.calls[0]?.[1]).toEqual({
+      expect(recorded.mock.calls[0]?.[1]).toEqual({
         correctedById: 'u-foreman',
         correctedByLabel: 'Amel Ben Salah',
         reason: 'Absent, oublié le matin',
-        before: { present: true, hours: 8, taskId: 'base' },
+        before: { present: true, hours: 8, taskId: 'base', absence: null },
       });
     });
 
     it('leaves no trace when the tap changes nothing', async () => {
       await correct({ present: true, reason: 'Vérifié' });
 
-      expect(port.record).toHaveBeenCalledTimes(1);
-      expect(port.record.mock.calls[0]?.[1]).toBeUndefined();
+      expect(recorded).toHaveBeenCalledTimes(1);
+      expect(recorded.mock.calls[0]?.[1]).toBeUndefined();
     });
 
     it('takes a worker with no row yet as absent before', async () => {
@@ -345,13 +367,99 @@ describe('tapping a worker', () => {
       ]);
       await correct({ present: true, reason: 'Arrivé en retard' });
 
-      expect(port.record.mock.calls[0]?.[1]?.before).toEqual({ present: false, hours: 0, taskId: null });
+      expect(recorded.mock.calls[0]?.[1]?.before).toEqual({ present: false, hours: 0, taskId: null, absence: null });
     });
   });
 
   it('needs no reason on a day not yet validated', async () => {
     await record('karim', { present: true });
-    expect(port.record.mock.calls[0]?.[1]).toBeUndefined();
+    expect(recorded.mock.calls[0]?.[1]).toBeUndefined();
+  });
+
+  describe('the absence of the day (docs/21)', () => {
+    const READ = new Date('2026-11-20T09:00:00.000Z');
+    const PAID_FULL = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL };
+    const kept = (absence: { kind: AbsenceKind; part: AbsencePart }) =>
+      port.findDay.mockResolvedValue([row({ present: false, hours: 0, taskId: null, absence, updatedAt: READ })]);
+    const staleOn = async (work: Promise<unknown>) => {
+      const error = await work.then(() => null, (e: unknown) => e);
+      expect(error).toBeInstanceOf(StaleEditException);
+      expect((error as StaleEditException).fieldErrors).toEqual([expect.objectContaining({ field: 'absence', code: 'form.errors.stale' })]);
+    };
+
+    it('refuses a whole day of absence sent with « present »', async () => {
+      await expect(record('karim', { present: true, absence: PAID_FULL })).rejects.toThrow(AbsenceWhilePresentException);
+      expect(recorded).not.toHaveBeenCalled();
+    });
+
+    it('writes the absence sent, over the row read', async () => {
+      kept({ kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL });
+      await record('karim', { present: false, absence: PAID_FULL });
+      expect(recorded.mock.calls[0]?.[0]).toMatchObject({ absence: PAID_FULL });
+      expect(recorded.mock.calls[0]?.[2]).toBe(READ);
+    });
+
+    it('keeps a leave a PUT leaves out, and asks for no version then', async () => {
+      kept(PAID_FULL);
+      await record('karim', { present: false });
+      expect(recorded.mock.calls[0]?.[0]).toMatchObject({ absence: PAID_FULL });
+    });
+
+    it('changes a leave in any way only with the version read — sent again the same, without', async () => {
+      kept(PAID_FULL);
+      for (const absence of [null, { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL }, { kind: AbsenceKind.UNPAID_LEAVE, part: AbsencePart.FULL }, { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.HALF }]) {
+        await staleOn(record('karim', { present: false, absence }));
+        await staleOn(record('karim', { present: false, absence, expectedUpdatedAt: '2026-11-20T08:59:59.999Z' }));
+      }
+      expect(recorded).not.toHaveBeenCalled();
+
+      await record('karim', { present: false, absence: PAID_FULL });
+      await record('karim', { present: false, absence: null, expectedUpdatedAt: READ.toISOString() });
+      expect(recorded.mock.calls.map((call) => call[0].absence)).toEqual([PAID_FULL, null]);
+    });
+
+    it('lets « present » take a whole-day leave off only with the version — traced then', async () => {
+      kept(PAID_FULL);
+      await staleOn(record('karim', { present: true }));
+
+      await record('karim', { present: true, expectedUpdatedAt: READ.toISOString() });
+      expect(recorded.mock.calls[0]?.[0]).toMatchObject({ present: true, absence: null });
+      expect(recorded.mock.calls[0]?.[1]).toMatchObject({
+        reason: ATTENDANCE_AUTO_REASONS.presentOnAbsence,
+        before: { present: false, absence: PAID_FULL },
+      });
+    });
+
+    it('takes an unjustified whole day off by « present » without a version — and traces it', async () => {
+      kept({ kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL });
+      await record('karim', { present: true });
+
+      expect(recorded.mock.calls[0]?.[0]).toMatchObject({ present: true, absence: null });
+      expect(recorded.mock.calls[0]?.[1]).toMatchObject({
+        reason: ATTENDANCE_AUTO_REASONS.presentOnAbsence,
+        before: { absence: { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL } },
+      });
+    });
+
+    it('keeps half a day of absence under « present », with no trace', async () => {
+      const half = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.HALF };
+      kept(half);
+      await record('karim', { present: true, hours: 4 });
+
+      expect(recorded.mock.calls[0]?.[0]).toMatchObject({ present: true, absence: half });
+      expect(recorded.mock.calls[0]?.[1]).toBeUndefined();
+    });
+
+    it('reads and decides again once when the day changed meanwhile — then says so', async () => {
+      kept({ kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL });
+      port.record.mockRejectedValueOnce(new StaleEditException('day of the roll call'));
+      await record('karim', { present: false });
+      expect(port.findDay).toHaveBeenCalledTimes(2);
+      expect(port.record).toHaveBeenCalledTimes(2);
+
+      port.record.mockRejectedValue(new StaleEditException('day of the roll call'));
+      await expect(record('karim', { present: false })).rejects.toThrow(StaleEditException);
+    });
   });
 });
 

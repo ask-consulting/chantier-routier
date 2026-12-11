@@ -3,7 +3,12 @@ import { namedAuthor } from '@shared/accounts/named-author';
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import {
+  absenceAfter,
+  absenceProblem,
+  AbsenceKind,
+  ATTENDANCE_AUTO_REASONS,
   canChangeDay,
+  IDayAbsence,
   deduceTask,
   hasReason,
   hoursFor,
@@ -19,7 +24,9 @@ import {
   tasksForDay,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { againIfStale, StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import {
+  AbsenceWhilePresentException,
   AttendanceDayLockedException,
   AttendanceInFutureException,
   CorrectionReasonRequiredException,
@@ -100,7 +107,7 @@ export class GetWorkerAttendanceMonthHandler implements IQueryHandler<GetWorkerA
       ...worker,
       worksiteId,
       month,
-      days: rows.map(({ date, present, task, validated, hours }) => ({ date, present, task, validated, hours: present ? hours : 0, extraHours: present ? extraHoursOf(hours) : 0 })),
+      days: rows.map(({ date, present, absence, task, validated, hours }) => ({ date, present, absence, task, validated, hours: present ? hours : 0, extraHours: present ? extraHoursOf(hours) : 0 })),
       ...(withPay ? { pay: monthPay(rows) } : {}),
     };
   }
@@ -122,10 +129,19 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
   ) {}
 
   async execute(command: RecordAttendanceCommand): Promise<void> {
-    const { caller, organizationId, worksiteId, date, workerId, data, mayCorrect } = command;
+    const { caller, worksiteId, date, data } = command;
     await reachWorksite(this.port, caller, worksiteId);
     assertNotFuture(date);
+    if (absenceProblem(data)) {
+      throw new AbsenceWhilePresentException();
+    }
+    // Decided on the day as read, written only over that very row: changed in
+    // between, it is read and decided again — once.
+    await againIfStale(() => this.recordOnce(command));
+  }
 
+  private async recordOnce(command: RecordAttendanceCommand): Promise<void> {
+    const { caller, organizationId, worksiteId, date, workerId, data, mayCorrect } = command;
     const [roster, rows] = await Promise.all([
       this.port.findRoster(worksiteId),
       this.port.findDay(worksiteId, date),
@@ -165,38 +181,65 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
     const rate = data.present
       ? rateOn(await this.port.findRateHistory(workerId, worksiteId, taskId), date)
       : null;
-
     const hours = hoursFor(data.present, data.hours);
-    const before = existing
-      ? { present: existing.present, hours: existing.hours, taskId: existing.taskId }
-      : { present: false, hours: 0, taskId: null };
-    const changed =
-      before.present !== data.present || before.hours !== hours || before.taskId !== taskId;
-    // Only a real change to a validated day is a correction; tapping the same
-    // value again leaves no trace to explain.
-    const correction: CorrectionRow | undefined =
-      validatedAt && changed
-        ? {
-            correctedById: caller.id,
-            // Named only when there is a correction to sign: never the email.
-            correctedByLabel: (await namedAuthor(this.accounts, caller.id)).label,
-            reason: data.reason!.trim(),
-            before,
-          }
-        : undefined;
 
-    await this.port.record({
-      organizationId,
-      worksiteId,
-      workerId,
-      date,
-      present: data.present,
-      hours,
-      taskId,
-      payMode: rate?.payMode ?? null,
-      rate: rate?.rate ?? null,
-    }, correction);
+    // What depends on the worker's own row is decided under its lock, in the
+    // transaction that writes it: no other request changes it in between.
+    await this.port.record({ organizationId, worksiteId, workerId, date }, async (held) => {
+      // A leave is not overwritten by the field (docs/21): changed in any way
+      // — « Present » taking a whole day off included — it needs the version
+      // the caller read, judged on the day as held here, not on what a phone
+      // saw. Sent when not needed, the version is ignored.
+      const kept = held?.absence ?? null;
+      if (leaveChangeNeedsVersion(kept, data)) {
+        const expected = data.expectedUpdatedAt === undefined ? Number.NaN : Date.parse(data.expectedUpdatedAt);
+        if (expected !== held!.updatedAt.getTime()) {
+          // On `absence`: the phone words it « the office set a leave that day ».
+          throw new StaleEditException('leave', 'absence');
+        }
+      }
+      const { absence, removed } = absenceAfter(kept, data);
+      const before = held
+        ? { present: held.present, hours: held.hours, taskId: held.taskId, absence: kept }
+        : { present: false, hours: 0, taskId: null, absence: null };
+      const changed =
+        before.present !== data.present || before.hours !== hours || before.taskId !== taskId || !sameAbsence(before.absence, absence);
+      // Only a real change to a validated day is a correction; tapping the same
+      // value again leaves no trace to explain. A whole day of absence taken
+      // off by « Present » is traced on any day, for the accountant to see: the
+      // reason typed on a validated day, the server's own code on another.
+      const correction: CorrectionRow | undefined =
+        (validatedAt && changed) || removed
+          ? {
+              correctedById: caller.id,
+              // Named only when there is a correction to sign: never the email.
+              correctedByLabel: (await namedAuthor(this.accounts, caller.id)).label,
+              reason: validatedAt ? data.reason!.trim() : ATTENDANCE_AUTO_REASONS.presentOnAbsence,
+              before,
+            }
+          : undefined;
+      return {
+        row: { organizationId, worksiteId, workerId, date, present: data.present, hours, taskId, absence, payMode: rate?.payMode ?? null, rate: rate?.rate ?? null },
+        correction,
+      };
+    });
   }
+}
+
+const sameAbsence = (a: IDayAbsence | null, b: IDayAbsence | null): boolean =>
+  a === b || (a !== null && b !== null && a.kind === b.kind && a.part === b.part);
+
+/**
+ * Whether a PUT changes a paid or unpaid leave kept on the day — judged on
+ * what the day becomes (`absenceAfter`): into another kind, another part of
+ * the day, `unjustified`, none, or taken off by « Present » — only with the
+ * version read (security, docs/21). Sent again the same, or left alone, it
+ * does not. An `unjustified` day taken off by « Present » needs none.
+ */
+// Until shared's own (#636) is on develop: the same rule, then imported in its place.
+export function leaveChangeNeedsVersion(kept: IDayAbsence | null, sent: { present: boolean; absence?: IDayAbsence | null }): boolean {
+  const leave = kept?.kind === AbsenceKind.PAID_LEAVE || kept?.kind === AbsenceKind.UNPAID_LEAVE;
+  return leave && !sameAbsence(kept, absenceAfter(kept, sent).absence);
 }
 
 /**

@@ -190,25 +190,25 @@ model Person {
 /// database leak cannot be replayed. Rotated on every refresh; presenting an
 /// already-rotated token revokes the whole family (reuse detection).
 model RefreshToken {
-  id         String    @id(map: "pk_refresh_tokens") @default(uuid()) @db.Uuid
-  userId     String    @map("user_id") @db.Uuid
+  id              String    @id(map: "pk_refresh_tokens") @default(uuid()) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
   /// SHA-256 of the opaque token. The token itself is never persisted.
-  tokenHash  String    @unique(map: "uq_refresh_tokens_token_hash") @map("token_hash")
-  expiresAt  DateTime  @map("expires_at")
-  revokedAt  DateTime? @map("revoked_at")
+  tokenHash       String    @unique(map: "uq_refresh_tokens_token_hash") @map("token_hash")
+  expiresAt       DateTime  @map("expires_at")
+  revokedAt       DateTime? @map("revoked_at")
   /// Id of the token this one was rotated into — the audit trail of a family.
-  replacedBy String?   @map("replaced_by") @db.Uuid
-  userAgent  String?   @map("user_agent")
+  replacedBy      String?   @map("replaced_by") @db.Uuid
+  userAgent       String?   @map("user_agent")
   /// The chain of rotations this token belongs to — one device's session
   /// (« Mes appareils »): kept on a refresh and on a switch of company, new on
   /// a sign-in.
   /// The database default is for the deployment only (the previous code writes
   /// no session id); a later migration drops it.
-  sessionId  String    @default(dbgenerated("gen_random_uuid()")) @map("session_id") @db.Uuid
-  createdAt  DateTime  @default(now()) @map("created_at")
+  sessionId       String    @default(dbgenerated("gen_random_uuid()")) @map("session_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at")
   /// Replaced by a renewal within the grace on behalf of another token presented,
   /// never served itself: written with `revoked_at` and `replaced_by`, in one step.
-  replacedInGrace Boolean @default(false) @map("replaced_in_grace")
+  replacedInGrace Boolean   @default(false) @map("replaced_in_grace")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, map: "fk_refresh_tokens_app_users")
 
@@ -362,6 +362,7 @@ model Worksite {
   journalEntries       JournalEntry[]
   contract             WorksiteContract?
   daoImports           DaoImport[]
+  activityEvents       ActivityEvent[]
 
   /// Partial in the database — `WHERE deleted_at IS NULL`, see migration
   /// `20260925120000_worksite_soft_delete` — so a deleted worksite frees its
@@ -374,7 +375,6 @@ model Worksite {
   @@index([clientId], map: "ix_worksites_client_id")
   @@map("worksites")
   @@schema("public")
-  activityEvents       ActivityEvent[]
 }
 
 model Worker {
@@ -405,20 +405,20 @@ model Worker {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  timesheets      Timesheet[]
-  taskWorkers     TaskWorker[]
-  worksiteWorkers WorksiteWorker[]
-  rateChanges     WorkerRateChange[]
-  advances        Expense[]
-  payrollLines    PayrollMonthLine[]
-  paidLumpSums    PayrollMonthLumpSum[]
+  timesheets             Timesheet[]
+  taskWorkers            TaskWorker[]
+  worksiteWorkers        WorksiteWorker[]
+  rateChanges            WorkerRateChange[]
+  advances               Expense[]
+  payrollLines           PayrollMonthLine[]
+  paidLumpSums           PayrollMonthLumpSum[]
   payrollRegularizations PayrollMonthRegularization[]
-  reimbursements  ExpenseReimbursement[]
-  payrollValidations PayrollLineValidation[]
+  reimbursements         ExpenseReimbursement[]
+  payrollValidations     PayrollLineValidation[]
 
+  @@unique([id, organizationId], map: "uq_workers_id_organization_id")
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
-  @@unique([id, organizationId], map: "uq_workers_id_organization_id")
   @@schema("public")
 }
 
@@ -428,29 +428,29 @@ model Worker {
 /// everything). Once the day is validated it is locked: only `timesheet:correct`
 /// may change it (docs/02 §6).
 model Timesheet {
-  id             String    @id(map: "pk_timesheets") @default(uuid()) @db.Uuid
-  organizationId String    @map("organization_id") @db.Uuid
-  worksiteId     String    @map("worksite_id") @db.Uuid
-  workerId       String    @map("worker_id") @db.Uuid
+  id             String       @id(map: "pk_timesheets") @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  worksiteId     String       @map("worksite_id") @db.Uuid
+  workerId       String       @map("worker_id") @db.Uuid
   /// `null` when the worker is absent, or on several tasks and none was picked yet.
-  taskId         String?   @map("task_id") @db.Uuid
-  date           DateTime  @db.Date
-  hoursWorked    Decimal   @map("hours_worked") @db.Decimal(6, 2)
-  present        Boolean   @default(true)
+  taskId         String?      @map("task_id") @db.Uuid
+  date           DateTime     @db.Date
+  hoursWorked    Decimal      @map("hours_worked") @db.Decimal(6, 2)
+  present        Boolean      @default(true)
   /// The way of paying and the rate in force on that day, frozen when it is
   /// recorded (docs/02 §1: « figés au moment du travail »). A raise changes the
   /// days after it, never this one. `null` when absent.
-  payMode        PayMode?  @map("pay_mode")
+  payMode        PayMode?     @map("pay_mode")
   /// In the currency's smallest unit: per hour, per day, or the task's lump sum.
   rate           BigInt?
   /// Why absent, the whole day or half of it (docs/21). A whole day only absent.
   absence        AbsenceKind? @map("absence")
   absencePart    AbsencePart? @map("absence_part")
-  validatedAt    DateTime? @map("validated_at")
+  validatedAt    DateTime?    @map("validated_at")
   /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
-  validatedById  String?   @map("validated_by_id") @db.Uuid
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedAt      DateTime  @updatedAt @map("updated_at")
+  validatedById  String?      @map("validated_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
 
   corrections TimesheetCorrection[]
 
@@ -470,35 +470,35 @@ model Timesheet {
 /// An expense of a worksite. Never edited nor deleted: cancelled, with its
 /// reason, and entered again. Cancelled ones stay out of the costs.
 model Expense {
-  id             String          @id(map: "pk_expenses") @default(uuid()) @db.Uuid
-  organizationId String          @map("organization_id") @db.Uuid
-  worksiteId     String          @map("worksite_id") @db.Uuid
-  type           ExpenseType     @default(other)
-  label          String?
+  id               String          @id(map: "pk_expenses") @default(uuid()) @db.Uuid
+  organizationId   String          @map("organization_id") @db.Uuid
+  worksiteId       String          @map("worksite_id") @db.Uuid
+  type             ExpenseType     @default(other)
+  label            String?
   /// In millimes.
-  amount         BigInt
+  amount           BigInt
   /// The day it was paid.
-  date           DateTime        @db.Date
-  supplier       String?
-  paidFrom       ExpensePaidFrom @map("paid_from")
+  date             DateTime        @db.Date
+  supplier         String?
+  paidFrom         ExpensePaidFrom @map("paid_from")
   /// A task of the worksite; null: the worksite's general costs.
-  taskId         String?         @map("task_id") @db.Uuid
+  taskId           String?         @map("task_id") @db.Uuid
   /// A photo of the receipt: a `files` row of kind `expense_receipt`.
-  receiptFileId  String?         @unique(map: "uq_expenses_receipt_file_id") @map("receipt_file_id") @db.Uuid
+  receiptFileId    String?         @unique(map: "uq_expenses_receipt_file_id") @map("receipt_file_id") @db.Uuid
   /// An advance's worker: who received it, whose pay it comes off (docs/21 §3). Null otherwise, and on the advances from before.
-  workerId       String?         @map("worker_id") @db.Uuid
+  workerId         String?         @map("worker_id") @db.Uuid
   /// The entry's key, made on the phone: one expense however many times it is sent.
-  clientId       String?         @map("client_id") @db.Uuid
+  clientId         String?         @map("client_id") @db.Uuid
   /// Soft reference to `identity.app_users.id`, like other authors. Null on the rows from before.
-  recordedById   String?         @map("recorded_by_id") @db.Uuid
+  recordedById     String?         @map("recorded_by_id") @db.Uuid
   /// Their name as it read then (`namedAuthor`), frozen like every author label.
-  recordedByLabel  String?       @map("recorded_by_label")
-  cancelledAt    DateTime?       @map("cancelled_at")
-  cancelledById  String?         @map("cancelled_by_id") @db.Uuid
-  cancelledByLabel String?       @map("cancelled_by_label")
-  cancelReason   String?         @map("cancel_reason")
-  createdAt      DateTime        @default(now()) @map("created_at")
-  updatedAt      DateTime        @updatedAt @map("updated_at")
+  recordedByLabel  String?         @map("recorded_by_label")
+  cancelledAt      DateTime?       @map("cancelled_at")
+  cancelledById    String?         @map("cancelled_by_id") @db.Uuid
+  cancelledByLabel String?         @map("cancelled_by_label")
+  cancelReason     String?         @map("cancel_reason")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
 
   worksite    Worksite      @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_expenses_worksites")
   task        WorksiteTask? @relation(fields: [taskId], references: [id], onDelete: Restrict, map: "fk_expenses_worksite_tasks")
@@ -1063,30 +1063,31 @@ model WorksiteTask {
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
-  worksite      Worksite           @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_worksites")
+  worksite            Worksite              @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_worksite_tasks_worksites")
   /// Same company, same worksite: the key says it, not only the code (fk on the three columns).
-  parent        WorksiteTask?      @relation("WorksiteTaskTree", fields: [parentId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_worksite_tasks_parent")
-  children      WorksiteTask[]     @relation("WorksiteTaskTree")
+  parent              WorksiteTask?         @relation("WorksiteTaskTree", fields: [parentId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_worksite_tasks_parent")
+  children            WorksiteTask[]        @relation("WorksiteTaskTree")
   /// A day's history names its lines: they are kept while it does (docs/22).
   corrections         TimesheetCorrection[] @relation("CorrectionTask")
   previousCorrections TimesheetCorrection[] @relation("CorrectionPreviousTask")
-  workers       TaskWorker[]
-  equipment     TaskEquipment[]
-  materials     TaskMaterial[]
-  timesheets    Timesheet[]
-  expenses      Expense[]
-  journalEntries JournalEntry[]
-  rateChanges   WorkerRateChange[]
+  workers             TaskWorker[]
+  equipment           TaskEquipment[]
+  materials           TaskMaterial[]
+  timesheets          Timesheet[]
+  expenses            Expense[]
+  journalEntries      JournalEntry[]
+  rateChanges         WorkerRateChange[]
   /// Its lump sums paid in a closed month (docs/21): they hold it — RESTRICT.
-  paidLumpSums  PayrollMonthLumpSum[]
+  paidLumpSums        PayrollMonthLumpSum[]
   /// A task linked to contract items must stay a leaf: its quantities, and
   /// soon its progress, are its own. A route that adds a line under a task
   /// refuses one that carries items (form.errors.taskHasContractItems) — see
   /// contract/task-leaf.sentinel.spec.ts.
-  contractItems TaskContractItem[]
-  budget        TaskBudget?
-  controlChecks ControlCheck[]
-  completions   TaskCompletion[]
+  contractItems       TaskContractItem[]
+  budget              TaskBudget?
+  controlChecks       ControlCheck[]
+  completions         TaskCompletion[]
+  consumptions        MaterialConsumption[]
 
   /// The targets of the composite keys: a budget or a check is of its task's company, and a check of its worksite.
   @@unique([id, organizationId], map: "uq_worksite_tasks_id_organization_id")
@@ -1097,7 +1098,6 @@ model WorksiteTask {
   @@index([organizationId, completedAt], map: "ix_worksite_tasks_organization_id_completed_at")
   @@map("worksite_tasks")
   @@schema("public")
-  consumptions MaterialConsumption[]
 }
 
 /// A named set of permissions — « Chef de projet », « Secrétaire » — that the
@@ -1207,22 +1207,27 @@ model TaskWorker {
 /// pay is computed from; changing it afterwards has to leave a trace that a
 /// payroll check can read (decided on 2 December 2026).
 model TimesheetCorrection {
-  id               String   @id(map: "pk_timesheet_corrections") @default(uuid()) @db.Uuid
-  organizationId   String   @map("organization_id") @db.Uuid
-  timesheetId      String   @map("timesheet_id") @db.Uuid
+  id                  String       @id(map: "pk_timesheet_corrections") @default(uuid()) @db.Uuid
+  organizationId      String       @map("organization_id") @db.Uuid
+  timesheetId         String       @map("timesheet_id") @db.Uuid
   /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
-  correctedById    String   @map("corrected_by_id") @db.Uuid
+  correctedById       String       @map("corrected_by_id") @db.Uuid
   /// The account's email when it corrected: the business context does not
   /// read identity, and a name changed later must not rewrite who did it.
-  correctedByLabel String   @map("corrected_by_label")
-  previousPresent  Boolean  @map("previous_present")
-  previousHours    Decimal  @map("previous_hours") @db.Decimal(6, 2)
-  previousTaskId   String?  @map("previous_task_id") @db.Uuid
-  present          Boolean
-  hours            Decimal  @db.Decimal(6, 2)
-  taskId           String?  @map("task_id") @db.Uuid
-  reason           String
-  createdAt        DateTime @default(now()) @map("created_at")
+  correctedByLabel    String       @map("corrected_by_label")
+  previousPresent     Boolean      @map("previous_present")
+  previousHours       Decimal      @map("previous_hours") @db.Decimal(6, 2)
+  previousTaskId      String?      @map("previous_task_id") @db.Uuid
+  present             Boolean
+  hours               Decimal      @db.Decimal(6, 2)
+  taskId              String?      @map("task_id") @db.Uuid
+  /// The day's absence before and after (docs/21): null on both sides for a row written before absences were typed.
+  previousAbsence     AbsenceKind? @map("previous_absence")
+  previousAbsencePart AbsencePart? @map("previous_absence_part")
+  absence             AbsenceKind? @map("absence")
+  absencePart         AbsencePart? @map("absence_part")
+  reason              String
+  createdAt           DateTime     @default(now()) @map("created_at")
 
   timesheet    Timesheet     @relation(fields: [timesheetId], references: [id], onDelete: Cascade, map: "fk_timesheet_corrections_timesheets")
   /// Of its company too (fk on the two columns); checked at the end of the statement (NO ACTION), so a cascade from a worksite never trips on its order.
@@ -1380,11 +1385,11 @@ model CatalogMaterial {
   translations CatalogMaterialTranslation[]
   taskNeeds    TaskMaterial[]
   orderLines   PurchaseOrderLine[]
+  consumptions MaterialConsumption[]
 
   @@index([categoryId], map: "ix_catalog_materials_category_id")
   @@map("catalog_materials")
   @@schema("public")
-  consumptions MaterialConsumption[]
 }
 
 /// A category's label in one language — see `EquipmentCategoryTranslation`.
@@ -1528,11 +1533,11 @@ model StoredFile {
   uploadedById   String   @map("uploaded_by_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at")
 
-  worksite Worksite  @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_files_worksites")
-  delivery     Delivery?
-  expense      Expense?
-  journalPhoto JournalEntryPhoto?
-  controlPhoto ControlCheckPhoto?
+  worksite        Worksite                 @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_files_worksites")
+  delivery        Delivery?
+  expense         Expense?
+  journalPhoto    JournalEntryPhoto?
+  controlPhoto    ControlCheckPhoto?
   contractSources WorksiteContractSource[]
 
   @@unique([storageKey], map: "uq_files_storage_key")
@@ -1681,10 +1686,10 @@ model Delivery {
   noteFile      StoredFile?    @relation(fields: [noteFileId], references: [id], onDelete: Restrict, map: "fk_deliveries_files")
   lines         DeliveryLine[]
 
+  @@unique([organizationId, clientId], map: "uq_deliveries_organization_id_client_id")
   @@index([organizationId], map: "ix_deliveries_organization_id")
   @@index([worksiteId], map: "ix_deliveries_worksite_id")
   @@index([purchaseOrderId], map: "ix_deliveries_purchase_order_id")
-  @@unique([organizationId, clientId], map: "uq_deliveries_organization_id_client_id")
   @@map("deliveries")
   @@schema("public")
 }
@@ -1833,10 +1838,10 @@ model QuantityEntry {
   share       TaskContractItem     @relation(fields: [taskContractItemId], references: [id], onDelete: Restrict, map: "fk_quantity_entries_task_contract_items")
   corrections QuantityCorrection[]
 
+  @@unique([organizationId, clientId], map: "uq_quantity_entries_organization_id_client_id")
   @@index([organizationId], map: "ix_quantity_entries_organization_id")
   @@index([worksiteId, doneOn], map: "ix_quantity_entries_worksite_id_done_on")
   @@index([taskContractItemId], map: "ix_quantity_entries_task_contract_item_id")
-  @@unique([organizationId, clientId], map: "uq_quantity_entries_organization_id_client_id")
   @@map("quantity_entries")
   @@schema("public")
 }
@@ -2226,14 +2231,14 @@ model ControlCheckPhoto {
 // ---------------------------------------------------------------------------
 
 model PayrollMonth {
-  id             String   @id(map: "pk_payroll_months") @default(uuid()) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
+  id               String           @id(map: "pk_payroll_months") @default(uuid()) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
   /// `YYYY-MM`, on the site's clock.
-  month          String   @db.Char(7)
-  closedAt       DateTime @map("closed_at")
-  closedById     String   @map("closed_by_id") @db.Uuid
+  month            String           @db.Char(7)
+  closedAt         DateTime         @map("closed_at")
+  closedById       String           @map("closed_by_id") @db.Uuid
   /// Who closed it, named as then.
-  closedByLabel  String   @map("closed_by_label")
+  closedByLabel    String           @map("closed_by_label")
   /// The company's rule, frozen with the month at its closing.
   salaryChangeRule SalaryChangeRule @default(prorata) @map("salary_change_rule")
 
@@ -2464,45 +2469,45 @@ model WorksiteContractSource {
 /// byte; opened to `reading` once whole. The queue is this table: `reading`
 /// rows, taken one at a time under a lease.
 model DaoImport {
-  id             String    @id(map: "pk_dao_imports") @default(uuid()) @db.Uuid
-  organizationId String    @map("organization_id") @db.Uuid
+  id                String    @id(map: "pk_dao_imports") @default(uuid()) @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
   /// Who sent it; their name kept, as an account may go.
-  createdById    String?   @map("created_by_id") @db.Uuid
-  createdByName  String    @map("created_by_name")
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdByName     String    @map("created_by_name")
   /// `DAO_IMPORT_STATUSES` in `@chantia/shared`.
-  status         String    @default("reading")
+  status            String    @default("reading")
   /// A `DAO_IMPORT_FAILURES` key once `failed`: never the provider's words.
-  failure        String?
-  attempts       Int       @default(0)
-  leaseUntil     DateTime? @map("lease_until")
+  failure           String?
+  attempts          Int       @default(0)
+  leaseUntil        DateTime? @map("lease_until")
   /// The reading holding it: what it writes names it, so one whose lease ran out writes nothing.
-  leaseId        String?   @map("lease_id") @db.Uuid
+  leaseId           String?   @map("lease_id") @db.Uuid
   /// Its company's turn in the line: the last time one of its drafts was taken.
-  claimedAt      DateTime? @map("claimed_at")
+  claimedAt         DateTime? @map("claimed_at")
   /// Its place in its company's line: « Relire » puts it back at the end.
-  queuedAt       DateTime  @default(now()) @map("queued_at")
+  queuedAt          DateTime  @default(now()) @map("queued_at")
   /// « Relire » done: `DAO_IMPORT_LIMITS.readAgains` at most.
-  readAgains     Int       @default(0) @map("read_agains")
-  lot            String?
+  readAgains        Int       @default(0) @map("read_agains")
+  lot               String?
   /// What `daoProposalOf` kept: never the AI's answer as it came.
-  proposal       Json?
+  proposal          Json?
   /// Its lines, counted when it is kept: the list shows them without loading it.
-  itemCount      Int?      @map("item_count")
-  promptVersion  Int?      @map("prompt_version")
-  models         String[]  @default([])
-  costMicroUsd   BigInt    @default(0) @map("cost_micro_usd")
-  inputTokens    Int       @default(0) @map("input_tokens")
-  outputTokens   Int       @default(0) @map("output_tokens")
-  worksiteId     String?   @map("worksite_id") @db.Uuid
-  validatedById  String?   @map("validated_by_id") @db.Uuid
-  validatedAt    DateTime? @map("validated_at")
+  itemCount         Int?      @map("item_count")
+  promptVersion     Int?      @map("prompt_version")
+  models            String[]  @default([])
+  costMicroUsd      BigInt    @default(0) @map("cost_micro_usd")
+  inputTokens       Int       @default(0) @map("input_tokens")
+  outputTokens      Int       @default(0) @map("output_tokens")
+  worksiteId        String?   @map("worksite_id") @db.Uuid
+  validatedById     String?   @map("validated_by_id") @db.Uuid
+  validatedAt       DateTime? @map("validated_at")
   /// Raised by each change of the proposal: a change made on an older one is refused.
-  version        Int       @default(1)
+  version           Int       @default(1)
   /// The screen's key for its validation, and the digest of the body it came with: sent again, the same worksite.
-  validateRequestId String? @map("validate_request_id") @db.Uuid
-  validateDigest String?   @map("validate_digest")
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
+  validateRequestId String?   @map("validate_request_id") @db.Uuid
+  validateDigest    String?   @map("validate_digest")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at")
 
   /// Its worksite is of its own company: the key names both.
   worksite Worksite?       @relation(fields: [worksiteId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_dao_imports_worksites")
@@ -2618,8 +2623,8 @@ model PayrollLineValidation {
   validatedById  String?  @map("validated_by_id") @db.Uuid
   validatedAt    DateTime @default(now()) @map("validated_at")
 
-  worker Worker @relation(fields: [workerId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_payroll_line_validations_workers")
-  validatedBy User? @relation(fields: [validatedById], references: [id], onDelete: SetNull, map: "fk_payroll_line_validations_app_users")
+  worker      Worker @relation(fields: [workerId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_payroll_line_validations_workers")
+  validatedBy User?  @relation(fields: [validatedById], references: [id], onDelete: SetNull, map: "fk_payroll_line_validations_app_users")
 
   @@index([organizationId, month, workerId, validatedAt(sort: Desc)], map: "ix_payroll_line_validations_organization_id_month_worker_id")
   @@index([workerId], map: "ix_payroll_line_validations_worker_id")

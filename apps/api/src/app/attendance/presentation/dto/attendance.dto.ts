@@ -1,8 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BadRequestException, PipeTransform } from '@nestjs/common';
-import { IsBoolean, IsNumber, IsOptional, Max, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsEnum, IsISO8601, IsNumber, IsOptional, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { PlainText } from '@shared/validation/plain-text';
-import { IRecordAttendance, isMonth, MAX_WORK_HOURS, monthOf } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, IDayAbsence, IRecordAttendance, isMonth, MAX_WORK_HOURS, monthOf } from '@chantia/shared';
 import { IsUuid } from '@shared/validation/uuid';
 
 /**
@@ -41,6 +42,17 @@ export class ParseMonthPipe implements PipeTransform<string | undefined, string>
   }
 }
 
+/** Why absent, and for how much of the day (docs/21). */
+export class DayAbsenceDto implements IDayAbsence {
+  @ApiProperty({ enum: AbsenceKind })
+  @IsEnum(AbsenceKind)
+  kind: AbsenceKind;
+
+  @ApiProperty({ enum: AbsencePart })
+  @IsEnum(AbsencePart)
+  part: AbsencePart;
+}
+
 export class RecordAttendanceDto implements IRecordAttendance {
   @ApiProperty()
   @IsBoolean()
@@ -72,4 +84,22 @@ export class RecordAttendanceDto implements IRecordAttendance {
   @PlainText({ max: 200, multiline: true })
   @IsOptional()
   reason?: string;
+
+  @ApiPropertyOptional({
+    type: DayAbsenceDto,
+    nullable: true,
+    description:
+      'Left out: unchanged — except a whole day under `present: true`, taken off and traced. ' +
+      '`null`: no reason, an absence to qualify. A paid or unpaid leave changed in any way needs `expectedUpdatedAt`.',
+  })
+  // Left out and `null` are two answers: only an object is checked.
+  @ValidateIf((dto: RecordAttendanceDto) => dto.absence !== undefined && dto.absence !== null)
+  @ValidateNested()
+  @Type(() => DayAbsenceDto)
+  absence?: DayAbsenceDto | null;
+
+  @ApiPropertyOptional({ description: 'The day’s `updatedAt` as read: needed to change a leave, else ignored.' })
+  @IsISO8601({ strict: true, strictSeparator: true })
+  @IsOptional()
+  expectedUpdatedAt?: string;
 }

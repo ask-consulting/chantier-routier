@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { PayMode } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, PayMode } from '@chantia/shared';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { AttendanceRepository } from './attendance.repository';
 
@@ -9,9 +10,10 @@ const prisma = {
   taskWorker: { findMany: vi.fn(), findFirst: vi.fn() },
   worksiteWorker: { findMany: vi.fn(), findFirst: vi.fn() },
   workerRateChange: { findMany: vi.fn() },
-  timesheet: { findMany: vi.fn(), upsert: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() },
+  timesheet: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() },
   timesheetCorrection: { create: vi.fn() },
   $transaction: vi.fn(),
+  $queryRaw: vi.fn(),
 };
 const repository = new AttendanceRepository(prisma as unknown as TenantPrismaClient);
 const DAY = new Date('2026-11-20T00:00:00.000Z');
@@ -132,6 +134,9 @@ describe('AttendanceRepository', () => {
         present: true,
         hoursWorked: new Prisma.Decimal('7.5'),
         taskId: 'base',
+        absence: null,
+        absencePart: null,
+        updatedAt: new Date('2026-11-20T18:40:00.000Z'),
         validatedAt: null,
         validatedById: null,
         corrections: [
@@ -147,6 +152,10 @@ describe('AttendanceRepository', () => {
             present: true,
             hours: new Prisma.Decimal('7.5'),
             taskId: 'base',
+            previousAbsence: 'unjustified',
+            previousAbsencePart: 'full',
+            absence: null,
+            absencePart: null,
           },
         ],
       },
@@ -162,6 +171,8 @@ describe('AttendanceRepository', () => {
         present: true,
         hours: 7.5,
         taskId: 'base',
+        absence: null,
+        updatedAt: new Date('2026-11-20T18:40:00.000Z'),
         validatedAt: null,
         validatedById: null,
         corrections: [
@@ -171,8 +182,8 @@ describe('AttendanceRepository', () => {
             correctedBy: 'conducteur@chantia.test',
             correctedAt: '2026-11-20T18:40:00.000Z',
             reason: 'Oubli',
-            before: { present: false, hours: 0, taskId: null },
-            after: { present: true, hours: 7.5, taskId: 'base' },
+            before: { present: false, hours: 0, taskId: null, absence: { kind: 'unjustified', part: 'full' } },
+            after: { present: true, hours: 7.5, taskId: 'base', absence: null },
           },
         ],
       },
@@ -180,31 +191,78 @@ describe('AttendanceRepository', () => {
     expect(prisma.timesheet.findMany.mock.calls[0]?.[0].where).toEqual({ worksiteId: 'ws', date: DAY });
   });
 
-  it('records a worker’s day once, keeping any validation on an update', async () => {
-    await repository.record({
-      organizationId: 'org',
-      worksiteId: 'ws',
-      workerId: 'karim',
-      date: '2026-11-20',
-      present: true,
-      hours: 8,
-      taskId: 'base',
-      payMode: PayMode.DAY,
-      rate: 128_000,
-    });
+  const DAY_ROW = {
+    organizationId: 'org',
+    worksiteId: 'ws',
+    workerId: 'karim',
+    date: '2026-11-20',
+    present: true,
+    hours: 8,
+    taskId: 'base',
+    absence: null,
+    payMode: PayMode.DAY,
+    rate: 128_000,
+  };
+  const KEY = { workerId: 'karim', worksiteId: 'ws', date: DAY };
+  const DAY_KEY = { organizationId: 'org', worksiteId: 'ws', workerId: 'karim', date: '2026-11-20' };
+  const WRITTEN = { present: true, hoursWorked: 8, taskId: 'base', payMode: PayMode.DAY, rate: 128_000, absence: null, absencePart: null };
+  const STORED = {
+    id: 'ts',
+    present: false,
+    hoursWorked: new Prisma.Decimal('0'),
+    taskId: null,
+    absence: 'paid_leave',
+    absencePart: 'full',
+    updatedAt: new Date('2026-11-20T09:00:00.000Z'),
+  };
 
-    const call = prisma.timesheet.upsert.mock.calls[0]?.[0];
-    expect(call.where).toEqual({
-      workerId_worksiteId_date: { workerId: 'karim', worksiteId: 'ws', date: DAY },
+  it('locks the row, then decides on it as held, in the same transaction', async () => {
+    const order: string[] = [];
+    prisma.$queryRaw.mockImplementation(async () => order.push('lock'));
+    prisma.timesheet.findUnique.mockImplementation(async () => (order.push('read'), STORED));
+    prisma.timesheet.update.mockResolvedValue({ id: 'ts' });
+    const decide = vi.fn(async () => (order.push('decide'), { row: DAY_ROW }));
+
+    await repository.record(DAY_KEY, decide);
+
+    expect(order).toEqual(['lock', 'read', 'decide']);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    const lock = prisma.$queryRaw.mock.calls[0]!;
+    expect(lock[0].join('?')).toMatch(/FROM "public"\."timesheets" WHERE .*"organization_id" = \?::uuid FOR UPDATE$/);
+    expect(lock.slice(1)).toEqual(['karim', 'ws', DAY, 'org']);
+    expect(decide).toHaveBeenCalledWith({
+      present: false,
+      hours: 0,
+      taskId: null,
+      absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL },
+      updatedAt: STORED.updatedAt,
     });
-    expect(call.update).toEqual({
-      present: true,
-      hoursWorked: 8,
-      taskId: 'base',
-      payMode: PayMode.DAY,
-      rate: 128_000,
-    });
-    expect(call.create).toMatchObject({ organizationId: 'org', date: DAY, hoursWorked: 8, rate: 128_000 });
+    expect(prisma.timesheet.update.mock.calls[0]?.[0]).toEqual({ where: { id: 'ts' }, data: WRITTEN, select: { id: true } });
+  });
+
+  it('creates the day when none is held — and nothing at all when the decision refuses', async () => {
+    prisma.timesheet.findUnique.mockResolvedValue(null);
+    prisma.timesheet.create.mockResolvedValue({ id: 'ts' });
+    const decide = vi.fn(async () => ({ row: DAY_ROW }));
+    await repository.record(DAY_KEY, decide);
+
+    expect(decide).toHaveBeenCalledWith(null);
+    expect(prisma.timesheet.create.mock.calls[0]?.[0].data).toEqual({ organizationId: 'org', ...KEY, ...WRITTEN });
+
+    vi.mocked(prisma.timesheet.create).mockClear();
+    await expect(
+      repository.record(DAY_KEY, async () => {
+        throw new StaleEditException('leave', 'absence');
+      }),
+    ).rejects.toBeInstanceOf(StaleEditException);
+    expect(prisma.timesheet.create).not.toHaveBeenCalled();
+    expect(prisma.timesheet.update).not.toHaveBeenCalled();
+  });
+
+  it('answers a day created meanwhile as changed', async () => {
+    prisma.timesheet.findUnique.mockResolvedValue(null);
+    prisma.timesheet.create.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('taken', { code: 'P2002', clientVersion: 'x' }));
+    await expect(repository.record(DAY_KEY, async () => ({ row: DAY_ROW }))).rejects.toBeInstanceOf(StaleEditException);
   });
 
   it('validates in one transaction: the untapped absent, then every row stamped', async () => {
@@ -260,11 +318,12 @@ describe('AttendanceRepository', () => {
     });
   });
 
-  it('writes a correction with the day, in one transaction', async () => {
-    prisma.timesheet.upsert.mockResolvedValue({ id: 'ts' });
+  it('writes a correction with the day, in one transaction, absences on both sides', async () => {
+    prisma.timesheet.findUnique.mockResolvedValue(STORED);
+    prisma.timesheet.update.mockResolvedValue({ id: 'ts' });
 
-    await repository.record(
-      {
+    await repository.record(DAY_KEY, async () => ({
+      row: {
         organizationId: 'org',
         worksiteId: 'ws',
         workerId: 'karim',
@@ -272,16 +331,17 @@ describe('AttendanceRepository', () => {
         present: false,
         hours: 0,
         taskId: null,
+        absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL },
         payMode: null,
         rate: null,
       },
-      {
+      correction: {
         correctedById: 'u',
         correctedByLabel: 'conducteur@chantia.test',
         reason: 'Oubli',
-        before: { present: true, hours: 8, taskId: 'base' },
+        before: { present: true, hours: 8, taskId: 'base', absence: { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.HALF } },
       },
-    );
+    }));
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(prisma.timesheetCorrection.create.mock.calls[0]?.[0].data).toEqual({
@@ -292,9 +352,13 @@ describe('AttendanceRepository', () => {
       previousPresent: true,
       previousHours: 8,
       previousTaskId: 'base',
+      previousAbsence: AbsenceKind.UNJUSTIFIED,
+      previousAbsencePart: AbsencePart.HALF,
       present: false,
       hours: 0,
       taskId: null,
+      absence: AbsenceKind.PAID_LEAVE,
+      absencePart: AbsencePart.FULL,
       reason: 'Oubli',
     });
   });

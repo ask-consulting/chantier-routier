@@ -18,6 +18,7 @@ const day = (date: string, over: Partial<WorkerDayRow> = {}): WorkerDayRow => ({
   date,
   present: true,
   hours: 8,
+  absence: null,
   task: { id: 't', label: 'Couche de base' },
   validated: true,
   payMode: PayMode.DAY,
@@ -47,10 +48,10 @@ describe('a worker’s month on a worksite', () => {
       worksiteId: 'ws',
       month: '2026-12',
       days: [
-        { date: '2026-12-01', present: true, task: { id: 't', label: 'Couche de base' }, validated: true, hours: 8, extraHours: 0 },
-        { date: '2026-12-02', present: false, task: null, validated: true, hours: 0, extraHours: 0 },
-        { date: '2026-12-03', present: true, task: { id: 't', label: 'Couche de base' }, validated: false, hours: 4, extraHours: 0 },
-        { date: '2026-12-04', present: true, task: { id: 't', label: 'Couche de base' }, validated: true, hours: 8, extraHours: 0 },
+        { date: '2026-12-01', present: true, absence: null, task: { id: 't', label: 'Couche de base' }, validated: true, hours: 8, extraHours: 0 },
+        { date: '2026-12-02', present: false, absence: null, task: null, validated: true, hours: 0, extraHours: 0 },
+        { date: '2026-12-03', present: true, absence: null, task: { id: 't', label: 'Couche de base' }, validated: false, hours: 4, extraHours: 0 },
+        { date: '2026-12-04', present: true, absence: null, task: { id: 't', label: 'Couche de base' }, validated: true, hours: 8, extraHours: 0 },
       ],
     });
     expect(JSON.stringify(month)).not.toMatch(/rate|payMode|pay/);

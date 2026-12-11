@@ -1,12 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { DatedRate, IAttendanceCorrection, isoDay, PayMode, RateChangeScope, siteToday } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, DatedRate, IAttendanceCorrection, IDayAbsence, isoDay, PayMode, RateChangeScope, siteToday } from '@chantia/shared';
+import { Prisma } from '@prisma/client';
+import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { toDatedRates } from '@shared/infrastructure/rate-history/rate-history';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import {
   AttendancePort,
-  CorrectionRow,
+  DayKey,
   DayRow,
-  RecordRow,
+  DayWrite,
+  HeldDay,
   RosterRow,
   WorkerDayRow,
   WorksiteWorker,
@@ -46,6 +49,10 @@ function toCorrection(row: {
   present: boolean;
   hours: { toNumber(): number };
   taskId: string | null;
+  previousAbsence: string | null;
+  previousAbsencePart: string | null;
+  absence: string | null;
+  absencePart: string | null;
 }): IAttendanceCorrection {
   return {
     id: row.id,
@@ -57,9 +64,15 @@ function toCorrection(row: {
       present: row.previousPresent,
       hours: row.previousHours.toNumber(),
       taskId: row.previousTaskId,
+      absence: absenceOf(row.previousAbsence, row.previousAbsencePart),
     },
-    after: { present: row.present, hours: row.hours.toNumber(), taskId: row.taskId },
+    after: { present: row.present, hours: row.hours.toNumber(), taskId: row.taskId, absence: absenceOf(row.absence, row.absencePart) },
   };
+}
+
+/** The two columns of an absence as one value: both set, or none (the CHECK holds them so). */
+function absenceOf(kind: string | null, part: string | null): IDayAbsence | null {
+  return kind && part ? { kind: kind as AbsenceKind, part: part as AbsencePart } : null;
 }
 
 /** A `YYYY-MM-DD` day as the `DATE` column stores it: midnight UTC. */
@@ -145,6 +158,8 @@ export class AttendanceRepository implements AttendancePort {
       present: row.present,
       hours: row.hoursWorked.toNumber(),
       taskId: row.taskId,
+      absence: absenceOf(row.absence, row.absencePart),
+      updatedAt: row.updatedAt,
       validatedAt: row.validatedAt,
       validatedById: row.validatedById,
       corrections: row.corrections.map(toCorrection),
@@ -192,6 +207,7 @@ export class AttendanceRepository implements AttendancePort {
       date: isoDay(row.date),
       present: row.present,
       hours: row.hoursWorked.toNumber(),
+      absence: absenceOf(row.absence, row.absencePart),
       task: row.task ? { id: row.task.id, label: row.task.label } : null,
       validated: row.validatedAt !== null,
       payMode: row.payMode as PayMode | null,
@@ -199,48 +215,66 @@ export class AttendanceRepository implements AttendancePort {
     }));
   }
 
-  async record(row: RecordRow, correction?: CorrectionRow): Promise<void> {
-    const date = asDate(row.date);
-    const day = {
-      present: row.present,
-      hoursWorked: row.hours,
-      taskId: row.taskId,
-      payMode: row.payMode,
-      rate: row.rate,
-    };
-    // The validation stamp is left as it is: a correction keeps the day locked.
-    const upsert = (client: Pick<TenantPrismaClient, 'timesheet'>) =>
-      client.timesheet.upsert({
-        where: {
-          workerId_worksiteId_date: { workerId: row.workerId, worksiteId: row.worksiteId, date },
-        },
-        update: day,
-        create: {
-          organizationId: row.organizationId,
-          worksiteId: row.worksiteId,
-          workerId: row.workerId,
-          date,
-          ...day,
-        },
-      });
-    if (!correction) {
-      await upsert(this.prisma);
-      return;
-    }
+  async record(dayKey: DayKey, decide: (held: HeldDay | null) => Promise<DayWrite>): Promise<void> {
+    const date = asDate(dayKey.date);
+    const key = { workerId: dayKey.workerId, worksiteId: dayKey.worksiteId, date };
     await this.prisma.$transaction(async (tx) => {
-      const saved = await upsert(tx);
+      // The row decided on is the row written: no other request changes it in between.
+      await tx.$queryRaw`SELECT 1 FROM "public"."timesheets" WHERE "worker_id" = ${dayKey.workerId}::uuid AND "worksite_id" = ${dayKey.worksiteId}::uuid AND "date" = ${date}::date AND "organization_id" = ${dayKey.organizationId}::uuid FOR UPDATE`;
+      const found = await tx.timesheet.findUnique({ where: { workerId_worksiteId_date: key } });
+      const held: HeldDay | null = found
+        ? {
+            present: found.present,
+            hours: found.hoursWorked.toNumber(),
+            taskId: found.taskId,
+            absence: absenceOf(found.absence, found.absencePart),
+            updatedAt: found.updatedAt,
+          }
+        : null;
+      const { row, correction } = await decide(held);
+      const day = {
+        present: row.present,
+        hoursWorked: row.hours,
+        taskId: row.taskId,
+        payMode: row.payMode,
+        rate: row.rate,
+        absence: row.absence?.kind ?? null,
+        absencePart: row.absence?.part ?? null,
+      };
+      // The validation stamp is left as it is: a correction keeps the day locked.
+      let timesheetId: string;
+      if (found) {
+        timesheetId = (await tx.timesheet.update({ where: { id: found.id }, data: day, select: { id: true } })).id;
+      } else {
+        try {
+          timesheetId = (await tx.timesheet.create({ data: { organizationId: row.organizationId, ...key, ...day }, select: { id: true } })).id;
+        } catch (error) {
+          // Created by another request since the lock found nothing: decided on a day that was not that one.
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+            throw new StaleEditException('day of the roll call');
+          }
+          throw error;
+        }
+      }
+      if (!correction) {
+        return;
+      }
       await tx.timesheetCorrection.create({
         data: {
           organizationId: row.organizationId,
-          timesheetId: saved.id,
+          timesheetId,
           correctedById: correction.correctedById,
           correctedByLabel: correction.correctedByLabel,
           previousPresent: correction.before.present,
           previousHours: correction.before.hours,
           previousTaskId: correction.before.taskId,
+          previousAbsence: correction.before.absence?.kind ?? null,
+          previousAbsencePart: correction.before.absence?.part ?? null,
           present: row.present,
           hours: row.hours,
           taskId: row.taskId,
+          absence: row.absence?.kind ?? null,
+          absencePart: row.absence?.part ?? null,
           reason: correction.reason,
         },
       });
