@@ -1,7 +1,18 @@
-import type { ICreateHseEvent, ICreateSafetyTalk, IHseEvent, ISafetyTalk } from '@chantia/shared';
+import type { ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseTeamMember, ISafetyTalk } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 
 const eventsPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/hse-events`;
+
+/**
+ * Who may be named hurt in a report of that day (docs/36 §5.8): under
+ * `hse:report`, the workers assigned to the worksite — by name, nothing
+ * else. Taken field by field as it arrives: whatever else the answer held
+ * goes no further.
+ */
+export async function fetchReportTeam(worksiteId: string, date: string, signal?: AbortSignal): Promise<IHseTeamMember[]> {
+  const { data } = await apiClient.get<IHseTeamMember[]>(`${eventsPath(worksiteId)}/team`, { params: { date }, signal });
+  return data.map(({ workerId, name }) => ({ workerId, name }));
+}
 
 /** Under `hse:read`, every report; with `hse:report` alone, the caller's own, as the API cuts them. Never kept on the phone. */
 export async function fetchHseEvents(worksiteId: string, signal?: AbortSignal): Promise<IHseEvent[]> {

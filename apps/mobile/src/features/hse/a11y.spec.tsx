@@ -56,6 +56,9 @@ beforeEach(async () => {
   api.onGet(`${BASE}/my-worksites`).reply(200, [site(WS, 'طريق سبعة')]);
   api.onGet(`${BASE}/worksites/${WS}/attendance/${siteDay()}`).reply(200, day(WS, 'هادي الجزيري'));
   api.onGet(`${BASE}/worksites/${WS2}/attendance/${siteDay()}`).reply(200, day(WS2, 'نبيل الطرابلسي'));
+  // A report's team: its own route (docs/36 §5.8); the talk's stays the roll call.
+  api.onGet(`${BASE}/worksites/${WS}/hse-events/team`).reply(200, day(WS, 'هادي الجزيري').entries.map(({ workerId, workerName }) => ({ workerId, name: workerName })));
+  api.onGet(`${BASE}/worksites/${WS2}/hse-events/team`).reply(200, day(WS2, 'نبيل الطرابلسي').entries.map(({ workerId, workerName }) => ({ workerId, name: workerName })));
   api.onGet(`${BASE}/worksites/${WS}/hse-events`).reply(200, [event]);
 });
 afterEach(() => {

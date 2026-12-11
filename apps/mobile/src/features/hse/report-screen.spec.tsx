@@ -16,6 +16,10 @@ import { formatDay } from '@/features/journal/model/day';
 import { occurredAtOf, siteClock } from './model/occurred';
 import { HseQueueProvider } from './offline/queue-provider';
 import { ReportScreen } from './ui/report-screen';
+import { fetchReportTeam } from './api';
+import { useReportTeam } from './team';
+import { Text } from 'react-native';
+import { keep } from '@/shared/offline/device-store';
 import AddSheet from '@/app/compose';
 
 let mockReady = false;
@@ -42,7 +46,13 @@ const W3 = '00000000-0000-4000-8000-000000007733';
 const WS2 = '00000000-0000-4000-8000-00000000a002';
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null };
 const URL = `${BASE}/worksites/${WS}/hse-events`;
-const DAY_URL = `${BASE}/worksites/${WS}/attendance/${siteDay()}`;
+/** docs/36 §5.8: who may be named hurt — under hse:report alone, the workers assigned. */
+const TEAM_URL = `${BASE}/worksites/${WS}/hse-events/team`;
+const TEAM = [
+  { workerId: W1, name: 'Hedi Jaziri' },
+  { workerId: W2, name: 'Sami Gharbi' },
+];
+const teamAsked = () => api.history.get.filter((request) => request.url?.endsWith('/hse-events/team'));
 const worksite: IMyWorksite = { id: WS, code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 0, plannedProgress: 0, delayDays: 0, phases: [], nextSteps: [], memberCount: 2 };
 const member = (workerId: string, workerName: string) => ({ workerId, workerName, qualification: 'Manœuvre', present: true, hours: 8, taskId: null, tasks: [], corrections: [] });
 const day: IAttendanceDay = { worksiteId: WS, date: siteDay(), validatedAt: null, validatedBy: null, entries: [member(W1, 'Hedi Jaziri'), member(W2, 'Sami Gharbi')] };
@@ -70,7 +80,7 @@ beforeEach(async () => {
   api.onGet(`${BASE}/auth/me`).reply(200, ME);
   api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT, Permission.TIMESHEET_READ]));
   api.onGet(`${BASE}/my-worksites`).reply(200, [worksite]);
-  api.onGet(DAY_URL).reply(200, day);
+  api.onGet(TEAM_URL).reply(200, TEAM);
   refuseFirst = false;
   tooOld = false;
   api.onPost(URL).reply(() => {
@@ -139,8 +149,8 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     await view.unmount();
   });
 
-  it('the day’s team unreadable: an accident cannot be reported from here — a near miss can', async () => {
-    api.onGet(DAY_URL).reply(403, { statusCode: 403, message: 'x' });
+  it('the team unreadable: an accident cannot be reported from here — a near miss can', async () => {
+    api.onGet(TEAM_URL).reply(500, { statusCode: 500, message: 'x' });
     const view = await open();
     expect(await screen.findByText(/L’équipe du jour n’a pas pu être lue/)).toBeTruthy();
     await describeIt('Chute de plain-pied.');
@@ -197,7 +207,7 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     await view.unmount();
   });
 
-  it('without timesheet:read: the roll call never asked, an accident not from here — why said', async () => {
+  it('without timesheet:read: the team still read, by its own route under hse:report — the roll call never asked', async () => {
     api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT]));
     const view = await render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -210,8 +220,8 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
         </SessionProvider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText('L’équipe du jour vient du pointage, que vous ne pouvez pas lire sur ce chantier : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.')).toBeTruthy();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await screen.findByText('Sami Gharbi')).toBeTruthy();
+    expect(teamAsked().map((request) => request.params as unknown)).toEqual([{ date: siteDay() }]);
     expect(api.history.get.filter((request) => request.url?.includes('/attendance/'))).toEqual([]);
     await view.unmount();
   });
@@ -242,7 +252,7 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
   it('another worksite chosen: the hurt picked on the first are dropped — never sent with the second', async () => {
     api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: [Permission.HSE_REPORT, Permission.TIMESHEET_READ], allWorksites: false, worksiteIds: [WS, WS2] }] });
     api.onGet(`${BASE}/my-worksites`).reply(200, [worksite, villa]);
-    api.onGet(`${BASE}/worksites/${WS2}/attendance/${siteDay()}`).reply(200, { ...day, worksiteId: WS2, entries: [member(W3, 'Nabil Trabelsi')] });
+    api.onGet(`${BASE}/worksites/${WS2}/hse-events/team`).reply(200, [{ workerId: W3, name: 'Nabil Trabelsi' }]);
     const view = await open();
     await fireEvent.press(screen.getByText('RN7 nord'));
     await fireEvent.press(await screen.findByText('Sami Gharbi'));
@@ -278,7 +288,8 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
   });
 
   it('another day chosen: that day’s team, the hurt chosen again', async () => {
-    api.onGet(`${BASE}/worksites/${WS}/attendance/${yesterday}`).reply(200, { ...day, date: yesterday, entries: [member(W3, 'Nabil Trabelsi')] });
+    // The route's team is the assigned one; the day only bounds the asking — here, another answer to tell the two apart.
+    api.onGet(TEAM_URL).reply((config) => [200, (config.params as { date: string }).date === yesterday ? [{ workerId: W3, name: 'Nabil Trabelsi' }] : TEAM]);
     const view = await open();
     await fireEvent.press(await screen.findByText('Sami Gharbi'));
     await fireEvent.press(screen.getByText(formatDay(yesterday, 'fr')));
@@ -292,22 +303,89 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     await view.unmount();
   });
 
-  it('opening the screen writes nothing of the day on the phone; offline, the day the roll call kept is read, not written', async () => {
+  it('opening the screen writes nothing of the team on the phone; offline, the day the roll call kept is read, not written', async () => {
     const view = await open();
     expect(await screen.findByText('Sami Gharbi')).toBeTruthy();
     const raw = JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
-    expect(raw).not.toMatch(/Sami|Hedi|attendance/);
+    expect(raw).not.toMatch(/Sami|Hedi|attendance|hse-events/);
     await view.unmount();
 
     await keepDay(ME.id, day);
     const dayKeys = async () => (await AsyncStorage.getAllKeys()).filter((key) => key.includes('attendance'));
     const before = await AsyncStorage.multiGet(await dayKeys());
-    api.onGet(DAY_URL).networkError();
+    api.onGet(TEAM_URL).networkError();
     const offline = await open();
     expect(await screen.findByText('Hedi Jaziri')).toBeTruthy();
     // The kept day read as it was — not written again, nothing added.
     expect(await AsyncStorage.multiGet(await dayKeys())).toEqual(before);
+    expect(api.history.get.filter((request) => request.url?.includes('/attendance/'))).toEqual([]);
     await offline.unmount();
+  });
+
+  it('offline without timesheet:read: the kept roll call not read — no names, said so; a near miss still goes', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT]));
+    await keepDay(ME.id, day);
+    api.onGet(TEAM_URL).networkError();
+    const view = await open();
+    expect(await screen.findByText('Hors réseau, sans pointage de ce jour gardé sur le téléphone : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.')).toBeTruthy();
+    expect(screen.queryByText('Hedi Jaziri')).toBeNull();
+    await view.unmount();
+  });
+
+  it('offline, no roll call kept for the day: said so, not « unreadable »', async () => {
+    api.onGet(TEAM_URL).networkError();
+    const view = await open();
+    expect(await screen.findByText(/^Hors réseau, sans pointage de ce jour/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('offline with the rights read from the phone, timesheet:read gone: the kept roll call not read', async () => {
+    // No fresh grant, so no purge: the day kept earlier is still there — the screen must not read it.
+    api.onGet(`${BASE}/me/access`).networkError();
+    await keep(ME.id, 'access', { accesses: [{ permissions: [Permission.WORKSITE_READ, Permission.HSE_REPORT], allWorksites: false, worksiteIds: [WS] }] });
+    await keepDay(ME.id, day);
+    api.onGet(TEAM_URL).networkError();
+    const view = await open();
+    expect(await screen.findByText(/^Hors réseau, sans pointage de ce jour/)).toBeTruthy();
+    expect(screen.queryByText('Hedi Jaziri')).toBeNull();
+    await view.unmount();
+  });
+
+  describe('asked only when it may be', () => {
+    function Probe({ date, allowed }: { date: string; allowed: boolean }) {
+      const team = useReportTeam(ME.id, WS, date, allowed);
+      return <Text>{team.data ? `${team.data.length} names` : 'none'}</Text>;
+    }
+    const probe = (date: string, allowed: boolean) =>
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <SessionProvider>
+            <Probe date={date} allowed={allowed} />
+          </SessionProvider>
+        </QueryClientProvider>,
+      );
+
+    it('with hse:report, a day a report may name: asked', async () => {
+      const view = await probe(siteDay(), true);
+      expect(await screen.findByText('2 names')).toBeTruthy();
+      await view.unmount();
+    });
+
+    it.each([
+      ['without hse:report', siteDay(), false],
+      ['tomorrow', dayOf(new Date(), -1), true],
+      ['further back than a report may go', dayOf(new Date(), 40), true],
+    ])('%s: never asked', async (_what, date, allowed) => {
+      const view = await probe(date as string, allowed as boolean);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(teamAsked()).toEqual([]);
+      await view.unmount();
+    });
+  });
+
+  it('the answer holds more than a name: nothing else goes further than the reading', async () => {
+    api.onGet(TEAM_URL).reply(200, [{ workerId: W1, name: 'Hedi Jaziri', phone: '+21698000000', hourlyRate: 4321 }]);
+    expect(await fetchReportTeam(WS, siteDay())).toEqual([{ workerId: W1, name: 'Hedi Jaziri' }]);
   });
 });
 
