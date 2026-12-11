@@ -32,7 +32,8 @@ CREATE FUNCTION "public"."hse_event_photo_ids"("event" UUID) RETURNS UUID[] LANG
   SELECT coalesce(array_agg("file_id" ORDER BY "position"), '{}') FROM "public"."hse_event_photos" WHERE "event_id" = "event"
 $$;
 
--- The report's trigger, its version compared on the photos too.
+-- The report's trigger as hse_event_versions left it, its version compared on
+-- the photos too: nothing else of it changes here.
 CREATE OR REPLACE FUNCTION "public"."hse_event_frozen"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF "public"."purging_organization"(OLD."organization_id") THEN
@@ -54,6 +55,21 @@ BEGIN
   END IF;
   IF OLD."cancelled_at" IS NOT NULL THEN
     RAISE EXCEPTION 'a cancelled hse_event is never changed' USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  -- Who reported what, where and when is never corrected: a correction never
+  -- moves a report nor changes its author (whose id only ever goes to NULL, above).
+  IF NEW."id" IS DISTINCT FROM OLD."id"
+     OR NEW."organization_id" IS DISTINCT FROM OLD."organization_id"
+     OR NEW."worksite_id" IS DISTINCT FROM OLD."worksite_id"
+     OR NEW."request_id" IS DISTINCT FROM OLD."request_id"
+     OR NEW."reported_at" IS DISTINCT FROM OLD."reported_at"
+     OR (NEW."reported_by_id" IS DISTINCT FROM OLD."reported_by_id" AND NEW."reported_by_id" IS NOT NULL) THEN
+    RAISE EXCEPTION 'the identity of a hse_event never changes' USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  -- updated_at alone is no change of a report: refused, as it would make
+  -- the row's xmin current with nothing kept.
+  IF to_jsonb(NEW) - 'updated_at' = to_jsonb(OLD) - 'updated_at' AND NEW."updated_at" IS DISTINCT FROM OLD."updated_at" THEN
+    RAISE EXCEPTION 'a hse_event never changes its updated_at alone' USING ERRCODE = 'integrity_constraint_violation';
   END IF;
   IF NEW."version" IS DISTINCT FROM OLD."version"
      OR (to_jsonb(NEW) - ARRAY['cancelled_at', 'cancelled_by_id', 'cancel_reason', 'updated_at'])
@@ -101,6 +117,7 @@ BEGIN
     RAISE EXCEPTION 'the photos of a cancelled hse_event are never changed' USING ERRCODE = 'integrity_constraint_violation';
   END IF;
   IF NOT "public"."written_in_this_transaction"("event"."row_xmin")
+     OR ("event"."version" = 1 AND NOT "public"."hse_event_inserted_here"(NEW."event_id"))
      OR ("event"."version" > 1 AND NOT EXISTS (
        SELECT 1 FROM "public"."hse_event_versions" v
        WHERE v."event_id" = NEW."event_id" AND v."version" = "event"."version" - 1 AND "public"."written_in_this_transaction"(v."xmin"))) THEN

@@ -992,6 +992,19 @@ describe('the safety reports of a worksite, through HTTP', () => {
       expect(await h.base.hseEventPhoto.count({ where: { eventId: other.id } })).toBe(1);
     });
 
+    it('adds no photo to a report after its author erased in the same transaction — its photos come with its writing only, in SQL', async () => {
+      const { c, sender, sent } = await aCrew();
+      const [kept, loose] = [await sent(), await sent()];
+      const event = (await report(sender.token, c.first.id, nearMiss({ photoIds: [kept] }))).json() as IHseEvent;
+      const erase = (tx: Prisma.TransactionClient) => tx.$executeRawUnsafe(`UPDATE "public"."hse_events" SET "reported_by_id" = NULL WHERE "id" = $1::uuid`, event.id);
+      const add = (tx: Prisma.TransactionClient) => tx.hseEventPhoto.create({ data: { fileId: loose, eventId: event.id, organizationId: c.organizationId, worksiteId: c.first.id, position: 1 } });
+      await expect(h.base.$transaction(async (tx) => { await erase(tx); await add(tx); })).rejects.toThrow(/only with its writing/);
+      // The control: the author erased alone passes; the photos stay as they were.
+      await h.base.$transaction(async (tx) => { await erase(tx); });
+      expect(await h.base.hseEventPhoto.findMany({ where: { eventId: event.id }, select: { fileId: true } })).toEqual([{ fileId: kept }]);
+      expect(await h.base.hseEvent.findUniqueOrThrow({ where: { id: event.id } })).toMatchObject({ reportedById: null, version: 1 });
+    });
+
     it('reads a list of 50 reports with their photos in as many queries as a list of one', async () => {
       // Each read the database is asked, counted as it is asked: a query log arrives later, and lands in the wrong count.
       let queries = 0;
