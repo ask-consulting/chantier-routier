@@ -192,6 +192,38 @@ describe('Subcontracts', () => {
     expect(ids()[2]).not.toBe(ids()[0]);
   });
 
+  it('puts the API refusal under its own field — `amendmentReason` under the reason', async () => {
+    api.onPatch('/subcontracts/sc-1').reply(400, {
+      message: 'x',
+      errors: [{ field: 'amendmentReason', code: SUBCONTRACT_ERRORS.amendmentNeedsReason, message: 'x' }],
+    });
+    renderWithProviders(<Subcontracts worksiteId="ws-1" tasks={PLAN} />);
+    fireEvent.click(within(await card()).getByRole('button', { name: 'Avenant' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/Nouveau montant/), { target: { value: '90000' } });
+    fireEvent.change(within(dialog).getByLabelText(/Motif de l’avenant/), { target: { value: 'Plus-value' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer l’avenant' }));
+    await waitFor(() => expect(within(dialog).getByLabelText(/Motif de l’avenant/).getAttribute('aria-invalid')).toBe('true'));
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
+  it('puts a refused retention rate under its field — `retentionRateBp` is the retention field', async () => {
+    api.onPost('/worksites/ws-1/subcontracts').reply(400, {
+      message: 'x',
+      errors: [{ field: 'retentionRateBp', code: SUBCONTRACT_ERRORS.invalid, message: 'x' }],
+    });
+    renderWithProviders(<Subcontracts worksiteId="ws-1" tasks={PLAN} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Nouveau contrat' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('option', { name: 'Société Bordures du Sahel' });
+    fireEvent.change(within(dialog).getByLabelText(/Entreprise/), { target: { value: 's-1' } });
+    fireEvent.change(within(dialog).getByLabelText(/Intitulé/), { target: { value: 'Bordures' } });
+    fireEvent.change(within(dialog).getByLabelText(/Montant du contrat/), { target: { value: '1000' } });
+    fireEvent.click(within(dialog).getByLabelText('Chaussée › Bordures'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le contrat' }));
+    await waitFor(() => expect(within(dialog).getByLabelText(/Retenue de garantie/).getAttribute('aria-invalid')).toBe('true'));
+  });
+
   it('sends an amendment with its reason and the version read', async () => {
     api.onPatch('/subcontracts/sc-1').reply(204);
     renderWithProviders(<Subcontracts worksiteId="ws-1" tasks={PLAN} />);
