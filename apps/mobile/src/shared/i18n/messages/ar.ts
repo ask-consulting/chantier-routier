@@ -99,7 +99,7 @@ export const ar = {
       done: '{task}',
       tap: '{worker}: {presence}، {day}',
       tapSomeone: 'عامل: {presence}، {day}',
-      hse: { accident: 'حادث', near_miss: 'كاد يصير حادث', talk: 'حديث السلامة' },
+      hse: { accident: 'حادث', near_miss: 'كان باش يصير حادث', talk: 'حديث السلامة' },
     },
     presence: { present: 'حاضر', absent: 'غايب' },
     state: {

@@ -2,8 +2,8 @@ import { grantAllows, type IAccessGrant, type Permission } from '@chantia/shared
 import { useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { apiClient, NetworkError } from '@/shared/api/http-client';
-import { keep, read } from '@/shared/offline/device-store';
-import { purgeByRights } from './purge-by-rights';
+import { heldAccount, keep, read } from '@/shared/offline/device-store';
+import { purgeByRights } from '@/shared/offline/kept-under-rights';
 import { useSession } from './session-provider';
 
 export const MY_ACCESS_KEY = ['me', 'access'] as const;
@@ -22,6 +22,10 @@ const kept = (grant: IAccessGrant): KeptGrant => ({
 export async function fetchMyAccess(accountId: string): Promise<IAccessGrant> {
   try {
     const grant = (await apiClient.get<IAccessGrant>('/me/access')).data;
+    // Another account by the time it answers: nothing kept, nothing purged under this one's name.
+    if (heldAccount() !== accountId) {
+      return grant;
+    }
     await keep(accountId, 'access', kept(grant));
     await purgeByRights(accountId, grant);
     return grant;

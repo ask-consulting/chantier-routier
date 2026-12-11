@@ -119,6 +119,13 @@ export async function keptNames(accountId: string, prefix: string): Promise<stri
   }
 }
 
+/** The account the session holds now — set by the session, `null` signed out. */
+let current: string | null = null;
+export const holdAccount = (accountId: string | null) => {
+  current = accountId;
+};
+export const heldAccount = () => current;
+
 /** Everything kept for the account. */
 export async function forgetAccount(accountId: string): Promise<void> {
   closed.add(accountId);
