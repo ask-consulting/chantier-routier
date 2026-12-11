@@ -3,6 +3,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { Locale, Permission, UserRole } from '@chantia/shared';
 import { InviteUserCommand } from '../../src/identity/application/commands/invite-user.command';
 import { InviteUserHandler } from '../../src/identity/application/commands/invite-user.handler';
+import { UpdateUserCommand } from '../../src/identity/application/commands/update-user.command';
+import { UpdateUserHandler } from '../../src/identity/application/commands/update-user.handler';
 import { RoleWithoutProfileException } from '../../src/identity/domain/exceptions/identity.exceptions';
 import { harness } from './harness';
 
@@ -53,5 +55,31 @@ describe('no base profile for worker', () => {
     const { user } = await h.as(c.organizationId, () => invite.execute(new InviteUserCommand(c.organizationId, { ...typed(), role: UserRole.FOREMAN }, c.accounts[0]!.id)));
     const [access] = await h.base.userAccess.findMany({ where: { userId: user.id }, include: { profile: { select: { baseKey: true } } } });
     expect(access?.profile.baseKey).toBe(UserRole.FOREMAN);
+  });
+
+  it('refuses worker on the account as it stands under the lock — moved off worker by another administrator in between, its accesses kept', async () => {
+    const c = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.ADMIN }]);
+    const own = await h.base.accessProfile.create({
+      data: { organizationId: c.organizationId, name: 'Pointeur', description: '', permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_READ] },
+    });
+    const { user } = await h.as(c.organizationId, () =>
+      invite.execute(new InviteUserCommand(c.organizationId, { ...typed(), role: UserRole.WORKER, accesses: [{ profileId: own.id, allWorksites: true, worksiteIds: [] }] }, c.accounts[0]!.id)),
+    );
+    const held = () => h.base.userAccess.findMany({ where: { userId: user.id }, select: { profileId: true, allWorksites: true } });
+    const before = await held();
+    // Read as worker; then, before the lock, the other administrator makes it a foreman.
+    const users = Object.create(h.users, {
+      findById: {
+        value: async (id: string) => {
+          const read = await h.users.findById(id);
+          await h.base.user.update({ where: { id }, data: { role: UserRole.FOREMAN } });
+          return read;
+        },
+      },
+    }) as typeof h.users;
+    const update = new UpdateUserHandler(users, { revokeAllForUser: async () => undefined } as never, h.access, { isCompanyWorker: async () => false } as never);
+    await expect(h.as(c.organizationId, () => update.execute(new UpdateUserCommand(user.id, { role: UserRole.WORKER }, c.accounts[0]!.id)))).rejects.toBeInstanceOf(RoleWithoutProfileException);
+    expect(await h.base.user.findUniqueOrThrow({ where: { id: user.id }, select: { role: true } })).toEqual({ role: UserRole.FOREMAN });
+    expect(await held()).toEqual(before);
   });
 });

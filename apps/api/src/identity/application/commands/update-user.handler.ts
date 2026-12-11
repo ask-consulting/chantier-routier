@@ -99,6 +99,11 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
         throw new SelfTargetedActionException(ownActivation ? 'change the activation of' : 'change the role of');
       }
       await this.access.assertMayManage(actorId, userId, { role: data.role }, tx);
+      // Moved to `worker` as the account stands now: another administrator may
+      // have moved it off `worker` since it was read, and its accesses would go.
+      if (data.role === UserRole.WORKER && current.role !== UserRole.WORKER) {
+        throw new RoleWithoutProfileException('role');
+      }
     });
 
     // Off: the next request answers 401 — every request reads the account's
