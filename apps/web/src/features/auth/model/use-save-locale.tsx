@@ -19,10 +19,15 @@ const ACCOUNT_LOCALES: readonly string[] = Object.values(Locale);
  * The screen keeps the language chosen whatever the answer — the cookie holds
  * it; a failure is only said, discreetly.
  */
+/** Rendered by the toast: worded in the language shown then — the one just chosen, never the one left. */
+function LocaleNotSaved() {
+  const t = useTranslations('settings');
+  return <>{t('localeNotSaved')}</>;
+}
+
 export function useSaveLocale(): (locale: string) => void {
   const { user } = useSession();
   const toast = useToast();
-  const t = useTranslations('settings');
   const save = useMutation({ mutationFn: (locale: Locale) => updatePreferences({ locale }), retry: false });
   const { mutate } = save;
   return useCallback(
@@ -30,8 +35,9 @@ export function useSaveLocale(): (locale: string) => void {
       if (user === null || !ACCOUNT_LOCALES.includes(locale)) {
         return;
       }
-      mutate(locale as Locale, { onError: () => toast(t('localeNotSaved')) });
+      // A warning, not a success: the language is changed here, only not kept on the account.
+      mutate(locale as Locale, { onError: () => toast(<LocaleNotSaved />, 'warning') });
     },
-    [user, mutate, toast, t],
+    [user, mutate, toast],
   );
 }

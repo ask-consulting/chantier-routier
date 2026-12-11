@@ -123,11 +123,18 @@ export function useInviteForm(open = true) {
 
   // Never the administrator's by default — with only that one, the choice is left to the reader.
   const firstProfile = profiles.data?.find((profile) => !profile.isAdmin)?.id;
+  // A profile chosen and no longer offered — the inviter no longer an
+  // administrator while the form is open, say — goes back to the first offered:
+  // the form never sends what it does not show (the API refuses it anyway).
+  const loaded = profiles.data !== undefined;
+  const stillOffered = profiles.data?.some((profile) => profile.id === values.profileId) ?? true;
+  // Only a real change is written: nothing offered and nothing chosen stays so, never a loop.
+  const target = values.profileId && stillOffered ? values.profileId : (firstProfile ?? '');
   useEffect(() => {
-    if (firstProfile && !values.profileId) {
-      setValue('profileId', firstProfile);
+    if (loaded && target !== values.profileId) {
+      setValue('profileId', target, { shouldValidate: true });
     }
-  }, [firstProfile, values.profileId, setValue]);
+  }, [loaded, target, values.profileId, setValue]);
 
   // The refusal was about what was in the boxes; the moment one changes, it is
   // stale. Leaving it up makes the form look broken while it is being fixed.

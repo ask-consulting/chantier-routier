@@ -1,13 +1,25 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NextIntlClientProvider } from 'next-intl';
+import { useState } from 'react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 
-const state = vi.hoisted(() => ({ user: { id: 'u-1' } as { id: string } | null, chosen: [] as string[] }));
+const state = vi.hoisted(() => ({ user: { id: 'u-1' } as { id: string } | null, chosen: [] as string[], switchTo: null as ((locale: string) => void) | null }));
 vi.mock('./session-provider', () => ({ useSession: () => ({ user: state.user }) }));
 // The server action that writes the cookie: recorded, never run.
-vi.mock('@/shared/i18n/set-locale', () => ({ setLocale: async (locale: string) => void state.chosen.push(locale) }));
+vi.mock('@/shared/i18n/set-locale', () => ({
+  setLocale: async (locale: string) => {
+    state.chosen.push(locale);
+    // As the application: the page drawn again in the language chosen.
+    state.switchTo?.(locale);
+  },
+}));
+import ar from '../../../../messages/ar.json';
+import fr from '../../../../messages/fr.json';
+import { ToastProvider } from '@/shared/ui/toast';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { useSaveLocale } from './use-save-locale';
 
@@ -57,6 +69,30 @@ describe('the language kept on the account (PATCH /auth/preferences)', () => {
     expect(await screen.findByText('La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard.')).toBeTruthy();
     expect(state.chosen).toEqual(['ar']);
     expect(api.history.patch).toHaveLength(1);
+  });
+
+  it('the warning is worded in the language chosen, never the one left — and looks like a warning, not a success', async () => {
+    api.onPatch('/auth/preferences').reply(500);
+    function App() {
+      const [locale, setLocale] = useState('fr');
+      const [client] = useState(() => new QueryClient({ defaultOptions: { mutations: { retry: false } } }));
+      state.switchTo = setLocale;
+      return (
+        <NextIntlClientProvider locale={locale} messages={locale === 'ar' ? ar : fr}>
+          <QueryClientProvider client={client}>
+            <ToastProvider>
+              <Switcher />
+            </ToastProvider>
+          </QueryClientProvider>
+        </NextIntlClientProvider>
+      );
+    }
+    render(<App />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'العربية' }));
+    const said = await screen.findByText(ar.settings.localeNotSaved);
+    expect(screen.queryByText(fr.settings.localeNotSaved)).toBeNull();
+    expect(said.closest('[data-tone]')?.getAttribute('data-tone')).toBe('warning');
+    state.switchTo = null;
   });
 
   it('signed out: the cookie only — nothing sent', async () => {
