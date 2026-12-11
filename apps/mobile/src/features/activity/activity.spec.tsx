@@ -9,7 +9,7 @@ import { MESSAGES, translate } from '@/shared/i18n/i18n';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { activityKey } from './api';
-import { activityLine, WORDED_KINDS, type WordedKind } from './model/activity-text';
+import { activityLine, raisedUnit, WORDED_KINDS, type WordedKind } from './model/activity-text';
 import { ACTIVITY_FEED_READY } from './ready';
 import { ActivityFeed } from './ui/activity-feed';
 
@@ -82,6 +82,9 @@ async function open(locale: 'fr' | 'ar' = 'fr') {
 }
 const lines = () => screen.queryAllByText(/marquée faite|rouverte/).map((node) => bare(String(node.props.children)));
 
+/** The kinds that leave a missing plan line unsaid rather than dashed: an expense of the whole worksite. */
+const NO_LINE_SAID: ReadonlySet<ActivityKind> = new Set(['expense.recorded', 'expense.cancelled']);
+
 describe('the worksite’s activity', () => {
   it('is open, now that the API serves it (docs/26 §6)', () => {
     expect(ACTIVITY_FEED_READY).toBe(true);
@@ -108,6 +111,27 @@ describe('the worksite’s activity', () => {
     expect(bare(activityLine(two, 'ar', ar))).toContain('زوز حاضرين، حتى حد غايب');
   });
 
+  it('an expense of the whole worksite: no « sur « — » », in both languages; with its plan line, said', () => {
+    const fr = (key: string, values?: Record<string, string | number>) => translate(Locale.FRENCH, key, values);
+    const ar = (key: string, values?: Record<string, string | number>) => translate(Locale.ARABIC, key, values);
+    const loose = { ...ev('e', 'expense.recorded'), task: null } as IActivityItem;
+    expect(bare(activityLine(loose, 'fr', fr))).toBe('Dépense enregistrée : Carburant');
+    expect(bare(activityLine({ ...loose, kind: 'expense.cancelled' } as IActivityItem, 'ar', ar))).not.toMatch(/على|—/);
+    expect(bare(activityLine({ ...loose, task: { id: 't1', label: 'Bordures' } }, 'fr', fr))).toBe('Dépense enregistrée : Carburant, sur « Bordures »');
+  });
+
+  it('units as people read them: a material’s word agreed with its number, a contract’s square and cube raised, any other as kept', () => {
+    const fr = (key: string, values?: Record<string, string | number>) => translate(Locale.FRENCH, key, values);
+    const withUnit = (kind: ActivityKind, unit: string, quantity: number) => ({ ...ev('u', kind), params: { ...ev('u', kind).params, unit, quantity } }) as IActivityItem;
+    expect(bare(activityLine(withUnit('consumption.recorded', 'bag', 6), 'fr', fr))).toMatch(/^6 sacs de /);
+    expect(bare(activityLine(withUnit('delivery.received', 'bag', 1), 'fr', fr))).toMatch(/: 1 sac de /);
+    expect(bare(activityLine(withUnit('quantity.recorded', 'm2', 120), 'fr', fr))).toMatch(/^120 m² de /);
+    expect(bare(activityLine(withUnit('quantity.recorded', 'م3', 5), 'fr', fr))).toMatch(/^5 م³ de /);
+    expect(bare(activityLine(withUnit('quantity.recorded', 'ml', 120), 'fr', fr))).toMatch(/^120 ml de /);
+    expect(raisedUnit('m22')).toBe('m22');
+    expect(raisedUnit('km2')).toBe('km²');
+  });
+
   it.each([Locale.FRENCH, Locale.ARABIC])('%s: a plan line never names a person — the line’s own label, or a dash; a worker only on a corrected day (docs/26 §1)', (locale) => {
     const t = (key: string, values?: Record<string, string | number>) => translate(locale, key, values);
     const lang = locale === Locale.FRENCH ? 'fr' : 'ar';
@@ -124,7 +148,9 @@ describe('the worksite’s activity', () => {
         withLine.includes('Hedi Account') || without.includes('Hedi Account') ? `${kind}: the account` : null,
         // Without a plan line, its place is a dash — never the subject put there.
         times(without, 'Karim Worker') !== times(withLine, 'Karim Worker') ? `${kind}: the subject in the line's place` : null,
-        withLine.includes('Bordures T2') && !without.includes('—') ? `${kind}: no dash` : null,
+        // An expense of the whole worksite says no plan line at all (as the web, #694); every other kind, a dash.
+        withLine.includes('Bordures T2') && !NO_LINE_SAID.has(kind) && !without.includes('—') ? `${kind}: no dash` : null,
+        NO_LINE_SAID.has(kind) && (without.includes('—') || without.includes('«')) ? `${kind}: a plan line said where there is none` : null,
       ].filter((one) => one !== null);
     });
     expect(off).toEqual([]);

@@ -1408,6 +1408,8 @@ export const fr = {
     until: ' jusqu’au {day}',
     dates: ', du {start} au {end}',
     order: ' (bon {order})',
+    // An expense of the whole worksite has no plan line: none said, never « sur « — » » (as the web, #694).
+    onTask: ', sur « {task} »',
     paper: ' sur papier',
     planActions: { added: 'Ligne ajoutée', renamed: 'Ligne renommée', deleted: 'Ligne supprimée', moved: 'Ligne déplacée' },
     kinds: {
@@ -1417,8 +1419,8 @@ export const fr = {
       task_reopened: '« {task} » rouverte',
       quantity_recorded: '{quantity} {unit} de « {subject} » sur « {task} »{pk}',
       control_checked: 'Contrôle de « {task} » : {result}, {photos}',
-      expense_recorded: 'Dépense enregistrée : {type}, sur « {task} »',
-      expense_cancelled: 'Dépense annulée : {type}, sur « {task} »',
+      expense_recorded: 'Dépense enregistrée : {type}{onTask}',
+      expense_cancelled: 'Dépense annulée : {type}{onTask}',
       consumption_recorded: '{quantity} {unit} de {subject} consommés sur « {task} »',
       equipment_assigned: '{subject} affecté à partir du {from}{until}',
       equipment_released: '{subject} libéré le {date}',

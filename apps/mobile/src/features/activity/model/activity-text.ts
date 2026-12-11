@@ -1,4 +1,4 @@
-import { CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, type ActivityKind, type IActivityItem } from '@chantia/shared';
+import { CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, MaterialUnit, type ActivityKind, type IActivityItem } from '@chantia/shared';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 type Locale = 'fr' | 'ar';
@@ -14,6 +14,11 @@ export const dayLabel = (day: string, locale: Locale) =>
 /** When it happened, on the site's clock, on 24 hours. */
 export const momentLabel = (instant: string, locale: Locale) =>
   new Intl.DateTimeFormat(intl(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(instant));
+
+const MATERIAL_UNITS: readonly string[] = Object.values(MaterialUnit);
+
+/** A contract unit written by hand: « m2 », « m3 », « م3 » raised — anything else as kept (the web's `raisedUnit`, #694). */
+export const raisedUnit = (unit: string) => unit.replace(/^(k?m|م)([23])$/u, (_, base: string, power: string) => `${base}${power === '2' ? '\u00b2' : '\u00b3'}`);
 
 const quantityLabel = (value: number, locale: Locale) => new Intl.NumberFormat(intl(locale), { maximumFractionDigits: 3 }).format(value);
 
@@ -55,6 +60,8 @@ export function activityLine(item: IActivityItem, locale: Locale, t: Translate):
   const subject = isolate(item.subjectLabel ?? t('activity.unnamed'));
   const day = (value: string) => dayLabel(value, locale);
   const qty = (value: number) => quantityLabel(value, locale);
+  // A material's unit in its own words, agreed with the number (« 6 sacs »); a contract's, raised.
+  const unit = (value: string, count: number) => (MATERIAL_UNITS.includes(value) ? t(`unitsCounted.${value}`, { count }) : raisedUnit(value));
   const say = (values: Record<string, string | number>) => t(`activity.kinds.${item.kind.replace('.', '_')}`, values);
   switch (item.kind) {
     case 'timesheet.validated':
@@ -68,16 +75,16 @@ export function activityLine(item: IActivityItem, locale: Locale, t: Translate):
       // Both ends, one (said alone), or none.
       const ends = [item.params.pkStartM, item.params.pkEndM].filter((metres): metres is number => metres !== null).map(formatPk);
       const pk = ends.length === 2 ? t('activity.pk.both', { start: ends[0]!, end: ends[1]! }) : ends.length === 1 ? t('activity.pk.one', { start: ends[0]! }) : '';
-      return say({ task, subject, quantity: qty(item.params.quantity), unit: item.params.unit, pk });
+      return say({ task, subject, quantity: qty(item.params.quantity), unit: unit(item.params.unit, item.params.quantity), pk });
     }
     case 'control.checked':
       // A check has no name of its own: its plan line says which.
       return say({ task, result: CONTROL_RESULT_LABELS[item.params.result][locale], photos: t('activity.photos', { count: item.params.photoCount }) });
     case 'expense.recorded':
     case 'expense.cancelled':
-      return say({ type: EXPENSE_TYPE_LABELS[item.params.type][locale], task });
+      return say({ type: EXPENSE_TYPE_LABELS[item.params.type][locale], onTask: item.task ? t('activity.onTask', { task }) : '' });
     case 'consumption.recorded':
-      return say({ subject, task, quantity: qty(item.params.quantity), unit: item.params.unit });
+      return say({ subject, task, quantity: qty(item.params.quantity), unit: unit(item.params.unit, item.params.quantity) });
     case 'equipment.assigned':
       return say({ subject, from: day(item.params.from), until: item.params.to === null ? '' : t('activity.until', { day: day(item.params.to) }) });
     case 'equipment.released':
@@ -89,7 +96,7 @@ export function activityLine(item: IActivityItem, locale: Locale, t: Translate):
       return say({ task, action: t(`activity.planActions.${item.params.action}`), dates: start !== null && end !== null ? t('activity.dates', { start: day(start), end: day(end) }) : '' });
     }
     case 'delivery.received':
-      return say({ subject, quantity: qty(item.params.quantity), unit: item.params.unit, order: item.params.order === null ? '' : t('activity.order', { order: isolate(item.params.order) }) });
+      return say({ subject, quantity: qty(item.params.quantity), unit: unit(item.params.unit, item.params.quantity), order: item.params.order === null ? '' : t('activity.order', { order: isolate(item.params.order) }) });
     case 'journal.noted':
       return say({ date: day(item.params.date) });
     case 'measurement.submitted':

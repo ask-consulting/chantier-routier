@@ -337,7 +337,7 @@ describe('a worksite’s quantities, on the API', () => {
     expect(screen.getByText('Activité')).toBeTruthy();
     expect(api.history.get.filter((call) => call.url?.includes('/activity'))).toEqual([]);
     // Chosen: read, online.
-    api.onGet(new RegExp('/worksites/rn7/activity')).reply(200, { items: [], nextCursor: null, trackedSince: '2026-12-01' });
+    api.onGet(new RegExp('/worksites/00000000-0000-4000-8000-0000000007a7/activity')).reply(200, { items: [], nextCursor: null, trackedSince: '2026-12-01' });
     await fireEvent.press(screen.getByText('Activité'));
     expect(await screen.findByText('Rien pour l’instant sur ce chantier.')).toBeTruthy();
     expect(api.history.get.filter((call) => call.url?.includes('/activity'))).toHaveLength(1);
