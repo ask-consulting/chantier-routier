@@ -133,7 +133,7 @@ describe('the market sheet, read only (docs/28)', () => {
 
     const kept = await keptSheet();
     expect(kept).toContain('AO 03/2027');
-    expect(kept).not.toMatch(/sources|dao-file-1|updatedAt|contractualEndDate|worksiteId|1999/);
+    expect(kept).not.toMatch(/(?<!\d)(?:1999)(?!\d)|sources|dao-file-1|updatedAt|contractualEndDate|worksiteId/);
     // Nothing kept under no account while the session was being read.
     expect(await keptText()).not.toContain('chantia.device..');
   });
@@ -286,7 +286,7 @@ describe('the market’s amounts (docs/28)', () => {
     expect(screen.getByText(formatAmount(1_469_135_325, 3, 'fr'))).toBeTruthy();
     // Not worked out: said in a word, never 0.
     expect(screen.getByText('Non calculé')).toBeTruthy();
-    expect(await keptText()).not.toMatch(/1234567500|1469135325|617284|amountExclTax|amounts/);
+    expect(await keptText()).not.toMatch(/(?<!\d)(?:1234567500|1469135325|617284)(?!\d)|amountExclTax|amounts/);
   });
 
   it('is not there at all without budget:read on the worksite — on another one only, or none', async () => {

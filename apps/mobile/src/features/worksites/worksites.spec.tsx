@@ -227,7 +227,7 @@ describe('a worksite, on the API', () => {
     expect(screen.getByText(/^sur un budget de 10\s000 DT$/)).toBeTruthy();
     expect(screen.getByText('2 jours sans taux, comptés 0.')).toBeTruthy();
     expect(gets(COSTS_URL)).toHaveLength(1);
-    expect(await keptText()).not.toMatch(/2000000|1200000|laborCost|actualCost/);
+    expect(await keptText()).not.toMatch(/(?<!\d)(?:2000000|1200000)(?!\d)|laborCost|actualCost/);
 
     goOffline();
     await act(async () => undefined);

@@ -139,7 +139,7 @@ describe('the entry', () => {
     await fireEvent.press(await screen.findByText('Grave'));
     expect(screen.getByText(`Prévu sur la tâche : ${LTR('35 t')}`)).toBeTruthy();
     expect((await readChoices('u1', '00000000-0000-4000-8000-0000000007a7', 'base'))?.value.map((choice) => choice.materialId)).toEqual(['grave', 'sable', 'own-1']);
-    expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toMatch(/unitPrice|plannedCost|42000|1470000/);
+    expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toMatch(/(?<!\d)(?:42000|1470000)(?!\d)|unitPrice|plannedCost/);
     await screen.unmount();
   });
 

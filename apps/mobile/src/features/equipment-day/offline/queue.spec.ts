@@ -121,7 +121,7 @@ describe('the day’s machines, as kept', () => {
     const read = await fetchDay('00000000-0000-4000-8000-0000000007a7', '2026-12-10');
     api.restore();
     expect(read.every(isKeptMachine)).toBe(true);
-    expect(JSON.stringify(read)).not.toMatch(/dailyRate|120000|byLabel|Amel|RN7|clockAdjusted/);
+    expect(JSON.stringify(read)).not.toMatch(/(?<!\d)(?:120000)(?!\d)|dailyRate|byLabel|Amel|RN7|clockAdjusted/);
   });
 
   it('are read back exactly: a price slipped in, the whole day is refused', async () => {

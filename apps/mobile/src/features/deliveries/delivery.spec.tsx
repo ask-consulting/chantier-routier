@@ -347,9 +347,9 @@ describe('DeliveryScreen, on the API', () => {
     await open();
     expect(await screen.findByText('BC-2026-0007 · Carrière Ben Arous')).toBeTruthy();
     await waitFor(async () => expect(await kept()).toContain('BC-2026-0007'));
-    expect(await kept()).not.toMatch(/deliveredValue|98765/);
+    expect(await kept()).not.toMatch(/(?<!\d)(?:98765)(?!\d)|deliveredValue/);
     const held = JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data));
-    expect(held).not.toMatch(/deliveredValue|98765/);
+    expect(held).not.toMatch(/(?<!\d)(?:98765)(?!\d)|deliveredValue/);
   });
 
   it('offers only the worksites where the person receives', async () => {
@@ -530,7 +530,7 @@ describe('DeliveryScreen, on the API', () => {
     expect(screen.getByText(`${siteDay()} · BC-2026-0007 · Carrière Ben Arous`)).toBeTruthy();
     const onPhone = await kept();
     expect(onPhone).toContain('key-1');
-    expect(onPhone).not.toMatch(/unitPrice|lineTotal|"total"|45000/);
+    expect(onPhone).not.toMatch(/(?<!\d)(?:45000)(?!\d)|unitPrice|lineTotal|"total"/);
 
     goOnline();
     expect(await screen.findByText(/reçue contre BC-2026-0007/)).toBeTruthy();

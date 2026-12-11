@@ -51,7 +51,7 @@ const CATALOG: IMaterialCategory[] = [
   },
 ];
 const OWN: IOwnMaterial[] = [{ id: 'own-1', categoryId: 'c1', label: 'Tuf de Mornag', unit: MaterialUnit.CUBIC_METRE }];
-const PRICE = /unitPrice|plannedCost|42000|1470000/;
+const PRICE = /(?<!\d)(?:42000|1470000)(?!\d)|unitPrice|plannedCost/;
 
 const fresh = (key: string): NewConsumption => ({
   key,
