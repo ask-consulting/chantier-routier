@@ -97,7 +97,9 @@ total** est ajoutée à la fin, avec les sommes des colonnes de montants.
 - **Aucun nom de chantier ni de tâche** : le relevé détaillé reste à l'écran. Le fichier ne porte
   que le mois, par ouvrier.
 - **Le fichier n'est jamais gardé côté serveur.** Il est produit à la demande, avec
-  `Cache-Control: no-store`.
+  `Cache-Control: no-store` et `X-Content-Type-Options: nosniff`.
+- **La trace est écrite avant d'envoyer le fichier**, dans la même requête : si l'écriture
+  échoue, aucun fichier ne sort.
 - **Le web ne le garde pas non plus** : un téléchargement, sans copie dans un cache.
 
 ## 4. Coût employeur
@@ -106,7 +108,7 @@ total** est ajoutée à la fin, avec les sommes des colonnes de montants.
 
 ```
 base des charges   = brut + forfaits + régularisation
-charges patronales = arrondi(base × coefficient)   — au millime le plus proche, demi vers le haut
+charges patronales = roundMinor(base × coefficient)   — l'arrondi de toute la paie (shared/money)
 coût employeur     = base + charges patronales
 ```
 
@@ -118,6 +120,8 @@ coût employeur     = base + charges patronales
   La base exacte (et la question de la régularisation négative) part à l'expert-comptable (§7).
 - **Une base négative** (régularisation plus grande que le brut) donne des charges négatives,
   sans plancher. C'est la correction d'un mois précédent qui avait trop compté. À confirmer (§7).
+- **L'arrondi** est `roundMinor`, celui de toute la paie, jamais une règle écrite à part : avec
+  une base négative, deux règles différentes s'écarteraient d'un millime.
 - **Le total du mois** est la somme des lignes, jamais un calcul sur le total : les chiffres du
   fichier s'additionnent au millime.
 
@@ -157,10 +161,17 @@ coût employeur     = base + charges patronales
   l'export. Un test d'intégration le vérifie, comme pour les autres routes de la paie.
 - **Régler le coefficient** demande `payroll:manage`. Le lire demande `payroll:read`.
 - **Trace** : chaque export est noté (qui, quand, quel mois, combien de lignes) dans
-  `payroll_exports`. **La trace est figée** : un déclencheur refuse toute modification et toute
-  suppression, comme pour les autres traces (`tg_payroll_months_frozen`), sauf la purge de la
-  démonstration. Le fichier sort de l'application, donc on garde la trace de qui l'a sorti. La
-  trace se lit dans la paie du mois, sous `payroll:read` (« exporté le 3 décembre par Amel »).
+  `payroll_exports`. Le fichier sort de l'application, donc on garde la trace de qui l'a sorti.
+  - **On garde l'identifiant du compte, jamais son nom**, comme le fil d'activité (#592) et la
+    validation des lignes (#593). Le nom se lit à la lecture, dans l'annuaire filtré par
+    entreprise. Une trace figée ne garde ainsi le nom de personne pour toujours : la conservation
+    prévoit l'anonymisation trois ans après la fin d'utilisation, et la suppression d'un compte sur
+    demande sous 30 jours.
+  - **La trace est figée** : un déclencheur refuse toute modification et toute suppression, sauf la
+    purge de la démonstration, et sauf la seule mise à `NULL` de l'auteur quand son compte est
+    supprimé (§6.3).
+  - Elle se lit dans la paie du mois, sous `payroll:read` : « exporté le 3 décembre par Amel », ou
+    « par un compte supprimé » quand l'auteur n'existe plus.
 - **Les intervenants extérieurs et le chef de chantier** : rien, jamais.
 
 ## 6. Contrat de shared et base
@@ -189,7 +200,8 @@ export interface IPayrollMonth {
   /** Le coefficient du mois : figé s'il est clos, le courant sinon ; `null` : non réglé. */
   employerChargeRateBp?: number | null;
   /** Le dernier export de ce mois, `null` s'il n'y en a pas eu. */
-  lastExport?: { at: string; byLabel: string; lines: number } | null;
+  /** `by: null` : le compte de l'auteur n'existe plus (« par un compte supprimé »). */
+  lastExport?: { at: string; by: { id: string; label: string } | null; lines: number } | null;
 }
 
 // payroll.errors
@@ -209,7 +221,7 @@ export interface IPayrollMonth {
 |---|---|---|---|
 | Lire les réglages | `GET /payroll/settings` (existe) | `payroll:read` | gagne `employerChargeRateBp` |
 | Régler | `PUT /payroll/settings` (existe) | `payroll:manage` | idem, 400 `chargeRateRange` |
-| Exporter | `GET /payroll/:month/export.csv` | `payroll:read` | 200 `text/csv; charset=utf-8`, `attachment; filename="paie-2026-11.csv"`, `no-store` ; 409 `notClosed` ; 400 `invalidMonth` |
+| Exporter | `GET /payroll/:month/export.csv` | `payroll:read` | 200 `text/csv; charset=utf-8`, `attachment; filename="paie-2026-11.csv"; filename*=UTF-8''…`, `no-store`, `nosniff` ; 409 `notClosed` ; 400 `invalidMonth` |
 
 ### 6.3 Base (une migration, côté back)
 
@@ -227,11 +239,15 @@ CREATE TABLE payroll_exports (
   id               uuid NOT NULL,
   organization_id  uuid NOT NULL,
   month            char(7) NOT NULL,
-  exported_by_id   uuid NOT NULL,
-  exported_by_label text NOT NULL,
+  exported_by_id   uuid NULL,
   lines            integer NOT NULL,
   exported_at      TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_payroll_exports PRIMARY KEY (id),
+  CONSTRAINT fk_payroll_exports_organizations FOREIGN KEY (organization_id)
+    REFERENCES identity.organizations (id),
+  CONSTRAINT fk_payroll_exports_exported_by FOREIGN KEY (exported_by_id)
+    REFERENCES identity.app_users (id) ON DELETE SET NULL,
+  CONSTRAINT ck_payroll_exports_month CHECK (month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
   CONSTRAINT ck_payroll_exports_lines CHECK (lines >= 0)
 );
 CREATE INDEX ix_payroll_exports_organization_id_month ON payroll_exports (organization_id, month, exported_at);
@@ -246,9 +262,17 @@ CREATE INDEX ix_payroll_exports_organization_id_month ON payroll_exports (organi
 - Les commentaires de la migration n'ont pas de point-virgule. Les bornes du CHECK reprennent
   `EMPLOYER_CHARGE_RATE_MAX_BP`, ce que le test d'intégration vérifie.
 - `payroll_exports` passe sous `TENANT_PRISMA`, et se lit sous `payroll:read`. Elle ne garde ni le
-  fichier ni son contenu. Un déclencheur `tg_payroll_exports_frozen` (`BEFORE UPDATE OR DELETE`)
-  la fige, sauf la purge de la démonstration, sur le modèle de `tg_payroll_months_frozen`. Test
-  d'intégration : un UPDATE et un DELETE sont refusés.
+  fichier ni son contenu, ni le nom de l'auteur. Le déclencheur `tg_payroll_exports_frozen`
+  (`BEFORE UPDATE OR DELETE`), sur le modèle de `payroll_line_validation_frozen` (#593), refuse
+  tout, avec deux exceptions :
+  - la purge (`purging_organization`, comme `payroll_month_frozen`) ;
+  - **la seule mise à `NULL` de `exported_by_id`**, toutes les autres colonnes inchangées : c'est
+    ce que fait `ON DELETE SET NULL` à la suppression d'un compte.
+
+  Tests d'intégration :
+  - un UPDATE d'une autre colonne et un DELETE sont refusés ;
+  - **supprimer le compte de l'auteur garde la trace**, et l'export se relit par HTTP avec
+    `by: null`.
 
 ## 7. Questions pour le PO et l'expert-comptable
 
