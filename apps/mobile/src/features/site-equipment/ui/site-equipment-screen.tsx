@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { dayLabel } from '@/features/activity/model/activity-text';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { EQUIPMENT_DAY_READY } from '@/features/equipment-day/ready';
-import { useNotKnown } from '@/features/hse/ui/not-known';
+import { useNotKnown } from '@/features/session/ui/not-known';
 import { keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
@@ -14,6 +14,7 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { dayOf } from '@/shared/lib/site-day';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Button, Card, Chip, Notice, Screen } from '@/shared/ui/kit';
+import { PAGE, PAGES } from '../api';
 import { byPeriod, type Period, type SiteMachine } from '../model';
 import { useSeesSiteMachines, useSiteMachines } from '../queries';
 
@@ -42,11 +43,12 @@ export function SiteEquipmentScreen({ worksiteId }: { worksiteId: string }) {
   }
   const logs = EQUIPMENT_DAY_READY && allows(Permission.EQUIPMENT_LOG, worksiteId);
   const today = siteDay();
-  const periods = read.data ? byPeriod(read.data.value, today, dayOf(new Date(), 30)) : null;
+  const periods = read.data ? byPeriod(read.data.value.machines, today, dayOf(new Date(), 30)) : null;
   return (
     <Screen>
       <AppText variant="title">{t('siteEquipment.title')}</AppText>
       {read.data?.keptAt != null && <Notice>{keptSaid(t, 'siteEquipment', read.data.keptAt, locale)}</Notice>}
+      {read.data?.value.cut && <Notice>{t('siteEquipment.cut', { count: PAGE * PAGES })}</Notice>}
       {logs && <Button onPress={() => router.push({ pathname: '/equipment-day', params: { worksite: worksiteId } })}>{t('equipmentDay.enter')}</Button>}
       {!periods ? (
         <View style={{ gap: space.sm }}>

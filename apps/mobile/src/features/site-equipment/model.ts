@@ -49,6 +49,16 @@ export function isSiteMachine(value: unknown): value is SiteMachine {
   );
 }
 
+/** A worksite's id as the API gives it: anything else — a link typed by hand, say — reads nothing and keeps nothing. */
+export const isWorksiteId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+/** What the screen shows: the machines, and whether the list stopped before their end. */
+export interface SiteMachines {
+  machines: SiteMachine[];
+  /** More assignments than the phone reads (`PAGES` × `PAGE`): the screen says so. */
+  cut: boolean;
+}
+
 export type Period = 'now' | 'next' | 'past';
 
 /** On the site's day: there now, to come, or gone in the last thirty days — older ones are left out. */

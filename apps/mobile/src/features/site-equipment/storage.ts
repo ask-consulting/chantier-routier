@@ -1,13 +1,23 @@
 import { keep, read } from '@/shared/offline/device-store';
-import { isSiteMachine, type SiteMachine } from './model';
+import { isSiteMachine, isWorksiteId, type SiteMachines } from './model';
 
 /** Per account and worksite, seven days at most, gone with the account (`forgetAccount`). */
 const shelf = (worksiteId: string) => `site-equipment.${worksiteId}`;
 
-export const keepMachines = (accountId: string, worksiteId: string, machines: readonly SiteMachine[]) => keep(accountId, shelf(worksiteId), machines);
+export async function keepMachines(accountId: string, worksiteId: string, read: SiteMachines): Promise<void> {
+  if (isWorksiteId(worksiteId)) {
+    await keep(accountId, shelf(worksiteId), { machines: read.machines, cut: read.cut });
+  }
+}
 
 /** As this app wrote it, or nothing: one row out of shape, and the whole list is not shown. */
-export async function readMachines(accountId: string, worksiteId: string): Promise<{ value: SiteMachine[]; savedAt: number } | null> {
+export async function readMachines(accountId: string, worksiteId: string): Promise<{ value: SiteMachines; savedAt: number } | null> {
+  if (!isWorksiteId(worksiteId)) {
+    return null;
+  }
   const stored = await read<unknown>(accountId, shelf(worksiteId));
-  return stored && Array.isArray(stored.value) && stored.value.every(isSiteMachine) ? { value: stored.value, savedAt: stored.savedAt } : null;
+  const value = stored?.value as Partial<SiteMachines> | undefined;
+  return stored && value && Array.isArray(value.machines) && value.machines.every(isSiteMachine) && typeof value.cut === 'boolean'
+    ? { value: { machines: value.machines, cut: value.cut }, savedAt: stored.savedAt }
+    : null;
 }
