@@ -1,12 +1,14 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent } from '@chantia/shared';
-import { cancelHseEvent, correctHseEvent, createHseEvent, fetchHseEvents } from './hse.api';
+import type { ICancelHseEvent, ICloseHseEvent, ICorrectHseEvent, ICreateHseAction, ICreateHseEvent } from '@chantia/shared';
+import { addHseAction, cancelHseEvent, closeHseEvent, correctHseEvent, createHseEvent, fetchHseEvents, fetchHseOwners, markHseActionDone } from './hse.api';
 
 export const hseKeys = {
   all: ['hse'] as const,
   events: (worksiteId: string) => [...hseKeys.all, worksiteId] as const,
+  /** Under the reports' key: a write read again invalidates it too — an owner gone from the worksite drops off the list. */
+  owners: (worksiteId: string) => [...hseKeys.all, worksiteId, 'owners'] as const,
 };
 
 /** In memory only, a minute once the page is left: a report may name the hurt (docs/36 §4, « rien de lu n'est gardé »). */
@@ -36,6 +38,36 @@ export function useCancelHseEvent(worksiteId: string, eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: ICancelHseEvent) => cancelHseEvent(worksiteId, eventId, body),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: hseKeys.events(worksiteId) }),
+  });
+}
+
+/** Read while the action form is open, dropped as soon as it closes (`gcTime: 0`): the ids name owners, never kept. */
+export function useHseOwners(worksiteId: string, enabled: boolean) {
+  return useQuery({ queryKey: hseKeys.owners(worksiteId), queryFn: () => fetchHseOwners(worksiteId), enabled, gcTime: 0, staleTime: 0 });
+}
+
+/** The list read again whatever the answer: `actions` and `state` are worked out by the API. */
+export function useAddHseAction(worksiteId: string, eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ICreateHseAction) => addHseAction(worksiteId, eventId, body),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: hseKeys.events(worksiteId) }),
+  });
+}
+
+export function useMarkHseActionDone(worksiteId: string, eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (actionId: string) => markHseActionDone(worksiteId, eventId, actionId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: hseKeys.events(worksiteId) }),
+  });
+}
+
+export function useCloseHseEvent(worksiteId: string, eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ICloseHseEvent) => closeHseEvent(worksiteId, eventId, body),
     onSettled: () => queryClient.invalidateQueries({ queryKey: hseKeys.events(worksiteId) }),
   });
 }

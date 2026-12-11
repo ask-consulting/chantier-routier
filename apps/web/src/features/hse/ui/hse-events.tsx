@@ -2,15 +2,17 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { HseEventKind, Permission, type IHseEvent } from '@chantia/shared';
+import { HseEventKind, Permission, type IHseAction, type IHseEvent } from '@chantia/shared';
 import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
-import { useHseEvents } from '../api/hse.queries';
-import { correctable, isolate, type HseTeamMember } from '../model/hse-form';
+import { useHseEvents, useMarkHseActionDone } from '../api/hse.queries';
+import { closable, correctable, hseErrorKey, isolate, type HseTeamMember } from '../model/hse-form';
+import { HseActionForm } from './hse-action-form';
 import { HseCancelForm } from './hse-cancel-form';
+import { HseCloseForm } from './hse-close-form';
 import { HseReportForm } from './hse-report-form';
 
 const when = (iso: string, locale: Locale) =>
@@ -96,7 +98,7 @@ function HseEventRow({
 }) {
   const t = useTranslations('hse');
   const locale = useLocale() as Locale;
-  const [acting, setActing] = useState<'correct' | 'cancel' | null>(null);
+  const [acting, setActing] = useState<'correct' | 'cancel' | 'action' | 'close' | null>(null);
   const detailId = `hse-${event.id}`;
   return (
     <Card>
@@ -155,6 +157,18 @@ function HseEventRow({
               )}
             </p>
           )}
+          {event.closing && (
+            <p className="text-fg-muted">
+              {t('closedOn', { date: formatDate(event.closing.at, locale) })}
+              {/* Why, under hse:read only, as a correction's. */}
+              {event.closing.reason && (
+                <>
+                  {' '}
+                  <bdi>{event.closing.reason}</bdi>
+                </>
+              )}
+            </p>
+          )}
           {event.corrections.length > 0 && (
             <ul className="flex flex-col gap-1 text-fg-muted">
               {event.corrections.map((correction) => (
@@ -181,6 +195,7 @@ function HseEventRow({
                     {action.text && <bdi>{action.text}</bdi>}
                     {action.ownerLabel && <span className="text-fg-muted">{t('actionOwner', { name: isolate(action.ownerLabel) })}</span>}
                     {action.dueOn && <span className="text-fg-muted">{t('actionDue', { date: formatDate(action.dueOn, locale) })}</span>}
+                    {manages && event.cancelled === null && action.doneAt === null && <MarkDone worksiteId={worksiteId} eventId={event.id} action={action} />}
                   </li>
                 ))}
               </ul>
@@ -193,15 +208,40 @@ function HseEventRow({
                   {t('correct')}
                 </Button>
               )}
+              <Button variant="secondary" onClick={() => setActing('action')}>
+                {t('addAction')}
+              </Button>
+              {closable(event) && (
+                <Button variant="secondary" onClick={() => setActing('close')}>
+                  {t('closeWithoutAction')}
+                </Button>
+              )}
               <Button variant="secondary" onClick={() => setActing('cancel')}>
                 {t('cancelReport')}
               </Button>
             </div>
           )}
+          {acting === 'action' && <HseActionForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}
+          {acting === 'close' && <HseCloseForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}
           {acting === 'correct' && <HseReportForm worksiteId={worksiteId} team={team} correcting={event} onDone={() => setActing(null)} />}
           {acting === 'cancel' && <HseCancelForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}
         </CardBody>
       )}
     </Card>
+  );
+}
+
+/** An action marked done, once: done already by someone else, said, and the list read again. */
+function MarkDone({ worksiteId, eventId, action }: { worksiteId: string; eventId: string; action: IHseAction }) {
+  const t = useTranslations('hse');
+  const done = useMarkHseActionDone(worksiteId, eventId);
+  const code = done.error instanceof ApiError ? done.error.fields?.[0]?.code : undefined;
+  return (
+    <>
+      <Button variant="secondary" size="sm" loading={done.isPending} onClick={() => done.mutate(action.id)}>
+        {t('markDone')}
+      </Button>
+      {done.isError && <span className="text-danger">{code ? t(`form.errors.${hseErrorKey(code)}`) : t('form.failed')}</span>}
+    </>
   );
 }

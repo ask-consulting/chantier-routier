@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
 import {
+  actionBody,
+  actionProblems,
   cancelBody,
+  closable,
+  closeBody,
+  closeReasonProblems,
   correctable,
   correctionBody,
   correctionProblems,
@@ -151,5 +156,56 @@ describe('correcting a report (docs/36 §2.1)', () => {
     expect(correctionBody(draft, read, ' Heure ')).toMatchObject({ reason: 'Heure', updatedAt: read.updatedAt, taskId: null, photoIds: [] });
     expect('requestId' in correctionBody(draft, read, 'x')).toBe(false);
     expect(cancelBody(' Doublon ')).toEqual({ reason: 'Doublon' });
+  });
+});
+
+describe('what follows a report (docs/36 §2.2)', () => {
+  const accident = (over: Partial<IHseEvent> = {}): IHseEvent => ({
+    id: 'e-1',
+    worksiteId: 'ws-1',
+    kind: HseEventKind.ACCIDENT,
+    occurredAt: '2026-12-10T08:30:00.000Z',
+    taskId: null,
+    place: null,
+    description: 'Chute',
+    victims: null,
+    severity: HseSeverity.FIRST_AID,
+    immediateActions: null,
+    photos: null,
+    photoCount: 0,
+    reportedByLabel: null,
+    reportedAt: '2026-12-10T09:00:00.000Z',
+    cancelled: null,
+    closing: null,
+    corrections: [],
+    actions: [],
+    state: 'open' as IHseEvent['state'],
+    updatedAt: '2026-12-10T09:00:00.000Z',
+    ...over,
+  });
+
+  it('an action says what, bounded; nobody and no date are null', () => {
+    expect(actionProblems({ text: '  ', ownerId: '', dueOn: '' })).toEqual([{ field: 'text', key: 'actionTextRequired' }]);
+    expect(actionProblems({ text: 'x'.repeat(HSE_LIMITS.actionTextMax + 1), ownerId: '', dueOn: '' })).toEqual([{ field: 'text', key: 'tooLong' }]);
+    expect(actionBody({ text: ' Garde-corps ', ownerId: '', dueOn: '' })).toEqual({ text: 'Garde-corps', ownerId: null, dueOn: null });
+    expect(actionBody({ text: 'x', ownerId: 'u-2', dueOn: '2026-12-20' })).toEqual({ text: 'x', ownerId: 'u-2', dueOn: '2026-12-20' });
+  });
+
+  it('closes with no action an accident only — none cancelled, none with an action, none closed already', () => {
+    expect(closable(accident())).toBe(true);
+    expect(closable(accident({ kind: HseEventKind.NEAR_MISS }))).toBe(false);
+    expect(closable(accident({ actions: [{ id: 'a', text: 'x', dueOn: null, ownerLabel: null, doneAt: null, doneByLabel: null }] }))).toBe(false);
+    expect(closable(accident({ cancelled: { at: '2026-12-10T10:00:00.000Z', byLabel: null, reason: null } }))).toBe(false);
+    expect(closable(accident({ closing: { at: '2026-12-10T10:00:00.000Z', byLabel: null, reason: null } }))).toBe(false);
+    expect(closeReasonProblems(' ')).toEqual([{ field: 'reason', key: 'reasonRequired' }]);
+    expect(closeReasonProblems('x'.repeat(HSE_LIMITS.actionTextMax + 1))).toEqual([{ field: 'reason', key: 'tooLong' }]);
+    expect(closeBody(' Rien à changer ')).toEqual({ reason: 'Rien à changer' });
+  });
+
+  it('words the refusals of the follow-up routes', () => {
+    expect(hseErrorKey(HSE_ERRORS.actionAlreadyDone)).toBe('actionAlreadyDone');
+    expect(hseErrorKey(HSE_ERRORS.notClosable)).toBe('notClosable');
+    expect(hseErrorKey(HSE_ERRORS.ownerNotOnWorksite)).toBe('ownerNotOnWorksite');
+    expect(hseErrorKey(HSE_ERRORS.reasonTooLong)).toBe('tooLong');
   });
 });

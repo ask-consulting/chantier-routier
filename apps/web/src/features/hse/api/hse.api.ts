@@ -1,4 +1,4 @@
-import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent, IHseEvent } from '@chantia/shared';
+import type { ICancelHseEvent, ICloseHseEvent, ICorrectHseEvent, ICreateHseAction, ICreateHseEvent, IHseEvent, IHseOwner } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
 
 /**
@@ -27,4 +27,24 @@ export function correctHseEvent(worksiteId: string, eventId: string, body: ICorr
 /** `hse:manage`: never deleted — cancelled, with why, and kept. */
 export function cancelHseEvent(worksiteId: string, eventId: string, body: ICancelHseEvent): Promise<IHseEvent> {
   return apiFetch<IHseEvent>(`${eventPath(worksiteId, eventId)}/cancel`, { method: 'POST', data: body });
+}
+
+/** `hse:manage`: an action decided after the report; the report read again comes back. */
+export function addHseAction(worksiteId: string, eventId: string, body: ICreateHseAction): Promise<IHseEvent> {
+  return apiFetch<IHseEvent>(`${eventPath(worksiteId, eventId)}/actions`, { method: 'POST', data: body });
+}
+
+/** `hse:manage`: an action done — once; done already, 409 `actionAlreadyDone`. */
+export function markHseActionDone(worksiteId: string, eventId: string, actionId: string): Promise<IHseEvent> {
+  return apiFetch<IHseEvent>(`${eventPath(worksiteId, eventId)}/actions/${encodeURIComponent(actionId)}/done`, { method: 'POST' });
+}
+
+/** `hse:manage`: an accident with no action, closed with why. */
+export function closeHseEvent(worksiteId: string, eventId: string, body: ICloseHseEvent): Promise<IHseEvent> {
+  return apiFetch<IHseEvent>(`${eventPath(worksiteId, eventId)}/close`, { method: 'POST', data: body });
+}
+
+/** `hse:manage`: who may take an action on this worksite — a name, and an id only to name them. */
+export function fetchHseOwners(worksiteId: string): Promise<IHseOwner[]> {
+  return apiFetch<IHseOwner[]>(`${eventsPath(worksiteId)}/owners`);
 }
