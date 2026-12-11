@@ -149,6 +149,44 @@ export interface IHseOwner {
 }
 
 /**
+ * Whom an accident may name as hurt: `GET /worksites/:worksiteId/hse-events/team?date=YYYY-MM-DD`.
+ *
+ * **Why it exists.** A report names its victims among the worksite's
+ * workers. The day's roll call (`GET …/attendance/:date`) asks
+ * `timesheet:read`: without this route, a profile holding `hse:report`
+ * alone could never report an accident. It serves that choice **and
+ * nothing else** — never a team list, never a presence, never a source for
+ * another screen: one needing workers reads their own route, under their
+ * own right.
+ *
+ * - **Right**: `hse:report` on this worksite, by the grant alone. The base
+ *   WORKER profile does not hold it, so it gets 403 by that right — no rule
+ *   is written on a profile's name. An outside party's account: 403 too.
+ * - **Answers, in this order**: a worksite out of the account's reach, or
+ *   another company's, 404; then the right, 403; then `date`, 400.
+ * - **Source**: the workers **assigned to the worksite when it is read** —
+ *   the same source as the `victimNotOnWorksite` check of a report. An
+ *   assignment is deleted for good, with no history: who was assigned on a
+ *   past day cannot be told, and nothing here claims it. Not the roll call
+ *   either: one assigned but absent is listed, nothing says who was there.
+ * - **Content**: `IHseTeamMember[]`, ordered by name — those two fields and
+ *   no other: no rate, no position, no phone, no presence. The API builds
+ *   each item field by field, never by spreading a row. Served with
+ *   `Cache-Control: no-store`.
+ * - **`date`**: the site's day of the accident, required, and used only to
+ *   bound the asking, as a report is bounded (`reportDateInRange`) — it
+ *   picks no other team: missing or not a day, 400 `form.errors.invalid`;
+ *   out of range, 400 `reportDateOutOfRange` — both on field `date`.
+ *
+ * A screen keeping it offline adds it to the phone's rights table under
+ * `hse:report` on the worksite, like any shelf kept under a right.
+ */
+export interface IHseTeamMember {
+  workerId: string;
+  name: string;
+}
+
+/**
  * The answer to a report's creation. `replayed`: the same `requestId` sent
  * again — the report kept the first time, given back (200 rather than 201),
  * never a second one; a screen says « already recorded » and shows that
@@ -277,6 +315,8 @@ export const HSE_ERRORS = {
   occurredTooLongAgo: 'hse.errors.occurredTooLongAgo',
   /** 400, field `photoIds`: more than `photosMax`. */
   tooManyPhotos: 'hse.errors.tooManyPhotos',
+  /** 400, field `date` of `GET …/hse-events/team`: before `occurredDaysMax` days back, or after the site's today — `params.max` says how far back (`reportDateInRange`). */
+  reportDateOutOfRange: 'hse.errors.reportDateOutOfRange',
   /** 400, field `date`: a safety talk's day before `talkDaysMax` days back, or after the site's today — `params.max` says how far back (`talkDateInRange`). */
   talkDateOutOfRange: 'hse.errors.talkDateOutOfRange',
   /** 400, field `participants`: a worker not on this worksite at the writing. */
@@ -321,13 +361,29 @@ function utcDay(day: string): number | null {
  * `talkDateOutOfRange`.
  */
 export function talkDateInRange(date: string, today: string): boolean {
+  return dayWithin(date, today, HSE_LIMITS.talkDaysMax);
+}
+
+/**
+ * Whether a day is one `GET …/hse-events/team` takes, the same on the
+ * screens and the API: from `occurredDaysMax` days before `today` — the
+ * site's (`siteToday`) — to `today`, both included, as far back as a report
+ * may go. A day that is not one is `false` too: the API says it `invalid`,
+ * a day out of this range `reportDateOutOfRange`.
+ */
+export function reportDateInRange(date: string, today: string): boolean {
+  return dayWithin(date, today, HSE_LIMITS.occurredDaysMax);
+}
+
+/** `date` from `max` days before `today` to `today`, both real days written `YYYY-MM-DD`. */
+function dayWithin(date: string, today: string, max: number): boolean {
   const day = utcDay(date);
   const now = utcDay(today);
   if (day === null || now === null) {
     return false;
   }
   const back = Math.round((now - day) / DAY_MS);
-  return back >= 0 && back <= HSE_LIMITS.talkDaysMax;
+  return back >= 0 && back <= max;
 }
 
 /**
