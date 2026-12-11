@@ -55,7 +55,8 @@ export function CurrentWorksiteProvider({
     setChosen(null);
   }, []);
 
-  const missing = current.error instanceof ApiError && current.error.status === 404;
+  // Gone (404), or no longer readable at all (403: worksite:read taken away everywhere): the same way back to the list.
+  const missing = current.error instanceof ApiError && (current.error.status === 404 || current.error.status === 403);
   const value = useMemo<CurrentWorksiteValue>(
     () => ({
       worksite: current.data ?? null,
