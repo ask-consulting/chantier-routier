@@ -138,6 +138,11 @@ interface Sink {
 export interface ReadPace {
   now: () => number;
   yieldAfterMs: number;
+  /**
+   * What a sheet's read did, for a test that bounds it by a count, never by a
+   * clock: one step for each cell met, one for each column a row grows by.
+   */
+  work?: { steps: number };
 }
 
 /** How long one read holds the process before letting the others run. */
@@ -386,7 +391,7 @@ export async function readWorkbook(
     const read = reads.get(name);
     return read ? refusable(read.sheet, sheetSink(read.rows, read.pointers, limits, budget, (problem) => {
       throw new SheetRefused(problem);
-    })) : null;
+    }, pace.work)) : null;
   }, pace);
 
   for (const { sheet, rows, pointers } of reads.values()) {
@@ -481,8 +486,14 @@ function sheetSink(
   limits: SheetLimits,
   budget: Budget,
   stop: (problem: Problem) => never,
+  work: { steps: number } = { steps: 0 },
 ): Sink {
   let row: SheetRow | null = null;
+  /** A cell kept in its row: the row's width, as counted. */
+  const put = (cells: SheetRow['cells'], column: number, value: SheetCell): void => {
+    work.steps += Math.max(0, column + 1 - cells.length);
+    cells[column] = value;
+  };
   let nextRow = 1;
   let nextColumn = 0;
   let cell: {
@@ -513,7 +524,7 @@ function sheetSink(
     }
     if (empty) {
       if (formula) {
-        row.cells[column] = { text: '', kind: 'text', formulaWithoutValue: true };
+        put(row.cells, column, { text: '', kind: 'text', formulaWithoutValue: true });
       }
       return;
     }
@@ -522,11 +533,11 @@ function sheetSink(
     }
     if (type === 's') {
       pointers.push({ cells: row.cells, column, index: Number(written) });
-      row.cells[column] = { text: '', kind: 'text' };
+      put(row.cells, column, { text: '', kind: 'text' });
       return;
     }
     const kind = type === 'b' ? 'bool' : type === 'e' ? 'error' : type === 'str' || type === 'inlineStr' ? 'text' : 'number';
-    row.cells[column] = { text: written, kind };
+    put(row.cells, column, { text: written, kind });
   };
 
   return xmlSink(budget, {
@@ -538,6 +549,7 @@ function sheetSink(
         nextRow = row.row + 1;
         nextColumn = 0;
       } else if (name === 'c' && row) {
+        work.steps += 1;
         const reference = tag.attributes.r ? String(tag.attributes.r) : '';
         const column = reference ? columnOf(reference) : nextColumn;
         if (column === null) {
