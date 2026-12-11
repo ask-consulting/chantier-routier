@@ -427,7 +427,9 @@ function HseOnSite({ worksiteId }: { worksiteId: string }) {
   const team = day.isSuccess ? day.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName })) : null;
   // The talk's day: its roll call offers who was there (docs/36 §3) — read briefly, never written.
   const [talkDay, setTalkDay] = useState(() => siteToday(new Date()));
-  const talkRead = useAttendanceDay(reports ? worksiteId : null, talkDay, { brief: true });
+  // The roll call is read under timesheet:read only: without it, nothing asked — the form says why.
+  const readsTeam = usePermission(Permission.TIMESHEET_READ, worksiteId);
+  const talkRead = useAttendanceDay(reports && readsTeam ? worksiteId : null, talkDay, { brief: true });
   const talkTeam = talkRead.isSuccess ? talkRead.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName, present: entry.present })) : null;
   return (
     <div className="flex flex-col gap-section">

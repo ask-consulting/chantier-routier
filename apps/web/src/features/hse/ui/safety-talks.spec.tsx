@@ -128,8 +128,21 @@ describe('who sees the talks (docs/36 §5.7)', () => {
 
 describe('holding a talk (docs/36 §3)', () => {
   beforeEach(() => {
-    rights.held = new Set(['hse:report']);
+    rights.held = new Set(['hse:report', 'timesheet:read']);
     api.onGet(FIRST).reply(200, page([]));
+  });
+
+  it('without timesheet:read: who was there cannot be read — said, nobody guessed, nothing sent', async () => {
+    rights.held = new Set(['hse:report']);
+    show();
+    await hold();
+    expect(screen.getByText(/vient du pointage du jour, que vous ne pouvez pas lire/)).toBeTruthy();
+    // The page's team is not offered either, even handed over.
+    expect(screen.queryByLabelText('Karim Benali')).toBeNull();
+    topic('heat');
+    save();
+    expect(await screen.findByText('Cochez qui était là : de 1 à 200 personnes.')).toBeTruthy();
+    expect(api.history.post).toEqual([]);
   });
 
   it('those present ticked, the others offered; one unticked, one added — the body as the contract says', async () => {

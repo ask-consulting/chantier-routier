@@ -176,7 +176,9 @@ export function SafetyTalkForm({
   const [draft, setDraft] = useState<TalkDraft>(() => emptyTalk(day));
   const [tried, setTried] = useState(false);
   const create = useCreateSafetyTalk(worksiteId);
-  const members = team ?? [];
+  // Who was there comes from the roll call, read under timesheet:read only: without it, said — nobody guessed.
+  const readsTeam = usePermission(Permission.TIMESHEET_READ, worksiteId);
+  const members = readsTeam ? (team ?? []) : [];
   const set = (patch: Partial<TalkDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const local = tried ? talkProblems({ ...draft, date: day }, members, new Date()) : [];
@@ -245,7 +247,9 @@ export function SafetyTalkForm({
         <p id="safety-talk-who-hint" className="text-xs text-fg-muted">
           {t('whoHint')}
         </p>
-        {team === null ? (
+        {!readsTeam ? (
+          <Alert tone="signal">{t('teamNotAllowed')}</Alert>
+        ) : team === null ? (
           <Alert tone="signal">{t('teamUnreadable')}</Alert>
         ) : team.length === 0 ? (
           <p className="text-sm text-fg-muted">{t('teamEmpty')}</p>

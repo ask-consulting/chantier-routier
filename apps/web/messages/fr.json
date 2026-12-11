@@ -2534,6 +2534,7 @@
       "who": "Qui était là",
       "whoHint": "Les présents du pointage de ce jour sont cochés : décochez qui n’y était pas, cochez qui y était sans être pointé.",
       "teamEmpty": "Personne n’est sur le pointage de ce chantier ce jour-là.",
+      "teamNotAllowed": "Qui était là vient du pointage du jour, que vous ne pouvez pas lire sur ce chantier : la causerie ne peut pas être enregistrée d’ici. Demandez le droit de lire le pointage.",
       "teamUnreadable": "L’équipe de ce jour n’a pas pu être lue : la causerie ne peut pas être enregistrée.",
       "notes": "Remarques (facultatif)",
       "save": "Enregistrer la causerie",
