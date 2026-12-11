@@ -6,7 +6,7 @@ import { Avatar, Button, Card } from '@/shared/ui';
 import { LogoutIcon } from '@/shared/lib/icons';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
-import { CompanySwitcher, useAccountTitle, useSession } from '@/features/auth';
+import { CompanySwitcher, useAccountTitle, useSession, useSaveLocale } from '@/features/auth';
 import { NAV, NavGate, SETTINGS_LINK } from '../nav';
 
 /**
@@ -23,6 +23,8 @@ const TILE =
   'flex min-h-21 flex-col justify-between gap-2 rounded-xl bg-surface-raised p-3 font-semibold shadow-raised transition-shadow hover:shadow-overlay';
 
 export function MenuScreen() {
+  // The language chosen, kept on the account too: notifications and emails follow it.
+  const saveLocale = useSaveLocale();
   const t = useTranslations('worksiteNav');
   const tNav = useTranslations('nav');
   const tMenu = useTranslations('menu');
@@ -69,7 +71,7 @@ export function MenuScreen() {
         <h2 className="font-semibold">{tMenu('settings')}</h2>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm text-fg-muted">{tMenu('language')}</span>
-          <LocaleSwitcher />
+          <LocaleSwitcher onChosen={saveLocale} />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm text-fg-muted">{tMenu('theme')}</span>

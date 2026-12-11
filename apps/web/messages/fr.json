@@ -28,7 +28,8 @@
     "themeLight": "Thème clair",
     "themeDark": "Thème sombre",
     "themeSystem": "Thème système",
-    "language": "Langue"
+    "language": "Langue",
+    "localeNotSaved": "La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard."
   },
   "common": {
     "create": "Créer",
