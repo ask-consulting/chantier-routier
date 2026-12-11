@@ -79,26 +79,40 @@ describe('monthSalary', () => {
 
   it('pays nothing for the days before the first salary: a worker taken on in the month', () => {
     expect(salaryOn([{ rate: 2_600_000, effectiveFrom: '2027-03-15' }], '2027-03-14')).toBe(0);
-    expect(monthSalary('2027-03', [{ rate: 2_600_000, effectiveFrom: '2027-03-15' }], SalaryChangeRule.PRORATA)).toBe(1_400_000);
+    // From the 15th: 15 working days covered (the 21st and the 28th are Sundays).
+    expect(monthSalary('2027-03', [{ rate: 2_600_000, effectiveFrom: '2027-03-15' }], SalaryChangeRule.PRORATA)).toBe(1_500_000);
   });
 });
 
-describe('the month a worker is taken on or leaves: always prorata (tech lead, 2026-12-11)', () => {
-  it('pays a worker taken on the 29th his share of the 26 days, even with wholeMonth', () => {
+describe('the month a worker is taken on or leaves: the working days the contract covers, over 26 (tech lead, 2026-12-11)', () => {
+  it('pays a worker taken on Monday the 29th of March 3 / 26, whatever the rule', () => {
     const hired = [{ rate: 2_600_000, effectiveFrom: '2027-03-29' }];
-    // 24 working days before the 29th: 2 600 000 × 2 / 26.
     for (const rule of [SalaryChangeRule.WHOLE_MONTH, SalaryChangeRule.PRORATA]) {
-      expect(monthSalary('2027-03', hired, rule)).toBe(200_000);
+      expect(monthSalary('2027-03', hired, rule)).toBe(300_000);
     }
     // The month after: the whole salary again.
     expect(monthSalary('2027-04', hired, SalaryChangeRule.WHOLE_MONTH)).toBe(2_600_000);
   });
 
-  it('pays a worker leaving on the 5th the working days to it, even with wholeMonth', () => {
+  it('pays a worker taken on Monday the 15th of February 12 / 26', () => {
+    const hired = [{ rate: 2_600_000, effectiveFrom: '2027-02-15' }];
     for (const rule of [SalaryChangeRule.WHOLE_MONTH, SalaryChangeRule.PRORATA]) {
-      // 5 working days: 1 300 000 × 5 / 26.
+      expect(monthSalary('2027-02', hired, rule)).toBe(1_200_000);
+    }
+  });
+
+  it('keeps a whole month at 26 / 26 — taken on the 2nd of a month of 27 working days included', () => {
+    expect(monthSalary('2027-03', SALARY, SalaryChangeRule.PRORATA)).toBe(1_300_000);
+    // March 2027 from Tuesday the 2nd: 26 working days.
+    expect(monthSalary('2027-03', [{ rate: 2_600_000, effectiveFrom: '2027-03-02' }], SalaryChangeRule.WHOLE_MONTH)).toBe(2_600_000);
+  });
+
+  it('pays a worker leaving on Friday the 5th the 5 working days to it, and withholds nothing after', () => {
+    for (const rule of [SalaryChangeRule.WHOLE_MONTH, SalaryChangeRule.PRORATA]) {
       expect(monthSalary('2027-03', SALARY, rule, '2027-03-05')).toBe(250_000);
-      expect(monthlyPay('2027-03', SALARY, rule, [], '2027-03-05')).toMatchObject({ salary: 250_000, base: 250_000 });
+      const pay = monthlyPay('2027-03', SALARY, rule, [absent('2027-03-04', AbsenceKind.UNJUSTIFIED), absent('2027-03-08', AbsenceKind.UNJUSTIFIED)], '2027-03-05');
+      // The 4th withholds a day; the 8th, after leaving, nothing.
+      expect(pay).toMatchObject({ salary: 250_000, withheldDays: 1, deduction: 50_000, base: 200_000 });
     }
     // Leaving on the last day: the whole month.
     expect(monthSalary('2027-03', SALARY, SalaryChangeRule.WHOLE_MONTH, '2027-03-31')).toBe(1_300_000);

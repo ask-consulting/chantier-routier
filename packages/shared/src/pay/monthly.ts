@@ -51,6 +51,11 @@ export function salaryOn(history: readonly DatedSalary[], day: string): number {
   return inForce?.rate ?? 0;
 }
 
+/** The salary in force on a day, `0` once the worker has left (`endsOn`, their last day paid). */
+function salaryUntil(history: readonly DatedSalary[], endsOn: string | null): (date: string) => number {
+  return (date) => (endsOn !== null && date > endsOn ? 0 : salaryOn(history, date));
+}
+
 /** Every date of `YYYY-MM`, in order. */
 function datesOf(month: string): string[] {
   const [year, monthNumber] = month.split('-').map(Number) as [number, number];
@@ -83,9 +88,13 @@ export function withheldOn(lines: readonly MonthlyDay[]): number {
  * - `prorata`: each salary for its share of the 26 days — the working days
  *   (Monday to Saturday) of the month before each change, at most 26:
  *   `old × j / 26 + new × (26 − j) / 26` for one change.
- * - `wholeMonth`: the salary in force on the month's last day — except in
- *   the month a worker is taken on or leaves, always prorata (decision of
- *   the tech lead, 2026-12-11): taken on the 28th is not a month's salary.
+ * - `wholeMonth`: the salary in force on the month's last day.
+ * - The month a worker is taken on or leaves, whatever the rule: the working
+ *   days the contract covers in it, each at its salary, over 26 (provisional
+ *   decision of the tech lead, 2026-12-11). Taken on Monday the 29th of a
+ *   month ending on Wednesday: 3 / 26. At most 26 / 26 without a rule of its
+ *   own: such a month misses its first or its last day, and 27 working days
+ *   need both (a 31 days with four Sundays only).
  *
  * `endsOn`: the last day paid of a worker who leaves, `null` otherwise.
  */
@@ -93,10 +102,14 @@ export function monthSalary(month: string, history: readonly DatedSalary[], rule
   const dates = datesOf(month);
   const first = dates[0]!;
   const last = dates[dates.length - 1]!;
-  const salaryAt = (date: string): number => (endsOn !== null && date > endsOn ? 0 : salaryOn(history, date));
+  const salaryAt = salaryUntil(history, endsOn);
   const takenOn = history.length > 0 && history.every((line) => line.effectiveFrom > first) && history.some((line) => line.effectiveFrom <= last);
   const leaves = endsOn !== null && endsOn >= first && endsOn < last;
-  if (rule === SalaryChangeRule.WHOLE_MONTH && !takenOn && !leaves) {
+  if (takenOn || leaves) {
+    const covered = dates.filter((date) => isWorkingDay(date) && salaryAt(date) > 0);
+    return roundMinor(covered.reduce((total, date) => total + salaryAt(date), 0) / SALARY_DAYS);
+  }
+  if (rule === SalaryChangeRule.WHOLE_MONTH) {
     return salaryAt(last);
   }
   let total = 0;
@@ -135,13 +148,15 @@ export function monthlyPay(
       byDate.set(day.date, [...(byDate.get(day.date) ?? []), day]);
     }
   }
+  const salaryAt = salaryUntil(history, endsOn);
   let withheldDays = 0;
   let deduction = 0;
   let untypedAbsences = 0;
   for (const [date, lines] of [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const withheld = isWorkingDay(date) ? Math.min(withheldOn(lines), SALARY_DAYS - withheldDays) : 0;
+    // A working day under contract only: a Sunday, a day before the first salary or after leaving withholds nothing.
+    const withheld = isWorkingDay(date) && salaryAt(date) > 0 ? Math.min(withheldOn(lines), SALARY_DAYS - withheldDays) : 0;
     withheldDays += withheld;
-    deduction += (withheld * salaryOn(history, date)) / SALARY_DAYS;
+    deduction += (withheld * salaryAt(date)) / SALARY_DAYS;
     if (lines.every((line) => !line.present && line.absence === null)) {
       untypedAbsences += 1;
     }
