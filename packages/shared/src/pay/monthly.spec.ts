@@ -37,6 +37,13 @@ describe('monthlyPay', () => {
     expect(monthlyPay('2027-03', SALARY, SalaryChangeRule.PRORATA, days)).toMatchObject({ withheldDays: 26, deduction: 1_300_000, base: 0 });
   });
 
+  it('never pays below zero when the days withheld cost more than the month\'s salary — lowered at its end, whole month', () => {
+    const lowered = [...SALARY, { rate: 260_000, effectiveFrom: '2027-03-31' }];
+    const days = ['02', '03', '04', '05', '06', '08'].map((day) => absent(`2027-03-${day}`, AbsenceKind.UNJUSTIFIED));
+    // 6 × 1 300 000 / 26 = 300 000 withheld from a salary of 260 000.
+    expect(monthlyPay('2027-03', lowered, SalaryChangeRule.WHOLE_MONTH, days)).toMatchObject({ salary: 260_000, deduction: 300_000, base: 0 });
+  });
+
   it('withholds a day at the salary in force that day, and reads only the month asked', () => {
     const raised = [...SALARY, { rate: 2_600_000, effectiveFrom: '2027-03-15' }];
     const pay = monthlyPay('2027-03', raised, SalaryChangeRule.WHOLE_MONTH, [
