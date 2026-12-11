@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { DEMO_ORGANIZATION_ID, SUBCONTRACT_AMOUNT_MAX, SUBCONTRACT_LABEL_MAX, SUBCONTRACT_RETENTION_MAX_BP, UserRole } from '@chantia/shared';
 import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
 import { SubcontractRepository } from '../../src/app/subcontract/infrastructure/subcontract.repository';
@@ -107,12 +108,19 @@ describe('the subcontracts, in the database', () => {
     await expect(stated(c, id, 101, 1)).rejects.toThrow(/ck_subcontract_statements_percent/);
   });
 
-  it('keeps a line a contract covers: the planning says taskHasRecords', async () => {
+  it('keeps a line a contract covers: the planning counts it and says taskHasRecords — never by the restricting key alone', async () => {
     const c = await aCompany();
     const line = await c.task();
     await created(c, [line.id]);
-    const outcome = await h.as(c.organizationId, () => new WorksitePlanRepository(h.prisma).deleteLine(line.id));
-    expect(outcome.kind).toBe('records');
+    // The key restricts too, and is caught as a key not counted: the count must say it first.
+    const warned = vi.spyOn(Logger.prototype, 'warn');
+    try {
+      const outcome = await h.as(c.organizationId, () => new WorksitePlanRepository(h.prisma).deleteLine(line.id));
+      expect(outcome.kind).toBe('records');
+      expect(warned).not.toHaveBeenCalled();
+    } finally {
+      warned.mockRestore();
+    }
     expect(await h.base.worksiteTask.count({ where: { id: line.id } })).toBe(1);
   });
 
