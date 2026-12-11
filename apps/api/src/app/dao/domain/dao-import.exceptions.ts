@@ -81,3 +81,43 @@ export class DaoProposalRefusedException extends DomainException {
     super(message, [{ field: path, code: 'form.errors.invalid', message }]);
   }
 }
+
+/** A contract is never made with amounts unseen: prices in the proposal want `budget:read` on every worksite. 403, nothing made. */
+export class DaoImportPricesNeedBudgetException extends DomainException {
+  readonly kind: DomainErrorKind = 'forbidden';
+
+  constructor() {
+    const message = 'This proposal holds prices: validating it needs budget:read on every worksite';
+    super(message, [{ field: 'proposal', code: DAO_IMPORT_ERRORS.pricesNeedBudget, message }]);
+  }
+}
+
+/** A line number twice in the schedule: 409 on `items`, with each group's positions. Nothing made. */
+export class DaoImportDuplicateNumberException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor(indexes: number[][]) {
+    const message = 'Two lines of the schedule carry the same number';
+    super(message, [{ field: 'items', code: DAO_IMPORT_ERRORS.duplicateNumber, message, params: { indexes } }]);
+  }
+}
+
+/** The validation's key, already used by the company with another body: 409 on `requestId`. */
+export class DaoImportRequestIdTakenException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This validation key was already used with another body';
+    super(message, [{ field: 'requestId', code: DAO_IMPORT_ERRORS.requestIdTaken, message }]);
+  }
+}
+
+/** The code asked for the worksite is a current worksite's: 409 on `worksiteCode`. */
+export class DaoWorksiteCodeTakenException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'A current worksite already has this code';
+    super(message, [{ field: 'worksiteCode', code: 'form.errors.worksiteCodeTaken', message }]);
+  }
+}

@@ -155,6 +155,13 @@ L'écran 0 montre la proposition, puis les écrans 1 et 2 la font corriger. La v
 
 Les dépôts de la fiche et du bordereau ouvrent aujourd'hui leur propre transaction. Ils reçoivent une variante qui prend la transaction en argument, sans dupliquer leurs règles : le même code est appelé par les routes et par la validation. L'ordre des verrous reste celui de l'étape 5 : le chantier, puis la fiche.
 
+**Règles retenues pour la validation** (PR 6b, validées par le tech lead le 2026-12-10) :
+- **Idempotence** : `requestId` est une clé propre à l'entreprise. La même clé avec le même corps rend le chantier déjà créé. La même clé avec un autre corps donne une 409 `requestIdTaken`. Un brouillon validé avec une autre clé donne une 409 `alreadyValidated`. L'état du brouillon est relu sous verrou, au début de la transaction.
+- **Ordre des refus** : 403 sans les droits, puis 404 hors de portée. Viennent ensuite les 409, dans cet ordre : validé (ou la clé reprise), non prêt, changé entre-temps, puis la 403 des prix sans `budget:read` (champ `proposal`, `pricesNeedBudget`), un numéro de ligne en double (champ `items`, `params.indexes`), et en dernier un code déjà pris (champ `worksiteCode`). Un refus ne crée rien : ni chantier, ni fichier, ni fiche.
+- **Les fichiers** : un fichier d'un DAO validé ne se supprime pas seul, il appartient au chantier. Aucune route ne supprime un fichier, `POST /files` refuse le type `dao_document`, et `GET /files/:id` ne le sert pas. Ni la purge des envois abandonnés ni celle des fichiers non rattachés ne le prennent. Un chantier n'est jamais supprimé pour de vrai (`deletedAt`) : la seule suppression réelle est la remise à zéro de la démo, qui supprime d'abord ses brouillons. Elle ne supprime pas encore les objets du stockage, comme pour les photos de la démo : c'est une suite possible après le MVP.
+- **Le quota** : à la validation, les octets passent du compte des brouillons (non validés) à celui des fichiers, dans la même transaction. Ils ne sont jamais comptés deux fois et ne sortent jamais du quota.
+- **Les sources** : une source garde son unité (`unit`), `page` pour un PDF et `part` pour un Word. Une valeur lue dans l'Excel n'a pas de page : elle est gardée sans source, comme une valeur saisie.
+
 **Les montants de la proposition** (prix, montant HT, totaux) ne sont lus **que sous `budget:read`**, comme l'aperçu de l'import. Sans ce droit, la proposition rendue n'en contient aucun. La personne qui valide avec des prix doit avoir `budget:read` sur tous les chantiers (provisoire).
 
 ## Le jeu d'essai

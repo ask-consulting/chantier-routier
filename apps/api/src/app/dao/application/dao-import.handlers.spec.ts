@@ -59,6 +59,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
     get: async () => null,
   };
   const drafts: DaoImportPort = {
+    validate: async () => null,
     authorName: async () => 'Amel Test',
     putProposal: async () => null,
     draftBytes: async () => 0,
@@ -78,6 +79,8 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
         ...draft,
         status: 'reading',
         version: 1,
+        validateRequestId: null,
+        validateDigest: null,
         failure: null,
         attempts: 0,
         lot: null,

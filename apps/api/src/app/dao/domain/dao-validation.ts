@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   daoSourceUnit,
   WORKSITE_CONTRACT_FIELDS,
@@ -6,6 +7,7 @@ import {
   type IContractImportSection,
   type IDaoProposal,
   type IDaoSource,
+  type IValidateDaoImport,
   type WorksiteContractFactField,
 } from '@chantia/shared';
 import type { WorksiteContractFacts } from '../../contract/domain/worksite-contract.port';
@@ -41,6 +43,12 @@ export function validationVerdict(
     return { refused: 'notReady' };
   }
   return state.version === asked.version ? { go: true } : { refused: 'stale' };
+}
+
+/** The body's fingerprint, its key left out: what « the same body » means, field by field, in a fixed order. */
+export function validationDigest(body: IValidateDaoImport): string {
+  const canonical = JSON.stringify([body.version, body.worksiteName, body.worksiteCode, body.clientId ?? null]);
+  return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
 
 /** Whether the proposal holds an amount: validating it then needs `budget:read` on every worksite. */

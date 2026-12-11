@@ -5,9 +5,9 @@ export function formatDay(day: string, locale: string): string {
   return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
 }
 
-/** An instant as the site's clock reads it: « 07:45 ». */
+/** An instant as the site's clock reads it, on 24 hours: « 16:05 » — fr-TN and ar-TN would say « 04:05 PM », « 04:05 م ». */
 export function siteTime(instant: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Tunis' }).format(new Date(instant));
+  return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(instant));
 }
 
 /** The note a correction quotes, if it is on the page — the API keeps it to the same day. */

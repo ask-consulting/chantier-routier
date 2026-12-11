@@ -2,9 +2,20 @@ import type { Lang } from './copy';
 
 /**
  * The privacy policy and the account deletion page, in the showcase's three
- * languages. A PROVISIONAL version: the PO has it read by a lawyer. It says
- * what the app does today (docs/32, the app's « Confidentialité » screen):
- * nothing is said here that the app does not do, and nothing it does is left out.
+ * languages. It says what the app does today (docs/32, the app's
+ * « Confidentialité » screen): nothing is said here that the app does not do,
+ * and nothing it does is left out. Still to be read by a lawyer.
+ *
+ * Décision du PO, 2026-12-11, for the deletion page:
+ * - a request is dealt with within 30 days;
+ * - who asks is checked by a reply to the e-mail, sent from the account's own
+ *   address (an account has an e-mail, never a phone number);
+ * - what the person entered for the company stays in its records, 3 years
+ *   after the company stops using Chantia, then made anonymous;
+ * - the company's legal name and the INPDP are the lawyer's to add.
+ *
+ * Nothing on the server deletes an account on request nor makes data
+ * anonymous after 3 years yet (docs/32): the requests are dealt with by hand.
  *
  * `{email}` is the contact address, put in at render.
  */

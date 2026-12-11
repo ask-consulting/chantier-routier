@@ -57,7 +57,7 @@ export const PERMISSION_CATALOG: readonly IPermissionDomain[] = [
   // A machine's day on a worksite (docs/30): of the worksite, while the fleet itself is the company's.
   { key: 'equipmentDay', scope: 'worksite', permissions: [Permission.EQUIPMENT_LOG] },
   { key: 'workers', scope: 'company', permissions: [Permission.WORKER_READ, Permission.WORKER_MANAGE] },
-  { key: 'payroll', scope: 'company', permissions: [Permission.PAYROLL_READ, Permission.PAYROLL_MANAGE] },
+  { key: 'payroll', scope: 'company', permissions: [Permission.PAYROLL_READ, Permission.PAYROLL_MANAGE, Permission.PAYROLL_VALIDATE] },
   { key: 'clients', scope: 'company', permissions: [Permission.CLIENT_READ, Permission.CLIENT_MANAGE] },
   { key: 'suppliers', scope: 'company', permissions: [Permission.SUPPLIER_READ, Permission.SUPPLIER_MANAGE] },
   {

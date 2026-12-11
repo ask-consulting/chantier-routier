@@ -94,7 +94,7 @@ export const DAO_IMPORT_ERRORS = {
   alreadyValidated: 'daoImport.errors.alreadyValidated',
   /** 409 on `…/validate`, field `items`: a line number twice (`duplicateItemNumbers`), `params: { indexes }`, the lines' positions. */
   duplicateNumber: 'daoImport.errors.duplicateNumber',
-  /** 403 on `…/validate`: the proposal holds prices, and the caller lacks `budget:read` on a worksite — a contract is never made with amounts unseen. */
+  /** 403 on `…/validate`, field `proposal`: the proposal holds prices, and the caller lacks `budget:read` on a worksite — a contract is never made with amounts unseen. */
   pricesNeedBudget: 'daoImport.errors.pricesNeedBudget',
   /** 409 on `…/validate`, field `requestId`: the key already validated with another body. */
   requestIdTaken: 'daoImport.errors.requestIdTaken',
@@ -291,7 +291,7 @@ export interface IValidateDaoImport {
    * a current worksite: 409, field `worksiteCode`, `form.errors.worksiteCodeTaken`.
    */
   worksiteCode: string;
-  /** The project owner, as `ICreateWorksite.clientId`: one of the list; absent or null, made from the fact read. */
+  /** The project owner, as `ICreateWorksite.clientId`: one of the company's clients; absent or null, none. Unknown: 400, field `clientId`, `form.errors.unknownClient`. */
   clientId?: string | null;
 }
 
