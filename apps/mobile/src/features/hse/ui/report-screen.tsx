@@ -14,6 +14,8 @@ import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { occurredAtOf, offeredDays, siteClock } from '../model/occurred';
 import { useHseQueue } from '../offline/queue-provider';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { ReportPhotos } from './report-photos';
 
 /** A name from the API, isolated: an Arabic name never turns the chip's sentence around, nor a Latin one an Arabic screen. */
 const isolate = (text: string) => `\u2068${text}\u2069`;
@@ -24,8 +26,8 @@ const SEVERITIES = [HseSeverity.FIRST_AID, HseSeverity.MEDICAL, HseSeverity.LOST
  * A safety report from the « + » (docs/36 §4): what happened, then — for an
  * accident — who was hurt, picked from the chosen day's team, never typed, and how
  * serious; a near miss is three fields. It goes to the queue: sent at once
- * with network, kept on the phone without, seven days at most. No photo
- * until the API takes them; nothing read back is kept.
+ * with network, kept on the phone without, seven days at most, its photos
+ * with it (never in the gallery); nothing read back is kept.
  */
 export function ReportScreen() {
   const colors = useColors();
@@ -50,6 +52,7 @@ export function ReportScreen() {
   const [actions, setActions] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
   // A worksite chosen before the rights changed: nothing read without hse:report there.
   const team = useReportTeam(accountId, worksiteId, day, worksiteId !== null && allows(Permission.HSE_REPORT, worksiteId));
   const accident = kind === HseEventKind.ACCIDENT;
@@ -86,7 +89,9 @@ export function ReportScreen() {
       ...(trimmed.place ? { place: trimmed.place } : {}),
       ...(trimmed.actions ? { immediateActions: trimmed.actions } : {}),
       ...(accident ? { victims, severity: severity! } : {}),
-    });
+    }, photos.map((photo) => photo.uri));
+    // Moved onto the queue's shelf: no longer this screen's to discard.
+    setPhotos([]);
     setDescription('');
     setVictims([]);
     setSeverity(null);
@@ -176,6 +181,9 @@ export function ReportScreen() {
           </View>
         </Card>
       )}
+      <Card style={styles.card}>
+        <ReportPhotos photos={photos} onChange={setPhotos} />
+      </Card>
       <Button onPress={() => setMore(!more)}>{t(more ? 'hse.form.less' : 'hse.form.more')}</Button>
       {more && (
         <Card style={styles.card}>

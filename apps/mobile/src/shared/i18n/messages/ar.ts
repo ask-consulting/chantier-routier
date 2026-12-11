@@ -1434,6 +1434,10 @@ export const ar = {
       immediateActions: 'شنوّة تعمل في بلاصتو',
       send: 'ابعث التصريح',
       queued: 'التصريح تسجّل: يمشي كي تجي الشبكة.',
+      photos: { zero: 'تصاور: {count} من {max}', one: 'تصاور: {count} من {max}', two: 'تصاور: {count} من {max}', few: 'تصاور: {count} من {max}', many: 'تصاور: {count} من {max}', other: 'تصاور: {count} من {max}' },
+      photo: 'تصويرة {number}',
+      addPhoto: 'خوذ تصويرة',
+      removePhoto: 'نحّي',
       waiting: 'يستنّى باش يتبعث',
       restart: 'عاودو من جديد',
       discard: 'نحّيه من التليفون',
@@ -1492,6 +1496,7 @@ export const ar = {
       forbidden: 'ترفض: ما عادش تنجم تصرّح في الحضيرة هذي.',
       app: 'ترفض: غلطة في التطبيقة. عطيه للمسؤول.',
       other: 'ترفض. عطيه للمسؤول.',
+      photos: 'ترفض: التصاور متاعو ما تقبلوش. عاودو من جديد.',
       participantNotOnWorksite: 'ترفض: واحد من اللي حضروا ما عادش في فريق الحضيرة. عطيه للمسؤول.',
     },
     talk: {

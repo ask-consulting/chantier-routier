@@ -1299,6 +1299,11 @@ export const fr = {
       immediateActions: 'Fait tout de suite',
       send: 'Envoyer la déclaration',
       queued: 'Déclaration enregistrée : elle part dès qu’il y a du réseau.',
+      // Its photos (docs/36 §4): kept in the app, never in the gallery.
+      photos: { one: 'Photo : {count} sur {max}', other: 'Photos : {count} sur {max}' },
+      photo: 'Photo {number}',
+      addPhoto: 'Prendre une photo',
+      removePhoto: 'Retirer',
       waiting: 'En attente d’envoi',
       restart: 'Recommencer',
       discard: 'Retirer du téléphone',
@@ -1358,6 +1363,7 @@ export const fr = {
       forbidden: 'Refusée : vous ne pouvez plus déclarer sur ce chantier.',
       app: 'Refusée : erreur de l’application. Donnez-la au conducteur.',
       other: 'Refusée. Donnez-la au conducteur.',
+      photos: 'Refusée : ses photos n’ont pas été acceptées. Recommencez-la.',
       participantNotOnWorksite: 'Refusée : un participant n’est plus dans l’équipe du chantier. Donnez-la au conducteur.',
     },
     talk: {
