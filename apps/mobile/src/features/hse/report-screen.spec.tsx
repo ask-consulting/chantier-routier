@@ -157,11 +157,11 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     const view = await open();
     await fireEvent.press(screen.getByText('Presqu’accident'));
     await describeIt('Engin trop près de la tranchée.');
-    await fireEvent.changeText(screen.getByLabelText('Heure (HH:MM)'), '8h30');
+    await fireEvent.changeText(screen.getByLabelText('Heure (par exemple 08:30)'), '8h30');
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
-    expect(await screen.findByText('L’heure s’écrit HH:MM, par exemple 08:30.')).toBeTruthy();
+    expect(await screen.findByText('L’heure s’écrit en heures et minutes, par exemple 08:30.')).toBeTruthy();
     expect(screen.queryByText(/Plus de 5 jours/)).toBeNull();
-    await fireEvent.changeText(screen.getByLabelText('Heure (HH:MM)'), '08:30');
+    await fireEvent.changeText(screen.getByLabelText('Heure (par exemple 08:30)'), '08:30');
     await fireEvent.press(screen.getByText(new RegExp(String(Number(dayOf(new Date(), 6).slice(8))))));
     expect(await screen.findByText(/Plus de 5 jours/)).toBeTruthy();
     expect(posted()).toEqual([]);
@@ -295,20 +295,25 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
 describe('the « + » entry', () => {
   it('closed: « Signaler un problème » stays « Bientôt », disabled; open: it leads to the report', async () => {
     mockReady = false;
-    const closed = await render(<AddSheet />);
-    expect(screen.getByText('Bientôt')).toBeTruthy();
+    const closed = await render(
+      <I18nProvider accountLocale="fr" known>
+        <AddSheet />
+      </I18nProvider>,
+    );
+    expect(screen.getAllByText('Bientôt')).toHaveLength(2);
     expect(screen.getByText('Signaler un problème').parent?.parent?.props.accessibilityState).toEqual({ disabled: true });
     await closed.unmount();
-    // The list is made when the module loads: read again with the flag open.
     mockReady = true;
-    let Open: typeof AddSheet = AddSheet;
-    jest.isolateModules(() => {
-      Open = jest.requireActual<typeof import('@/app/compose')>('@/app/compose').default;
-    });
-    const open = await render(<Open />);
+    const open = await render(
+      <I18nProvider accountLocale="fr" known>
+        <AddSheet />
+      </I18nProvider>,
+    );
     expect(screen.queryByText('Bientôt')).toBeNull();
     await fireEvent.press(screen.getByText('Signaler un problème'));
     expect(router.push).toHaveBeenCalledWith('/hse');
+    await fireEvent.press(screen.getByText('Causerie sécurité'));
+    expect(router.push).toHaveBeenLastCalledWith('/safety-talk');
     await open.unmount();
     mockReady = false;
   });

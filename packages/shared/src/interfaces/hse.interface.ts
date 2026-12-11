@@ -27,11 +27,19 @@ export const HSE_LIMITS = {
   talkTopicTextMax: 120,
   talkParticipantsMax: 200,
   talkNotesMax: 1_000,
-  /** A safety talk's day: the site's, this many days back at most. */
+  /** A safety talk's day: the site's, this many days back at most — never ahead of the site's today (`talkDateInRange`). */
   talkDaysMax: 7,
 } as const;
 
-/** `POST /worksites/:id/hse-events`, under `hse:report`. Replayed with the same `requestId`, by the same author on the same worksite, it gives the same report. */
+/**
+ * `POST /worksites/:id/hse-events`, under `hse:report`. Replayed with the
+ * same `requestId`, by the same author on the same worksite, it gives the same
+ * report (`IHseEventCreated`, `replayed: true`). The key is looked up after
+ * authentication and the route's permission (`hse:report` on this worksite),
+ * and before every business rule (dates, victims, photos). The report given
+ * back goes through the reader's filter, as `IHseEventCreated` says.
+ * `request_id` is unique per organization in `hse_events`.
+ */
 export interface ICreateHseEvent {
   /** Chosen by the phone: a resend after a cut makes no duplicate. */
   requestId: string;
@@ -84,16 +92,29 @@ export interface IHseAction {
 /**
  * An action decided after a report (docs/36 §2.2), under `hse:manage`:
  * `POST /worksites/:worksiteId/hse-events/:eventId/actions` — 201, the whole
- * `IHseEvent` read again, `actions` and `state` worked out anew. `ownerId` —
+ * report read again as `IHseEventCreated` (`replayed: false`), `actions` and
+ * `state` worked out anew. `ownerId` —
  * an account's id from `IHseOwner` — only names who takes the action: never
  * shown, never kept on the client, never read back; `ownerLabel` is read. An owner outside
  * `GET …/hse-events/owners`: 400 `ownerNotOnWorksite`, field `ownerId`.
+ *
+ * Idempotent by `requestId`: the same key sent again by the same author on
+ * the same report — a resend after an answer lost — gives 200 and the report
+ * as kept, `replayed: true`, never a second action, even if the report was
+ * closed since. Sent by anyone else, or on another report: 409
+ * `requestIdTaken`, field `requestId`, with no id. Looked up after
+ * authentication and the route's permission (`hse:manage` on this worksite,
+ * event of this worksite — else 404), and before every business rule (event
+ * state, owner, dates). The report given back goes through the reader's
+ * filter, as `IHseEventCreated` says. `request_id` is unique per organization
+ * in `hse_actions`, a namespace apart from `hse_events`.
  *
  * Done: `POST …/hse-events/:eventId/actions/:actionId/done`, no body, under
  * `hse:manage` — 200, the `IHseEvent`; already done: 409 `actionAlreadyDone`;
  * an action of another report: 404.
  */
 export interface ICreateHseAction {
+  requestId: string;
   text: string;
   ownerId?: string | null;
   dueOn?: string | null;
@@ -169,10 +190,19 @@ export interface IHseEvent {
   updatedAt: string;
 }
 
-/** `POST /worksites/:id/safety-talks`, under `hse:report`. Nothing is written to the roll call: it is only read, to offer the day's present. */
+/**
+ * `POST /worksites/:id/safety-talks`, under `hse:report`. Nothing is written
+ * to the roll call: it is only read, to offer the day's present. Replayed
+ * with the same `requestId`, by the same author on the same worksite, it
+ * gives the talk kept, never a second one; any other case: 409
+ * `requestIdTaken`, field `requestId`, with no id. The key is looked up after
+ * authentication and the route's permission (`hse:report` on this worksite),
+ * and before every business rule (date, topic, participants). `request_id` is
+ * unique per organization in the talks' table, a namespace of its own.
+ */
 export interface ICreateSafetyTalk {
   requestId: string;
-  /** The site's day, at most `talkDaysMax` days back. */
+  /** The site's day, `YYYY-MM-DD`: from `talkDaysMax` days before the site's today to today (`talkDateInRange`); else 400 `talkDateOutOfRange`. */
   date: string;
   topic: { code: SafetyTalkTopic } | { text: string };
   /** Workers of the worksite, 1 to `talkParticipantsMax`, each once — checked again by the API, the phone's list included. */
@@ -213,6 +243,8 @@ export const HSE_ERRORS = {
   occurredTooLongAgo: 'hse.errors.occurredTooLongAgo',
   /** 400, field `photoIds`: more than `photosMax`. */
   tooManyPhotos: 'hse.errors.tooManyPhotos',
+  /** 400, field `date`: a safety talk's day before `talkDaysMax` days back, or after the site's today — `params.max` says how far back (`talkDateInRange`). */
+  talkDateOutOfRange: 'hse.errors.talkDateOutOfRange',
   /** 400, field `participants`: a worker not on this worksite at the writing. */
   participantNotOnWorksite: 'hse.errors.participantNotOnWorksite',
   /** 400, field `reason`: cancelling says why. */
@@ -227,7 +259,7 @@ export const HSE_ERRORS = {
   reasonRequired: 'hse.errors.reasonRequired',
   /** 400, field `reason`: longer than allowed — `params.max` says how long. */
   reasonTooLong: 'hse.errors.reasonTooLong',
-  /** 409, field `requestId`: the key is another author's, or another worksite's — never that row's id. */
+  /** 409, field `requestId`: the key is another author's, or another worksite's — for an action, another report's — never that row's id. */
   requestIdTaken: 'hse.errors.requestIdTaken',
   /** 409: changed in between (`updatedAt`). */
   stale: 'form.errors.stale',
@@ -236,6 +268,33 @@ export const HSE_ERRORS = {
 export type HseErrorCode = (typeof HSE_ERRORS)[keyof typeof HSE_ERRORS];
 
 const DAY_MS = 86_400_000;
+
+/** A real day written `YYYY-MM-DD`, at midnight UTC; null otherwise — « 2026-02-30 » is not one. */
+function utcDay(day: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) {
+    return null;
+  }
+  const time = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return new Date(time).toISOString().slice(0, 10) === day ? time : null;
+}
+
+/**
+ * Whether a safety talk's day is one the API takes (docs/36 §3), the same on
+ * the screens and the API: from `talkDaysMax` days before `today` — the
+ * site's (`siteToday`) — to `today`, both included. A day that is not one is
+ * `false` too: the API says it `invalid`, a day out of this range
+ * `talkDateOutOfRange`.
+ */
+export function talkDateInRange(date: string, today: string): boolean {
+  const day = utcDay(date);
+  const now = utcDay(today);
+  if (day === null || now === null) {
+    return false;
+  }
+  const back = Math.round((now - day) / DAY_MS);
+  return back >= 0 && back <= HSE_LIMITS.talkDaysMax;
+}
 
 /**
  * What the API would refuse in a report, checked before it goes — the phone

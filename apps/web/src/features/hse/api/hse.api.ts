@@ -1,4 +1,4 @@
-import type { ICancelHseEvent, ICloseHseEvent, ICorrectHseEvent, ICreateHseAction, ICreateHseEvent, IHseEvent, IHseOwner } from '@chantia/shared';
+import type { ICancelHseEvent, ICloseHseEvent, ICorrectHseEvent, ICreateHseAction, ICreateHseEvent, IHseEvent, IHseEventCreated, IHseOwner } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
 
 /**
@@ -29,9 +29,9 @@ export function cancelHseEvent(worksiteId: string, eventId: string, body: ICance
   return apiFetch<IHseEvent>(`${eventPath(worksiteId, eventId)}/cancel`, { method: 'POST', data: body });
 }
 
-/** `hse:manage`: an action decided after the report; the report read again comes back. */
-export function addHseAction(worksiteId: string, eventId: string, body: ICreateHseAction): Promise<IHseEvent> {
-  return apiFetch<IHseEvent>(`${eventPath(worksiteId, eventId)}/actions`, { method: 'POST', data: body });
+/** `hse:manage`: an action decided after the report; the report read again comes back — `replayed` when the same `requestId` was already taken. */
+export function addHseAction(worksiteId: string, eventId: string, body: ICreateHseAction): Promise<IHseEventCreated> {
+  return apiFetch<IHseEventCreated>(`${eventPath(worksiteId, eventId)}/actions`, { method: 'POST', data: body });
 }
 
 /** `hse:manage`: an action done — once; done already, 409 `actionAlreadyDone`. */

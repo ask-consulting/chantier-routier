@@ -187,8 +187,8 @@ describe('what follows a report (docs/36 §2.2)', () => {
   it('an action says what, bounded; nobody and no date are null', () => {
     expect(actionProblems({ text: '  ', ownerId: '', dueOn: '' })).toEqual([{ field: 'text', key: 'actionTextRequired' }]);
     expect(actionProblems({ text: 'x'.repeat(HSE_LIMITS.actionTextMax + 1), ownerId: '', dueOn: '' })).toEqual([{ field: 'text', key: 'tooLong' }]);
-    expect(actionBody({ text: ' Garde-corps ', ownerId: '', dueOn: '' })).toEqual({ text: 'Garde-corps', ownerId: null, dueOn: null });
-    expect(actionBody({ text: 'x', ownerId: 'u-2', dueOn: '2026-12-20' })).toEqual({ text: 'x', ownerId: 'u-2', dueOn: '2026-12-20' });
+    expect(actionBody({ text: ' Garde-corps ', ownerId: '', dueOn: '' }, 'k-1')).toEqual({ requestId: 'k-1', text: 'Garde-corps', ownerId: null, dueOn: null });
+    expect(actionBody({ text: 'x', ownerId: 'u-2', dueOn: '2026-12-20' }, 'k-1')).toEqual({ requestId: 'k-1', text: 'x', ownerId: 'u-2', dueOn: '2026-12-20' });
   });
 
   it('closes with no action an accident only — none cancelled, none with an action, none closed already', () => {
