@@ -85,7 +85,7 @@ export const ar = {
   pending: {
     none: 'حتى شي ما يستنّى: كل شي دخل على التليفون هذا تبعث.',
     someWorksite: 'حضيرة',
-    what: { expense: 'مصروف', quantity: 'كمية', reception: 'استلام', note: 'ملاحظة النهار', check: 'مراقبة', tap: 'تسجيل حضور', consumption: 'استهلاك', consumptionCancel: 'تبطيل استهلاك', consumptionReplace: 'تصليح استهلاك', equipmentLog: 'تسجيل ماكينة', done: 'مهمة تعلّمت كمّلت' },
+    what: { expense: 'مصروف', quantity: 'كمية', reception: 'استلام', note: 'ملاحظة النهار', check: 'مراقبة', tap: 'تسجيل حضور', consumption: 'استهلاك', consumptionCancel: 'تبطيل استهلاك', consumptionReplace: 'تصليح استهلاك', equipmentLog: 'تسجيل ماكينة', done: 'مهمة تعلّمت كمّلت', hse: 'تصريح بالسلامة' },
     detail: {
       expense: '{type}، {day}',
       expenseLabelled: '{type} «{label}»، {day}',
@@ -99,6 +99,7 @@ export const ar = {
       done: '{task}',
       tap: '{worker}: {presence}، {day}',
       tapSomeone: 'عامل: {presence}، {day}',
+      hse: { accident: 'حادث', near_miss: 'كاد يصير حادث' },
     },
     presence: { present: 'حاضر', absent: 'غايب' },
     state: {
@@ -1291,6 +1292,17 @@ export const ar = {
       title: 'الحقوق متاعك',
       body: 'باش تشوف، تصلّح ولا تفسخ المعطيات متاعك، ابعثلنا.',
       write: 'ابعث لـ {address}',
+    },
+  },
+  hse: {
+    refused: {
+      tooOld: 'قديم برشا للتطبيقة: عطيه للمسؤول.',
+      requestIdTaken: 'ترفض: التصريح هذا تبعث قبل بطريقة أخرى. عاودو من جديد.',
+      victimNotOnWorksite: 'ترفض: واحد من المجروحين اللي اخترتهم ما عادش في فريق الحضيرة. عطيه للمسؤول.',
+      inFuture: 'ترفض: الوقت متاع التليفون قدّام على السيرفور. ثبّت في الوقت متاع التليفون.',
+      forbidden: 'ترفض: ما عادش تنجم تصرّح في الحضيرة هذي.',
+      app: 'ترفض: غلطة في التطبيقة. عطيه للمسؤول.',
+      other: 'ترفض. عطيه للمسؤول.',
     },
   },
   activity: {
