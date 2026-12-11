@@ -38,6 +38,8 @@ const USES = {
   paidLumpSums: true,
   // What the task used of the materials (docs/25): a record, cancelled or not.
   consumptions: true,
+  // A safety report on it (docs/36): a record, kept, cancelled or not.
+  hseEvents: true,
 } as const;
 
 const day = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
@@ -360,6 +362,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           tx.payrollMonthLumpSum.count({ where: { taskId: ids } }),
           tx.quantityEntry.count({ where: { share: { taskId: ids } } }),
           tx.materialConsumption.count({ where: { taskId: ids } }),
+          tx.hseEvent.count({ where: { taskId: ids } }),
           // A day's history names its line, before and after a move, with no key to keep it: counted, never left naming nothing.
           tx.timesheetCorrection.count({ where: { OR: [{ taskId: ids }, { previousTaskId: ids }] } }),
         ]);
