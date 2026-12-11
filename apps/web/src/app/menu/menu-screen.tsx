@@ -7,7 +7,7 @@ import { LogoutIcon } from '@/shared/lib/icons';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
 import { Can, CompanySwitcher, useAccountTitle, useSession } from '@/features/auth';
-import { NAV, SETTINGS_LINK } from '../nav';
+import { SETTINGS_LINK, shownNav } from '../nav';
 
 /**
  * The « Menu » tab: who you are, the current worksite's other sections as
@@ -36,7 +36,7 @@ export function MenuScreen() {
   }
 
   const fullName = `${user.firstName} ${user.lastName}`;
-  const sections = [...NAV.filter(({ href }) => !IN_TAB_BAR.has(href)), SETTINGS_LINK];
+  const sections = [...shownNav().filter(({ href }) => !IN_TAB_BAR.has(href)), SETTINGS_LINK];
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4">

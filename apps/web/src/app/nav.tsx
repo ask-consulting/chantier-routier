@@ -22,6 +22,7 @@ import {
 } from '@/shared/lib/icons';
 import { SidebarNavItem } from '@/shared/ui';
 import { Can } from '@/features/auth';
+import { ACTIVITY_FEED_READY } from '@/features/activity';
 
 /**
  * The current worksite's sections — the one list, rendered by the desktop rail
@@ -61,6 +62,12 @@ export const NAV = [
   { href: '/notifications', key: 'notifications', Icon: NotificationIcon },
 ] as const;
 
+/** The demo's screens, with no API behind them: shown only until the real feed is open (docs/26). */
+const DEMO_HREFS: ReadonlySet<string> = new Set(['/feed', '/notifications']);
+
+/** The sections offered: the demo's left out once the real feed is open — nothing invented is shown. */
+export const shownNav = () => NAV.filter(({ href }) => !(ACTIVITY_FEED_READY && DEMO_HREFS.has(href)));
+
 export const SETTINGS_LINK = { href: '/settings', key: 'settings', Icon: SettingsIcon } as const;
 
 export function NavLinks() {
@@ -68,7 +75,7 @@ export function NavLinks() {
 
   return (
     <>
-      {NAV.map(({ href, key, Icon, ...rest }) => {
+      {shownNav().map(({ href, key, Icon, ...rest }) => {
         const item = <SidebarNavItem key={href} href={href} label={t(key)} icon={Icon} />;
         return 'permission' in rest ? (
           <Can key={href} permission={rest.permission}>
