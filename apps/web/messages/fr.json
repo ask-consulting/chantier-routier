@@ -415,6 +415,40 @@
     "hourlyRate": "Taux horaire",
     "hourlyRateValue": "{amount} / h",
     "rateToSet": "Taux à saisir",
+    "rateValue": {
+      "hour": "{amount} / h",
+      "day": "{amount} / jour",
+      "month": "{amount} / mois"
+    },
+    "payBasis": "Mode de paie",
+    "basis": {
+      "hour": "À l’heure",
+      "day": "À la journée",
+      "month": "Au mois"
+    },
+    "rateLabel": {
+      "hour": "Taux horaire",
+      "day": "Taux journalier",
+      "month": "Salaire mensuel"
+    },
+    "rateHint": {
+      "hour": "Ce que coûte une heure de cette personne à l’entreprise.",
+      "day": "Ce que coûte une journée de cette personne à l’entreprise.",
+      "month": "Le salaire du mois. Un jour sans solde ou non justifié retient 1/26 du salaire."
+    },
+    "paidOtherwise": "Cet ouvrier n’est pas payé à l’heure : son taux ne se change pas encore ici.",
+    "effectiveFrom": "À partir du",
+    "startsLater": "La fiche garde la paie actuelle jusqu’au {date} : la nouvelle est notée dans l’historique et s’applique ce jour-là.",
+    "payReason": "Motif du changement",
+    "payErrors": {
+      "rateInvalid": "Écrivez un montant en dinars, au-dessus de zéro.",
+      "effectiveFromPast": "Choisissez aujourd’hui ou un jour suivant.",
+      "basisChangeFromToday": "Un autre mode de paie commence aujourd’hui : seul un nouveau montant peut être daté plus tard.",
+      "reasonRequired": "Dites pourquoi la paie change.",
+      "reasonTooLong": "Le motif tient en {max} caractères au plus.",
+      "monthlyWorkerMode": "Cet ouvrier est affecté avec un autre mode de paie : changez d’abord ses affectations.",
+      "hourlyRateOnOther": "Cet ouvrier n’est pas payé à l’heure : changez son mode de paie."
+    },
     "status": "Statut",
     "active": "Actif",
     "inactive": "Inactif",

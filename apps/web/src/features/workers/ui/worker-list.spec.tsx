@@ -1,5 +1,5 @@
-import { Permission, type IAccessGrant, type IWorker } from '@chantia/shared';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { PayBasis, Permission, type IAccessGrant, type IWorker, type IWorkerRate } from '@chantia/shared';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/shared/api/http-client';
@@ -13,7 +13,7 @@ const PAY: IAccessGrant = {
 };
 let grant: IAccessGrant | null = PAY;
 /** The rates the pay gives (`GET /payroll/rates`): the worker no longer carries one. */
-let rates: { workerId: string; hourlyRate: number | null }[] = [];
+let rates: IWorkerRate[] = [];
 vi.mock('@/features/auth', () => ({
   Can: ({ children }: { children: React.ReactNode }) => children,
   usePermission: (permission: Permission) => grant?.accesses.some((access) => access.permissions.includes(permission)) ?? false,
@@ -126,6 +126,21 @@ describe('WorkerList', () => {
     renderWithProviders(<WorkerList workers={[karim]} onEdit={() => {}} />);
 
     expect(await screen.findAllByText('Taux à saisir')).not.toHaveLength(0);
+  });
+
+  it('says a rate by its way of paying — a day, a month — and the hour by the column alone', async () => {
+    rates = [{ workerId: 'worker-1', hourlyRate: null, payBasis: PayBasis.MONTH, rate: 1_300_000 }];
+    renderWithProviders(<WorkerList workers={[karim]} onEdit={() => {}} />);
+    expect(await screen.findAllByText(/\/ mois$/)).not.toHaveLength(0);
+    // In the table too, whose column says « per hour »: a month says its own.
+    expect(within(screen.getByRole('table')).getByText(/\/ mois$/)).toBeTruthy();
+    cleanup();
+    rates = [{ workerId: 'worker-1', hourlyRate: 18_500, payBasis: PayBasis.HOUR, rate: 18_500 }];
+    renderWithProviders(<WorkerList workers={[karim]} onEdit={() => {}} />);
+    await screen.findAllByText(/18,5/);
+    expect(screen.queryAllByText(/\/ (mois|jour)$/)).toHaveLength(0);
+    // The table's column says « per hour » in its head: the cell is the amount alone.
+    expect(within(screen.getByRole('table')).queryAllByText(/\/ h$/)).toHaveLength(0);
   });
 
   it('calls onEdit with the row that was clicked', () => {
