@@ -18,7 +18,7 @@ import { HseReportForm } from './hse-report-form';
 /** A severity this screen knows: one sent by a newer API is left out, never shown as a raw key. */
 const SEVERITIES: readonly string[] = Object.values(HseSeverity);
 
-const when = (iso: string, locale: Locale) =>
+export const when = (iso: string, locale: Locale) =>
   // Latin digits and 24 h in Arabic too, as every date of the app (`intlLocale`).
   new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(iso));
 
