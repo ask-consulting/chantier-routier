@@ -19,6 +19,76 @@ const line = (id: string, over: Partial<IWorksiteTask> = {}): IWorksiteTask => (
   ...over,
 });
 
+describe('the forecast from the actual start (docs/33 §3.3) — what moves for a worksite already running', () => {
+  const TODAY = '2026-12-10';
+  const forecastOf = (over: Partial<IWorksiteTask>, tree?: (leaf: IWorksiteTask) => IWorksiteTask[]) => {
+    const leaf = line('t', over);
+    const figures = planFigures(tree ? tree(leaf) : [leaf], TODAY);
+    return figures.tasks.find((task) => task.taskId === 't')!.forecastEnd;
+  };
+  // Before docs/33: from the planned start, whatever the facts said.
+  const before = (over: Partial<IWorksiteTask>) => forecastOf({ ...over, actualStart: undefined });
+
+  it('a line not started keeps its planned end — exactly as before', () => {
+    expect(forecastOf({ actualStart: null })).toBe('2026-12-20');
+    expect(forecastOf({ actualStart: null })).toBe(before({}));
+  });
+
+  it('progress with no dated fact (a percentage taken over) runs from the planned start — exactly as before', () => {
+    expect(forecastOf({ progress: 40, actualStart: null })).toBe(before({ progress: 40 }));
+    expect(forecastOf({ progress: 40 })).toBe('2026-12-25');
+  });
+
+  it('a line started on its planned day gives exactly the same end as before', () => {
+    expect(forecastOf({ progress: 40, actualStart: '2026-12-01' })).toBe(before({ progress: 40 }));
+  });
+
+  it('started three days late, the same 40 % took fewer days: a quicker pace, an earlier end', () => {
+    // Before: 10 days for 40 % → 25 days from the 1st, the 25th — the pace counted days not worked.
+    expect(before({ progress: 40 })).toBe('2026-12-25');
+    // Now: 7 days for 40 % → 17.5, so 18 days from the 4th, the 21st.
+    expect(forecastOf({ progress: 40, actualStart: '2026-12-04' })).toBe('2026-12-21');
+  });
+
+  it('started early, the same 40 % took more days: a slower pace, a later end', () => {
+    // 15 days for 40 % → 37.5, so 38 days from 26 November, 2 January — the 25th before.
+    expect(forecastOf({ progress: 40, actualStart: '2026-11-26' })).toBe('2027-01-02');
+  });
+
+  it('with no planned start but facts, it gets a forecast from its first fact', () => {
+    expect(before({ plannedStart: null, plannedEnd: null, progress: 50 })).toBeNull();
+    // 5 days for 50 %: 10 days from the 6th.
+    expect(forecastOf({ plannedStart: null, plannedEnd: null, progress: 50, actualStart: '2026-12-06' })).toBe('2026-12-15');
+  });
+
+  it('a phase starts with its earliest line: its own forecast runs from there', () => {
+    const phase = (leaf: IWorksiteTask) => [
+      line('p', { level: PlanNodeLevel.PHASE, children: [leaf, line('u', { actualStart: '2026-12-06', progress: 20 })] }),
+    ];
+    const figures = planFigures(phase(line('t', { actualStart: '2026-12-04', progress: 60 })), TODAY);
+    const unmoved = planFigures(phase(line('t', { progress: 60 })).map((p) => ({ ...p, children: p.children.map((c) => ({ ...c, actualStart: null })) })), TODAY);
+    const phaseEnd = (f: typeof figures) => f.tasks.find((task) => task.taskId === 'p')!.forecastEnd;
+    expect(phaseEnd(figures)).not.toBe(phaseEnd(unmoved));
+    // From the 4th — the earliest of its two lines — at its rolled-up pace.
+    const progress = figures.tasks.find((task) => task.taskId === 'p')!.progress;
+    const days = Math.ceil((7 * 100) / progress) - 1;
+    expect(phaseEnd(figures)).toBe(new Date(Date.parse('2026-12-04T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10));
+  });
+
+  it('drops late after a late start, and raises it after an early one', () => {
+    const lateOf = (over: Partial<IWorksiteTask>) =>
+      planFigures([line('t', { plannedEnd: '2026-12-22', ...over })], TODAY).alerts.some((alert) => alert.kind === FigureAlertKind.LATE);
+    // From the 1st: 10 days for 40 % → the 25th, past the 22nd: late.
+    expect(lateOf({ progress: 40 })).toBe(true);
+    // Really started the 6th: 5 days for 40 % → 12.5, so 13 days, the 18th: no longer late.
+    expect(lateOf({ progress: 40, actualStart: '2026-12-06' })).toBe(false);
+    // From the 1st: 10 days for 50 % → the 20th: on time.
+    expect(lateOf({ progress: 50 })).toBe(false);
+    // Really started on 22 November: 19 days for 50 % → 38 days, 29 December: late.
+    expect(lateOf({ progress: 50, actualStart: '2026-11-22' })).toBe(true);
+  });
+});
+
 describe('the plan block', () => {
   const tree = [
     line('phase', {

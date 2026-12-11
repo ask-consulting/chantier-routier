@@ -22,8 +22,10 @@ l'engagement, il ne bouge que par une action du conducteur. Le retard propagé e
 - `worksite_tasks` : trois niveaux, `planned_start`/`planned_end` (date), `progress`,
   `completed_at` (posé par trigger au passage à 100 %), `is_control`, `requalify`.
 - `taskForecast` (shared, `costs/cost-rules.ts`) : fin prévue au rythme actuel, **partie de
-  `plannedStart`**. Une tâche commencée avec dix jours de retard est donc prévue trop tôt :
-  c'est le premier défaut que les dates réelles corrigent.
+  `plannedStart`**. Une tâche commencée avec dix jours de retard compte dix jours où personne n'y
+  travaillait : son rythme paraît plus lent qu'il n'est, et sa fin est prévue **trop tard**.
+  À l'inverse, une tâche commencée en avance paraît plus rapide, et sa fin est prévue trop tôt.
+  C'est le premier défaut que les dates réelles corrigent.
 - `isLate` et `isControlMissing` donnent les alertes `late` et `controlMissing` du tableau de
   bord (`IPlanFigures.alerts`), jamais affichées sur le planning lui-même.
 - Le Gantt web montre le prévu et la fin contractuelle ; le mobile lit le planning (docs/24).
@@ -87,7 +89,7 @@ l'engagement, il ne bouge que par une action du conducteur. Le retard propagé e
     lectures est le même (une par source, quatre au plus), quel que soit N. Sans chrono, sauf
     le garde-fou large de 2 000 ms.
 - **`taskForecast` part de `actualStart`** quand il existe, de `plannedStart` sinon. C'est le
-  correctif du défaut du §2. Le back décide s'il le livre dans une PR à part.
+  correctif du défaut du §2. Il est livré dans une PR à part, avec ses tests de non-régression.
 
 #### Ce qui bouge pour un chantier existant
 
@@ -100,15 +102,23 @@ l'estimation des pénalités de retard (`latePenalty`, docs/28), qui part de cet
 | Pas commencée (avancement 0) | fin prévue | **inchangé** |
 | Avancement sans aucun fait daté (pourcentage repris, docs/27) | part du début prévu | **inchangé** (pas de `actualStart`, repli sur `plannedStart`) |
 | Commencée le jour prévu | part du début prévu | **inchangé** (même jour de départ) |
-| Commencée en retard | part du début prévu : trop tôt | plus tard ; peut lever une alerte `late` et augmenter les pénalités estimées |
-| Commencée en avance | part du début prévu : trop tard | plus tôt ; une alerte `late` peut tomber |
+| Commencée en retard | part du début prévu : rythme sous-estimé, fin **trop tard** | **plus tôt** ; une alerte `late` peut tomber, les pénalités estimées baissent |
+| Commencée en avance | part du début prévu : rythme surestimé, fin **trop tôt** | **plus tard** ; une alerte `late` peut apparaître, les pénalités estimées montent |
 | Pas de début prévu, mais des faits | pas de prévision | une prévision, à partir du premier fait |
 
 Tests de non-régression, dans shared :
 - une tâche commencée à l'heure donne **exactement** la même `forecastEnd` qu'avant ;
 - une tâche pas commencée, et une tâche sans fait daté, aussi ;
-- une tâche commencée trois jours en retard finit plus tard, du nombre de jours que donne son
-  rythme.
+- une tâche commencée trois jours en retard finit **plus tôt** qu'avant, et une tâche commencée
+  en avance **plus tard**, du nombre de jours que donne son rythme réel. Par exemple, une tâche
+  prévue à partir du 1er et à 40 % le 10 était prévue pour le 25. Commencée le 4, elle l'est pour
+  le 21 ; commencée le 26 novembre, pour le 2 janvier.
+
+**Pénalités de retard** (`latePenalty`, docs/28) : elles partent de cette fin, donc elles suivent le
+même sens. Elles **baissent** pour une tâche commencée en retard, dont le rythme réel est meilleur
+qu'il ne paraissait, et **montent** pour une tâche commencée en avance. Un chantier qui a démarré
+tard voit donc ses pénalités estimées diminuer à l'arrivée des dates réelles : ce n'est pas une
+erreur, c'est l'ancienne estimation qui était trop pessimiste.
 - Une date de début saisie à la main (« commencé avant l'application ») reste une question
   ouverte, §6.
 
