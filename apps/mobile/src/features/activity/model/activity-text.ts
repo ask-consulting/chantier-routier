@@ -1,4 +1,4 @@
-import { ACTIVITY_TALK_TOPICS, CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, HseEventKind, MaterialUnit, type ActivityKind, type IActivityItem } from '@chantia/shared';
+import { ACTIVITY_TALK_TOPICS, CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, formatQuantity, HseEventKind, MaterialUnit, type ActivityKind, type IActivityItem } from '@chantia/shared';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 type Locale = 'fr' | 'ar';
@@ -22,7 +22,21 @@ const TALK_TOPICS: readonly string[] = ACTIVITY_TALK_TOPICS;
 /** A contract unit written by hand: « m2 », « m3 », « م3 » raised — anything else as kept (the web's `raisedUnit`, #694). */
 export const raisedUnit = (unit: string) => unit.replace(/^(k?m|م)([23])$/u, (_, base: string, power: string) => `${base}${power === '2' ? '\u00b2' : '\u00b3'}`);
 
-const quantityLabel = (value: number, locale: Locale) => new Intl.NumberFormat(intl(locale), { maximumFractionDigits: 3 }).format(value);
+/**
+ * A contract's unit as typed in the schedule, read as the material unit it
+ * means when there is one: « u » is a count of pieces — said in words, agreed
+ * with the number, never « 120 u » (the web's `countedUnit`, #713).
+ */
+export const countedUnit = (unit: string) => (unit.trim().toLowerCase() === 'u' ? 'piece' : unit);
+
+/** A unit after its number: a material's in words agreed with it, a contract's raised (the web's `unitWords`, #713). */
+function unitSaid(typed: string, count: number, t: Translate): string {
+  const unit = countedUnit(typed);
+  return MATERIAL_UNITS.includes(unit) ? t(`unitsCounted.${unit}`, { count }) : raisedUnit(unit);
+}
+
+// Shared's, as the web (#714): « 1 200 » in Arabic too, never `Intl`'s « 1.200 ».
+const quantityLabel = (value: number, locale: Locale) => formatQuantity(value, locale);
 
 /**
  * The kinds this phone words. Shared may know more — a kind added for the
@@ -65,13 +79,14 @@ export function activityLine(item: IActivityItem, locale: Locale, t: Translate):
   const day = (value: string) => dayLabel(value, locale);
   const qty = (value: number) => quantityLabel(value, locale);
   // A material's unit in its own words, agreed with the number (« 6 sacs »); a contract's, raised.
-  const unit = (value: string, count: number) => (MATERIAL_UNITS.includes(value) ? t(`unitsCounted.${value}`, { count }) : raisedUnit(value));
+  const unit = (value: string, count: number) => unitSaid(value, count, t);
   const say = (values: Record<string, string | number>) => t(`activity.kinds.${item.kind.replace('.', '_')}`, values);
   switch (item.kind) {
     case 'timesheet.validated':
       return say({ date: day(item.params.date), present: t('activity.present', { count: item.params.present }), absent: t('activity.absent', { count: item.params.absent }) });
     case 'timesheet.corrected':
-      return say({ subject, date: day(item.params.date) });
+      // Named only to whoever reads the timesheet there (#711), never a worker deleted since: « a worker », never « — » (the web, #713).
+      return t(`activity.kinds.timesheet_corrected.${item.subjectLabel === null ? 'unnamed' : 'named'}`, { subject, date: day(item.params.date) });
     case 'task.done':
     case 'task.reopened':
       return say({ task });
@@ -168,7 +183,7 @@ export function deliveryWords(rows: readonly IActivityItem[], locale: Locale, t:
         ? t('activity.delivery.line', {
             subject: isolate(item.subjectLabel ?? t('activity.unnamed')),
             quantity: quantityLabel(item.params.quantity, locale),
-            unit: MATERIAL_UNITS.includes(item.params.unit) ? t(`unitsCounted.${item.params.unit}`, { count: item.params.quantity }) : raisedUnit(item.params.unit),
+            unit: unitSaid(item.params.unit, item.params.quantity, t),
           })
         : '',
     ),

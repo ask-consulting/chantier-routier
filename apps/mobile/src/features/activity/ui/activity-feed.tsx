@@ -63,8 +63,8 @@ export function ActivityFeed({ accountId, worksiteId }: { accountId: string; wor
       {refreshFailed ? <AppText variant="muted">{t('activity.failed')}</AppText> : null}
       {items.length === 0 && !feed.hasNextPage ? <AppText variant="muted">{t('activity.none')}</AppText> : null}
       {groupDeliveries(items).map((entry) => {
-        // The newest line of a block keys it, and says who and when: once for the whole delivery.
-        const { item } = entry.kind === 'one' ? entry.row : entry.rows.at(-1)!;
+        // The first line of a block keys it, and says who and when: once for the whole delivery (as the web).
+        const { item } = entry.kind === 'one' ? entry.row : entry.rows[0]!;
         // « Chantia » for an event nobody signed; « an account » for one named by nothing — never a blank (the web's rule, #597).
         const who = item.actor === null ? t('activity.system') : item.actor.label.trim() === '' ? t('activity.anAccount') : item.actor.label;
         const block = entry.kind === 'delivery' ? deliveryWords(entry.rows.map((row) => row.item), locale, t) : null;

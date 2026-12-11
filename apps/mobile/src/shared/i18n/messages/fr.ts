@@ -1429,7 +1429,8 @@ export const fr = {
     planActions: { added: 'Ligne ajoutée', renamed: 'Ligne renommée', deleted: 'Ligne supprimée', moved: 'Ligne déplacée' },
     kinds: {
       timesheet_validated: 'Pointage du {date} validé : {present}, {absent}',
-      timesheet_corrected: 'Pointage de {subject} du {date} corrigé',
+      // Without a name — not read under timesheet:read, or the worker deleted: « un ouvrier » (the web, #713).
+      timesheet_corrected: { named: 'Pointage de {subject} du {date} corrigé', unnamed: 'Pointage d’un ouvrier du {date} corrigé' },
       task_done: '« {task} » marquée faite',
       task_reopened: '« {task} » rouverte',
       quantity_recorded: '{quantity} {unit} de « {subject} » sur « {task} »{pk}',
