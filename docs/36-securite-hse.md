@@ -60,9 +60,9 @@ qui a `hse:read`, comme une correction de pointage. Une déclaration faite par e
 | Champ | Remarque |
 |---|---|
 | `text` | L'action décidée (≤ 500) |
-| `ownerId` | Le compte qui s'en charge (optionnel) |
+| `ownerId` | Le compte qui s'en charge (optionnel). Envoyé à l'écriture, jamais renvoyé : la lecture dit `ownerLabel` (§6) |
 | `dueOn` | Pour quand (optionnel) |
-| `doneAt`, `doneBy` | Quand elle est faite |
+| `doneAt`, `doneByLabel` | Quand elle est faite, et par qui (le nom lu dans l'annuaire, `null` pour un compte supprimé) |
 
 L'événement a un état calculé : `open` tant qu'une suite n'est pas faite (ou qu'aucune n'a
 été décidée sur un accident), `closed` sinon. Clore sans suite un accident demande un motif.
@@ -100,6 +100,13 @@ rangement du chantier. La liste se complète sans migration : c'est un code, pas
   avec un `requestId`. Elles sont gardées **par compte**, effacées en quittant le compte, et
   pas plus de 7 jours (règle du mobile). Un refus de l'API reste lisible sur la ligne, comme
   au pointage.
+- **Une déclaration trop ancienne** (`occurredTooLongAgo`, plus de 7 jours entre `occurredAt`
+  et l'envoi) est refusée pour toujours : renvoyer ne servirait à rien. Le téléphone **ne la
+  jette pas en silence** : il la garde, marquée refusée, et dit au chef « Trop ancienne pour
+  l'app : donnez-la au conducteur ». Le texte reste lisible jusqu'à ce que le chef la retire,
+  dans la limite des 7 jours de la file. Pour l'éviter, l'écran prévient **avant** l'envoi
+  quand `occurredAt` a plus de 5 jours, et la file signale une déclaration en attente depuis
+  plus de 3 jours.
 - **Rien de lu n'est gardé** : la liste des événements et leurs détails se lisent en ligne
   seulement, jamais gardés sur le téléphone. Ce sont des données sensibles, au même titre
   qu'un montant.
@@ -128,7 +135,9 @@ Les règles qui comptent :
 2. **Le nom d'une victime** n'apparaît que pour `hse:read`. Partout ailleurs, on écrit « un
    ouvrier » (« 1 accident, 1 blessé »).
 3. **Le fil d'activité** (docs/26) dit « Accident déclaré » ou « Presqu'accident déclaré »,
-   avec la gravité, **sans victime, sans description, sans photo**. Même règle que pour une
+   **sans gravité, sans victime, sans description, sans photo**. Le fil se lit avec
+   `worksite:read`, et la gravité est peut-être une donnée de santé (§8) : elle reste sous
+   `hse:read`. Même règle que pour une
    ligne de planning : rien qui nomme une personne n'y est figé.
 4. **Un ouvrier** (`WORKER`) ne voit rien de la HSE dans le MVP. Qu'une victime puisse lire sa
    propre déclaration est une question au PO (§8).
@@ -172,13 +181,19 @@ export interface IHseEvent {
   taskId: string | null; place: string | null; description: string;
   victims: { workerId: string; name: string }[] | null;  // null sans hse:read
   severity: HseSeverity | null; immediateActions: string | null;
-  photos: { id: string }[];
-  reportedBy: { id: string; label: string }; reportedAt: string;
-  cancelled: { at: string; by: string; reason: string } | null;
-  corrections: { at: string; by: string; reason: string }[];
+  photos: { id: string }[] | null;                       // null sans hse:read
+  photoCount: number;                                     // ce que l'auteur voit sans hse:read
+  /** Aucun identifiant de compte ne sort (#614). `null` : compte supprimé. */
+  reportedByLabel: string | null; reportedAt: string;
+  cancelled: { at: string; byLabel: string | null; reason: string } | null;
+  corrections: { at: string; byLabel: string | null; reason: string }[];
   actions: IHseAction[];
   state: 'open' | 'closed';
   updatedAt: string;           // pour la correction (409 form.errors.stale, comme l'absence)
+}
+export interface IHseAction {
+  id: string; text: string; dueOn: string | null;
+  ownerLabel: string | null; doneAt: string | null; doneByLabel: string | null;
 }
 export interface ICreateSafetyTalk {
   requestId: string; date: string;
@@ -188,28 +203,50 @@ export interface ICreateSafetyTalk {
 }
 ```
 
+**Les noms** (`reportedByLabel`, `byLabel`, `ownerLabel`, `doneByLabel`) se lisent dans
+l'annuaire au moment de la lecture, comptes désactivés compris, filtrés par entreprise. Aucun
+identifiant de compte ne sort. `null` veut dire que le compte a été supprimé : la déclaration
+reste. Un test d'intégration supprime le compte de l'auteur, relit la déclaration **par HTTP**,
+et trouve `null`, la déclaration entière gardée.
+
 À ajouter aussi :
 - `FILE_KINDS` : `hse_photo` (images seulement, comme `control_photo`) ;
 - les trois permissions dans `Permission`, la matrice des rôles et le catalogue ;
 - les codes d'erreur : `hse.errors.victimsRequired`, `victimNotOnWorksite`, `severityRequired`,
   `occurredInFuture`, `occurredTooLongAgo`, `tooManyPhotos`, `participantNotOnWorksite`,
-  `cancelNeedsReason` ;
-- `ACTIVITY_KINDS` : `hse.reported` (params `{ kind, severity }`, sans rien d'autre) et
+  `cancelNeedsReason`, `requestIdTaken` (409) ;
+- `ACTIVITY_KINDS` : `hse.reported` (params `{ kind }`, **sans la gravité**, §5 point 3) et
   `safety_talk.held` (params `{ topic, count }`).
 
 ## 7. Ce que la base doit porter
 
 - `hse_events` : les champs du §2, `organization_id`, `worksite_id`, `request_id` unique par
-  organisation (`ON CONFLICT` rend la même ligne), `cancelled_*`. Des `CHECK` qui reprennent
-  les codes de shared (`kind`, `severity`) et la cohérence (`severity` non nul si et seulement
-  si `kind = 'accident'`).
-- `hse_event_victims` (`event_id`, `worker_id`), clé étrangère **composée** avec
-  `organization_id`, comme le pointage : une victime d'une autre entreprise est impossible
-  par construction.
-- `hse_event_photos` (`event_id`, `file_id`), même règle.
-- `hse_event_versions` : la déclaration d'avant chaque correction, avec motif et auteur.
+  organisation, `cancelled_*`.
+  - **Le rejeu** : sur le même chantier, `ON CONFLICT` rend la même ligne. Un `request_id`
+    déjà pris sur **un autre chantier** donne 409 `requestIdTaken`, et jamais l'identifiant
+    de l'autre ligne (condition 5 de la #615). Même règle pour `safety_talks`.
+  - **`task_id`** : une clé étrangère composée `(task_id, organization_id, worksite_id)` en
+    **RESTRICT**. Supprimer une ligne du planning qui porte une déclaration dit
+    `taskHasRecords`, comme pour les autres faits. Pas de SET NULL sur une clé composée : il
+    mettrait aussi `organization_id` à NULL.
+  - **Les `CHECK`** reprennent les codes de shared (`kind`, `severity`), avec
+    `(severity IS NOT NULL) = (kind = 'accident')`. Un test miroir compare les `CHECK` aux
+    enums (docs : CHECK de la base = codes de shared). « Au moins une victime pour un
+    accident » n'est pas un `CHECK`, puisque c'est une autre table : l'API le vérifie, et un
+    test le prouve.
+- `hse_event_victims` (`event_id`, `worker_id`), clé étrangère **composée**
+  `(worker_id, organization_id)`, comme le pointage : une victime d'une autre entreprise est
+  impossible par construction.
+- `hse_event_photos` (`event_id`, `file_id`), clé composée `(file_id, organization_id)`. L'API
+  vérifie que le fichier est bien de la sorte `hse_photo`.
+- `hse_event_versions` : la déclaration d'avant chaque correction, avec motif et auteur. Les
+  victimes y sont gardées **en identifiants d'ouvriers** (un tableau d'uuid), jamais en noms.
 - `hse_actions` : les suites du §2.2.
-- `safety_talks` et `safety_talk_participants`, avec les mêmes clés composées.
+- `safety_talks` (avec exactement l'un de `topic_code`, sous `CHECK` sur la liste de
+  `SAFETY_TALK_TOPICS`, ou `topic_text`) et `safety_talk_participants`, avec les mêmes clés
+  composées. Le serveur **revérifie chaque participant** (clé composée, et
+  `participantNotOnWorksite`), même quand la liste vient du `KeptDay` du téléphone. Il borne
+  la liste de 1 à 200. Rien n'est écrit dans le pointage.
 - Tout passe par `TENANT_PRISMA` ; tests d'isolation A/B sur chaque route, comme docs/31.
 
 Quatre règles en plus (tech lead, 11 décembre 2026) :
@@ -218,14 +255,30 @@ Quatre règles en plus (tech lead, 11 décembre 2026) :
    #615). `hse_events.reported_by_id`, `hse_events.cancelled_by_id`, `hse_event_versions.by_id`
    et `safety_talks.led_by_id` sont **nullables**, avec une clé étrangère vers
    `identity.app_users(id)` en `ON DELETE SET NULL`. Le nom se lit par l'annuaire, jamais
-   recopié dans la ligne. Les déclencheurs des lignes figées (chaque version, et l'événement
-   une fois annulé) n'admettent que deux changements : la purge (§8), et la mise à NULL de
-   l'auteur. Ils le vérifient en comparant `to_jsonb(NEW) - '<colonne>'` à
-   `to_jsonb(OLD) - '<colonne>'`, comme la #617.
+   recopié dans la ligne. Les déclencheurs des lignes figées n'admettent que **trois**
+   changements :
+   - la purge de la démonstration (`purging_organization`) ;
+   - la mise à NULL de l'auteur, vérifiée en comparant `to_jsonb(NEW) - '<colonne>'` à
+     `to_jsonb(OLD) - '<colonne>'`, comme la #617 ;
+   - **l'anonymisation de fin de conservation** (§8), sous une exception explicite
+     `anonymising_hse_event(<event_id>)`, posée par `set_config(…, true)` (locale à la
+     transaction), sur le modèle de `purging_organization`. Elle n'ouvre que **cette**
+     déclaration, et seulement ce qui est prévu : `description`, `place` et
+     `immediate_actions` mis à NULL, et la suppression de ses versions, de ses photos et de
+     ses victimes.
+
+   Sont figées : chaque version, l'événement une fois annulé, et **les lignes filles d'une
+   déclaration figée** (`hse_event_victims`, `hse_event_photos`), avec les mêmes trois
+   exceptions. Sinon, on retirerait une victime d'une déclaration annulée sans laisser de
+   trace. Les tests vérifient que l'anonymisation d'une déclaration ne touche aucune autre,
+   ni de la même entreprise ni d'une autre, et chaque exception a son contrôle négatif.
 2. **Un ouvrier victime ne se supprime pas.** Une déclaration d'accident est une pièce que
    l'entreprise doit garder : `hse_event_victims.worker_id` est en **`ON DELETE RESTRICT`**.
-   L'ouvrier se désactive (il ne paraît plus dans l'équipe), mais sa ligne reste tant qu'il
-   est victime d'une déclaration gardée. À la fin de la conservation (§8), l'anonymisation
+   Un ouvrier n'est jamais supprimé pour de bon (`deleted_at`, voir `worker.controller.ts`) :
+   supprimé logiquement, il reste nommé dans la déclaration, sous `hse:read`. Le RESTRICT ne
+   joue donc que pour la purge de la démonstration, et pour un effacement réel futur. La
+   purge suit cet ordre : les victimes et les participants, puis les déclarations et les
+   causeries, puis les ouvriers. À la fin de la conservation (§8), l'anonymisation
    **supprime les lignes de `hse_event_victims`** de la déclaration, et l'ouvrier redevient
    supprimable. On garde la sorte, la date, le chantier et la gravité, plus aucune personne.
    Je préfère RESTRICT à une anonymisation au moment de la suppression : celle-ci ferait
