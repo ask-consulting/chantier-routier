@@ -13,6 +13,8 @@ import PublishRoute from './publish/page';
 vi.mock('@/features/auth', async (original) => ({
   ...(await original<typeof import('@/features/auth')>()),
   useSession: () => ({ user: { id: 'u1', email: 'chef@example.test' } }),
+  // The language kept on the account: not what this file looks at.
+  useSaveLocale: () => () => undefined,
 }));
 vi.mock('@/features/my-worksites', () => ({ WorksiteSwitcher: () => <span>Chantier courant</span> }));
 

@@ -28,7 +28,8 @@
     "themeLight": "المظهر الفاتح",
     "themeDark": "المظهر الداكن",
     "themeSystem": "مظهر النظام",
-    "language": "اللغة"
+    "language": "اللغة",
+    "localeNotSaved": "ما نجّمناش نسجّلو اللغة في الحساب متاعك. عاود جرّب من بعد."
   },
   "common": {
     "create": "إنشاء",
