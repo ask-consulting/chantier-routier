@@ -151,6 +151,9 @@ describe('closing a month of pay, through HTTP', () => {
     const row = await h.base.payrollMonth.findFirstOrThrow({ where: { organizationId: c.organizationId, month: '2026-10' } });
     await expect(h.base.$executeRaw`UPDATE "public"."payroll_months" SET "closed_at" = now() WHERE "id" = ${row.id}::uuid`).rejects.toThrow(/a closed month cannot change/);
     await expect(h.base.$executeRaw`UPDATE "public"."payroll_months" SET "closed_by_id" = NULL, "closed_at" = now() WHERE "id" = ${row.id}::uuid`).rejects.toThrow(/a closed month cannot change/);
+    await expect(
+      h.base.$executeRaw`UPDATE "public"."payroll_months" SET "closed_by_id" = NULL, "salary_change_rule" = 'wholeMonth' WHERE "id" = ${row.id}::uuid`,
+    ).rejects.toThrow(/a closed month cannot change/);
     await expect(h.base.$executeRaw`UPDATE "public"."payroll_months" SET "closed_by_id" = ${c.accounts[2]!.id}::uuid WHERE "id" = ${row.id}::uuid`).rejects.toThrow(/a closed month cannot change/);
     await expect(h.base.$executeRaw`DELETE FROM "public"."payroll_months" WHERE "id" = ${row.id}::uuid`).rejects.toThrow(/a closed month cannot change/);
 
@@ -161,6 +164,16 @@ describe('closing a month of pay, through HTTP', () => {
     expect(erased.closedByLabel).toBeNull();
     expect(erased).toMatchObject({ month: '2026-10', closedAt: named.closedAt, lines: named.lines });
     expect(await h.base.payrollMonth.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ closedById: null, closedAt: row.closedAt, salaryChangeRule: row.salaryChangeRule });
+  });
+
+  it('never names an account of another company, even one its month points to', async () => {
+    const a = await aCompany();
+    const b = await aCompany();
+    await h.base.payrollMonth.create({ data: { organizationId: a.organizationId, month: '2026-09', closedAt: new Date(), closedById: b.accounts[1]!.id } });
+    const read = await call(a.reader, 'GET', '/payroll/2026-09');
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toMatchObject({ month: '2026-09', closedByLabel: null });
+    expect(read.json()).toHaveProperty('closedAt', expect.any(String));
   });
 
   it('closes the first month, any — frozen, named, never again — then only the next, and never the month not over', async () => {

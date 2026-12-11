@@ -12,10 +12,9 @@ BEGIN
     END IF;
     RAISE EXCEPTION '%: a closed month cannot change', TG_TABLE_NAME USING ERRCODE = 'integrity_constraint_violation';
   END IF;
+  -- Every other column, those to come included, compared whole: none can be left out.
   IF OLD."closed_by_id" IS NOT NULL AND NEW."closed_by_id" IS NULL
-     AND (NEW."id", NEW."organization_id", NEW."month", NEW."closed_at", NEW."salary_change_rule")
-         IS NOT DISTINCT FROM
-         (OLD."id", OLD."organization_id", OLD."month", OLD."closed_at", OLD."salary_change_rule") THEN
+     AND (to_jsonb(NEW) - 'closed_by_id') = (to_jsonb(OLD) - 'closed_by_id') THEN
     RETURN NEW;
   END IF;
   RAISE EXCEPTION '%: a closed month cannot change', TG_TABLE_NAME USING ERRCODE = 'integrity_constraint_violation';
@@ -28,9 +27,13 @@ CREATE TRIGGER "tg_payroll_months_frozen" BEFORE UPDATE OR DELETE ON "public"."p
 
 ALTER TABLE "public"."payroll_months" ALTER COLUMN "closed_by_id" DROP NOT NULL;
 
--- An account erased before: its id led nowhere, and the foreign key needs it gone.
+-- An account erased before, or one of another company: it names no one of this
+-- company, and the foreign key needs an erased one gone.
 UPDATE "public"."payroll_months" AS m SET "closed_by_id" = NULL
-WHERE NOT EXISTS (SELECT 1 FROM "identity"."app_users" AS u WHERE u."id" = m."closed_by_id");
+WHERE NOT EXISTS (
+  SELECT 1 FROM "identity"."app_users" AS u
+  WHERE u."id" = m."closed_by_id" AND u."organization_id" = m."organization_id"
+);
 
 ALTER TABLE "public"."payroll_months" ADD CONSTRAINT "fk_payroll_months_app_users"
     FOREIGN KEY ("closed_by_id") REFERENCES "identity"."app_users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
