@@ -399,7 +399,7 @@ export const fr = {
   // The web's words (apps/web/messages, materials.units): one reference for both.
   units: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'L', bag: 'sac', piece: 'u' },
   // After a number (materials.unitsCounted): the unit agrees with it — « 6 sacs ». `units` is the name alone.
-  unitsCounted: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'L', bag: { one: 'sac', other: 'sacs' }, piece: 'u' },
+  unitsCounted: { t: 't', m3: 'm³', m2: 'm²', m: 'm', kg: 'kg', l: 'L', bag: { one: 'sac', other: 'sacs' }, piece: { one: 'unité', other: 'unités' } },
   quantities: {
     enter: 'Saisir une quantité',
     notAllowed: 'Vous ne saisissez pas les quantités de ce chantier.',
