@@ -110,3 +110,57 @@ export function activityLine(item: IActivityItem, locale: Locale, t: Translate):
       return null;
   }
 }
+
+/**
+ * A delivery is told one line per material (docs/26, #707): the feed draws it
+ * as one block listing them — the web's rule (#709). Lines go together when
+ * they follow each other and share the kind, the author and the order, within
+ * a second of the block's first line — not the same instant: the API sets each
+ * line a millisecond after the one before. Without an order, nothing says two
+ * lines are one delivery: each stays alone.
+ */
+export type FeedEntry<T> = { kind: 'one'; row: T } | { kind: 'delivery'; rows: T[] };
+
+const SAME_DELIVERY_MS = 1000;
+
+const sameDelivery = (first: IActivityItem, next: IActivityItem) =>
+  first.kind === 'delivery.received' &&
+  next.kind === 'delivery.received' &&
+  first.params.order !== null &&
+  first.params.order === next.params.order &&
+  (first.actor?.id ?? null) === (next.actor?.id ?? null) &&
+  Math.abs(Date.parse(first.occurredAt) - Date.parse(next.occurredAt)) < SAME_DELIVERY_MS;
+
+export function groupDeliveries<T extends { item: IActivityItem }>(rows: readonly T[]): FeedEntry<T>[] {
+  const blocks: T[][] = [];
+  for (const row of rows) {
+    const open = blocks.at(-1);
+    // Measured from the block's first line, so a chain of lines never drifts past a second.
+    if (open && sameDelivery(open[0]!.item, row.item)) {
+      open.push(row);
+    } else {
+      blocks.push([row]);
+    }
+  }
+  // The feed reads newest first; a delivery's materials read in the order's order, the first written first.
+  return blocks.map((block) =>
+    block.length === 1 ? { kind: 'one', row: block[0]! } : { kind: 'delivery', rows: [...block].sort((a, b) => Date.parse(a.item.occurredAt) - Date.parse(b.item.occurredAt)) },
+  );
+}
+
+/** A delivery block's head and its lines: the pieces of the one-line sentence, the order isolated. */
+export function deliveryWords(rows: readonly IActivityItem[], locale: Locale, t: Translate): { title: string; lines: string[] } {
+  const order = rows[0]!.kind === 'delivery.received' ? rows[0]!.params.order : null;
+  return {
+    title: t('activity.delivery.title', { order: isolate(order ?? '') }),
+    lines: rows.map((item) =>
+      item.kind === 'delivery.received'
+        ? t('activity.delivery.line', {
+            subject: isolate(item.subjectLabel ?? t('activity.unnamed')),
+            quantity: quantityLabel(item.params.quantity, locale),
+            unit: MATERIAL_UNITS.includes(item.params.unit) ? t(`unitsCounted.${item.params.unit}`, { count: item.params.quantity }) : raisedUnit(item.params.unit),
+          })
+        : '',
+    ),
+  };
+}

@@ -1546,6 +1546,7 @@ export const ar = {
     dates: '، من {start} لـ {end}',
     order: ' (بون {order})',
     onTask: '، على «{task}»',
+    delivery: { title: 'سلعة وصلت (بون {order}):', line: '{quantity} {unit} من {subject}' },
     paper: ' على الورق',
     planActions: { added: 'سطر تزاد', renamed: 'سطر تبدّل اسمو', deleted: 'سطر تنحّى', moved: 'سطر تحرّك' },
     kinds: {

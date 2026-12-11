@@ -1411,6 +1411,8 @@ export const fr = {
     order: ' (bon {order})',
     // An expense of the whole worksite has no plan line: none said, never « sur « — » » (as the web, #694).
     onTask: ', sur « {task} »',
+    // One delivery, one block (as the web, #709): the pieces of delivery_received.
+    delivery: { title: 'Livraison reçue (bon {order}) :', line: '{quantity} {unit} de {subject}' },
     paper: ' sur papier',
     planActions: { added: 'Ligne ajoutée', renamed: 'Ligne renommée', deleted: 'Ligne supprimée', moved: 'Ligne déplacée' },
     kinds: {
