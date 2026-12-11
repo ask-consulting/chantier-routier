@@ -457,6 +457,22 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
     expect(JSON.parse(api.history.post[0]!.data as string)).toEqual({ reason: 'Déclarée deux fois' });
     expect(await screen.findByText('La déclaration a changé entre-temps : relisez-la, puis recommencez.')).toBeTruthy();
   });
+
+  it.each([
+    ['a code this screen does not know yet (a future alreadyCancelled)', { statusCode: 409, message: 'x', errors: [{ field: 'eventId', code: 'hse.errors.alreadyCancelled', message: 'x' }] }],
+    ['no code at all', { statusCode: 409, message: 'x' }],
+  ])('a 409 with %s reads as « changed in between » — never « a field is not valid »', async (_case, body) => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [whole()]);
+    api.onPost(`${URL}/e-1/cancel`).replyOnce(409, body);
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler la déclaration' }));
+    fireEvent.change(screen.getByLabelText('Pourquoi l’annuler'), { target: { value: 'Doublon' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Annuler la déclaration' }).find((button) => button.getAttribute('type') === 'submit')!);
+    expect(await screen.findByText('La déclaration a changé entre-temps : relisez-la, puis recommencez.')).toBeTruthy();
+    expect(screen.queryByText(/pas valide/)).toBeNull();
+  });
 });
 
 describe('what follows a report (docs/36 §2.2), under hse:manage', () => {

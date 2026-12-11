@@ -3,10 +3,9 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { HSE_LIMITS, type IHseEvent } from '@chantia/shared';
-import { ApiError } from '@/shared/api/http-client';
 import { Alert, Button } from '@/shared/ui';
 import { useCloseHseEvent } from '../api/hse.queries';
-import { closeBody, closeReasonProblems, hseErrorKey, type HseFormProblem } from '../model/hse-form';
+import { closeBody, closeReasonProblems, hseRefusals, type HseFormProblem } from '../model/hse-form';
 import { TextArea } from './hse-report-form';
 
 /**
@@ -24,8 +23,7 @@ export function HseCloseForm({ worksiteId, event, onDone }: { worksiteId: string
   const [tried, setTried] = useState(false);
 
   const local = tried ? closeReasonProblems(reason) : [];
-  const fromApi: HseFormProblem[] =
-    close.error instanceof ApiError ? (close.error.fields ?? []).map((field) => ({ field: field.field === 'reason' ? 'reason' : 'form', key: hseErrorKey(field.code) })) : [];
+  const fromApi: HseFormProblem[] = hseRefusals(close.error).map((one) => ({ field: one.field === 'reason' ? 'reason' : 'form', key: one.key }));
   const problems = local.length > 0 ? local : fromApi;
   const onReason = problems.find((problem) => problem.field === 'reason');
   const elsewhere = problems.filter((problem) => problem.field !== 'reason');

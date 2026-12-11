@@ -4,7 +4,6 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRequestId } from '@/shared/lib/request-id';
 import { HSE_LIMITS, HseEventKind, HseSeverity, siteToday, type IHseEvent } from '@chantia/shared';
-import { ApiError } from '@/shared/api/http-client';
 import { cn } from '@/shared/lib/cn';
 import { Alert, Button, Checkbox, Field, Select, Skeleton } from '@/shared/ui';
 import { useCorrectHseEvent, useCreateHseEvent, useHseTeam } from '../api/hse.queries';
@@ -16,7 +15,7 @@ import {
   draftOf,
   hseBody,
   hseDraftProblems,
-  hseErrorKey,
+  hseRefusals,
   localInputValue,
   type HseDraft,
   type HseFormProblem,
@@ -114,10 +113,7 @@ export function HseReportForm({
   const set = (patch: Partial<HseDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const local = tried ? problemsOf(draft) : [];
-  const fromApi: HseFormProblem[] =
-    sending.error instanceof ApiError
-      ? (sending.error.fields ?? []).map((field) => ({ field: (field.field ?? 'form') as HseFormProblem['field'], key: hseErrorKey(field.code) }))
-      : [];
+  const fromApi: HseFormProblem[] = hseRefusals(sending.error).map((one) => ({ field: (one.field ?? 'form') as HseFormProblem['field'], key: one.key }));
   const problems = local.length > 0 ? local : fromApi;
   const errorOf = (field: HseFormProblem['field']) => {
     const problem = problems.find((one) => one.field === field);
