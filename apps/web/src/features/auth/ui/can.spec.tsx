@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseGrant, grantedPermissions, Permission, UserRole, type IAccessGrant } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { useAccountTitle, usePermission } from '../model/use-permissions';
+import { MY_ACCESS_KEY, useAccessSettled, useAccountTitle, usePermission } from '../model/use-permissions';
 import { Can } from './can';
 
 /**
@@ -156,5 +156,31 @@ describe('useAccountTitle', () => {
 
     expect(screen.getByText('Chef de chantier (rôle)')).toBeTruthy();
     expect(await screen.findByText('Chef de projet · Secrétaire')).toBeTruthy();
+  });
+});
+
+describe('useAccessSettled', () => {
+  function Settled() {
+    return <span>{useAccessSettled() ? 'settled' : 'reading'}</span>;
+  }
+
+  it('false until the rights are read, false again while they are read anew (a focus back), true once answered — never true signed out', async () => {
+    signedInAs(UserRole.FOREMAN);
+    let answer: (() => void) | null = null;
+    const view = renderWithProviders(<Settled />);
+    expect(screen.getByText('reading')).toBeTruthy();
+    expect(await screen.findByText('settled')).toBeTruthy();
+    // Read anew, the answer held back: not settled meanwhile, the grant kept or not.
+    api.onGet('/me/access').reply(() => new Promise((resolve) => {
+      answer = () => resolve([200, { ...baseGrant(UserRole.FOREMAN, 'all'), permissions: grantedPermissions(baseGrant(UserRole.FOREMAN, 'all')) }]);
+    }));
+    void view.queryClient.invalidateQueries({ queryKey: MY_ACCESS_KEY });
+    expect(await screen.findByText('reading')).toBeTruthy();
+    answer!();
+    expect(await screen.findByText('settled')).toBeTruthy();
+    cleanup();
+    session = { user: null };
+    renderWithProviders(<Settled />);
+    expect(screen.getByText('reading')).toBeTruthy();
   });
 });

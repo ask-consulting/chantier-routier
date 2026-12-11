@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ControlResult, ExpenseType, SignatureMode, type ActivityKind, type ActivityParams, type IActivityItem } from '@chantia/shared';
 import ar from '../../../../messages/ar.json';
 import fr from '../../../../messages/fr.json';
-import { activityValues, messageKey, momentLabel, raisedUnit, WORDED_KINDS, type WordedKind } from './activity-text';
+import { activityValues, messageKey, momentLabel, raisedUnit, unitWords, WORDED_KINDS, type WordedKind } from './activity-text';
 
 /** The line as read, the isolating marks around names left out: what is said, not how it is laid out. */
 const plain = (text: string) => text.replace(/[\u2068\u2069]/g, '');
@@ -102,11 +102,23 @@ describe('each kind, worded in both languages', () => {
     expect(raisedUnit('t')).toBe('t');
     const t = createTranslator({ locale: 'fr', messages: fr, namespace: 'activity' });
     const units = createTranslator({ locale: 'fr', messages: fr, namespace: 'materials.unitsCounted' });
-    const label = (unit: string, count: number) => (units.has(unit as never) ? units(unit as never, { count } as never) : raisedUnit(unit));
+    const label = unitWords(units as never);
     const bags = { ...item('consumption.recorded'), params: { quantity: 6, unit: 'bag' } } as IActivityItem;
     expect(plain(t('kinds.consumption_recorded' as never, activityValues(bags, 'fr', '—', label) as never))).toBe('6 sacs de Grave 0/20 consommés sur « Bordures T2 »');
     const cube = { ...item('quantity.recorded'), params: { quantity: 8, unit: 'm3', pkStartM: null, pkEndM: null } } as IActivityItem;
     expect(plain(t('kinds.quantity_recorded' as never, activityValues(cube, 'fr', '—', label) as never))).toBe('8 m³ de « Grave 0/20 » sur « Bordures T2 »');
+  });
+
+  it('pieces in words, agreed with the number — a material’s and a contract’s « u » alike, never « 120 u » (testeur)', () => {
+    for (const [locale, messages, said, one] of [['fr', fr, '120 unités', '1 unité'], ['ar', ar, '120 وحدة', '1 وحدة']] as const) {
+      const label = unitWords(createTranslator({ locale, messages, namespace: 'materials.unitsCounted' }) as never);
+      for (const typed of ['piece', 'u', 'U', ' u ']) {
+        expect(`120 ${label(typed, 120)}`).toBe(said);
+      }
+      expect(`1 ${label('u', 1)}`).toBe(one);
+      // Not a piece: kept as typed.
+      expect(label('ml', 3)).toBe('ml');
+    }
   });
 
   it('leaves out what is not there: no PK, no end day, no order', () => {
@@ -168,5 +180,16 @@ describe('a plan line never names a person (docs/26 §1, security review of 11 D
     for (const kind of WORDED_KINDS) {
       expect(said(kind), kind).not.toContain('Hedi Account');
     }
+  });
+
+  it.each([
+    ['fr', 'Pointage d’un ouvrier du'],
+    ['ar', 'الحضور متاع خدّام نهار'],
+  ] as const)('%s: a worker not named — no timesheet:read there, or deleted since — is « a worker », never a dash (#711)', (locale, said) => {
+    const t = createTranslator({ locale, messages: locale === 'fr' ? fr : ar, namespace: 'activity' });
+    const unnamed = { ...named('timesheet.corrected', null), subjectLabel: null } as IActivityItem;
+    const text = plain(t('kinds.timesheet_corrected' as never, worded(unnamed, locale, '—') as never));
+    expect(text.startsWith(said), text).toBe(true);
+    expect(text).not.toContain('—');
   });
 });
