@@ -108,6 +108,19 @@ describe('the worksite’s activity', () => {
     await view.unmount();
   });
 
+  it('who did it: « Chantia » for nobody, « Un compte » for an account named by nothing — never a blank', async () => {
+    api.onGet(URL).replyOnce(200, page([{ ...ev('a3'), actor: { id: 'u3', label: '' } }, { ...ev('a2'), actor: { id: 'u4', label: '  ' } }, { ...ev('a1'), actor: null }]));
+    const view = await open();
+    expect(await screen.findAllByText(/^\u2068Un compte\u2069 ·/)).toHaveLength(2);
+    expect(screen.getAllByText(/^\u2068Chantia\u2069 ·/)).toHaveLength(1);
+    expect(screen.queryAllByText(/^\u2068\s*\u2069 ·/)).toHaveLength(0);
+    await view.unmount();
+    api.onGet(URL).replyOnce(200, page([{ ...ev('a1'), actor: { id: 'u3', label: '' } }]));
+    const ar = await open('ar');
+    expect(await screen.findByText(/^\u2068كونت\u2069 ·/)).toBeTruthy();
+    await ar.unmount();
+  });
+
   it('« Voir plus » reads the next page by its cursor', async () => {
     api.onGet(URL, { params: { limit: 20 } }).replyOnce(200, page([ev('a2')], 'k1'));
     api.onGet(URL, { params: { limit: 20, cursor: 'k1' } }).replyOnce(200, page([ev('a1', 'task.reopened')]));
