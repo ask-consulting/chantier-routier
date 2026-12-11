@@ -10,6 +10,7 @@ import { queryClient } from '@/shared/api/query-client';
 import { AttendanceQueueProvider } from '@/features/attendance/offline/queue-provider';
 import { DroppedTapsBanner } from '@/features/attendance/ui/dropped-banner';
 import { DeliveryQueueProvider } from '@/features/deliveries/offline/queue-provider';
+import { HseQueueProvider } from '@/features/hse/offline/queue-provider';
 import { JournalQueueProvider } from '@/features/journal/offline/queue-provider';
 import { QuantityQueueProvider } from '@/features/quantities/offline/queue-provider';
 import { ConsumptionQueueProvider } from '@/features/consumptions/offline/queue-provider';
@@ -80,9 +81,11 @@ export default function RootLayout() {
                       <ConsumptionQueueProvider>
                         <DoneQueueProvider>
                           <EquipmentDayQueueProvider>
-                            <Speaking>
-                              <Screens />
-                            </Speaking>
+                            <HseQueueProvider>
+                              <Speaking>
+                                <Screens />
+                              </Speaking>
+                            </HseQueueProvider>
                           </EquipmentDayQueueProvider>
                         </DoneQueueProvider>
                       </ConsumptionQueueProvider>

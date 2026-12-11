@@ -81,7 +81,7 @@ export const fr = {
   pending: {
     none: 'Rien en attente : tout ce qui a été saisi sur ce téléphone est parti.',
     someWorksite: 'Chantier',
-    what: { expense: 'Dépense', quantity: 'Quantité', reception: 'Réception', note: 'Note du journal', check: 'Contrôle', tap: 'Pointage', consumption: 'Consommation', consumptionCancel: 'Annulation d’une consommation', consumptionReplace: 'Correction d’une consommation', equipmentLog: 'Relevé d’engin', done: 'Tâche marquée faite' },
+    what: { expense: 'Dépense', quantity: 'Quantité', reception: 'Réception', note: 'Note du journal', check: 'Contrôle', tap: 'Pointage', consumption: 'Consommation', consumptionCancel: 'Annulation d’une consommation', consumptionReplace: 'Correction d’une consommation', equipmentLog: 'Relevé d’engin', done: 'Tâche marquée faite', hse: 'Déclaration sécurité' },
     detail: {
       expense: '{type}, {day}',
       expenseLabelled: '{type} « {label} », {day}',
@@ -95,6 +95,7 @@ export const fr = {
       done: '{task}',
       tap: '{worker} : {presence}, {day}',
       tapSomeone: 'Un ouvrier : {presence}, {day}',
+      hse: { accident: 'Accident', near_miss: 'Presqu’accident' },
     },
     presence: { present: 'présent', absent: 'absent' },
     state: {
@@ -1152,6 +1153,17 @@ export const fr = {
       title: 'Vos droits',
       body: 'Pour voir, corriger ou faire effacer vos données, écrivez-nous.',
       write: 'Écrire à {address}',
+    },
+  },
+  hse: {
+    refused: {
+      tooOld: 'Trop ancienne pour l’app : donnez-la au conducteur.',
+      requestIdTaken: 'Refusée : cette déclaration a déjà été envoyée autrement. Recommencez-la.',
+      victimNotOnWorksite: 'Refusée : un blessé choisi n’est plus dans l’équipe du chantier. Donnez-la au conducteur.',
+      inFuture: 'Refusée : l’heure est en avance sur celle du serveur. Vérifiez l’heure du téléphone.',
+      forbidden: 'Refusée : vous ne pouvez plus déclarer sur ce chantier.',
+      app: 'Refusée : erreur de l’application. Donnez-la au conducteur.',
+      other: 'Refusée. Donnez-la au conducteur.',
     },
   },
   activity: {

@@ -1,0 +1,203 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ApiError, HSE_ERRORS, HseEventKind, HseSeverity } from '@chantia/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+import MockAdapter from 'axios-mock-adapter';
+import type { ReactNode } from 'react';
+import { SessionProvider } from '@/features/session/session-provider';
+import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
+import { reopen } from '@/shared/offline/device-store';
+import { pendingWrites, resumeWrites, setPendingWrites } from '@/shared/offline/outbox';
+import { resetMocks } from '@/test/mocks';
+import { goOffline, goOnline } from '@/test/network';
+import { bodyOf, isQueuedReport, LOCAL_ERROR_TRIES, outcomeOf, splitByAge, type QueuedReport } from './offline/queue';
+import { HseQueueProvider, useHseQueue, type NewReport } from './offline/queue-provider';
+import { readQueue } from './offline/storage';
+
+let mockKeys = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
+const mockStore = new Map<string, string>();
+jest.mock('expo-secure-store', () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+  setItemAsync: jest.fn(async (key: string, value: string) => void mockStore.set(key, value)),
+  getItemAsync: jest.fn(async (key: string) => mockStore.get(key) ?? null),
+  deleteItemAsync: jest.fn(async (key: string) => void mockStore.delete(key)),
+}));
+
+const BASE = 'https://api.test';
+const WS = '00000000-0000-4000-8000-00000000a001';
+const W1 = '00000000-0000-4000-8000-000000007731';
+const W2 = '00000000-0000-4000-8000-000000007732';
+const K = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn' };
+const URL = `${BASE}/worksites/${WS}/hse-events`;
+const NOW = Date.UTC(2026, 11, 11, 9);
+
+const nearMiss: NewReport = { worksiteId: WS, kind: HseEventKind.NEAR_MISS, occurredAt: '2026-12-11T08:30:00.000Z', description: 'Une planche tombée de l’échafaudage, personne dessous.' };
+const accident: NewReport = {
+  ...nearMiss,
+  kind: HseEventKind.ACCIDENT,
+  description: 'Coupure à la main en déchargeant des bordures.',
+  victims: [{ id: W1, name: 'Hedi Jaziri' }],
+  severity: HseSeverity.FIRST_AID,
+  place: 'PK 2+300',
+  immediateActions: 'Pansement, gants changés.',
+};
+const queued = (more: Partial<QueuedReport> = {}): QueuedReport => ({ ...accident, key: K(1), queuedAt: NOW, attempts: 0, nextTryAt: NOW, ...more });
+
+let api: MockAdapter;
+let renewals: MockAdapter;
+let bodies: Record<string, unknown>[];
+beforeEach(async () => {
+  resetMocks();
+  await AsyncStorage.clear();
+  goOnline();
+  setPendingWrites('hse', 0);
+  resumeWrites();
+  api = new MockAdapter(apiClient);
+  renewals = new MockAdapter(sessionClient);
+  mockStore.clear();
+  mockStore.set('chantia.session.refresh', 'refresh-0');
+  renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
+  api.onGet(`${BASE}/auth/me`).reply(200, ME);
+  bodies = [];
+  reopen(ME.id);
+});
+afterEach(() => {
+  api.restore();
+  renewals.restore();
+});
+
+const answer =
+  (status: number, errors?: { field: string; code: string }[]) =>
+  (config: { data?: string }): [number, unknown] => {
+    bodies.push(JSON.parse(config.data!) as Record<string, unknown>);
+    return [status, status < 300 ? { id: 'e1' } : { statusCode: status, message: 'x', ...(errors ? { errors: errors.map((one) => ({ ...one, message: 'x' })) } : {}) }];
+  };
+
+async function mount() {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <SessionProvider>
+        <HseQueueProvider>{children}</HseQueueProvider>
+      </SessionProvider>
+    </QueryClientProvider>
+  );
+  const hook = await renderHook(() => useHseQueue(), { wrapper });
+  await waitFor(() => expect(api.history.get.some((request) => request.url?.endsWith('/auth/me'))).toBe(true));
+  return hook;
+}
+const settledWrites = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await waitFor(() => expect(pendingWrites()).toBe(0));
+};
+
+describe('a safety report, sent from the phone (docs/36 §4)', () => {
+  it('a near miss: three fields, under its requestId — and nothing of the answer kept', async () => {
+    api.onPost(URL).reply(answer(201));
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ requestId: expect.stringMatching(/^[0-9a-f-]{36}$/), kind: 'near_miss', occurredAt: nearMiss.occurredAt, description: nearMiss.description });
+    await waitFor(async () => expect((await readQueue(ME.id)).queue).toEqual([]));
+    expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toMatch(/planche|"e1"/);
+    await view.unmount();
+  });
+
+  it('a cut, then a 5xx: sent again under the same requestId — the API keeps one report', async () => {
+    api.onPost(URL).networkErrorOnce().onPost(URL).replyOnce(answer(503)).onPost(URL).reply(answer(201));
+    const view = await mount();
+    await act(() => view.result.current.report(accident));
+    await waitFor(() => expect(api.history.post.length).toBeGreaterThanOrEqual(1));
+    const clock = jest.spyOn(Date, 'now');
+    for (const later of [NOW + 10 * 60_000, NOW + 20 * 60_000]) {
+      clock.mockReturnValue(later);
+      await act(async () => goOffline());
+      await act(async () => goOnline());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    const keys = api.history.post.map((request) => (JSON.parse(request.data as string) as { requestId: string }).requestId);
+    expect(new Set(keys).size).toBe(1);
+    // The names stay on the phone: only ids leave.
+    expect(bodies[1]).toMatchObject({ victims: [W1], severity: 'first_aid', place: 'PK 2+300' });
+    expect(JSON.stringify(bodies)).not.toMatch(/Hedi/);
+    clock.mockRestore();
+    await view.unmount();
+  });
+
+  it('its key refused as another’s: kept refused, never sent again on its own — a new key only when the person starts again', async () => {
+    api.onPost(URL).replyOnce(answer(409, [{ field: 'requestId', code: HSE_ERRORS.requestIdTaken }])).onPost(URL).reply(answer(201));
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss));
+    await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.requestIdTaken'));
+    const first = view.result.current.reports[0]!.key;
+    await act(async () => goOffline());
+    await act(async () => goOnline());
+    await settledWrites();
+    expect(bodies).toHaveLength(1);
+    await act(() => view.result.current.restart(first));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]!.requestId).not.toBe(first);
+    expect(bodies[1]).toEqual({ ...bodies[0], requestId: bodies[1]!.requestId });
+    await view.unmount();
+  });
+
+  it('too old for the app: refused for good, the text still readable on the phone until the person takes it off', async () => {
+    api.onPost(URL).reply(answer(400, [{ field: 'occurredAt', code: HSE_ERRORS.occurredTooLongAgo }]));
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss));
+    await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.tooOld'));
+    expect((await readQueue(ME.id)).queue[0]).toMatchObject({ description: nearMiss.description, refused: 'hse.refused.tooOld' });
+    await act(async () => view.result.current.discard(view.result.current.reports[0]!.key));
+    await waitFor(async () => expect((await readQueue(ME.id)).queue).toEqual([]));
+    expect(bodies).toHaveLength(1);
+    await view.unmount();
+  });
+});
+
+describe('a queued report read from the phone', () => {
+  it('only as this app writes it: an accident with its victims and severity, a near miss with neither', () => {
+    expect(isQueuedReport(queued())).toBe(true);
+    const { victims: _v, severity: _s, ...bare } = queued({ kind: HseEventKind.NEAR_MISS });
+    expect(isQueuedReport(bare)).toBe(true);
+    expect(isQueuedReport({ ...bare, severity: HseSeverity.SERIOUS })).toBe(false);
+    expect(isQueuedReport(queued({ victims: [] }))).toBe(false);
+    expect(isQueuedReport({ ...queued(), severity: undefined })).toBe(false);
+    expect(isQueuedReport(queued({ victims: [{ id: W1, name: 'A' }, { id: W1, name: 'A' }] }))).toBe(false);
+    expect(isQueuedReport(queued({ victims: [{ id: W1, name: 'A', diagnosis: 'x' } as never] }))).toBe(false);
+    expect(isQueuedReport(queued({ victims: Array.from({ length: 11 }, (_, n) => ({ id: K(100 + n), name: 'A' })) }))).toBe(false);
+    expect(isQueuedReport(queued({ victims: [{ id: W1, name: 'A' }, { id: W2, name: 'B' }] }))).toBe(true);
+    expect(isQueuedReport({ ...queued(), photoIds: ['f1'] })).toBe(false);
+    expect(isQueuedReport(queued({ key: 'k-1' }))).toBe(false);
+    expect(isQueuedReport(queued({ description: '   ' }))).toBe(false);
+    expect(isQueuedReport(queued({ description: 'x'.repeat(2_001) }))).toBe(false);
+    expect(isQueuedReport(queued({ occurredAt: 'hier' }))).toBe(false);
+    expect(isQueuedReport(queued({ kind: 'fire' as never }))).toBe(false);
+    expect(isQueuedReport(queued({ refused: 'hse.refused.tooOld' }))).toBe(true);
+    expect(isQueuedReport(queued({ refused: 'Texte libre' }))).toBe(false);
+    expect(isQueuedReport(null)).toBe(false);
+  });
+
+  it('past seven days from when it was made, refused or not: given up', () => {
+    const { fresh, dropped } = splitByAge([queued({ key: K(1), queuedAt: NOW - 8 * 86_400_000, refused: 'hse.refused.tooOld' }), queued({ key: K(2) })], NOW);
+    expect(fresh.map((one) => one.key)).toEqual([K(2)]);
+    expect(dropped.map((one) => one.key)).toEqual([K(1)]);
+  });
+
+  it('a failure: retried on a cut, a 5xx, 408 or 429; a 401 keeps it; the rest refused, by its code', () => {
+    const api = (status: number, code?: string) => new ApiError(status, 'x', code ? [{ field: 'f', code, message: 'x' }] : undefined);
+    expect(outcomeOf(new NetworkError(false), 0)).toEqual({ kind: 'retry' });
+    for (const status of [500, 503, 408, 429]) {
+      expect(outcomeOf(api(status), 0)).toEqual({ kind: 'retry' });
+    }
+    expect(outcomeOf(api(401), 0)).toEqual({ kind: 'session' });
+    expect(outcomeOf(api(403), 0)).toEqual({ kind: 'refused', reason: 'hse.refused.forbidden' });
+    expect(outcomeOf(api(400, HSE_ERRORS.victimNotOnWorksite), 0)).toEqual({ kind: 'refused', reason: 'hse.refused.victimNotOnWorksite' });
+    expect(outcomeOf(api(400, HSE_ERRORS.occurredInFuture), 0)).toEqual({ kind: 'refused', reason: 'hse.refused.inFuture' });
+    expect(outcomeOf(api(400, 'form.errors.invalid'), 0)).toEqual({ kind: 'refused', reason: 'hse.refused.other' });
+    expect(outcomeOf(new Error('bug'), 0)).toEqual({ kind: 'retry' });
+    expect(outcomeOf(new Error('bug'), LOCAL_ERROR_TRIES - 1)).toEqual({ kind: 'refused', reason: 'hse.refused.app' });
+    expect(bodyOf(queued({ place: undefined, immediateActions: undefined }))).toEqual({ requestId: K(1), kind: 'accident', occurredAt: accident.occurredAt, description: accident.description, victims: [W1], severity: 'first_aid' });
+  });
+});
