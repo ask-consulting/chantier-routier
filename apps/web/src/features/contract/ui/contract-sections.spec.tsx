@@ -110,21 +110,32 @@ describe('useForgetContractWhenDenied — the screen that stays', () => {
     return null;
   }
 
-  it('contract:read held nowhere: every worksite’s schedule and chapters go; the rest of the cache stays', () => {
+  it('contract:read held nowhere: everything read under it goes, on every worksite; the rest of the cache stays', () => {
     const view = renderWithProviders(<Screen allowed />);
     const cache = view.queryClient;
     cache.setQueryDefaults(['contract'], { gcTime: Infinity });
     cache.setQueryData(contractKeys.items('ws-1'), ITEMS);
     cache.setQueryData(contractKeys.items('ws-2'), ITEMS);
     cache.setQueryData(contractKeys.sections('ws-2'), SECTIONS);
-    cache.setQueryData(contractKeys.sheet('ws-1'), { kept: true });
+    cache.setQueryData(contractKeys.sheet('ws-1'), { read: true });
+    cache.setQueryData(contractKeys.amounts('ws-1'), { read: true });
+    cache.setQueryData(contractKeys.quantities('ws-1', 't-1'), [{ read: true }]);
+    cache.setQueryData(contractKeys.shares('t-1'), [{ read: true }]);
+    cache.setQueryData(contractKeys.corrections('q-1'), [{ read: true }]);
+    cache.setQueryData(contractKeys.linear('ws-1', 1), { read: true });
+    // Not the contract's: stays.
+    cache.setQueryDefaults(['my-worksites'], { gcTime: Infinity });
+    cache.setQueryData(['my-worksites'], [{ kept: true }]);
     view.rerender(<Screen allowed />);
     expect(cache.getQueryData(contractKeys.items('ws-1'))).toEqual(ITEMS);
     view.rerender(<Screen allowed={false} />);
     expect(cache.getQueryData(contractKeys.items('ws-1'))).toBeUndefined();
     expect(cache.getQueryData(contractKeys.items('ws-2'))).toBeUndefined();
     expect(cache.getQueryData(contractKeys.sections('ws-2'))).toBeUndefined();
-    expect(cache.getQueryData(contractKeys.sheet('ws-1'))).toEqual({ kept: true });
+    for (const key of [contractKeys.sheet('ws-1'), contractKeys.amounts('ws-1'), contractKeys.quantities('ws-1', 't-1'), contractKeys.shares('t-1'), contractKeys.corrections('q-1'), contractKeys.linear('ws-1', 1)]) {
+      expect(cache.getQueryData(key), key.join('/')).toBeUndefined();
+    }
+    expect(cache.getQueryData(['my-worksites'])).toEqual([{ kept: true }]);
   });
 });
 

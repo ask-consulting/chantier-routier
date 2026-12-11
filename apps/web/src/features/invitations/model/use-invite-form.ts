@@ -2,6 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useCallback, useEffect, useMemo } from 'react';
+import { useLocale } from 'next-intl';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { carriesCompanyPrivilege, Locale, needsWorksite, UserRole, type IAccessProfile } from '@chantia/shared';
@@ -79,7 +80,11 @@ export function roleFor(profile: IAccessProfile | undefined): UserRole {
  * from either.
  */
 /** `open`: the profiles are read once the form is shown, not with the list behind it. */
+/** The screen's language as the account's: the invitation is written in it unless changed — never French by default on an Arabic screen. */
+const accountLocale = (screen: string): Locale => (Object.values(Locale) as string[]).includes(screen) ? (screen as Locale) : Locale.FRENCH;
+
 export function useInviteForm(open = true) {
+  const screenLocale = accountLocale(useLocale());
   const create = useCreateInvitation();
   const fetched = useProfiles(open);
   const administrator = useIsAdministrator();
@@ -107,7 +112,7 @@ export function useInviteForm(open = true) {
   } = useForm<InviteFormValues>({
     resolver: zodResolver(inviteSchema),
     mode: 'onChange',
-    defaultValues: EMPTY,
+    defaultValues: { ...EMPTY, locale: screenLocale },
   });
 
   const values = watch();
@@ -144,9 +149,9 @@ export function useInviteForm(open = true) {
   }, [watch, create]);
 
   const reset = useCallback(() => {
-    resetFields({ ...EMPTY, profileId: firstProfile ?? '' });
+    resetFields({ ...EMPTY, locale: screenLocale, profileId: firstProfile ?? '' });
     create.reset();
-  }, [create, resetFields, firstProfile]);
+  }, [create, resetFields, firstProfile, screenLocale]);
 
   const toggleWorksite = (id: string) =>
     setValue(

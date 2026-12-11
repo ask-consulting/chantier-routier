@@ -1,4 +1,7 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NextIntlClientProvider } from 'next-intl';
+import ar from '../../../../messages/ar.json';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UserRole } from '@chantia/shared';
@@ -163,6 +166,25 @@ describe('InviteDrawer', () => {
     const offered = Array.from((screen.getByLabelText('Profil') as HTMLSelectElement).options).map((option) => option.value);
     expect(offered).toEqual(['chef', 'sec']);
     administrator = true;
+  });
+
+  it('the invitation’s language follows the screen’s by default — Arabic on an Arabic screen — and stays changeable', async () => {
+    render(
+      <NextIntlClientProvider locale="ar" messages={ar}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <InviteDrawer open onClose={() => {}} />
+        </QueryClientProvider>
+      </NextIntlClientProvider>,
+    );
+    const language = (await screen.findByLabelText(ar.invitations.locale)) as HTMLSelectElement;
+    expect(language.value).toBe('ar');
+    fireEvent.change(language, { target: { value: 'fr' } });
+    expect(language.value).toBe('fr');
+  });
+
+  it('on a French screen, French', async () => {
+    renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+    expect(((await screen.findByLabelText('Langue')) as HTMLSelectElement).value).toBe('fr');
   });
 
   it('a profile chosen and no longer offered — the inviter no longer an administrator — goes back to the first offered', async () => {
