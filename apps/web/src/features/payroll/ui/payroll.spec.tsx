@@ -54,6 +54,17 @@ afterEach(() => {
 });
 
 describe('the month’s pay', () => {
+  it('shows none of the export while PAYROLL_EXPORT_READY is closed — no button, no column, no setting read', async () => {
+    rights.held = new Set(['payroll:read', 'payroll:manage']);
+    api.onGet(MONTH_URL).reply(200, month([line({})], { closedAt: `${MONTH}-28T10:00:00.000Z`, closedByLabel: 'Amel B.' }));
+    renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
+    await screen.findByText('Karim Benali');
+    expect(screen.queryByRole('button', { name: 'Exporter pour le comptable' })).toBeNull();
+    expect(screen.queryByText('Coût employeur')).toBeNull();
+    expect(screen.queryByText('Charges patronales')).toBeNull();
+    expect(api.history.get.map((call) => call.url)).toEqual([MONTH_URL]);
+  });
+
   it('shows a line by worker — what is due, taken off, and paid — and what is carried', async () => {
     api.onGet(MONTH_URL).reply(200, month([line({}), line({ workerId: 'k-2', workerName: 'Sami T.', net: 0, owedNext: 50_000, extraHours: 0 })]));
     renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);

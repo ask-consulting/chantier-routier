@@ -7,3 +7,10 @@ import { ALL_READY } from '@/shared/config/readiness';
  * their `status`. Closed, the screen is the one before it.
  */
 export const PAYROLL_VALIDATION_READY: boolean = ALL_READY || false;
+
+/**
+ * The accountant's export and the employer's cost (docs/34, step 3): off until
+ * the back serves `GET /payroll/:month/export.csv`, `lastExport`, and
+ * `employerChargeRateBp` in the settings. Closed, the screen is the one before.
+ */
+export const PAYROLL_EXPORT_READY: boolean = ALL_READY || false;

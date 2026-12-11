@@ -17,7 +17,7 @@ import type { IPayrollLineToValidate } from '../model/validation';
 
 const rights = vi.hoisted(() => ({ held: new Set<string>() }));
 vi.mock('@/features/auth', () => ({ usePermission: (permission: string) => rights.held.has(permission) }));
-vi.mock('../model/ready', () => ({ PAYROLL_VALIDATION_READY: true }));
+vi.mock('../model/ready', () => ({ PAYROLL_VALIDATION_READY: true, PAYROLL_EXPORT_READY: false }));
 import { PayrollMonth } from './payroll-month';
 
 const MONTH = previousMonth(monthOf(new Date()));

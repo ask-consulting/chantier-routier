@@ -420,7 +420,7 @@ Le front a relu la note. Validée provisoirement par le tech lead le 2026-12-10,
      - Un jour ajouté à un mois clos et pas encore validé ne compte pas : il sera reporté une fois validé.
      - Coût : les jours et les avances de tous les mois clos sont relus à chaque lecture du premier mois ouvert. Plus tard, on pourra se limiter aux mois touchés depuis leur clôture.
 5. **Le coefficient de charges** : un seul par entreprise, **sans valeur par défaut**. L'écran du coût dit « non réglé » plutôt que d'inventer un chiffre. Le détail légal (part patronale CNSS, accident du travail selon l'activité, formation professionnelle, logement social…) le remplacera quand l'expert l'aura confirmé.
-6. **L'ouvrier voit-il son relevé ?** Pas dans cette étape. Plus tard, peut-être sur le mobile, en lecture, pour son propre compte seulement.
+6. **L'ouvrier voit-il son relevé ?** Pas dans cette étape. Plus tard, peut-être sur le mobile, en lecture, pour son propre compte seulement. **Après le MVP (PO, 2026-12-11)** : aucun écran pour un compte `worker` avant.
 7. **L'export comptable** : CSV, une ligne par ouvrier et par mois, avec les colonnes à fixer avec l'expert. Pas de format de logiciel comptable avant qu'un client en demande un.
 8. **Une avance plus grande que le net** : reste dû par l'ouvrier, reporté sur le mois suivant et affiché. Jamais un net négatif payé.
 9. **Rembourser l'argent avancé par la paie** : seulement si la personne est un ouvrier lié à son compte. Sinon, par la caisse.
