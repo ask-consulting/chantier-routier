@@ -1,12 +1,33 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { SuccessIcon } from '@/shared/lib/icons';
+import { cn } from '@/shared/lib/cn';
+import { SuccessIcon, WarningIcon } from '@/shared/lib/icons';
 
 /** How long a confirmation stays in sight. Long enough to read a name; a screen reader has already said it. */
 export const TOAST_MS = 5000;
 
-const ToastContext = createContext<((message: string) => void) | null>(null);
+/**
+ * `success`, a thing done; `warning`, a thing not done that stops nothing —
+ * the language not kept on the account, say.
+ */
+export type ToastTone = 'success' | 'warning';
+
+/**
+ * What a toast says: words, or an element that reads its own — rendered here,
+ * it is worded in the language shown now, not the one when it was asked
+ * (a language just changed, say).
+ */
+export type ToastMessage = ReactNode;
+
+type Show = (message: ToastMessage, tone?: ToastTone) => void;
+
+const ToastContext = createContext<Show | null>(null);
+
+const TONES: Record<ToastTone, string> = {
+  success: 'border-success bg-success-subtle text-success-on-subtle',
+  warning: 'border-signal bg-signal-subtle text-signal-on-subtle',
+};
 
 /**
  * Where confirmations are said: a live region mounted once, empty, for the
@@ -18,11 +39,11 @@ const ToastContext = createContext<((message: string) => void) | null>(null);
  * its time again.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
+  const [toast, setToast] = useState<{ id: number; message: ToastMessage; tone: ToastTone } | null>(null);
   const last = useRef(0);
-  const show = useCallback((message: string) => {
+  const show = useCallback<Show>((message, tone = 'success') => {
     last.current += 1;
-    setToast({ id: last.current, message });
+    setToast({ id: last.current, message, tone });
   }, []);
 
   useEffect(() => {
@@ -45,9 +66,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toast && (
           <p
             key={toast.id}
-            className="flex max-w-[90vw] items-center gap-2 rounded-control border border-success bg-success-subtle px-4 py-3 text-sm text-success-on-subtle shadow-overlay"
+            className={cn('flex max-w-[90vw] items-center gap-2 rounded-control border px-4 py-3 text-sm shadow-overlay', TONES[toast.tone])}
+            data-tone={toast.tone}
           >
-            <SuccessIcon className="size-4 shrink-0" aria-hidden />
+            {toast.tone === 'warning' ? <WarningIcon className="size-4 shrink-0" aria-hidden /> : <SuccessIcon className="size-4 shrink-0" aria-hidden />}
             <span>{toast.message}</span>
           </p>
         )}
@@ -57,10 +79,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * Says that something was done — after a window closes on success, say.
+ * Says that something was done — after a window closes on success, say — or,
+ * as a `warning`, that something on the side was not, and stops nothing.
  * Not for a refusal: that stays in the window, beside what to correct (`Alert`).
  */
-export function useToast(): (message: string) => void {
+export function useToast(): Show {
   const show = useContext(ToastContext);
   if (!show) {
     throw new Error('useToast needs a ToastProvider above it');

@@ -165,6 +165,17 @@ describe('InviteDrawer', () => {
     administrator = true;
   });
 
+  it('a profile chosen and no longer offered — the inviter no longer an administrator — goes back to the first offered', async () => {
+    const view = renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+    await fill();
+    fireEvent.change(screen.getByLabelText('Profil'), { target: { value: 'admin' } });
+    expect((screen.getByLabelText('Profil') as HTMLSelectElement).value).toBe('admin');
+    administrator = false;
+    view.rerender(<InviteDrawer open onClose={() => {}} />);
+    await waitFor(() => expect((screen.getByLabelText('Profil') as HTMLSelectElement).value).toBe('chef'));
+    administrator = true;
+  });
+
   it('never offers the old base « Ouvrier », to an administrator or anybody else', async () => {
     for (const asAdministrator of [true, false]) {
       administrator = asAdministrator;
