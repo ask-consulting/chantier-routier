@@ -180,14 +180,18 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                             : 'border-border bg-surface-raised enabled:hover:bg-surface-muted',
                         )}
                       >
+                        {/* On a phone (375 px), the name needs the room: the initials go, the name stays on one line. */}
                         <Avatar
                           name={entry.workerName}
                           tone={toneFor(entry.workerId)}
                           size="lg"
                           decorative
+                          className="max-sm:hidden"
                         />
                         <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="font-semibold">{entry.workerName}</span>
+                          <span className="truncate font-semibold" title={entry.workerName}>
+                            {entry.workerName}
+                          </span>
                           <span className="truncate text-sm text-fg-muted">
                             {here && placement.kind === 'task'
                               ? placement.label
@@ -198,7 +202,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                         </span>
                         <span
                           className={cn(
-                            'inline-flex h-8 shrink-0 items-center rounded-full px-3 text-sm font-semibold',
+                            'inline-flex h-8 shrink-0 items-center rounded-full px-2.5 text-sm font-semibold sm:px-3',
                             here
                               ? 'bg-success text-fg-on-accent'
                               : entry.present === false
