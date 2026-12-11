@@ -118,3 +118,43 @@ export function activityValues(item: IActivityItem, locale: Locale, unnamed: str
       return null;
   }
 }
+
+/**
+ * A delivery is told one line per material (docs/26, #707): the feed draws it
+ * as one block listing them. Lines go together when they follow each other and
+ * share the kind, the author and the order, written within the same second —
+ * not the same instant: the API sets each line a millisecond after the one
+ * before, to keep the order's own order. Without an order, nothing says two
+ * lines are one delivery: each stays alone.
+ */
+export type FeedEntry<T> = { kind: 'one'; row: T } | { kind: 'delivery'; rows: T[] };
+
+const SAME_DELIVERY_MS = 1000;
+
+export function groupDeliveries<T extends { item: IActivityItem }>(rows: readonly T[]): FeedEntry<T>[] {
+  const entries: FeedEntry<T>[] = [];
+  let open: T[] | null = null;
+  const sameDelivery = (a: IActivityItem, b: IActivityItem) =>
+    a.kind === 'delivery.received' &&
+    b.kind === 'delivery.received' &&
+    a.params.order !== null &&
+    a.params.order === b.params.order &&
+    (a.actor?.id ?? null) === (b.actor?.id ?? null) &&
+    Math.abs(Date.parse(a.occurredAt) - Date.parse(b.occurredAt)) < SAME_DELIVERY_MS;
+  for (const row of rows) {
+    // Measured from the block's first line, so a chain of lines never drifts past a second.
+    if (open && sameDelivery(open[0]!.item, row.item)) {
+      open.push(row);
+      continue;
+    }
+    open = row.item.kind === 'delivery.received' ? [row] : null;
+    entries.push(open ? { kind: 'delivery', rows: open } : { kind: 'one', row });
+  }
+  return entries.map((entry) => {
+    if (entry.kind === 'one' || entry.rows.length > 1) {
+      // The feed reads newest first; a delivery's materials read in the order's order, the first written first.
+      return entry.kind === 'one' ? entry : { kind: 'delivery', rows: [...entry.rows].sort((a, b) => Date.parse(a.item.occurredAt) - Date.parse(b.item.occurredAt)) };
+    }
+    return { kind: 'one', row: entry.rows[0]! };
+  });
+}

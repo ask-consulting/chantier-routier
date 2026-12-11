@@ -41,6 +41,49 @@ const BARE = { normalizer: (text: string) => text.replace(/[\u2068\u2069]/g, '')
 
 const rows = () => within(screen.getByRole('list', { name: 'Activité du chantier' })).getAllByRole('listitem');
 
+const received = (id: string, material: string, quantity: number, at: string, order: string | null = 'BC-2026-0042', actor = 'u1'): IActivityItemReceived => ({
+  id,
+  kind: 'delivery.received',
+  occurredAt: at,
+  actor: { id: actor, label: actor === 'u1' ? 'Hedi B.' : 'Sami K.' },
+  task: null,
+  subjectLabel: material,
+  subjectId: 'd1',
+  params: { quantity, unit: 't', order },
+});
+
+describe('a delivery, one block listing its materials (docs/26, #707)', () => {
+  it('lines of one delivery — same author, same order, within the same second — read as one block, in the order’s order', async () => {
+    // Newest first, as the API sends them: each line a millisecond after the one before.
+    api.onGet(FIRST).reply(200, page([
+      received('l3', 'Sable', 5, '2026-12-09T08:00:00.002Z'),
+      received('l2', 'Gravier', 12, '2026-12-09T08:00:00.001Z'),
+      received('l1', 'Grave 0/20', 30, '2026-12-09T08:00:00.000Z'),
+      done('a1', 'Regards'),
+    ]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    expect(await screen.findByText('Livraison reçue (bon BC-2026-0042) :', BARE)).toBeTruthy();
+    expect(rows().filter((row) => row.parentElement?.getAttribute('aria-label') === 'Activité du chantier')).toHaveLength(2);
+    const materials = within(rows()[0]!).getAllByRole('listitem').map((line) => line.textContent?.replace(/[\u2068\u2069]/g, ''));
+    expect(materials).toEqual(['30 t de Grave 0/20', '12 t de Gravier', '5 t de Sable']);
+    expect(screen.queryByText(/^Livraison reçue :/, BARE)).toBeNull();
+  });
+
+  it('never together: another order, another author, more than a second apart, no order at all — each stays its own line', async () => {
+    api.onGet(FIRST).reply(200, page([
+      received('l6', 'Sable', 5, '2026-12-09T08:00:03.000Z', null),
+      received('l5', 'Sable', 5, '2026-12-09T08:00:02.500Z', null),
+      received('l4', 'Gravier', 12, '2026-12-09T08:00:01.000Z'),
+      received('l3', 'Gravier', 12, '2026-12-09T08:00:00.002Z', 'BC-2026-0042', 'u2'),
+      received('l2', 'Grave 0/20', 30, '2026-12-09T08:00:00.001Z', 'BC-2026-0043'),
+      received('l1', 'Grave 0/20', 30, '2026-12-09T08:00:00.000Z'),
+    ]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    expect(await screen.findAllByText(/^Livraison reçue : /, BARE)).toHaveLength(6);
+    expect(screen.queryByText(/^Livraison reçue \(bon/, BARE)).toBeNull();
+  });
+});
+
 describe('the worksite’s activity feed (docs/26)', () => {
   it('words each event, says who and when on the site’s clock, and since when the feed is kept', async () => {
     api.onGet(FIRST).reply(200, page([done('a2', 'Bordures T2'), done('a1', 'Regards', null)]));

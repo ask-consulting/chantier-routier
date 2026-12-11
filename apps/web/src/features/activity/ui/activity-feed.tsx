@@ -6,7 +6,7 @@ import { knownActivity, type IActivityItem } from '@chantia/shared';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Avatar, Button, Card, CardBody, CardHeader, CardTitle } from '@/shared/ui';
 import { useActivity, useRefreshActivity } from '../api/activity.queries';
-import { activityValues, dayLabel, messageKey, momentLabel, raisedUnit, type UnitLabel } from '../model/activity-text';
+import { activityValues, dayLabel, messageKey, momentLabel, raisedUnit, type UnitLabel, groupDeliveries } from '../model/activity-text';
 
 /**
  * What happened on the worksite, newest first (docs/26): the home page's feed.
@@ -88,19 +88,31 @@ export function ActivityFeed({ worksiteId }: { worksiteId: string }) {
         ) : (
           <>
             <ol aria-label={t('title')} className="flex flex-col">
-              {items.map(({ item, values }) => (
-                <li key={item.id} className="flex gap-3 border-t border-border py-3 first:border-t-0">
-                  <Avatar name={actorName(item.actor, t)} size="sm" decorative />
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <p className="text-sm">
-                      {t(`kinds.${messageKey(item.kind)}`, values)}
-                    </p>
-                    <p className="text-xs text-fg-muted">
-                      <bdi>{actorName(item.actor, t)}</bdi> · <span className="whitespace-nowrap">{momentLabel(item.occurredAt, locale)}</span>
-                    </p>
-                  </div>
-                </li>
-              ))}
+              {groupDeliveries(items).map((entry) => {
+                const { item } = entry.kind === 'one' ? entry.row : entry.rows[0]!;
+                return (
+                  <li key={item.id} className="flex gap-3 border-t border-border py-3 first:border-t-0">
+                    <Avatar name={actorName(item.actor, t)} size="sm" decorative />
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      {entry.kind === 'one' ? (
+                        <p className="text-sm">{t(`kinds.${messageKey(item.kind)}`, entry.row.values)}</p>
+                      ) : (
+                        <>
+                          <p className="text-sm">{t('delivery.title', { order: entry.rows[0]!.values.order ?? '' })}</p>
+                          <ul className="list-disc ps-5 text-sm">
+                            {entry.rows.map((row) => (
+                              <li key={row.item.id}>{t('delivery.line', row.values)}</li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                      <p className="text-xs text-fg-muted">
+                        <bdi>{actorName(item.actor, t)}</bdi> · <span className="whitespace-nowrap">{momentLabel(item.occurredAt, locale)}</span>
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
             {feed.hasNextPage ? (
               <div>

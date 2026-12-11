@@ -6,6 +6,8 @@ import { usePermission } from '@/features/auth';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useWorksiteContract, useWorksiteContractAmounts } from '../api/contract.queries';
+import { contractKeys } from '../api/contract.api';
+import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
 
 /**
  * The late penalties expected (docs/28), under the worksite's forecast end:
@@ -24,6 +26,8 @@ export function ExpectedLatePenalty({ worksiteId, forecastEnd }: { worksiteId: s
 function Penalty({ worksiteId, forecastEnd }: { worksiteId: string; forecastEnd: string }) {
   const t = useTranslations('contract.latePenalty');
   const seesMoney = usePermission(Permission.BUDGET_READ, worksiteId);
+  // budget:read taken away while open: the amounts leave the cache at once, the card with them (as the phone, #708).
+  useForgetWhenDenied(contractKeys.amounts(worksiteId), seesMoney);
   const sheet = useWorksiteContract(worksiteId).data;
   const days = sheet ? daysPastContractualEnd(contractualEndDateOf(sheet.orderToStartDate, sheet.durationDays), forecastEnd) : null;
   if (!sheet || days === null) {

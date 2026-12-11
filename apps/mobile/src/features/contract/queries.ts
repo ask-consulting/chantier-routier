@@ -8,6 +8,8 @@ import { LINEAR_PAGE_SIZE } from './model/linear';
 import { keepFacts, readFacts } from './storage';
 
 export const contractKeys = {
+  /** Everything read under contract:read: the prefix of every key below. */
+  all: ['contract'] as const,
   facts: (accountId: string, worksiteId: string) => ['contract', 'facts', accountId, worksiteId] as const,
   amounts: (accountId: string, worksiteId: string) => ['contract', 'amounts', accountId, worksiteId] as const,
   linear: (accountId: string, worksiteId: string, page: number) => ['contract', 'linear', accountId, worksiteId, page] as const,
