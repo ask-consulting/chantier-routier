@@ -315,6 +315,9 @@ Quatre règles en plus (tech lead, 11 décembre 2026) :
      `immediate_actions` mis à NULL, et la suppression de ses versions, de ses photos et de
      ses victimes (et, pour une causerie, `anonymising_safety_talk(<talk_id>)` : `notes` et
      `topic_text` à NULL, la photo de la feuille signée et les participants supprimés).
+     **Le job d'anonymisation est écrit en SQL**, jamais par Prisma : `@updatedAt`
+     changerait `updated_at`, que le déclencheur compare aussi. La colonne reste dans la
+     comparaison : une anonymisation ne dit pas qu'une déclaration a été modifiée.
      **Le déclencheur vérifie** que `to_jsonb(NEW)` moins les colonnes prévues est égal à
      `to_jsonb(OLD)` moins ces mêmes colonnes, **et** que ces colonnes sont NULL dans NEW. Il
      compare un uuid typé : une valeur vide ou mal formée donne faux, jamais vrai. **Seule la

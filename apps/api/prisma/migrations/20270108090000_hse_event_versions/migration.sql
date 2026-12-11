@@ -80,6 +80,16 @@ BEGIN
   IF OLD."cancelled_at" IS NOT NULL THEN
     RAISE EXCEPTION 'a cancelled hse_event is never changed' USING ERRCODE = 'integrity_constraint_violation';
   END IF;
+  -- Who reported what, where and when is never corrected: a correction never
+  -- moves a report nor changes its author (whose id only ever goes to NULL, above).
+  IF NEW."id" IS DISTINCT FROM OLD."id"
+     OR NEW."organization_id" IS DISTINCT FROM OLD."organization_id"
+     OR NEW."worksite_id" IS DISTINCT FROM OLD."worksite_id"
+     OR NEW."request_id" IS DISTINCT FROM OLD."request_id"
+     OR NEW."reported_at" IS DISTINCT FROM OLD."reported_at"
+     OR (NEW."reported_by_id" IS DISTINCT FROM OLD."reported_by_id" AND NEW."reported_by_id" IS NOT NULL) THEN
+    RAISE EXCEPTION 'the identity of a hse_event never changes' USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
   IF NEW."version" IS DISTINCT FROM OLD."version"
      OR (to_jsonb(NEW) - ARRAY['cancelled_at', 'cancelled_by_id', 'cancel_reason', 'updated_at'])
         IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['cancelled_at', 'cancelled_by_id', 'cancel_reason', 'updated_at']) THEN

@@ -8,7 +8,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEMO_ORGANIZATION_ID, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, Permission, UserRole, type IActivityPage, type IHseEvent, type IHseEventCreated } from '@chantia/shared';
+import { DEMO_ORGANIZATION_ID, ExternalRole, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, Permission, UserRole, type IActivityPage, type IHseEvent, type IHseEventCreated } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetWorksiteActivityHandler } from '../../src/app/activity/application/activity.handlers';
 import { ACTIVITY_PORT } from '../../src/app/activity/domain/activity.port';
@@ -24,6 +24,7 @@ import { HseRepository } from '../../src/app/hse/infrastructure/hse.repository';
 import { HseController } from '../../src/app/hse/presentation/hse.controller';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { ACCOUNT_NAMES } from '../../src/app/shared/accounts/account-names.port';
+import { User } from '../../src/identity/domain/entities/user.entity';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
@@ -342,6 +343,41 @@ describe('the safety reports of a worksite, through HTTP', () => {
     expect((await report(token, c.first.id, nearMiss())).statusCode).toBe(201);
   });
 
+  it('refuses an outside party on every route — 403, even holding the safety rights on the worksite', async () => {
+    const c = await aCompany();
+    const event = (await report(c.foreman.token, c.first.id, nearMiss())).json() as IHseEvent;
+    const account = await h.as(c.organizationId, () =>
+      h.users.save(
+        User.create({
+          id: randomUUID(),
+          organizationId: c.organizationId,
+          email: `${randomUUID().slice(0, 8)}@moe.int.test`,
+          passwordHash: 'scrypt$test',
+          firstName: 'Nadia',
+          lastName: 'Gharbi',
+          role: UserRole.WORKER,
+          active: true,
+          joinedAt: new Date(),
+          externalRole: ExternalRole.ENGINEER,
+        }),
+      ),
+    );
+    // Every safety right, on this worksite: what no outside profile gives, written straight.
+    const profile = await h.base.accessProfile.create({
+      data: { organizationId: c.organizationId, name: `x-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.HSE_REPORT, Permission.HSE_READ, Permission.HSE_MANAGE] },
+    });
+    await h.base.userAccess.create({
+      data: { organizationId: c.organizationId, userId: account.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId: c.first.id }] } },
+    });
+    h.access.changed();
+    const outside = await c.token(account.id);
+    expect((await report(outside, c.first.id, nearMiss())).statusCode).toBe(403);
+    expect((await list(outside, c.first.id)).statusCode).toBe(403);
+    expect((await one(outside, c.first.id, event.id)).statusCode).toBe(403);
+    expect((await send(outside, 'POST', `/worksites/${c.first.id}/hse-events/${event.id}/cancel`, { reason: 'Doublon' })).statusCode).toBe(403);
+    expect(await h.base.hseEvent.count({ where: { worksiteId: c.first.id } })).toBe(1);
+  });
+
   it('never reaches another company’s worksite or report: as unknown', async () => {
     const a = await aCompany();
     const b = await aCompany();
@@ -624,6 +660,39 @@ describe('the safety reports of a worksite, through HTTP', () => {
       expect(await h.base.hseEvent.findUniqueOrThrow({ where: { id: event.id } })).toMatchObject({ place: 'PK 2', version: 1 });
       // Cancelling is no change of what it says: its columns are its trace.
       await h.base.hseEvent.update({ where: { id: event.id }, data: { cancelledAt: new Date(), cancelReason: 'Doublon' } });
+    });
+
+    it('never moves a report nor changes its author, even with its version kept — each identity column, in SQL', async () => {
+      const { c, event } = await aReport();
+      const other = await aCompany();
+      /** A correction as the trigger wants it — the version kept, in the same transaction — changing `set` too. */
+      const correctWith = (set: string) =>
+        h.base.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(
+            `INSERT INTO "public"."hse_event_versions" ("id", "organization_id", "worksite_id", "event_id", "version", "kind", "severity", "occurred_at", "task_id", "place", "description", "immediate_actions", "victim_ids", "reason")
+             SELECT gen_random_uuid(), e."organization_id", e."worksite_id", e."id", e."version", e."kind", e."severity", e."occurred_at", e."task_id", e."place", e."description", e."immediate_actions", "public"."hse_event_victim_ids"(e."id"), 'Revue'
+             FROM "public"."hse_events" e WHERE e."id" = $1::uuid`,
+            event.id,
+          );
+          await tx.$executeRawUnsafe(`UPDATE "public"."hse_events" SET "version" = "version" + 1, "description" = "description" || '.', ${set} WHERE "id" = $1::uuid`, event.id);
+        });
+      // The control: a correction of what it says passes.
+      await correctWith(`"place" = 'PK 3'`);
+      const identity = [
+        `"id" = gen_random_uuid()`,
+        `"organization_id" = '${other.organizationId}'::uuid`,
+        `"worksite_id" = '${c.second.id}'::uuid`,
+        `"request_id" = gen_random_uuid()`,
+        `"reported_at" = "reported_at" - interval '1 hour'`,
+        `"reported_by_id" = '${c.accounts[0]!.id}'::uuid`,
+      ];
+      for (const set of identity) {
+        await expect(correctWith(set), set).rejects.toThrow(/identity of a hse_event never changes/);
+      }
+      // Its author erased: the one change of identity it takes, alone.
+      await h.base.$executeRawUnsafe(`UPDATE "public"."hse_events" SET "reported_by_id" = NULL WHERE "id" = $1::uuid`, event.id);
+      const kept = await h.base.hseEvent.findUniqueOrThrow({ where: { id: event.id } });
+      expect(kept).toMatchObject({ worksiteId: c.first.id, organizationId: c.organizationId, reportedById: null, version: 2, place: 'PK 3' });
     });
 
     it('freezes each version — its author erased aside — and lets it go with its report’s end of keeping or the demo only', async () => {
