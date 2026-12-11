@@ -67,8 +67,15 @@ total** est ajoutée à la fin, avec les sommes des colonnes de montants.
 
 - **En-têtes en français** (décision provisoire). Les comptables travaillent en français, et
   l'écran web reste dans la langue de l'utilisateur.
-- **Nom du fichier** : `paie-2026-11.csv`, en ASCII seulement. Aucun nom d'entreprise ni de
-  personne dans l'en-tête `Content-Disposition`.
+- **Nom du fichier** : le mois et l'entreprise seulement, jamais un nom de personne.
+  - `filename*` est encodé selon la RFC 5987 (`UTF-8''paie-2026-11-%D8%B4%D8%B1%D9%83%D8%A9.csv`),
+    pour un nom d'entreprise en arabe.
+  - `filename` donne un repli ASCII sûr : `paie-2026-11.csv`.
+  - Le nom de l'entreprise passe d'abord par un filtre : les caractères de contrôle, les marques de
+    direction, `/`, `\`, `"`, `;` et les retours à la ligne sont retirés, et le nom est borné à 60
+    caractères. Un nom vide après le filtre donne le repli seul.
+  - Test : un nom d'entreprise avec `"`, `;`, un retour à la ligne et un U+202E n'injecte rien dans
+    l'en-tête.
 
 ### 3.3 Quel mois s'exporte
 
@@ -150,7 +157,9 @@ coût employeur     = base + charges patronales
   l'export. Un test d'intégration le vérifie, comme pour les autres routes de la paie.
 - **Régler le coefficient** demande `payroll:manage`. Le lire demande `payroll:read`.
 - **Trace** : chaque export est noté (qui, quand, quel mois, combien de lignes) dans
-  `payroll_exports`. Le fichier sort de l'application, donc on garde la trace de qui l'a sorti. La
+  `payroll_exports`. **La trace est figée** : un déclencheur refuse toute modification et toute
+  suppression, comme pour les autres traces (`tg_payroll_months_frozen`), sauf la purge de la
+  démonstration. Le fichier sort de l'application, donc on garde la trace de qui l'a sorti. La
   trace se lit dans la paie du mois, sous `payroll:read` (« exporté le 3 décembre par Amel »).
 - **Les intervenants extérieurs et le chef de chantier** : rien, jamais.
 
@@ -236,7 +245,10 @@ CREATE INDEX ix_payroll_exports_organization_id_month ON payroll_exports (organi
   clôture, jamais par un UPDATE ensuite. Le déclencheur n'a pas à changer, ce qu'un test confirme.
 - Les commentaires de la migration n'ont pas de point-virgule. Les bornes du CHECK reprennent
   `EMPLOYER_CHARGE_RATE_MAX_BP`, ce que le test d'intégration vérifie.
-- `payroll_exports` passe sous `TENANT_PRISMA`. Elle ne garde ni le fichier ni son contenu.
+- `payroll_exports` passe sous `TENANT_PRISMA`, et se lit sous `payroll:read`. Elle ne garde ni le
+  fichier ni son contenu. Un déclencheur `tg_payroll_exports_frozen` (`BEFORE UPDATE OR DELETE`)
+  la fige, sauf la purge de la démonstration, sur le modèle de `tg_payroll_months_frozen`. Test
+  d'intégration : un UPDATE et un DELETE sont refusés.
 
 ## 7. Questions pour le PO et l'expert-comptable
 
@@ -256,6 +268,11 @@ remplaceront le coefficient unique par le détail légal.
 | En-têtes en arabe ? | PO | français seulement |
 
 ## 8. Découpage proposé
+
+**Ordre** : l'export dépend de la clôture du mois, donc de l'**étape C de la paie** (la validation
+par le comptable et la clôture, docs/21). **L'API de C8 vient après C.** Sa migration attend son
+tour : une seule migration ouverte à la fois. Les parts de shared et la note peuvent avancer
+avant.
 
 1. **shared** :
    - `employerCharges`, `payrollCsv`, les types optionnels et les codes, avec leurs tests ;
