@@ -56,7 +56,7 @@ afterEach(() => {
 describe('the planning’s links on the worksite (behind PLAN_LINKS_READY)', () => {
   it('open: the chart shows the links it is given, and « Après… » opens on a lowest line in edit mode', async () => {
     renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
-    expect(await screen.findByRole('button', { name: 'Chemin critique' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Ce qui décide de la fin' })).toBeTruthy();
     expect(screen.getByTestId('link-arrows').querySelector('[data-link="l1"]')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Modifier le planning' }));
     // A phase waits for nothing by itself: no « Après… » on it.
@@ -73,7 +73,7 @@ describe('the planning’s links on the worksite (behind PLAN_LINKS_READY)', () 
     expect(screen.queryByRole('button', { name: /^Ce qui vient avant/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Terminé' }));
     await screen.findByRole('button', { name: 'Modifier le planning' });
-    expect(screen.queryByRole('button', { name: 'Chemin critique' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ce qui décide de la fin' })).toBeNull();
     expect(screen.queryByTestId('link-arrows')).toBeNull();
   });
 });

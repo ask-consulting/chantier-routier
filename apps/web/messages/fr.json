@@ -708,13 +708,13 @@
       "planHasRecords": "Des pointages corrigés nomment des lignes de ce planning : il ne peut plus être supprimé en entier. Modifiez-le ligne par ligne."
     },
     "links": {
-      "criticalOnly": "Chemin critique",
+      "criticalOnly": "Ce qui décide de la fin",
       "saidPlanned": "prévu du {start} au {end}",
       "saidExpected": "attendu au {end}",
-      "saidSlip": "{days, plural, one {# jour de retard} other {# jours de retard}}",
+      "saidSlip": "{days, plural, one {attendue # jour après la date prévue} other {attendue # jours après la date prévue}}",
       "saidAfter": "après {labels}",
-      "saidCritical": "sur le chemin critique",
-      "slip": "+{days} j",
+      "saidCritical": "décide de la date de fin",
+      "slip": "\u2066+{days} j\u2069",
       "afterButton": "Après…",
       "afterOf": "Ce qui vient avant « {label} »",
       "title": "« {label} » vient après…",
