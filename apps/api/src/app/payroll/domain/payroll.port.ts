@@ -1,9 +1,11 @@
-import type { IPayrollLine, PayrollDay } from '@chantia/shared';
+import type { DatedSalary, IPayrollLine, MonthlyDay, PayBasis, PayrollDay, SalaryChangeRule } from '@chantia/shared';
 
 /** A day present of the roll call, as the pay reads it: with the names it is shown under. */
 export interface PayrollDayRow extends PayrollDay {
   workerId: string;
   workerName: string;
+  /** The way the worker's file pays them, as it reads now; `null` while still to be set. */
+  payBasis: PayBasis | null;
   worksiteName: string;
   taskLabel: string | null;
   /** The day's task is done (at 100 %): its lump sum is no longer pending. */
@@ -64,6 +66,29 @@ export interface RegularizationDue {
   amount: number;
 }
 
+/**
+ * A worker paid by the month in the period (docs/21): the salary their file
+ * pays from the day it does, and their validated days, present or not, that
+ * the month withholds from. Paid whether they were on the roll call or not.
+ */
+export interface MonthlyWorker {
+  workerId: string;
+  workerName: string;
+  /** The file's salaries by the month, from the day they start — a stretch by the month only, never what came before it. */
+  history: DatedSalary[];
+  /** The last day paid: the day before the file stopped paying by the month, or the day the worker was deleted. `null`: neither. */
+  endsOn: string | null;
+  /** Validated lines of the roll call, one per worksite and date. */
+  days: MonthlyDay[];
+}
+
+/** What the monthly pay of a period is worked out from. */
+export interface MonthlyPayroll {
+  workers: MonthlyWorker[];
+  /** A whole day of absence a « Present » took off (docs/21, step B): by worker and date, as the traces say. */
+  removedByPresence: { workerId: string; date: string }[];
+}
+
 /** A closed month, as it was frozen (docs/21, steps D1 and D2). */
 export interface FrozenMonth {
   /** `YYYY-MM`. */
@@ -71,6 +96,8 @@ export interface FrozenMonth {
   closedAt: Date;
   /** Who closed it — named when read, never kept by name; null once the account is erased. */
   closedById: string | null;
+  /** The company's rule as it was when the month closed. */
+  salaryChangeRule: SalaryChangeRule;
   lines: IPayrollLine[];
   lumpSums: LumpSumPaid[];
   /** What it paid to correct the closed months before it. */
@@ -99,6 +126,14 @@ export interface PayrollPort {
   advancesGiven(first: string, last: string, workerId?: string): Promise<AdvanceGiven[]>;
   /** Advances of the period with no worker — those from before step C — not cancelled, in millimes. */
   unassignedAdvances(first: string, last: string): Promise<number>;
+  /**
+   * The workers paid by the month in the period, `YYYY-MM-DD` inclusive, and
+   * the whole days a « Present » took off — of one worker, or of all. A fixed
+   * number of reads, however many workers.
+   */
+  monthlyPayroll(first: string, last: string, workerId?: string): Promise<MonthlyPayroll>;
+  /** The company's rule for a salary changed within a month: `prorata` until set. */
+  salaryChangeRule(): Promise<SalaryChangeRule>;
   /** Every month closed, oldest first, as frozen — one worker's rows only, when named. */
   closedMonths(workerId?: string): Promise<FrozenMonth[]>;
   /**
@@ -116,6 +151,8 @@ export interface PayrollPort {
       by: { id: string };
       at: Date;
       seenLast: string | null;
+      /** The rule the lines were worked out with, frozen with the month. */
+      salaryChangeRule: SalaryChangeRule;
       lines: IPayrollLine[];
       lumpSums: LumpSumPaid[];
       regularizations: RegularizationDue[];

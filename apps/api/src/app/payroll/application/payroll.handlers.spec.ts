@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PayMode } from '@chantia/shared';
+import { PayMode, SalaryChangeRule } from '@chantia/shared';
 import { InvalidPayrollMonthException, NoPayStatementException } from '../domain/payroll.exceptions';
-import type { AdvanceGiven, ClosingOutcome, FrozenMonth, LumpSumDue, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
+import type { AdvanceGiven, ClosingOutcome, FrozenMonth, LumpSumDue, MonthlyPayroll, PayrollDayRow, PayrollPort } from '../domain/payroll.port';
 import { ClosePayrollMonthCommand, ClosePayrollMonthHandler, GetPayrollMonthHandler, GetPayrollMonthQuery, GetPayStatementHandler, GetPayStatementQuery } from './payroll.handlers';
 import { PayrollAlreadyClosedException, PayrollNotReadyException } from '../domain/payroll.exceptions';
 import type { AccountDirectory } from '@shared/accounts/account-directory.port';
@@ -19,6 +19,7 @@ function aDay(over: Partial<PayrollDayRow> = {}): PayrollDayRow {
   return {
     workerId: 'w-zied',
     workerName: 'Zied',
+    payBasis: null,
     worksiteId: 's-rn7',
     worksiteName: 'RN7',
     taskId: 't-1',
@@ -42,7 +43,7 @@ function anAdvance(over: Partial<AdvanceGiven> = {}): AdvanceGiven {
   return { expenseId: 'e-1', workerId: 'w-zied', workerName: 'Zied', date: '2026-11-10', amount: 30_000, givenByLabel: 'Karim', worksiteName: 'RN7', ...over };
 }
 
-function aPort(days: PayrollDayRow[], unassigned = 0, lumps: LumpSumDue[] = [], given: AdvanceGiven[] = [], frozen: Record<string, FrozenMonth> = {}) {
+function aPort(days: PayrollDayRow[], unassigned = 0, lumps: LumpSumDue[] = [], given: AdvanceGiven[] = [], frozen: Record<string, FrozenMonth> = {}, monthly: MonthlyPayroll = { workers: [], removedByPresence: [] }, rule = SalaryChangeRule.PRORATA) {
   return {
     closedMonths: vi.fn(async (workerId?: string): Promise<FrozenMonth[]> => {
       const mine = <T extends { workerId: string }>(rows: T[]) => rows.filter((row) => !workerId || row.workerId === workerId);
@@ -58,6 +59,11 @@ function aPort(days: PayrollDayRow[], unassigned = 0, lumps: LumpSumDue[] = [], 
     presentDays: vi.fn(async (first: string, last: string, workerId?: string) => days.filter((day) => (!workerId || day.workerId === workerId) && day.date >= first && day.date <= last)),
     lumpSumsDue: vi.fn(async (_first: string, _last: string, workerId?: string) => lumps.filter((lump) => !workerId || lump.workerId === workerId)),
     unassignedAdvances: vi.fn(async () => unassigned),
+    monthlyPayroll: vi.fn(async (_first: string, _last: string, workerId?: string) => ({
+      workers: monthly.workers.filter((worker) => !workerId || worker.workerId === workerId),
+      removedByPresence: monthly.removedByPresence.filter((one) => !workerId || one.workerId === workerId),
+    })),
+    salaryChangeRule: vi.fn(async () => rule),
   } satisfies PayrollPort;
 }
 
@@ -209,6 +215,7 @@ describe('closing a month', () => {
     month: '',
     closedAt: new Date('2026-12-02T08:00:00Z'),
     closedById: 'u-1',
+    salaryChangeRule: SalaryChangeRule.PRORATA,
     lines,
     lumpSums,
     regularizations,
@@ -292,6 +299,7 @@ describe('the first month open after a closed one (D2)', () => {
     month: '2026-10',
     closedAt: new Date('2026-11-02T08:00:00Z'),
     closedById: 'u-1',
+    salaryChangeRule: SalaryChangeRule.PRORATA,
     lines: [{ workerId: 'w-zied', workerName: 'Zied', presentDays: 1, hours: 8, extraHours: 0, gross: 40_000, lumpSums: 0, reimbursements: 0, advances: 0, carriedOwed: 0, regularization: 0, net: 40_000, owedNext: 0, unvalidatedDays: 0, unratedDays: 0, pendingLumpSumTasks: 0 }],
     lumpSums: [],
     regularizations: [],

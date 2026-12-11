@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { PayMode } from '@chantia/shared';
+import { PayMode, SalaryChangeRule } from '@chantia/shared';
 import { monthBase, regularizationsDue } from './payroll-month';
 import type { AdvanceGiven, FrozenMonth, PayrollDayRow } from './payroll.port';
 
 const day = (date: string, over: Partial<PayrollDayRow> = {}): PayrollDayRow => ({
   workerId: 'w',
   workerName: 'Zied',
+  payBasis: null,
   worksiteId: 's',
   worksiteName: 'RN7',
   taskId: null,
@@ -43,6 +44,7 @@ const closed = (month: string, lines: FrozenMonth['lines'], regularizations: Fro
   month,
   closedAt: new Date(),
   closedById: 'x',
+  salaryChangeRule: SalaryChangeRule.PRORATA,
   lines,
   lumpSums: [],
   regularizations,

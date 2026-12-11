@@ -343,6 +343,16 @@ L'API arrive en quatre PR, dans l'ordre **A → D → B → C**, une migration �
 - **B, l'absence au pointage** (le PUT, le retrait tracé, le congé protégé par la version).
 - **C, le réglage, la validation et la clôture** (`ownLine`, `absencesRemovedByPresence`, `linesToValidate`).
 
+**C est coupée en deux PR empilées** (décisions provisoires, validées par le tech lead le 2026-12-11) :
+
+- **C1, le mois calculé au mois** : le brut d'un salarié au mois est `monthlyPay(...).base`, sur l'historique de sa fiche et la règle de l'entreprise (`prorata` à défaut), plus le coût de ses jours dans un autre mode, d'avant son passage au mois. Il a une ligne même sans aucun pointage, dès qu'un salaire est en vigueur un jour du mois.
+  - Il n'est dû qu'à partir du jour où sa fiche le paie au mois, et jusqu'au jour où il est supprimé (inclus), ou jusqu'à la veille du jour où sa fiche passe à un autre mode.
+  - Seuls les jours validés retiennent : un jour non validé bloque déjà la clôture.
+  - Un mois clos se recalcule avec la règle figée à sa clôture (`payroll_months.salary_change_rule`) : changer la règle ensuite ne crée aucun écart.
+  - La ligne porte `payBasis`, `untypedAbsences` (pour un salarié au mois seulement) et `absencesRemovedByPresence` (dates distinctes, d'après l'état des traces).
+  - La lecture du mois fait le même nombre de requêtes, quel que soit le nombre de salariés au mois.
+- **C2, le réglage, la validation et la clôture** : les routes `/payroll/settings`, `validate`, `linesToValidate`.
+
 **L'état d'une ligne n'est jamais stocké.** Une ligne est « validée » si sa dernière validation porte un `computedAmount` égal au calcul du jour, et « proposée » sinon. La comparaison porte **sur le montant seul** : deux changements qui se compensent au millime près laissent la ligne validée. C'est accepté, puisque le montant payé est le même. La trace garde le `computedAmount` validé, le montant retenu, le motif, l'heure et le compte (`validated_by_id`). Le nom de ce compte se lit à la lecture, jamais figé en libellé. Une trace n'est jamais modifiée ni supprimée (trigger), sauf le compte remis à null quand il est effacé, et la purge de la démonstration.
 
 **La fiche (A)** :

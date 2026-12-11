@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IPayrollLine, PayMode, siteToday } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, IPayrollLine, isoDay, PayBasis, PayMode, RateChangeScope, SalaryChangeRule, siteToday } from '@chantia/shared';
 import { Prisma } from '@prisma/client';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { AdvanceGiven, ClosingOutcome, FrozenMonth, LumpSumDue, LumpSumPaid, PayrollDayRow, PayrollPort, RegularizationDue } from '../domain/payroll.port';
-import { monthAfter } from '../domain/payroll-month';
+import { AdvanceGiven, ClosingOutcome, FrozenMonth, LumpSumDue, LumpSumPaid, MonthlyPayroll, MonthlyWorker, PayrollDayRow, PayrollPort, RegularizationDue } from '../domain/payroll.port';
+import { monthAfter, monthlyStretch } from '../domain/payroll-month';
 
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
 const DAY_MS = 86_400_000;
@@ -40,7 +40,7 @@ export class PayrollRepository implements PayrollPort {
         payMode: true,
         rate: true,
         validatedAt: true,
-        worker: { select: { name: true } },
+        worker: { select: { name: true, payBasis: true } },
         worksite: { select: { name: true } },
         task: { select: { label: true, completedAt: true } },
       },
@@ -49,6 +49,7 @@ export class PayrollRepository implements PayrollPort {
     return rows.map((row) => ({
       workerId: row.workerId,
       workerName: row.worker.name,
+      payBasis: row.worker.payBasis as PayBasis | null,
       worksiteId: row.worksiteId,
       worksiteName: row.worksite.name,
       taskId: row.taskId,
@@ -156,6 +157,7 @@ export class PayrollRepository implements PayrollPort {
         month: true,
         closedAt: true,
         closedById: true,
+        salaryChangeRule: true,
         lines: { where: ofWorker, orderBy: [{ workerName: 'asc' }, { workerId: 'asc' }] },
         lumpSums: { where: ofWorker, orderBy: [{ completedOn: 'asc' }, { taskId: 'asc' }] },
         regularizations: { where: ofWorker, orderBy: [{ sourceMonth: 'asc' }, { workerId: 'asc' }] },
@@ -169,6 +171,7 @@ export class PayrollRepository implements PayrollPort {
     month: string;
     closedAt: Date;
     closedById: string | null;
+    salaryChangeRule: string;
     lines: Prisma.PayrollMonthLineGetPayload<object>[];
     lumpSums: Prisma.PayrollMonthLumpSumGetPayload<object>[];
     regularizations: Prisma.PayrollMonthRegularizationGetPayload<object>[];
@@ -179,6 +182,7 @@ export class PayrollRepository implements PayrollPort {
       month: row.month,
       closedAt: row.closedAt,
       closedById: row.closedById,
+      salaryChangeRule: row.salaryChangeRule as SalaryChangeRule,
       lines: row.lines.map(
         (line): IPayrollLine => ({
           workerId: line.workerId,
@@ -212,6 +216,66 @@ export class PayrollRepository implements PayrollPort {
     };
   }
 
+  async salaryChangeRule(): Promise<SalaryChangeRule> {
+    const settings = await this.prisma.payrollSettings.findFirst({ select: { salaryChangeRule: true } });
+    return (settings?.salaryChangeRule as SalaryChangeRule | undefined) ?? SalaryChangeRule.PRORATA;
+  }
+
+  /**
+   * Three reads, however many workers: the file's history up to the period's
+   * end, the validated days of those paid by the month, and the traces of a
+   * whole day of absence a « Present » took off.
+   */
+  async monthlyPayroll(first: string, last: string, workerId?: string): Promise<MonthlyPayroll> {
+    const ofWorker = workerId ? { workerId } : {};
+    const lines = await this.prisma.workerRateChange.findMany({
+      where: { ...ofWorker, scope: RateChangeScope.WORKER, effectiveFrom: { lte: day(last) }, worker: { rateChanges: { some: { scope: RateChangeScope.WORKER, payMode: PayMode.MONTH } } } },
+      select: { workerId: true, payMode: true, rate: true, effectiveFrom: true, worker: { select: { name: true, deletedAt: true } } },
+      orderBy: [{ workerId: 'asc' }, { effectiveFrom: 'asc' }, { createdAt: 'asc' }],
+    });
+    const byWorker = new Map<string, typeof lines>();
+    for (const line of lines) {
+      byWorker.set(line.workerId, [...(byWorker.get(line.workerId) ?? []), line]);
+    }
+    const workers: MonthlyWorker[] = [];
+    for (const [id, history] of byWorker) {
+      const stretch = monthlyStretch(history.map((line) => ({ payMode: line.payMode as PayMode, rate: Number(line.rate), effectiveFrom: isoDay(line.effectiveFrom) })));
+      const deletedOn = history[0]!.worker.deletedAt ? siteToday(history[0]!.worker.deletedAt) : null;
+      const endsOn = [stretch?.endsOn, deletedOn].filter((one): one is string => one != null).sort()[0] ?? null;
+      // Paid by the month in the period: a stretch begun by its end, not over before it starts.
+      if (stretch && (endsOn === null || endsOn >= first)) {
+        workers.push({ workerId: id, workerName: history[0]!.worker.name, history: stretch.history, endsOn, days: [] });
+      }
+    }
+    const ids = workers.map((worker) => worker.workerId);
+    const [days, removed] = await Promise.all([
+      ids.length === 0
+        ? Promise.resolve([])
+        : this.prisma.timesheet.findMany({
+            where: { workerId: { in: ids }, date: { gte: day(first), lte: day(last) }, validatedAt: { not: null } },
+            select: { workerId: true, date: true, present: true, absence: true, absencePart: true },
+          }),
+      this.prisma.timesheetCorrection.findMany({
+        where: {
+          previousAbsencePart: AbsencePart.FULL,
+          present: true,
+          absence: null,
+          timesheet: { ...ofWorker, date: { gte: day(first), lte: day(last) } },
+        },
+        select: { timesheet: { select: { workerId: true, date: true } } },
+      }),
+    ]);
+    const daysOf = new Map(workers.map((worker) => [worker.workerId, worker.days]));
+    for (const row of days) {
+      daysOf.get(row.workerId)?.push({
+        date: isoDay(row.date),
+        present: row.present,
+        absence: row.absence && row.absencePart ? { kind: row.absence as AbsenceKind, part: row.absencePart as AbsencePart } : null,
+      });
+    }
+    return { workers, removedByPresence: removed.map(({ timesheet }) => ({ workerId: timesheet.workerId, date: isoDay(timesheet.date) })) };
+  }
+
   async lastClosed(): Promise<string | null> {
     return (await this.prisma.payrollMonth.findFirst({ orderBy: { month: 'desc' }, select: { month: true } }))?.month ?? null;
   }
@@ -223,6 +287,7 @@ export class PayrollRepository implements PayrollPort {
       by,
       at,
       seenLast,
+      salaryChangeRule,
       lines,
       lumpSums,
       regularizations,
@@ -231,6 +296,7 @@ export class PayrollRepository implements PayrollPort {
       by: { id: string };
       at: Date;
       seenLast: string | null;
+      salaryChangeRule: SalaryChangeRule;
       lines: IPayrollLine[];
       lumpSums: LumpSumPaid[];
       regularizations: RegularizationDue[];
@@ -258,6 +324,7 @@ export class PayrollRepository implements PayrollPort {
             month,
             closedAt: at,
             closedById: by.id,
+            salaryChangeRule,
             lines: {
               create: lines.map((line) => ({
                 organizationId,
@@ -313,3 +380,4 @@ export class PayrollRepository implements PayrollPort {
     }
   }
 }
+

@@ -6,7 +6,7 @@ import { ACCOUNT_NAMES, type AccountNames } from '@shared/accounts/account-names
 import { namedAuthor, UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { carriedFrom, monthAfter, monthBefore, payrollLines, regularizationsDue, sameTotals, statementLines, statementLumpSums } from '../domain/payroll-month';
 import { InvalidPayrollMonthException, NoPayStatementException, PayrollAlreadyClosedException, PayrollNotReadyException } from '../domain/payroll.exceptions';
-import { AdvanceGiven, FrozenMonth, LumpSumDue, LumpSumPaid, PAYROLL_PORT, PayrollDayRow, PayrollPort, RegularizationDue } from '../domain/payroll.port';
+import { AdvanceGiven, FrozenMonth, LumpSumDue, LumpSumPaid, MonthlyPayroll, PAYROLL_PORT, PayrollDayRow, PayrollPort, RegularizationDue } from '../domain/payroll.port';
 
 /** The month's bounds, once it is a month begun on the site's clock (Africa/Tunis). */
 function boundsOf(month: string, now: Date): { first: string; last: string } {
@@ -33,22 +33,26 @@ async function workOut(payroll: PayrollPort, month: string, now: Date, workerId?
   const firstOpen = !frozen && closed.length > 0 && monthAfter(closed.at(-1)!.month) === month;
   // From the first month closed: nothing before it is ever paid again (D1).
   const from = firstOpen ? monthBounds(closed[0]!.month).first : first;
-  const [days, due, given, past] = await Promise.all([
+  const [days, due, given, past, monthly, currentRule] = await Promise.all([
     payroll.presentDays(first, last, workerId),
     frozen ? Promise.resolve([]) : payroll.lumpSumsDue(from, last, workerId),
     payroll.advancesGiven(first, last, workerId),
     firstOpen ? closedSince(payroll, from, monthBounds(closed.at(-1)!.month).last, workerId) : null,
+    payroll.monthlyPayroll(first, last, workerId),
+    frozen ? Promise.resolve(frozen.salaryChangeRule) : payroll.salaryChangeRule(),
   ]);
-  const corrections: RegularizationDue[] = frozen ? frozen.regularizations : past ? regularizationsDue(closed, past.days, past.given) : [];
+  // Closed, the month is worked out again with the rule frozen with it.
+  const rule = frozen?.salaryChangeRule ?? currentRule;
+  const corrections: RegularizationDue[] = frozen ? frozen.regularizations : past ? regularizationsDue(closed, past.days, past.given, past.monthly) : [];
   const lumps: LumpSumDue[] = frozen ? frozen.lumpSums : due;
-  const lines = payrollLines(days, lumps, given, before ? carriedFrom(before.lines) : [], corrections);
-  return { frozen, days, lumps, given, corrections, lines };
+  const lines = payrollLines(days, lumps, given, before ? carriedFrom(before.lines) : [], corrections, { month, rule, payroll: monthly });
+  return { frozen, days, lumps, given, corrections, lines, rule };
 }
 
 /** The days and advances of the closed months, as they are now. */
-async function closedSince(payroll: PayrollPort, first: string, last: string, workerId?: string): Promise<{ days: PayrollDayRow[]; given: AdvanceGiven[] }> {
-  const [days, given] = await Promise.all([payroll.presentDays(first, last, workerId), payroll.advancesGiven(first, last, workerId)]);
-  return { days, given };
+async function closedSince(payroll: PayrollPort, first: string, last: string, workerId?: string): Promise<{ days: PayrollDayRow[]; given: AdvanceGiven[]; monthly: MonthlyPayroll }> {
+  const [days, given, monthly] = await Promise.all([payroll.presentDays(first, last, workerId), payroll.advancesGiven(first, last, workerId), payroll.monthlyPayroll(first, last, workerId)]);
+  return { days, given, monthly };
 }
 
 /** Why a month may not be closed now, the first reason met; the closing's 409 says the same. */
@@ -190,7 +194,7 @@ export class ClosePayrollMonthHandler implements ICommandHandler<ClosePayrollMon
     // The last closed first, then the pay: months are never reopened, so the same last under the
     // lock means every closed month read since was already closed — the reading still holds.
     const lastClosed = await this.payroll.lastClosed();
-    const { frozen, lumps, corrections, lines } = await workOut(this.payroll, month, now);
+    const { frozen, lumps, corrections, lines, rule } = await workOut(this.payroll, month, now);
     const closable = closableOf(month, now, frozen, lastClosed, lines);
     if (closable.reason === 'alreadyClosed') {
       throw new PayrollAlreadyClosedException();
@@ -200,7 +204,7 @@ export class ClosePayrollMonthHandler implements ICommandHandler<ClosePayrollMon
     }
     // A lump sum waiting for its amount holds nothing: paid in the month of its date, once known.
     const lumpSums = lumps.filter((lump): lump is LumpSumPaid => lump.amount !== null);
-    const outcome = await this.payroll.close(month, { organizationId, by: await namedAuthor(this.accounts, userId), at: now, seenLast: lastClosed, lines, lumpSums, regularizations: corrections });
+    const outcome = await this.payroll.close(month, { organizationId, by: await namedAuthor(this.accounts, userId), at: now, seenLast: lastClosed, salaryChangeRule: rule, lines, lumpSums, regularizations: corrections });
     if (outcome === 'alreadyClosed') {
       throw new PayrollAlreadyClosedException();
     }
