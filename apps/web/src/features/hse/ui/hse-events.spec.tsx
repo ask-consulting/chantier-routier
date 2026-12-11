@@ -91,6 +91,8 @@ describe('who sees the reports (docs/36 §5)', () => {
         severity: HseSeverity.LOST_TIME,
         photos: [{ id: 'f-1' }, { id: 'f-2' }, { id: 'f-3' }],
         corrections: [{ at: '2026-12-10T11:00:00.000Z', byLabel: 'Amel B.', reason: 'Heure corrigée' }],
+        reportedByLabel: 'سامي',
+        actions: [{ id: 'a-1', text: 'Baliser le PK', dueOn: null, ownerLabel: 'آمنة', doneAt: null, doneByLabel: null }],
       }),
     ]);
     show();
@@ -99,6 +101,9 @@ describe('who sees the reports (docs/36 §5)', () => {
     expect(screen.getByText('Blessés :').textContent).toBe('Blessés : Karim Benali, Sami Trabelsi');
     expect(screen.getByText('Karim Benali').tagName).toBe('BDI');
     expect(screen.getByText('Heure corrigée')).toBeTruthy();
+    // Names typed in another script are isolated inside the sentence.
+    expect(screen.getByText(/^Déclaré par /).textContent).toContain('\u2068سامي\u2069');
+    expect(screen.getByText(/^par /).textContent).toBe('par \u2068آمنة\u2069');
     // Read only: no form without hse:report.
     expect(screen.queryByRole('button', { name: 'Déclarer un accident' })).toBeNull();
     expect(screen.queryByText('Vous voyez les déclarations que vous avez faites.')).toBeNull();

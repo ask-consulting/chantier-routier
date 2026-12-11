@@ -423,7 +423,7 @@ export function WorksiteSettingsScreen() {
  */
 function HseOnSite({ worksiteId }: { worksiteId: string }) {
   const reports = usePermission(Permission.HSE_REPORT, worksiteId);
-  const day = useAttendanceDay(reports ? worksiteId : null, siteToday(new Date()));
+  const day = useAttendanceDay(reports ? worksiteId : null, siteToday(new Date()), { brief: true });
   const team = day.isSuccess ? day.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName })) : null;
   return <HseEvents worksiteId={worksiteId} team={team} />;
 }

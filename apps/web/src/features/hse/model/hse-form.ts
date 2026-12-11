@@ -86,3 +86,6 @@ export function localInputValue(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
+/** A name typed by somebody, inside a sentence of the other script: isolated, so it cannot turn the sentence around. */
+export const isolate = (text: string): string => `\u2068${text}\u2069`;

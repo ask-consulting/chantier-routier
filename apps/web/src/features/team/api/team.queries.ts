@@ -27,11 +27,19 @@ export function useWorkerMonth(worksiteId: string, workerId: string, month: stri
   });
 }
 
-export function useAttendanceDay(worksiteId: string | null, date: string) {
+/**
+ * One day's roll call. `brief`: read for another screen (the safety report's
+ * team) — kept apart, under the day's key so its invalidation reaches it, and
+ * dropped a minute after that screen closes: the names and rates of a day do
+ * not stay in memory for a screen that only needed the names.
+ */
+export function useAttendanceDay(worksiteId: string | null, date: string, { brief = false }: { brief?: boolean } = {}) {
+  const day = attendanceKeys.day(worksiteId ?? '', date);
   return useQuery({
-    queryKey: attendanceKeys.day(worksiteId ?? '', date),
+    queryKey: brief ? [...day, 'brief'] : day,
     queryFn: () => fetchAttendanceDay(worksiteId!, date),
     enabled: worksiteId !== null,
+    ...(brief ? { gcTime: 60_000 } : {}),
   });
 }
 
