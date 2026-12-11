@@ -19,6 +19,7 @@ describe('editing a planning by hand, the repository', () => {
     quantityEntry: { count: vi.fn() },
     materialConsumption: { count: vi.fn() },
     hseEvent: { count: vi.fn() },
+    subcontractTask: { count: vi.fn() },
     timesheetCorrection: { count: vi.fn() },
     taskContractItem: { deleteMany: vi.fn() },
     contractItem: { updateMany: vi.fn() },
@@ -143,7 +144,7 @@ describe('editing a planning by hand, the repository', () => {
   });
 
   describe('deleting', () => {
-    const facts = [tx.timesheet, tx.expense, tx.journalEntry, tx.workerRateChange, tx.controlCheck, tx.payrollMonthLumpSum, tx.quantityEntry, tx.timesheetCorrection, tx.hseEvent];
+    const facts = [tx.timesheet, tx.expense, tx.journalEntry, tx.workerRateChange, tx.controlCheck, tx.payrollMonthLumpSum, tx.quantityEntry, tx.timesheetCorrection, tx.hseEvent, tx.subcontractTask];
     beforeEach(() => {
       prisma.worksiteTask.findFirst.mockResolvedValue({ organizationId: 'o', worksiteId: 'ws' });
       facts.forEach((model) => model.count.mockReset().mockResolvedValue(0));

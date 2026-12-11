@@ -97,6 +97,13 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     prisma.daoImport.deleteMany({ where: inDemo }),
     // The feed tells of the worksites: gone before them (its trigger lets only this purge delete).
     prisma.activityEvent.deleteMany({ where: inDemo }),
+    // Subcontracting, in the order of its restricting keys (docs/35 §6): the
+    // payments linked, the statements and amendments (frozen, gone only under
+    // this purge), then the contracts — their lines go with them.
+    prisma.expense.deleteMany({ where: { ...inDemo, subcontractId: { not: null } } }),
+    prisma.subcontractStatement.deleteMany({ where: inDemo }),
+    prisma.subcontractAmendment.deleteMany({ where: inDemo }),
+    prisma.subcontract.deleteMany({ where: inDemo }),
     // A safety report holds its worksite, its plan line and its victims (restrict), never deleted but here; its victims go with it.
     prisma.hseEvent.deleteMany({ where: inDemo }),
     // Cascades to their timesheets, journal days, files, task assignments and crews.

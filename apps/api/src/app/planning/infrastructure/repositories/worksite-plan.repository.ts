@@ -363,6 +363,8 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           tx.quantityEntry.count({ where: { share: { taskId: ids } } }),
           tx.materialConsumption.count({ where: { taskId: ids } }),
           tx.hseEvent.count({ where: { taskId: ids } }),
+          // A line a contract covers holds an engagement to a third party (docs/35 §6).
+          tx.subcontractTask.count({ where: { taskId: ids } }),
           // A day's history names its line, before and after a move, with no key to keep it: counted, never left naming nothing.
           tx.timesheetCorrection.count({ where: { OR: [{ taskId: ids }, { previousTaskId: ids }] } }),
         ]);

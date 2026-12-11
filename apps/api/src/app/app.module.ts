@@ -27,6 +27,7 @@ import { ExpenseModule } from './expense/expense.module';
 import { JournalModule } from './journal/journal.module';
 import { ControlChecksModule } from './control-checks/control-checks.module';
 import { HseModule } from './hse/hse.module';
+import { SubcontractModule } from './subcontract/subcontract.module';
 import { ProgressModule } from './progress/progress.module';
 import { ContractModule } from './contract/contract.module';
 import { DaoModule } from './dao/dao.module';
@@ -82,6 +83,7 @@ const ENV = process.env.NODE_ENV;
     JournalModule,
     ControlChecksModule,
     HseModule,
+    SubcontractModule,
     ProgressModule,
     ContractModule,
     DaoModule,
