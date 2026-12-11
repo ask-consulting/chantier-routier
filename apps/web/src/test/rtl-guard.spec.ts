@@ -47,6 +47,11 @@ const ALLOWED: { file: string; line: RegExp; why: string }[] = [
   { file: 'features/planning/ui/planning-board.tsx', line: /style=\{\{ left: bar\.left, width: Math\.max\(bar\.width, 3\), backgroundImage: late \? LATE_HATCH : undefined \}\}/, why: TIMELINE },
   { file: 'features/planning/ui/planning-board.tsx', line: /style=\{\{ left: end \}\}/, why: TIMELINE },
   { file: 'features/planning/ui/planning-board.tsx', line: /style=\{\{ left: now \}\}/, why: TIMELINE },
+  // docs/33: the expected bar, its milestone, its « +N j » and the planned bar above it — on the same axis.
+  { file: 'features/planning/ui/planning-board.tsx', line: /style=\{\{ left: place\.left \+ place\.width \/ 2 \}\}/, why: TIMELINE },
+  { file: 'features/planning/ui/planning-board.tsx', line: /style=\{\{ left: planned\.left, width: Math\.max\(planned\.width, 3\) \}\}/, why: TIMELINE },
+  { file: 'features/planning/ui/planning-board.tsx', line: /style=\{\{ left: place\.left, width: Math\.max\(place\.width, 3\), backgroundImage: LATE_HATCH \}\}/, why: TIMELINE },
+  { file: 'features/planning/ui/planning-board.tsx', line: /style=\{\{ left: place\.left \+ Math\.max\(place\.width, 3\) \}\}/, why: TIMELINE },
   { file: 'features/contract/ui/linear-view.tsx', line: /return \{ left: `\$\{left\}%`, width/, why: TIMELINE },
   { file: 'features/my-worksites/ui/worksite-home.tsx', line: /style=\{\{ left: `\$\{bar\.left\}%`/, why: TIMELINE },
 ];

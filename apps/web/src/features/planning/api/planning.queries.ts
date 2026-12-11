@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IAddWorksiteTask, IInitializeWorksitePlan, IPlanProposalInput, IUpdateWorksiteTask } from '@chantia/shared';
+import type { IAddWorksiteTask, ICreateTaskLink, IInitializeWorksitePlan, IPlanProposalInput, IUpdateWorksiteTask } from '@chantia/shared';
 import {
   addWorksiteTask,
   createPlanFromProposal,
@@ -13,6 +13,8 @@ import {
   fetchWorksitePlan,
   initializeWorksitePlan,
   updateWorksiteTask,
+  createTaskLink,
+  deleteTaskLink,
 } from './planning.api';
 
 /**
@@ -129,5 +131,23 @@ export function useCreatePlanFromProposal(worksiteId: string) {
         queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
         queryClient.invalidateQueries({ queryKey: MY_WORKSITES }),
       ]),
+  });
+}
+
+/** A link added (docs/33): the plan read again, its arrows and expected dates with it. */
+export function useCreateTaskLink(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: ICreateTaskLink) => createTaskLink(worksiteId, payload),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
+  });
+}
+
+/** A link taken off: the plan read again. */
+export function useDeleteTaskLink(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteTaskLink(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
   });
 }
