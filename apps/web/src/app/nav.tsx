@@ -25,6 +25,7 @@ import {
 } from '@/shared/lib/icons';
 import { SidebarNavItem } from '@/shared/ui';
 import { Can, usePermissions } from '@/features/auth';
+import { ACTIVITY_FEED_READY } from '@/features/activity';
 import { HSE_READY } from '@/features/hse';
 import { SUBCONTRACTS_READY } from '@/features/subcontracts';
 
@@ -70,6 +71,12 @@ export const NAV = [
   { href: '/notifications', key: 'notifications', Icon: NotificationIcon },
 ] as const;
 
+/** The demo's screens, with no API behind them: shown only until the real feed is open (docs/26). */
+const DEMO_HREFS: ReadonlySet<string> = new Set(['/feed', '/notifications']);
+
+/** The sections offered: the demo's left out once the real feed is open — nothing invented is shown. */
+export const shownNav = () => NAV.filter(({ href }) => !(ACTIVITY_FEED_READY && DEMO_HREFS.has(href)));
+
 /** An entry shown with any one of its permissions, held somewhere — the page itself checks this worksite. */
 function AnyOf({ permissions, children }: { permissions: readonly Permission[]; children: ReactNode }) {
   const held = usePermissions();
@@ -94,7 +101,7 @@ export function NavLinks() {
 
   return (
     <>
-      {NAV.map((entry) => (
+      {shownNav().map((entry) => (
         <NavGate key={entry.href} entry={entry}>
           <SidebarNavItem href={entry.href} label={t(entry.key)} icon={entry.Icon} />
         </NavGate>
