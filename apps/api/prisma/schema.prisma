@@ -148,11 +148,13 @@ model User {
   invitationsSent   Invitation[]       @relation("InvitationInviter")
   assistantConsents AssistantConsent[]
 
+  payrollValidations PayrollLineValidation[]
+  activityEvents     ActivityEvent[]
+
   @@unique([personId, organizationId], map: "uq_app_users_person_id_organization_id")
   @@index([organizationId], map: "ix_app_users_organization_id")
   @@map("app_users")
   @@schema("identity")
-  activityEvents    ActivityEvent[]
 }
 
 /// A person, apart from the companies they work for: what they sign in with
@@ -384,6 +386,11 @@ model Worker {
   /// `null` until somebody who reads the budget everywhere sets it: the
   /// person's days cost nothing until then, and the roll call says so.
   hourlyRate     BigInt?   @map("hourly_rate")
+  /// How they are paid (docs/21): by the hour, the day or the month. `null`
+  /// with `rate` while still to be set. `hourlyRate` follows it one version.
+  payBasis       PayBasis? @map("pay_basis")
+  /// In millimes: by the hour, by the day, or the monthly salary.
+  rate           BigInt?
   /// Still on the payroll — a reversible, voluntary state the admin sets by
   /// hand (on leave, seasonal). Distinct from `deletedAt`: that one is not
   /// reversible from the interface and is not something the admin "sets".
@@ -407,6 +414,7 @@ model Worker {
   paidLumpSums    PayrollMonthLumpSum[]
   payrollRegularizations PayrollMonthRegularization[]
   reimbursements  ExpenseReimbursement[]
+  payrollValidations PayrollLineValidation[]
 
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
@@ -435,6 +443,9 @@ model Timesheet {
   payMode        PayMode?  @map("pay_mode")
   /// In the currency's smallest unit: per hour, per day, or the task's lump sum.
   rate           BigInt?
+  /// Why absent, the whole day or half of it (docs/21). A whole day only absent.
+  absence        AbsenceKind? @map("absence")
+  absencePart    AbsencePart? @map("absence_part")
   validatedAt    DateTime? @map("validated_at")
   /// `identity.app_users.id`, with no foreign key across contexts (docs/10).
   validatedById  String?   @map("validated_by_id") @db.Uuid
@@ -1161,6 +1172,7 @@ enum PayMode {
   task
   day
   hour
+  month
 
   @@map("pay_mode")
   @@schema("public")
@@ -2222,6 +2234,8 @@ model PayrollMonth {
   closedById     String   @map("closed_by_id") @db.Uuid
   /// Who closed it, named as then.
   closedByLabel  String   @map("closed_by_label")
+  /// The company's rule, frozen with the month at its closing.
+  salaryChangeRule SalaryChangeRule @default(prorata) @map("salary_change_rule")
 
   lines           PayrollMonthLine[]
   lumpSums        PayrollMonthLumpSum[]
@@ -2541,6 +2555,75 @@ model AiUsageDay {
 
   @@id([organizationId, day], map: "pk_ai_usage_days")
   @@map("ai_usage_days")
+  @@schema("public")
+}
+
+enum PayBasis {
+  hour
+  day
+  month
+
+  @@map("pay_basis")
+  @@schema("public")
+}
+
+enum AbsenceKind {
+  paid_leave
+  unpaid_leave
+  unjustified
+
+  @@map("absence_kind")
+  @@schema("public")
+}
+
+enum AbsencePart {
+  full
+  half
+
+  @@map("absence_part")
+  @@schema("public")
+}
+
+enum SalaryChangeRule {
+  prorata
+  wholeMonth
+
+  @@map("salary_change_rule")
+  @@schema("public")
+}
+
+/// The company's pay settings (docs/21): one row, the default until written.
+model PayrollSettings {
+  /// Soft reference to `identity.organizations.id`, as every tenant column.
+  organizationId   String           @id(map: "pk_payroll_settings") @map("organization_id") @db.Uuid
+  salaryChangeRule SalaryChangeRule @default(prorata) @map("salary_change_rule")
+  updatedAt        DateTime         @default(now()) @updatedAt @map("updated_at")
+
+  @@map("payroll_settings")
+  @@schema("public")
+}
+
+/// The accountant's validation of one worker's line of a month (docs/21),
+/// frozen: the next one replaces it. A line is validated while its last one
+/// holds the amount worked out today — the status is never stored.
+model PayrollLineValidation {
+  id             String   @id(map: "pk_payroll_line_validations") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  month          String   @db.Char(7)
+  workerId       String   @map("worker_id") @db.Uuid
+  computedAmount BigInt   @map("computed_amount")
+  retainedAmount BigInt   @map("retained_amount")
+  reason         String?
+  /// The account only, named when read: an account erased leaves it without anyone.
+  validatedById  String?  @map("validated_by_id") @db.Uuid
+  validatedAt    DateTime @default(now()) @map("validated_at")
+
+  worker Worker @relation(fields: [workerId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_payroll_line_validations_workers")
+  validatedBy User? @relation(fields: [validatedById], references: [id], onDelete: SetNull, map: "fk_payroll_line_validations_app_users")
+
+  @@index([organizationId, month, workerId, validatedAt(sort: Desc)], map: "ix_payroll_line_validations_organization_id_month_worker_id")
+  @@index([workerId], map: "ix_payroll_line_validations_worker_id")
+  @@map("payroll_line_validations")
   @@schema("public")
 }
 

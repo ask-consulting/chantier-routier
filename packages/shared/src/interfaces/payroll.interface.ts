@@ -1,4 +1,4 @@
-import type { PayMode } from '../enums/plan.enums';
+import type { PayBasis, PayMode, SalaryChangeRule } from '../enums/plan.enums';
 
 /**
  * The month's pay and a worker's statement (docs/21). Amounts in millimes;
@@ -38,14 +38,110 @@ import type { PayMode } from '../enums/plan.enums';
 /** A worker's current rate, the one of their file — `null` while still to be set. */
 export interface IWorkerRate {
   workerId: string;
+  /** By the hour only: `null` for a worker paid by the day or the month (docs/21). */
   hourlyRate: number | null;
+  /** The file's way of paying, `null` while to be set. Sent by the API since the monthly pay (docs/21). */
+  payBasis?: PayBasis | null;
+  /** In millimes, by `payBasis`: the hour, the day, or the monthly salary. */
+  rate?: number | null;
 }
 
 export const PAYROLL_ERRORS = {
   invalidMonth: 'payroll.errors.invalidMonth',
   notReady: 'payroll.errors.notReady',
   alreadyClosed: 'payroll.errors.alreadyClosed',
+  /**
+   * The month and the file disagree: another way (hour, day, task) asked for a
+   * worker paid by the month, the month asked for one who is not, a raise on
+   * their assignment (the salary is the file's), or their basis changed while
+   * assigned another way. Field `payMode`, or `pay.payBasis` on the file.
+   */
+  monthlyWorkerMode: 'payroll.errors.monthlyWorkerMode',
+  /** The amount worked out changed since the screen read it: field `computedAmount`, `params: { computed }`. */
+  computedChanged: 'payroll.errors.computedChanged',
+  /** An amount kept other than the one worked out, with no reason: field `reason`. */
+  reasonRequired: 'payroll.errors.reasonRequired',
+  /** A reason past `PAYROLL_REASON_MAX`: field `reason`, `params: { max }`. */
+  reasonTooLong: 'payroll.errors.reasonTooLong',
+  /** A line of a closed month validated: field `month`. */
+  monthClosed: 'payroll.errors.monthClosed',
+  /** A month closed with lines still proposed: field `month`, `params: { workers: { workerId, workerName }[] }`, by name. */
+  linesToValidate: 'payroll.errors.linesToValidate',
+  /** An amount kept that is not whole millimes from 0 to `PAYROLL_AMOUNT_MAX`: field `retainedAmount`, `params: { max }`. */
+  retainedAmountInvalid: 'payroll.errors.retainedAmountInvalid',
+  /** 403: the caller's account is the worker of the line — nobody validates their own pay. Field `workerId`. */
+  ownLine: 'payroll.errors.ownLine',
+  /** `hourlyRate` and `pay` sent together: field `pay`. */
+  payAndHourlyRate: 'payroll.errors.payAndHourlyRate',
+  /** `hourlyRate` sent for a worker paid by the month — it never makes them paid by the hour again: field `hourlyRate`. */
+  hourlyRateOnMonthly: 'payroll.errors.hourlyRateOnMonthly',
+  /** `hourlyRate` sent for a worker paid by the day — an old client: it never makes them paid by the hour: field `hourlyRate`. */
+  hourlyRateOnDaily: 'payroll.errors.hourlyRateOnDaily',
+  /** A rate that is not whole millimes above 0, at most `PAYROLL_AMOUNT_MAX`: field `pay.rate`, `params: { max }`. */
+  rateInvalid: 'payroll.errors.rateInvalid',
+  /** A new pay from a day before the site's today (`siteToday`): field `pay.effectiveFrom`. */
+  effectiveFromPast: 'payroll.errors.effectiveFromPast',
+  /** Another way of paying (`pay.payBasis`) dated later than today: it starts today, field `pay.effectiveFrom`. */
+  basisChangeFromToday: 'payroll.errors.basisChangeFromToday',
 } as const;
+
+/** The longest reason of an amount corrected or a pay changed, in characters (`plainTextLength`). */
+export const PAYROLL_REASON_MAX = 500;
+
+/** The largest amount a line keeps or a rate is, in millimes: a million dinars. */
+export const PAYROLL_AMOUNT_MAX = 1_000_000_000;
+
+/**
+ * A line of the month's pay is proposed, then validated (docs/21): the
+ * accountant keeps the amount worked out, or one corrected with its reason.
+ * A line validated comes back to `proposed` when what it is worked out from
+ * changes (a day corrected, a rate changed) — its last validation kept, to
+ * show the gap.
+ */
+export type PayrollLineStatus = 'proposed' | 'validated';
+
+/** The accountant's validation of a line, as kept: never changed, replaced by the next. */
+export interface IPayrollLineValidation {
+  /** The month's own base as it was worked out when validated. */
+  computedAmount: number;
+  /** The base kept: the same, or the one corrected. */
+  retainedAmount: number;
+  /** Required when the two differ. */
+  reason: string | null;
+  by: { id: string; label: string } | null;
+  /** ISO 8601 instant. */
+  at: string;
+}
+
+/**
+ * `POST /payroll/:month/lines/:workerId/validate` (`payroll:validate`), 200
+ * `IPayrollLine`. Refused, in this order:
+ * - by `payrollValidationProblem`, the same on the screen: `retainedAmount`
+ *   not whole millimes from 0 to `PAYROLL_AMOUNT_MAX` (400
+ *   `retainedAmountInvalid`), a reason too long or missing (400);
+ * - the caller's account linked to the line's worker: 403 `ownLine`
+ *   (provisional decision of the tech lead, 2026-12-11);
+ * - a worker of no line of the month: 404; a closed month: 409 `monthClosed`;
+ * - `computedAmount` is the one the screen read: worked out again under the
+ *   month's lock, it may have changed — 409 `computedChanged` with the new
+ *   one, nothing written.
+ *
+ * At the closing, under the same lock, every line is worked out again: one
+ * whose amount changed comes back to `proposed`, and `linesToValidate` names
+ * those still proposed.
+ */
+export interface IValidatePayrollLine {
+  computedAmount: number;
+  retainedAmount: number;
+  /** A `PlainText` for the API: no control character, no direction mark (400). */
+  reason?: string;
+}
+
+/** `GET /payroll/settings` (`payroll:read`), `PUT` (`payroll:manage`): 200 `IPayrollSettings`. */
+export interface IPayrollSettings {
+  /** A salary changed within a month (docs/21): frozen with the month at its closing. */
+  salaryChangeRule: SalaryChangeRule;
+}
 
 /** A line of the month's pay: one worker, all worksites. `payroll:read`. */
 export interface IPayrollLine {
@@ -66,6 +162,25 @@ export interface IPayrollLine {
   unvalidatedDays: number;
   unratedDays: number;
   pendingLumpSumTasks: number;
+  /**
+   * The month's pay validated line by line (docs/21, « Mode de paie »):
+   * optional until the API sends them.
+   *
+   * - `computedAmount`: the month's own base, worked out now — gross + lump
+   *   sums + reimbursements − advances; never what is carried or regularized,
+   *   which come of other months.
+   * - `net` and `owedNext` start from the base kept: the validation's
+   *   `retainedAmount` on a line `validated`, `computedAmount` on a line
+   *   `proposed` — even one come back to it.
+   */
+  payBasis?: PayBasis | null;
+  status?: PayrollLineStatus;
+  computedAmount?: number;
+  validation?: IPayrollLineValidation | null;
+  /** Absences recorded with no reason: held back from nothing, said, for the accountant to settle. */
+  untypedAbsences?: number;
+  /** Days a « Present » took a whole day of absence off (`absenceAfter`): shown, for the accountant to check. */
+  absencesRemovedByPresence?: number;
 }
 
 /** The month's pay of the company. `payroll:read`; closing it, `payroll:manage`. */
@@ -88,9 +203,10 @@ export interface IPayrollMonth {
 /**
  * Why a month may not be closed: closed already; not over yet on the site's
  * clock; before the last month closed — never closed after it; a month before
- * it still open, once one is closed; days of it not validated or at no rate.
+ * it still open, once one is closed; days of it not validated or at no rate;
+ * lines of it still proposed (docs/21: once the API validates lines).
  */
-export type PayrollNotClosable = 'alreadyClosed' | 'notOver' | 'beforeLastClosed' | 'previousOpen' | 'daysPending';
+export type PayrollNotClosable = 'alreadyClosed' | 'notOver' | 'beforeLastClosed' | 'previousOpen' | 'daysPending' | 'linesToValidate';
 
 export interface IPayrollClosable {
   ok: boolean;

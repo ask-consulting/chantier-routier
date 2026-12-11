@@ -1,4 +1,4 @@
-import { ITaskTeam, ITaskWorker, IWorksiteWorker, PayMode, PlanNodeLevel } from '@chantia/shared';
+import { ITaskTeam, ITaskWorker, IWorksiteWorker, PayBasis, PayMode, PlanNodeLevel } from '@chantia/shared';
 
 /** An attachment or an assignment, as a change of rate needs it. */
 export interface PaidAssignment {
@@ -28,7 +28,8 @@ export const TASK_TEAM_PORT = Symbol('TASK_TEAM_PORT');
 export interface TaskTeamPort {
   findTask(id: string): Promise<{ worksiteId: string; level: PlanNodeLevel } | null>;
   /** A worker still on the payroll, or `null`. */
-  findActiveWorker(id: string): Promise<{ hourlyRate: number | null } | null>;
+  /** The file's pay too: a worker paid by the month is so on every assignment (docs/21). */
+  findActiveWorker(id: string): Promise<{ hourlyRate: number | null; payBasis: PayBasis | null; rate: number | null } | null>;
   /** Everybody and everything on the tasks of a worksite, rates included. */
   findTeam(worksiteId: string): Promise<ITaskTeam>;
   isWorkerOnTask(taskId: string, workerId: string): Promise<boolean>;

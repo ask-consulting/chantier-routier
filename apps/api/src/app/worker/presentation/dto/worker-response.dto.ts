@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IWorker } from '@chantia/shared';
+import { IWorker, PayBasis } from '@chantia/shared';
 import { Worker } from '../../domain/entities/worker.entity';
 
 /**
@@ -14,12 +14,15 @@ export class WorkerResponseDto implements IWorker {
   @ApiProperty() active: boolean;
   @ApiProperty({ required: false }) createdAt?: string;
   @ApiProperty({ required: false }) updatedAt?: string;
+  @ApiProperty({ required: false, enum: PayBasis, description: 'With `payroll:read` only' }) payBasis?: PayBasis;
+  @ApiProperty({ required: false, nullable: true, type: Number, description: 'In millimes, with `payroll:read` only' }) rate?: number | null;
 
   /**
-   * Never the rate: it is the pay's, read with `payroll:read` from
-   * `GET /payroll/rates` — a route of its own, not a field hidden by right.
+   * The pay (docs/21) only with `payroll:read` on the whole company: left
+   * out otherwise — never `null`, which would say « to be set ». The old
+   * `hourlyRate` is never sent here: `GET /payroll/rates` keeps it.
    */
-  static fromDomain(worker: Worker): WorkerResponseDto {
+  static fromDomain(worker: Worker, withPay = false): WorkerResponseDto {
     const dto = new WorkerResponseDto();
     dto.id = worker.id;
     dto.organizationId = worker.organizationId;
@@ -28,6 +31,12 @@ export class WorkerResponseDto implements IWorker {
     dto.active = worker.active;
     dto.createdAt = worker.createdAt?.toISOString();
     dto.updatedAt = worker.updatedAt?.toISOString();
+    if (withPay) {
+      dto.rate = worker.pay?.rate ?? null;
+      if (worker.pay) {
+        dto.payBasis = worker.pay.payBasis;
+      }
+    }
     return dto;
   }
 }

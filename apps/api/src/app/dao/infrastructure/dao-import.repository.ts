@@ -1,11 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DAO_IMPORT_LIMITS, type DaoImportFailure, type DaoImportStatus, type IDaoProposal } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { DaoImportFileRecord, DaoImportPort, DaoImportRecord, DaoProposalRefusal, DaoReadingOutcome } from '../domain/dao-import.port';
+import { type TenantTransaction, writeContractItems } from '../../contract/infrastructure/contract.repository';
+import { writeContractAmount, writeContractFacts } from '../../contract/infrastructure/worksite-contract.repository';
+import { validationClash } from './validation-clash';
+import { type DaoValidationState, validationVerdict } from '../domain/dao-validation';
+import { DaoImportFileRecord, DaoImportPort, DaoValidationOutcome, DaoValidationWrite, DaoImportRecord, DaoProposalRefusal, DaoReadingOutcome } from '../domain/dao-import.port';
 
 /** `ck_dao_imports_created_by_name`. */
 const AUTHOR_NAME_MAX = 200;
+
+/** A worksite, its sheet and up to 2 000 lines written one by one: as an import's. */
+const VALIDATION_MS = 20_000;
 
 /** The newest drafts listed: older ones wait for the purge. */
 const LIST_MAX = 200;
@@ -33,6 +41,8 @@ function toRecord(row: Omit<Row, 'proposal'> & { proposal?: Row['proposal'] }): 
     worksiteId: row.worksiteId,
     validatedAt: row.validatedAt,
     version: row.version,
+    validateRequestId: row.validateRequestId,
+    validateDigest: row.validateDigest,
     createdAt: row.createdAt,
     files: row.files.map((file) => ({ ...file, kind: file.kind as DaoImportFileRecord['kind'] })),
   };
@@ -145,5 +155,74 @@ export class DaoImportRepository implements DaoImportPort {
 
   async countPages(fileId: string, pages: number, truncated: boolean): Promise<void> {
     await this.prisma.daoImportFile.updateMany({ where: { id: fileId, kind: { in: ['pdf', 'docx', 'doc'] } }, data: { pages, truncated } });
+  }
+
+  async validate(v: DaoValidationWrite): Promise<DaoValidationOutcome | null> {
+    try {
+      return await this.prisma.$transaction((tx) => this.made(tx, v), { timeout: VALIDATION_MS });
+    } catch (error) {
+      // The two unique indexes the transaction may meet, by name: a validation's key, a worksite's code.
+      const clash = validationClash(error);
+      if (clash) {
+        return { refused: clash };
+      }
+      throw error;
+    }
+  }
+
+  private async made(tx: TenantTransaction, v: DaoValidationWrite): Promise<DaoValidationOutcome | null> {
+    const { organizationId, userId, plan } = v;
+    // The draft first, held to the end: a second validation waits, then reads the first's.
+    const [state] = await tx.$queryRaw<(DaoValidationState & { createdById: string | null })[]>`SELECT "status", "worksite_id"::text AS "worksiteId", "version", "validate_request_id"::text AS "validateRequestId", "validate_digest" AS "validateDigest", "created_by_id"::text AS "createdById" FROM "public"."dao_imports" WHERE "id" = ${v.id}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
+    if (!state || (v.createdById !== null && state.createdById !== v.createdById)) {
+      return null;
+    }
+    const verdict = validationVerdict(state, v);
+    if (!('go' in verdict)) {
+      return verdict;
+    }
+    if (v.worksite.clientId !== null && (await tx.client.count({ where: { id: v.worksite.clientId, deletedAt: null } })) === 0) {
+      return { refused: 'unknownClient' };
+    }
+    const { id: worksiteId } = await tx.worksite.create({
+      data: { organizationId, code: v.worksite.code, name: v.worksite.name, clientId: v.worksite.clientId },
+      select: { id: true },
+    });
+    // Its files become the worksite's, under the same keys: no byte copied, none counted twice.
+    const files = await tx.daoImportFile.findMany({ where: { daoImportId: v.id }, select: { id: true, storageKey: true, contentType: true, size: true, originalName: true } });
+    const attached = new Map(files.map((file) => [file.id, randomUUID()]));
+    await tx.storedFile.createMany({
+      data: files.map((file) => ({
+        id: attached.get(file.id)!,
+        organizationId,
+        worksiteId,
+        storageKey: file.storageKey,
+        kind: 'dao_document',
+        contentType: file.contentType,
+        size: file.size,
+        originalName: file.originalName,
+        uploadedById: userId,
+      })),
+    });
+    const facts = await writeContractFacts(tx, organizationId, userId, worksiteId, plan.facts, undefined);
+    if (facts.outcome !== 'created') {
+      throw new Error(`A new worksite's sheet was not created: ${facts.outcome}`);
+    }
+    if (plan.amountExclTax !== null) {
+      const { amountUpdatedAt } = await tx.worksiteContract.findUniqueOrThrow({ where: { worksiteId }, select: { amountUpdatedAt: true } });
+      const amount = await writeContractAmount(tx, organizationId, worksiteId, plan.amountExclTax, amountUpdatedAt.toISOString());
+      if (amount.outcome !== 'written') {
+        throw new Error(`A new worksite's amount was not written: ${amount.outcome}`);
+      }
+    }
+    await tx.worksiteContractSource.createMany({
+      data: plan.sources.map((source) => ({ worksiteId, organizationId, field: source.field, fileId: attached.get(source.draftFileId)!, page: source.page })),
+    });
+    await writeContractItems(tx, organizationId, worksiteId, plan.lines, plan.sections);
+    await tx.daoImport.update({
+      where: { id: v.id },
+      data: { worksiteId, validatedById: userId, validatedAt: new Date(), validateRequestId: v.requestId, validateDigest: v.digest },
+    });
+    return { worksiteId };
   }
 }

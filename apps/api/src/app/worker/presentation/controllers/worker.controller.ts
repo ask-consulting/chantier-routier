@@ -41,11 +41,14 @@ import { RateWithoutPayrollException } from '../../domain/exceptions/rate-withou
  * creation names it, because the row itself has to hold one.
  */
 /** A rate is the pay's: setting one takes `payroll:manage` (docs/21), a creation or an update that sends one. */
-function assertMaySetRate(grant: IAccessGrant, hourlyRate: number | undefined): void {
-  if (hourlyRate !== undefined && !grantAllowsCompanyWide(grant, Permission.PAYROLL_MANAGE)) {
+function assertMaySetRate(grant: IAccessGrant, dto: { hourlyRate?: number; pay?: object }): void {
+  if ((dto.hourlyRate !== undefined || dto.pay !== undefined) && !grantAllowsCompanyWide(grant, Permission.PAYROLL_MANAGE)) {
     throw new RateWithoutPayrollException();
   }
 }
+
+/** The file's pay is shown with `payroll:read` on the whole company only (docs/21). */
+const seesPay = (grant: IAccessGrant): boolean => grantAllowsCompanyWide(grant, Permission.PAYROLL_READ);
 
 @ApiTags('Workers')
 @ApiBearerAuth()
@@ -63,7 +66,7 @@ export class WorkerController {
     description: 'Alphabetical by default — a payroll is read by name, not by arrival date.',
   })
   @ApiResponse({ status: 200, type: PaginatedWorkerResponseDto })
-  async findAll(@Query() dto: GetWorkersDto): Promise<PaginatedWorkerResponseDto> {
+  async findAll(@CurrentUser('grant') grant: IAccessGrant, @Query() dto: GetWorkersDto): Promise<PaginatedWorkerResponseDto> {
     const result = await this.queryBus.execute<GetWorkersQuery, SearchResult<Worker>>(
       new GetWorkersQuery({
         page: dto.page,
@@ -75,7 +78,7 @@ export class WorkerController {
     );
 
     return {
-      items: result.items.map((worker) => WorkerResponseDto.fromDomain(worker)),
+      items: result.items.map((worker) => WorkerResponseDto.fromDomain(worker, seesPay(grant))),
       total: result.total,
       page: result.page,
       limit: result.limit,
@@ -86,11 +89,11 @@ export class WorkerController {
   @RequirePermissions(Permission.WORKER_READ)
   @ApiOperation({ summary: 'Get one worker' })
   @ApiResponse({ status: 200, type: WorkerResponseDto })
-  async findOne(@Param('id', UuidPipe) id: string): Promise<WorkerResponseDto> {
+  async findOne(@CurrentUser('grant') grant: IAccessGrant, @Param('id', UuidPipe) id: string): Promise<WorkerResponseDto> {
     const worker = await this.queryBus.execute<GetWorkerByIdQuery, Worker>(
       new GetWorkerByIdQuery(id),
     );
-    return WorkerResponseDto.fromDomain(worker);
+    return WorkerResponseDto.fromDomain(worker, seesPay(grant));
   }
 
   @Post()
@@ -108,11 +111,11 @@ export class WorkerController {
     @CurrentUser('grant') grant: IAccessGrant,
     @Body() dto: CreateWorkerDto,
   ): Promise<WorkerResponseDto> {
-    assertMaySetRate(grant, dto.hourlyRate);
+    assertMaySetRate(grant, dto);
     const worker = await this.commandBus.execute<CreateWorkerCommand, Worker>(
       new CreateWorkerCommand(organizationId, dto, userId),
     );
-    return WorkerResponseDto.fromDomain(worker);
+    return WorkerResponseDto.fromDomain(worker, seesPay(grant));
   }
 
   @Patch(':id')
@@ -131,11 +134,11 @@ export class WorkerController {
     @Param('id', UuidPipe) id: string,
     @Body() dto: UpdateWorkerDto,
   ): Promise<WorkerResponseDto> {
-    assertMaySetRate(grant, dto.hourlyRate);
+    assertMaySetRate(grant, dto);
     const worker = await this.commandBus.execute<UpdateWorkerCommand, Worker>(
       new UpdateWorkerCommand(id, dto, userId),
     );
-    return WorkerResponseDto.fromDomain(worker);
+    return WorkerResponseDto.fromDomain(worker, seesPay(grant));
   }
 
   @Get(':id/rate-history')

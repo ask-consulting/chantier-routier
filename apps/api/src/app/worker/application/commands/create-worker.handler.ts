@@ -1,6 +1,8 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { randomUUID } from 'node:crypto';
+import { siteToday, workerPayProblem } from '@chantia/shared';
+import { WorkerPayException } from '../../domain/exceptions/worker-pay.exception';
 import { Worker } from '../../domain/entities/worker.entity';
 import {
   WORKER_REPOSITORY_PORT,
@@ -24,18 +26,22 @@ export class CreateWorkerHandler implements ICommandHandler<CreateWorkerCommand>
 
   async execute(command: CreateWorkerCommand): Promise<Worker> {
     const { organizationId, data, changedById } = command;
+    const today = siteToday(new Date());
+    const problem = workerPayProblem(data, null, today);
+    if (problem) {
+      throw new WorkerPayException(problem);
+    }
 
-    // The first line of their rate history: the rate they start on.
-    return this.repository.save(
-      Worker.create({
+    // The first line of their rate history: the pay they start on, if any.
+    const worker = Worker.create({
         id: randomUUID(),
         organizationId,
         name: data.name,
         qualification: data.qualification,
         hourlyRate: data.hourlyRate,
+        pay: data.pay ? { payBasis: data.pay.payBasis, rate: data.pay.rate } : null,
         active: data.active,
-      }),
-      { previousRate: null, changedById },
-    );
+      });
+    return this.repository.save(worker, worker.pay ? { pay: worker.pay, previousRate: null, changedById, effectiveFrom: today } : undefined);
   }
 }

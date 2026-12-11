@@ -2,6 +2,9 @@ import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
+import { siteToday, workerPayProblem } from '@chantia/shared';
+import { MonthlyWorkerModeException } from '@shared/domain/exceptions/monthly-worker-mode.exception';
+import { WorkerPayException } from '../../domain/exceptions/worker-pay.exception';
 import { Worker } from '../../domain/entities/worker.entity';
 import {
   WORKER_REPOSITORY_PORT,
@@ -46,10 +49,30 @@ export class UpdateWorkerHandler implements ICommandHandler<UpdateWorkerCommand>
       throw new StaleEditException('worker');
     }
 
-    const raised = data.hourlyRate !== undefined && data.hourlyRate !== worker.hourlyRate;
+    // The pay (docs/21): checked as the screen checks it, against the file's
+    // basis — a change needs its reason, the first pay set does not.
+    const today = siteToday(new Date());
+    const problem = workerPayProblem(data, worker.pay ? { payBasis: worker.pay.payBasis } : null, today);
+    if (problem) {
+      throw new WorkerPayException(problem);
+    }
+    const { pay: sent, ...rest } = data;
+    const effectiveFrom = sent?.effectiveFrom ?? today;
+    // The file holds the pay in force: one dated later goes to the history
+    // only, and the file reads it there on its day (docs/21).
+    const later = effectiveFrom > today;
+    const given = worker.with({ ...rest, pay: sent ? { payBasis: sent.payBasis, rate: sent.rate } : undefined });
+    const next = later ? worker.with(rest) : given;
+    const basis = given.pay?.payBasis ?? null;
+    if (basis !== null && basis !== (worker.pay?.payBasis ?? null) && (await this.repository.assignedOtherwise(worker.id, basis))) {
+      // A worker paid by the month is so everywhere: their assignments first.
+      throw new MonthlyWorkerModeException('pay.payBasis');
+    }
+    const pay = given.pay;
+    const changed = pay !== null && (pay.payBasis !== worker.pay?.payBasis || pay.rate !== worker.pay?.rate);
     return this.repository.save(
-      worker.with(data),
-      raised ? { previousRate: worker.hourlyRate, changedById } : undefined,
+      next,
+      changed ? { pay, previousRate: worker.pay?.rate ?? null, changedById, effectiveFrom, reason: sent?.reason?.trim() || null } : undefined,
     );
   }
 }

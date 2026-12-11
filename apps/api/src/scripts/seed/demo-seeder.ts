@@ -64,6 +64,9 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     // A month of pay closed while testing restricts the delete of its workers
     // and tasks; frozen, it goes only under the purge's door above.
     prisma.payrollMonthRegularization.deleteMany({ where: inDemo }),
+    // A line's validation holds its worker, and is frozen the same way.
+    prisma.payrollLineValidation.deleteMany({ where: inDemo }),
+    prisma.payrollSettings.deleteMany({ where: inDemo }),
     // Never deleted either, but here: before the workers its pay ones name.
     prisma.expenseReimbursement.deleteMany({ where: inDemo }),
     prisma.payrollMonthLumpSum.deleteMany({ where: inDemo }),
