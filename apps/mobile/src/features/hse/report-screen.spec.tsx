@@ -295,17 +295,20 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
 describe('the « + » entry', () => {
   it('closed: « Signaler un problème » stays « Bientôt », disabled; open: it leads to the report', async () => {
     mockReady = false;
-    const closed = await render(<AddSheet />);
+    const closed = await render(
+      <I18nProvider accountLocale="fr" known>
+        <AddSheet />
+      </I18nProvider>,
+    );
     expect(screen.getByText('Bientôt')).toBeTruthy();
     expect(screen.getByText('Signaler un problème').parent?.parent?.props.accessibilityState).toEqual({ disabled: true });
     await closed.unmount();
-    // The list is made when the module loads: read again with the flag open.
     mockReady = true;
-    let Open: typeof AddSheet = AddSheet;
-    jest.isolateModules(() => {
-      Open = jest.requireActual<typeof import('@/app/compose')>('@/app/compose').default;
-    });
-    const open = await render(<Open />);
+    const open = await render(
+      <I18nProvider accountLocale="fr" known>
+        <AddSheet />
+      </I18nProvider>,
+    );
     expect(screen.queryByText('Bientôt')).toBeNull();
     await fireEvent.press(screen.getByText('Signaler un problème'));
     expect(router.push).toHaveBeenCalledWith('/hse');
