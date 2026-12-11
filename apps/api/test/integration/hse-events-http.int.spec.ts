@@ -545,6 +545,35 @@ describe('the safety reports of a worksite, through HTTP', () => {
       expect(await h.base.hseEventVersion.count({ where: { eventId: event.id } })).toBe(1);
     });
 
+    it('answers 404 for a report of another worksite before any 400 or 409 — correcting or cancelling, unknown alike (X/Y)', async () => {
+      const { c, event } = await aReport();
+      // hse:manage on both worksites: only the report's own worksite reaches it.
+      const both = await c.holding(0, [Permission.HSE_MANAGE, Permission.HSE_READ], [c.first.id, c.second.id]);
+      const badReason = again(event, { reason: '   ' });
+      const badReport = again(event, { severity: undefined });
+      const stale = again(event, { updatedAt: new Date(Date.parse(event.updatedAt) - 1000).toISOString() });
+      for (const [worksiteId, eventId] of [[c.second.id, event.id], [c.first.id, randomUUID()]] as const) {
+        for (const payload of [again(event), badReason, badReport, stale]) {
+          expect((await correct(both.token, worksiteId, eventId, payload)).statusCode).toBe(404);
+        }
+        for (const payload of [{ reason: 'Doublon' }, { reason: '' }, { reason: 'x'.repeat(HSE_LIMITS.reasonMax + 1) }]) {
+          expect((await cancel(both.token, worksiteId, eventId, payload)).statusCode).toBe(404);
+        }
+      }
+      // The same, on its own worksite: what each says.
+      expect(fields((await correct(both.token, c.first.id, event.id, badReason)).json())).toEqual([`reason:${HSE_ERRORS.reasonRequired}`]);
+      expect((await correct(both.token, c.first.id, event.id, stale)).statusCode).toBe(409);
+      const long = await cancel(both.token, c.first.id, event.id, { reason: 'x'.repeat(HSE_LIMITS.reasonMax + 1) });
+      expect(long.json()).toMatchObject({ errors: [{ field: 'reason', code: HSE_ERRORS.reasonTooLong, params: { max: HSE_LIMITS.reasonMax } }] });
+      expect((await cancel(both.token, c.first.id, event.id, { reason: 'Doublon' })).statusCode).toBe(200);
+      // Cancelled: a second time is 409 on its worksite, 404 from the other one.
+      expect((await cancel(both.token, c.first.id, event.id, { reason: 'Encore' })).statusCode).toBe(409);
+      expect((await cancel(both.token, c.second.id, event.id, { reason: 'Encore' })).statusCode).toBe(404);
+      expect((await cancel(both.token, c.second.id, event.id, { reason: '' })).statusCode).toBe(404);
+      // Nothing written by any of it but the one cancelling.
+      expect(await h.base.hseEventVersion.count({ where: { eventId: event.id } })).toBe(0);
+    });
+
     it('corrects against the clock of its reporting: a report made ten days ago is not too old to correct', async () => {
       const { c, safety } = await aReport();
       const reportedAt = new Date(Date.now() - 10 * 86_400_000);
