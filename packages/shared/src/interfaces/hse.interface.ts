@@ -71,6 +71,17 @@ export interface ICancelHseEvent {
   reason: string;
 }
 
+/**
+ * `GET …/hse-events/:eventId/photos/:fileId`, under `hse:read` only: a URL that
+ * reads the photo for a few minutes. Sent `Cache-Control: no-store`. A photo
+ * unknown, of another report, or of a report anonymised since: 404.
+ */
+export interface IHsePhotoLink {
+  id: string;
+  url: string;
+  expiresAt: string;
+}
+
 /** Who did a change to a report, and when. `byLabel` null: the account was deleted. `reason` null without `hse:read`. */
 export interface IHseChange {
   at: string;
