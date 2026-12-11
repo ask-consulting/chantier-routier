@@ -1,5 +1,5 @@
 import { PayBasis, Permission, type IAccessGrant, type IWorker, type IWorkerRate } from '@chantia/shared';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/shared/api/http-client';
@@ -132,11 +132,15 @@ describe('WorkerList', () => {
     rates = [{ workerId: 'worker-1', hourlyRate: null, payBasis: PayBasis.MONTH, rate: 1_300_000 }];
     renderWithProviders(<WorkerList workers={[karim]} onEdit={() => {}} />);
     expect(await screen.findAllByText(/\/ mois$/)).not.toHaveLength(0);
+    // In the table too, whose column says « per hour »: a month says its own.
+    expect(within(screen.getByRole('table')).getByText(/\/ mois$/)).toBeTruthy();
     cleanup();
     rates = [{ workerId: 'worker-1', hourlyRate: 18_500, payBasis: PayBasis.HOUR, rate: 18_500 }];
     renderWithProviders(<WorkerList workers={[karim]} onEdit={() => {}} />);
     await screen.findAllByText(/18,5/);
     expect(screen.queryAllByText(/\/ (mois|jour)$/)).toHaveLength(0);
+    // The table's column says « per hour » in its head: the cell is the amount alone.
+    expect(within(screen.getByRole('table')).queryAllByText(/\/ h$/)).toHaveLength(0);
   });
 
   it('calls onEdit with the row that was clicked', () => {
