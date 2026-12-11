@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ControlResult, ExpenseType, Locale, SignatureMode, type ActivityKind, type ActivityParams, type IActivityItem, type IActivityPage } from '@chantia/shared';
+import { ControlResult, ExpenseType, HseEventKind, Locale, SignatureMode, type ActivityKind, type ActivityParams, type IActivityItem, type IActivityPage } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
@@ -46,6 +46,8 @@ const SAMPLE: { [K in WordedKind]: ActivityParams[K] } = {
   'measurement.submitted': { number: 3, periodEnd: '2026-11-30' },
   'measurement.signed': { number: 3, mode: SignatureMode.OFFLINE },
   'measurement.refused': { number: 3 },
+  'hse.reported': { kind: HseEventKind.ACCIDENT },
+  'safety_talk.held': { topic: 'heat' },
 };
 const ev = (id: string, kind: ActivityKind = 'task.done', label = 'Bordures'): IActivityItem =>
   ({
@@ -159,6 +161,26 @@ describe('the worksite’s activity', () => {
     expect(corrected).not.toContain('Bordures T2');
   });
 
+  it('a safety report: its kind alone, in both languages — never a victim, a severity or a name, even one the API would send', () => {
+    const fr = (key: string, values?: Record<string, string | number>) => translate(Locale.FRENCH, key, values);
+    const ar = (key: string, values?: Record<string, string | number>) => translate(Locale.ARABIC, key, values);
+    const report = (kind: string) => ({ ...ev('r', 'hse.reported'), subjectLabel: 'Hedi Blessé', params: { kind, severity: 'serious' } }) as unknown as IActivityItem;
+    expect(bare(activityLine(report(HseEventKind.ACCIDENT), 'fr', fr))).toBe('Accident déclaré');
+    expect(bare(activityLine(report(HseEventKind.NEAR_MISS), 'fr', fr))).toBe('Presqu’accident déclaré');
+    expect(bare(activityLine(report(HseEventKind.NEAR_MISS), 'ar', ar))).toBe('«كان باش يصير حادث» تصرّح بيه');
+    expect(activityLine(report('fire'), 'fr', fr)).toBeNull();
+  });
+
+  it('a safety talk held: its topic, « autre sujet » for a free text — never the text itself', () => {
+    const fr = (key: string, values?: Record<string, string | number>) => translate(Locale.FRENCH, key, values);
+    const ar = (key: string, values?: Record<string, string | number>) => translate(Locale.ARABIC, key, values);
+    const talk = (topic: string) => ({ ...ev('s', 'safety_talk.held'), params: { topic, text: 'Notes privées' } }) as unknown as IActivityItem;
+    expect(bare(activityLine(talk('heat'), 'fr', fr))).toBe('Causerie sécurité tenue : chaleur');
+    expect(bare(activityLine(talk('other'), 'fr', fr))).toBe('Causerie sécurité tenue : autre sujet');
+    expect(bare(activityLine(talk('traffic'), 'ar', ar))).toBe('حديث السلامة تعمل: حركة الكراهب والكميونات والإشارات');
+    expect(activityLine(talk('weather'), 'fr', fr)).toBeNull();
+  });
+
 describe('one delivery, one block (as the web, #709)', () => {
   /** A delivery line as the API writes it: one per material, a millisecond apart, newest first in the feed. */
   const line = (id: string, ms: number, subject: string, over: { order?: string | null; actor?: string } = {}) =>
@@ -213,7 +235,7 @@ describe('one delivery, one block (as the web, #709)', () => {
 
 describe('the worksite’s activity, unworded kinds', () => {
   it('skips a kind shared knows and this phone has no words for yet — never a raw code (docs/26, docs/36)', async () => {
-    const unworded = { ...ev('h', 'task.done'), kind: 'hse.reported', params: { kind: 'accident' } } as unknown as IActivityItem;
+    const unworded = { ...ev('h', 'task.done'), kind: 'permit.signed', params: { number: 2 } } as unknown as IActivityItem;
     expect(activityLine(unworded, 'fr', (key) => key)).toBeNull();
     api.onGet(URL).replyOnce(200, page([ev('a2', 'task.done', 'Caniveaux'), unworded, ev('a1', 'task.reopened')]));
     const view = await open();
@@ -221,7 +243,7 @@ describe('the worksite’s activity, unworded kinds', () => {
     expect(lines()).toEqual(['« Caniveaux » marquée faite', '« Bordures » rouverte']);
     // Two rows, two names: the skipped one left no blank row.
     expect(screen.getAllByText(/Hedi Jaziri\u2069 ·/)).toHaveLength(2);
-    expect(screen.queryAllByText(/hse|activity\./)).toEqual([]);
+    expect(screen.queryAllByText(/permit|activity\./)).toEqual([]);
     await view.unmount();
   });
 });

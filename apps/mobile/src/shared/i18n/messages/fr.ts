@@ -1411,6 +1411,18 @@ export const fr = {
     order: ' (bon {order})',
     // An expense of the whole worksite has no plan line: none said, never « sur « — » » (as the web, #694).
     onTask: ', sur « {task} »',
+    // The web's words (activity.kinds.hse_reported / safety_talk_held, #699).
+    talkTopics: {
+      traffic: 'circulation et signalisation',
+      machines: 'engins et machines',
+      trenches: 'tranchées et fouilles',
+      heat: 'chaleur',
+      ppe: 'équipements de protection',
+      lifting: 'levage',
+      products: 'produits dangereux',
+      housekeeping: 'ordre et propreté',
+      other: 'autre sujet',
+    },
     // One delivery, one block (as the web, #709): the pieces of delivery_received.
     delivery: { title: 'Livraison reçue (bon {order}) :', line: '{quantity} {unit} de {subject}' },
     paper: ' sur papier',
@@ -1434,6 +1446,8 @@ export const fr = {
       measurement_submitted: 'Attachement n° {number} envoyé, arrêté au {periodEnd}',
       measurement_signed: 'Attachement n° {number} visé{paper}',
       measurement_refused: 'Attachement n° {number} refusé',
+      hse_reported: { accident: 'Accident déclaré', near_miss: 'Presqu’accident déclaré' },
+      safety_talk_held: 'Causerie sécurité tenue : {topic}',
     },
   },
 };
