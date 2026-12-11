@@ -32,10 +32,10 @@ jest.mock('expo-secure-store', () => ({
 const BASE = 'https://api.test';
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null };
 const worksite = (id: string, name: string) => ({ id, code: id.toUpperCase(), name, client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 0, plannedProgress: 0, delayDays: 0, phases: [], nextSteps: [], memberCount: 3 }) as IMyWorksite;
-/** Writes the journal of rn7; on villa, only reads the worksite. */
+/** Writes the journal of 00000000-0000-4000-8000-0000000007a7; on villa, only reads the worksite. */
 const WRITER = {
   accesses: [
-    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.JOURNAL_WRITE], allWorksites: false, worksiteIds: ['rn7'] },
+    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.JOURNAL_WRITE, Permission.JOURNAL_READ], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] },
     { profileId: 'p2', profileName: 'Lecture', permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['villa'] },
   ],
 };
@@ -55,7 +55,7 @@ beforeEach(async () => {
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, ME);
   api.onGet(`${BASE}/me/access`).reply(200, WRITER);
-  api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('villa', 'Villa Gammarth'), worksite('rn7', 'RN7 nord')]);
+  api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('villa', 'Villa Gammarth'), worksite('00000000-0000-4000-8000-0000000007a7', 'RN7 nord')]);
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -79,15 +79,15 @@ async function open(locale: string | null = null) {
   );
 }
 const posted = () => api.history.post.filter((request) => /\/journal\/\d{4}-\d{2}-\d{2}\/entries$/.test(request.url ?? '')).map((request) => JSON.parse(request.data as string));
-const uploads = () => api.history.post.filter((request) => request.url?.endsWith('/worksites/rn7/files'));
+const uploads = () => api.history.post.filter((request) => request.url?.endsWith('/worksites/00000000-0000-4000-8000-0000000007a7/files'));
 
 describe('the site journal, a note', () => {
   it('is taken without network, with a photo, and leaves when the network is back — on the worksite it may write to', async () => {
-    api.onPost(/\/worksites\/rn7\/files$/).reply(201, { id: 'f1' });
+    api.onPost(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/files$/).reply(201, { id: 'f1' });
     api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
     await open();
     await screen.findByText('Incident');
-    // Only rn7 is writable: no worksite to choose.
+    // Only 00000000-0000-4000-8000-0000000007a7 is writable: no worksite to choose.
     expect(screen.queryByText('Villa Gammarth')).toBeNull();
     await act(async () => goOffline());
 
@@ -152,7 +152,7 @@ describe('the site journal, a note', () => {
   });
 
   it('offers to send without its photos, or give up, a note held for a photo gone from the phone', async () => {
-    api.onPost(/\/worksites\/rn7\/files$/).reply(201, { id: 'f1' });
+    api.onPost(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/files$/).reply(201, { id: 'f1' });
     api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
     await open();
     await screen.findByText('Incident');
@@ -201,15 +201,15 @@ describe('the site journal, a note', () => {
 
   it('says before it is taken that a note on a day read as closed will be added as late', async () => {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
-    const day = { worksiteId: 'rn7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedByLabel: null };
-    await keepDay('u1', 'rn7', { ...day, closedAt: new Date().toISOString() });
+    const day = { worksiteId: '00000000-0000-4000-8000-0000000007a7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedByLabel: null };
+    await keepDay('u1', '00000000-0000-4000-8000-0000000007a7', { ...day, closedAt: new Date().toISOString() });
     await open();
     expect(await screen.findByText('Journée close : votre note sera ajoutée comme tardive.')).toBeTruthy();
   });
 
   it('says nothing of the kind when the day read was not closed', async () => {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
-    await keepDay('u1', 'rn7', { worksiteId: 'rn7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedAt: null, closedByLabel: null });
+    await keepDay('u1', '00000000-0000-4000-8000-0000000007a7', { worksiteId: '00000000-0000-4000-8000-0000000007a7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedAt: null, closedByLabel: null });
     await open();
     await screen.findByText('Incident');
     await new Promise((done) => setTimeout(done, 50));
@@ -226,7 +226,7 @@ describe('the site journal, a note', () => {
   const DEBLAIS = '22222222-2222-4222-8222-222222222222';
 
   it('names the task the note is on, as the plan names it — none chosen, the note is the day’s', async () => {
-    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/plan$/).reply(200, PLAN);
     api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
     await open();
     await fireEvent.press(await screen.findByText('Terrassement › Déblais'));
@@ -246,8 +246,8 @@ describe('the site journal, a note', () => {
   });
 
   it('never sends one worksite’s task with a note on another', async () => {
-    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ ...WRITER.accesses[0], worksiteIds: ['rn7', 'villa'] }] });
-    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ ...WRITER.accesses[0], worksiteIds: ['00000000-0000-4000-8000-0000000007a7', 'villa'] }] });
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/plan$/).reply(200, PLAN);
     api.onGet(/\/worksites\/villa\/plan$/).reply(200, { tasks: [] });
     api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
     await open();
@@ -262,7 +262,7 @@ describe('the site journal, a note', () => {
   });
 
   it('says a note was kept without its task, gone from the plan meanwhile — until read', async () => {
-    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/plan$/).reply(200, PLAN);
     api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: true });
     await open();
     await fireEvent.press(await screen.findByText('Terrassement › Déblais'));

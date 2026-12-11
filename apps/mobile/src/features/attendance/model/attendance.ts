@@ -64,6 +64,10 @@ export function attendanceError(error: unknown): string {
     return error.timedOut ? 'attendance.errors.timeout' : 'attendance.errors.offline';
   }
   if (error instanceof ApiError) {
+    // A leave the office set on the day, changed with an old copy: said as such, so the foreman asks the office.
+    if (error.fields?.some((field) => field.code === 'form.errors.stale' && field.field === 'absence')) {
+      return 'attendance.errors.leaveAtOffice';
+    }
     const code = error.fields?.map((field) => field.code).find((candidate) => candidate !== undefined && candidate in BY_CODE);
     if (code) {
       return BY_CODE[code]!;

@@ -1,11 +1,25 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
-import { Permission, type IWorker } from '@chantia/shared';
-import { Alert, Button, Checkbox, Drawer, Field, Skeleton } from '@/shared/ui';
+import { useLocale, useTranslations } from 'next-intl';
+import { PayBasis, Permission, PAYROLL_AMOUNT_MAX, PAYROLL_REASON_MAX, type IWorker } from '@chantia/shared';
+import { Alert, Button, Checkbox, Drawer, Field, Select, Skeleton } from '@/shared/ui';
+import { formatAmount } from '@/shared/lib/format';
+import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
-import { rateOf, usePayrollRates } from '@/shared/api/payroll-rates';
+import { usePayrollRates } from '@/shared/api/payroll-rates';
 import { useWorkerForm } from '../model/use-worker-form';
+import { currentPayOf, PAY_BASES, payDayLabel, WORKER_PAY_READY, type CurrentPay, type PayProblemKey } from '../model/worker-pay';
+
+/** Where a refusal of the pay is said: under the box it is about. */
+const PAY_FIELD: Record<PayProblemKey, 'rate' | 'payBasis' | 'effectiveFrom' | 'reason'> = {
+  rateInvalid: 'rate',
+  hourlyRateOnOther: 'rate',
+  monthlyWorkerMode: 'payBasis',
+  effectiveFromPast: 'effectiveFrom',
+  basisChangeFromToday: 'effectiveFrom',
+  reasonRequired: 'reason',
+  reasonTooLong: 'reason',
+};
 
 /**
  * The form that adds somebody to the payroll, or edits them — one drawer, two
@@ -43,22 +57,25 @@ export function WorkerDrawer(props: {
       </Drawer>
     );
   }
-  return <WorkerForm {...props} worker={worker} currentRate={worker === null ? undefined : rateOf(rates.data, worker.id)} />;
+  return <WorkerForm {...props} worker={worker} current={worker === null ? undefined : currentPayOf(rates.data, worker.id)} />;
 }
 
 function WorkerForm({
   open,
   worker,
-  currentRate,
+  current,
   onClose,
 }: {
   open: boolean;
   worker: IWorker | null;
-  currentRate: number | null | undefined;
+  current: CurrentPay | null | undefined;
   onClose: () => void;
 }) {
   const t = useTranslations('workers');
-  const form = useWorkerForm(worker, currentRate);
+  const locale = useLocale();
+  const form = useWorkerForm(worker, current);
+  const payErrorOn = (field: (typeof PAY_FIELD)[PayProblemKey]): string | undefined =>
+    form.payError !== null && PAY_FIELD[form.payError] === field ? t(`payErrors.${form.payError}`, { max: PAYROLL_REASON_MAX, amountMax: formatAmount(PAYROLL_AMOUNT_MAX, locale as Locale) }) : undefined;
 
   const close = (): void => {
     onClose();
@@ -120,18 +137,54 @@ function WorkerForm({
           onChange={(event) => form.setValue('qualification', event.target.value)}
         />
 
+        {/* How they are paid (docs/21): offered once the file says it. */}
+        {WORKER_PAY_READY && form.maySetRate && (
+          <Select
+            label={t('payBasis')}
+            options={PAY_BASES.map((basis) => ({ value: basis, label: t(`basis.${basis}`) }))}
+            value={form.values.payBasis}
+            error={payErrorOn('payBasis')}
+            onChange={(event) => form.setValue('payBasis', event.target.value as PayBasis)}
+          />
+        )}
+
         <Field
-          label={t('hourlyRate')}
+          label={WORKER_PAY_READY ? t(`rateLabel.${form.values.payBasis}`) : t('hourlyRate')}
           type="number"
           inputMode="decimal"
           min="0"
           step="0.001"
           required={form.maySetRate && !form.isEditing}
           disabled={!form.maySetRate}
-          hint={form.maySetRate ? t('hourlyRateHint') : t('hourlyRateHidden')}
-          value={form.values.hourlyRate}
-          onChange={(event) => form.setValue('hourlyRate', event.target.value)}
+          hint={form.paidOtherwise ? t('paidOtherwise') : form.maySetRate ? t(WORKER_PAY_READY ? `rateHint.${form.values.payBasis}` : 'hourlyRateHint') : t('hourlyRateHidden')}
+          error={payErrorOn('rate')}
+          value={form.values.rate}
+          onChange={(event) => form.setValue('rate', event.target.value)}
         />
+
+        {/* A change of a pay that exists: from which day, and why — a first pay starts today, with no reason. */}
+        {form.changesPay && (
+          <>
+            <Field
+              label={t('effectiveFrom')}
+              type="date"
+              min={form.today}
+              required
+              hint={form.startsLater ? t('startsLater', { date: payDayLabel(form.values.effectiveFrom, locale) }) : undefined}
+              error={payErrorOn('effectiveFrom')}
+              value={form.values.effectiveFrom}
+              onChange={(event) => form.setValue('effectiveFrom', event.target.value)}
+            />
+            <Field
+              label={t('payReason')}
+              required
+              maxLength={PAYROLL_REASON_MAX * 2}
+              error={payErrorOn('reason')}
+              value={form.values.reason}
+              onChange={(event) => form.setValue('reason', event.target.value)}
+            />
+          </>
+        )}
 
         {/* Only when editing: a new worker starts active, and asking about a
           * state they cannot have yet would be a question with no wrong answer

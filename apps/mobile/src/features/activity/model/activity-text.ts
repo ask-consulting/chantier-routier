@@ -1,4 +1,4 @@
-import { CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, type IActivityItem } from '@chantia/shared';
+import { CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, type ActivityKind, type IActivityItem } from '@chantia/shared';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 type Locale = 'fr' | 'ar';
@@ -18,11 +18,39 @@ export const momentLabel = (instant: string, locale: Locale) =>
 const quantityLabel = (value: number, locale: Locale) => new Intl.NumberFormat(intl(locale), { maximumFractionDigits: 3 }).format(value);
 
 /**
+ * The kinds this phone words. Shared may know more — a kind added for the
+ * web first (docs/36's safety events): the phone skips it until it has its
+ * words, never shows a raw code, and keeps compiling (docs/26).
+ */
+export const WORDED_KINDS = [
+  'timesheet.validated',
+  'timesheet.corrected',
+  'task.done',
+  'task.reopened',
+  'quantity.recorded',
+  'control.checked',
+  'expense.recorded',
+  'expense.cancelled',
+  'consumption.recorded',
+  'equipment.assigned',
+  'equipment.released',
+  'equipment.logged',
+  'plan.edited',
+  'delivery.received',
+  'journal.noted',
+  'measurement.submitted',
+  'measurement.signed',
+  'measurement.refused',
+] as const satisfies readonly ActivityKind[];
+export type WordedKind = (typeof WORDED_KINDS)[number];
+
+/**
  * One event in words, from its kind and its params (docs/26): a day, a
  * quantity, a code's label, a PK — and the names it carries, isolated, or a
- * dash. Never a raw code, never an amount (there is none).
+ * dash. Never a raw code, never an amount (there is none). `null`: a kind
+ * this phone has no words for yet — the feed skips it.
  */
-export function activityLine(item: IActivityItem, locale: Locale, t: Translate): string {
+export function activityLine(item: IActivityItem, locale: Locale, t: Translate): string | null {
   const task = isolate(item.task?.label ?? t('activity.unnamed'));
   const subject = isolate(item.subjectLabel ?? t('activity.unnamed'));
   const day = (value: string) => dayLabel(value, locale);
@@ -70,5 +98,8 @@ export function activityLine(item: IActivityItem, locale: Locale, t: Translate):
       return say({ number: item.params.number, paper: item.params.mode === 'offline' ? t('activity.paper') : '' });
     case 'measurement.refused':
       return say({ number: item.params.number });
+    default:
+      // A kind shared knows and this phone does not word yet: skipped, never a raw code.
+      return null;
   }
 }

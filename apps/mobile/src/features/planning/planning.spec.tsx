@@ -6,7 +6,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { read } from '@/shared/offline/device-store';
+import { keep, read } from '@/shared/offline/device-store';
 import { resetMocks } from '@/test/mocks';
 import { goOnline } from '@/test/network';
 import { readPlan } from './storage';
@@ -21,7 +21,7 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
-const PLAN = `${BASE}/worksites/rn7/plan`;
+const PLAN = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`;
 const DAY_MS = 86_400_000;
 const TODAY = siteToday(new Date());
 const day = (offset: number) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + offset * DAY_MS).toISOString().slice(0, 10);
@@ -56,7 +56,7 @@ const TREE: IWorksiteTask[] = [
   task('Réception', { level: PlanNodeLevel.PHASE }),
 ];
 const WORKSITE: IMyWorksite = {
-  id: 'rn7',
+  id: '00000000-0000-4000-8000-0000000007a7',
   code: 'RN7',
   name: 'RN7 nord',
   client: null,
@@ -83,8 +83,8 @@ beforeEach(async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: ['worksite:read'], allWorksites: false, worksiteIds: ['rn7'] }] });
-  api.onGet(`${BASE}/my-worksites/rn7`).reply(200, WORKSITE);
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: ['worksite:read'], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
+  api.onGet(`${BASE}/my-worksites/00000000-0000-4000-8000-0000000007a7`).reply(200, WORKSITE);
 });
 afterEach(() => {
   // A spy left behind (Intl, above) never reaches the next test, even when this one fails.
@@ -99,7 +99,7 @@ async function open(locale: string | null = null) {
     <QueryClientProvider client={queries}>
       <SessionProvider>
         <I18nProvider accountLocale={locale} known>
-          <PlanningScreen worksiteId="rn7" />
+          <PlanningScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />
         </I18nProvider>
       </SessionProvider>
     </QueryClientProvider>,
@@ -128,12 +128,27 @@ describe('the planning, read (docs/24)', () => {
     expect(screen.getAllByText('Remblai')).toHaveLength(2);
   });
 
+  it('with its links closed (docs/33), neither keeps nor shows the links nor the actual dates the API may send', async () => {
+    const withLinks = TREE.map((one) => ({ ...one, children: one.children.map((child) => ({ ...child, actualStart: day(-6), actualEnd: null })) }));
+    api.onGet(PLAN).reply(200, { tasks: withLinks, links: [{ id: 'l1', predecessorId: 'Déblai', successorId: 'Remblai', kind: 'finish_start', lagDays: 0 }] });
+    await open();
+    await screen.findByText('En retard');
+    await waitFor(async () => expect(await readPlan('u1', '00000000-0000-4000-8000-0000000007a7')).not.toBeNull());
+    const kept = (await readPlan('u1', '00000000-0000-4000-8000-0000000007a7'))!.value;
+    expect(kept.links).toEqual([]);
+    expect(JSON.stringify(kept.lines)).not.toMatch(/actualStart|actualEnd/);
+    expect(screen.queryByText(/après|décide de la date de fin/)).toBeNull();
+    // Links kept by a version with them open: not read back while closed.
+    await keep('u1', 'planning.00000000-0000-4000-8000-0000000007a7', { lines: kept.lines, links: [{ predecessorId: 'deblai', successorId: 'remblai', lagDays: 0 }] });
+    expect((await readPlan('u1', '00000000-0000-4000-8000-0000000007a7'))!.value.links).toEqual([]);
+  });
+
   it('keeps only the listed fields — no comment, nobody named — and reads them back without network', async () => {
     api.onGet(PLAN).reply(200, { tasks: TREE });
     await open();
     await screen.findByText('En retard');
-    await waitFor(async () => expect(await readPlan('u1', 'rn7')).not.toBeNull());
-    const kept = JSON.stringify((await read<unknown>('u1', 'planning.rn7'))!.value);
+    await waitFor(async () => expect(await readPlan('u1', '00000000-0000-4000-8000-0000000007a7')).not.toBeNull());
+    const kept = JSON.stringify((await read<unknown>('u1', 'planning.00000000-0000-4000-8000-0000000007a7'))!.value);
     expect(kept).not.toContain('Sami');
     expect(kept).not.toContain('Plaque conforme');
     expect(kept).not.toContain('photoCount');
@@ -141,7 +156,7 @@ describe('the planning, read (docs/24)', () => {
 
     await screen.unmount();
     api.onGet(PLAN).networkError();
-    api.onGet(`${BASE}/my-worksites/rn7`).networkError();
+    api.onGet(`${BASE}/my-worksites/00000000-0000-4000-8000-0000000007a7`).networkError();
     await open();
     expect(await screen.findByText(/^Hors réseau : planning lu le /)).toBeTruthy();
     expect(screen.getByLabelText(/^Essai de plaque, .*Contrôle : Acceptée?, [^,]+, avancement 0 %$/)).toBeTruthy();
@@ -152,20 +167,20 @@ describe('the planning, read (docs/24)', () => {
     api.onGet(PLAN).reply(200, { tasks: TREE });
     await open();
     await screen.findByText('En retard');
-    await waitFor(async () => expect(await readPlan('u1', 'rn7')).not.toBeNull());
+    await waitFor(async () => expect(await readPlan('u1', '00000000-0000-4000-8000-0000000007a7')).not.toBeNull());
     await screen.unmount();
 
     api.onGet(PLAN).reply(404, { message: 'Not found' });
     await open();
     expect(await screen.findByText('Le planning n’a pas pu être lu.')).toBeTruthy();
-    await waitFor(async () => expect(await readPlan('u1', 'rn7')).toBeNull());
+    await waitFor(async () => expect(await readPlan('u1', '00000000-0000-4000-8000-0000000007a7')).toBeNull());
   });
 
   it('refuses a kept planning with a field more: an amount added one day is never shown', async () => {
     api.onGet(PLAN).networkError();
     const { keep } = jest.requireActual<typeof import('@/shared/offline/device-store')>('@/shared/offline/device-store');
-    await keep('u1', 'planning.rn7', [{ id: 'a', level: 'phase', label: 'A', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [], amount: 12_500 }]);
-    expect(await readPlan('u1', 'rn7')).toBeNull();
+    await keep('u1', 'planning.00000000-0000-4000-8000-0000000007a7', [{ id: 'a', level: 'phase', label: 'A', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [], amount: 12_500 }]);
+    expect(await readPlan('u1', '00000000-0000-4000-8000-0000000007a7')).toBeNull();
   });
 
   it('says the day of a check on the site’s clock: 00:30 in Tunis is that day, not the day before', async () => {

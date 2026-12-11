@@ -1,4 +1,4 @@
-import { Permission, type IAccessGrant, type IWorker } from '@chantia/shared';
+import { Permission, PAYROLL_AMOUNT_MAX, PAYROLL_ERRORS, type IAccessGrant, type IWorker } from '@chantia/shared';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -117,6 +117,16 @@ describe('WorkerDrawer, creating', () => {
     });
   });
 
+  it('says under the rate a rate past the bound, with the bound — refused by the API on `hourlyRate` (#603)', async () => {
+    mockReply(400, { message: 'x', errors: [{ field: 'hourlyRate', code: PAYROLL_ERRORS.rateInvalid, message: 'x', params: { max: PAYROLL_AMOUNT_MAX } }] });
+    renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
+    fillCreate();
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    const said = await screen.findByText(/^Écrivez un montant en dinars, au-dessus de zéro, et .+ au plus\.$/);
+    // The bound in dinars, as the screen writes an amount: a million, never the millimes stored.
+    expect(said.textContent!.replace(/\D/g, '')).toBe(String(PAYROLL_AMOUNT_MAX / 1000));
+  });
+
   it('sends null rather than an empty string for a blank qualification', async () => {
     renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
     fillCreate();
@@ -160,6 +170,24 @@ describe('WorkerDrawer, creating', () => {
 
     expect(onClose).not.toHaveBeenCalled();
     expect((screen.getByLabelText('Nom') as HTMLInputElement).value).toBe('Amina Cherif');
+  });
+});
+
+describe('WorkerDrawer, a worker paid otherwise while the file does not say the way', () => {
+  it('keeps the hourly box closed for a worker paid by the day — the API would refuse it', async () => {
+    mock.reset();
+    mock.onGet('/payroll/rates').reply(200, [{ workerId: 'worker-1', hourlyRate: null, payBasis: 'day', rate: 50_000 }]);
+    mock.onAny().reply(200, { id: 'worker-1' });
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    const box = (await screen.findByLabelText('Taux horaire')) as HTMLInputElement;
+    expect(box.disabled).toBe(true);
+    expect(box.value).toBe('');
+    expect(screen.getByText('Cet ouvrier n’est pas payé à l’heure : son taux ne se change pas encore ici.')).toBeTruthy();
+    // The rest of the file still saves, with no rate.
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Karim B.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(JSON.parse(mock.history.patch[0]!.data as string)).not.toHaveProperty('hourlyRate');
   });
 });
 

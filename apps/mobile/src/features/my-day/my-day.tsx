@@ -10,6 +10,7 @@ import { fetchJournalDay } from '@/features/journal/api';
 import { journalDayKey } from '@/features/journal/ui/journal-day';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
+import { HSE_READY } from '@/features/hse/hse-ready';
 import { useWorksiteFigures, useWorksites } from '@/features/worksites/queries';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -47,6 +48,11 @@ export function MyDay() {
         </View>
       )}
       {/* What the route asks: timesheet:read — one who marks without reading would only get a 403. */}
+      {HSE_READY && allows(Permission.HSE_REPORT, id) && (
+        <Line key={`talk-${id}`} title={t('myDay.talk')} action={<Button onPress={() => router.push({ pathname: '/safety-talk', params: { worksite: id } })}>{t('myDay.openTalk')}</Button>}>
+          {null}
+        </Line>
+      )}
       {allows(Permission.TIMESHEET_READ, id) && <RollCall key={`roll-${id}`} accountId={accountId} worksiteId={id} today={today} />}
       {allows(Permission.DELIVERY_RECORD, id) && allows(Permission.PURCHASE_READ, id) && <Trucks key={`trucks-${id}`} accountId={accountId} worksiteId={id} today={today} />}
       {allows(Permission.JOURNAL_READ, id) && <Journal key={`journal-${id}`} accountId={accountId} worksiteId={id} today={today} writes={allows(Permission.JOURNAL_WRITE, id)} />}

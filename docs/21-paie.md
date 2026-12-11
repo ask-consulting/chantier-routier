@@ -428,7 +428,7 @@ Le front a relu la note. Validée provisoirement par le tech lead le 2026-12-10,
      - Un jour ajouté à un mois clos et pas encore validé ne compte pas : il sera reporté une fois validé.
      - Coût : les jours et les avances de tous les mois clos sont relus à chaque lecture du premier mois ouvert. Plus tard, on pourra se limiter aux mois touchés depuis leur clôture.
 5. **Le coefficient de charges** : un seul par entreprise, **sans valeur par défaut**. L'écran du coût dit « non réglé » plutôt que d'inventer un chiffre. Le détail légal (part patronale CNSS, accident du travail selon l'activité, formation professionnelle, logement social…) le remplacera quand l'expert l'aura confirmé.
-6. **L'ouvrier voit-il son relevé ?** Pas dans cette étape. Plus tard, peut-être sur le mobile, en lecture, pour son propre compte seulement.
+6. **L'ouvrier voit-il son relevé ?** Pas dans cette étape. Plus tard, peut-être sur le mobile, en lecture, pour son propre compte seulement. **Après le MVP (PO, 2026-12-11)** : aucun écran pour un compte `worker` avant.
 7. **L'export comptable** : CSV, une ligne par ouvrier et par mois, avec les colonnes à fixer avec l'expert. Pas de format de logiciel comptable avant qu'un client en demande un.
 8. **Une avance plus grande que le net** : reste dû par l'ouvrier, reporté sur le mois suivant et affiché. Jamais un net négatif payé.
 9. **Rembourser l'argent avancé par la paie** : seulement si la personne est un ouvrier lié à son compte. Sinon, par la caisse.
@@ -438,6 +438,12 @@ Le front a relu la note. Validée provisoirement par le tech lead le 2026-12-10,
 
 - **Salarié au mois** : le diviseur de 26 jours pour une retenue de congé sans solde ou d'absence non justifiée, quel que soit le mois, et la demi-journée comptée 0,5.
 - **Heures supplémentaires de tous les modes** : le taux horaire de référence (taux journalier / 8, salaire mensuel / (26 × 8)) et les mêmes majorations qu'à l'heure.
+- **Retenue sur un jour ouvrable seulement** (décision provisoire du tech lead, 2026-12-11) : un congé sans solde ou une absence non justifiée posé un dimanche ne retient rien. Seuls les jours du lundi au samedi comptent, sur la base des 26 jours.
+- **Le mois d'une embauche ou d'un départ** (décision provisoire du tech lead, 2026-12-11), quelle que soit la règle : on paie les jours ouvrables (lundi à samedi) couverts par le contrat dans le mois, divisés par 26, et au plus 26/26.
+  - Une embauche le lundi 29 mars 2027 donne 3/26.
+  - Une embauche le lundi 15 février 2027 donne 12/26.
+  - Un départ le vendredi 5 mars 2027 donne 5/26.
+  - Une absence après le départ ne retient rien. Les mêmes jours ouvrables servent aux retenues.
 
 Rien de cette liste n'est codé avant sa réponse :
 

@@ -14,12 +14,13 @@ export function exportFileName(draftId: string, which: DaoExport): string {
   return `${base}-${draftId.slice(0, 8)}.${extension}`;
 }
 
-export type ExportFailure = 'notReady' | 'gone' | 'failed';
+export type ExportFailure = 'notReady' | 'gone' | 'notExportable' | 'failed';
 
 /**
  * Why an export was refused, by its status alone: asked as a file, the
- * answer's body is a blob, not a list of codes. The routes refuse in two
- * ways only — 409 not read yet, 404 out of reach or gone.
+ * answer's body is a blob, not a list of codes. The routes refuse in three
+ * ways — 409 not read yet, 404 out of reach or gone, 422 a line the CSV
+ * cannot write (`DAO_IMPORT_ERRORS.notExportable`).
  */
 export function exportFailure(error: unknown): ExportFailure {
   if (error instanceof ApiError && error.status === 409) {
@@ -27,6 +28,9 @@ export function exportFailure(error: unknown): ExportFailure {
   }
   if (error instanceof ApiError && error.status === 404) {
     return 'gone';
+  }
+  if (error instanceof ApiError && error.status === 422) {
+    return 'notExportable';
   }
   return 'failed';
 }

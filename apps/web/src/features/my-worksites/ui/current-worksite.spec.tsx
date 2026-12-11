@@ -126,6 +126,14 @@ describe('the current worksite', () => {
     expect(await screen.findByRole('heading', { name: 'Route RR 117' })).toBeTruthy();
   });
 
+  it('caps the bar\'s button to its slot, its name cut — a button is as wide as its text otherwise, and pushed a phone\'s page sideways (#604)', async () => {
+    // jsdom lays nothing out: the classes are the guard here, the width was measured in a browser at 375 px.
+    mount();
+    const button = await screen.findByRole('button', { name: /Route RR 117 — changer de chantier/ });
+    expect(button.className.split(/\s+/)).toEqual(expect.arrayContaining(['max-w-full', 'min-w-0']));
+    expect(within(button).getByText('Route RR 117').className.split(/\s+/)).toContain('truncate');
+  });
+
   it('opens on the worksite remembered', async () => {
     mount(B);
     expect(await screen.findByRole('heading', { name: 'Villa R+1' })).toBeTruthy();
@@ -175,6 +183,37 @@ describe('the current worksite', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Revenir à mes chantiers' }));
     expect(await screen.findByRole('heading', { name: 'Route RR 117' })).toBeTruthy();
+  });
+
+  it('a right taken away (403): the same way back as a worksite gone — the choice forgotten, never a dead end', async () => {
+    const lost = '44444444-4444-4444-8444-444444444444';
+    document.cookie = `chantia.worksite=${lost}; path=/`;
+    mock.onGet(`/my-worksites/${lost}`).reply(403);
+    mount(lost);
+
+    expect(await screen.findByText("Ce chantier n'est plus accessible")).toBeTruthy();
+    expect(screen.queryByText('Impossible de charger le chantier.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Revenir à mes chantiers' }));
+    expect(await screen.findByRole('heading', { name: 'Route RR 117' })).toBeTruthy();
+    expect(document.cookie).not.toContain(lost);
+  });
+
+  it('the list refused too (403, worksite:read nowhere): back from the worksite, the empty list — never a dead end', async () => {
+    const lost = '55555555-5555-4555-8555-555555555555';
+    mock.onGet(`/my-worksites/${lost}`).reply(403);
+    mock.onGet('/my-worksites').reply(403);
+    mount(lost);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Revenir à mes chantiers' }));
+    expect(await screen.findByText("Aucun chantier pour l'instant")).toBeTruthy();
+    expect(screen.queryByText('Impossible de charger le chantier.')).toBeNull();
+  });
+
+  it('the list failing otherwise (500): still said as a failure, not as an empty list', async () => {
+    mock.onGet('/my-worksites').reply(500);
+    mount();
+    expect(await screen.findByText('Impossible de charger le chantier.')).toBeTruthy();
+    expect(screen.queryByText("Aucun chantier pour l'instant")).toBeNull();
   });
 
   it('explains a reader with no worksite, and offers to create one to whoever may', async () => {

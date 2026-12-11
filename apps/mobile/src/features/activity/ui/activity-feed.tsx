@@ -24,7 +24,13 @@ export function ActivityFeed({ accountId, worksiteId }: { accountId: string; wor
   const [refreshing, setRefreshing] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
 
-  const items = (feed.data?.pages ?? []).flatMap((page) => page.items.map(knownActivity).filter((item): item is IActivityItem => item !== null));
+  // A kind this phone has no words for yet is skipped, like one off the contract (docs/26).
+  const items = (feed.data?.pages ?? [])
+    .flatMap((page) => page.items.map(knownActivity).filter((item): item is IActivityItem => item !== null))
+    .flatMap((item) => {
+      const line = activityLine(item, locale, t);
+      return line === null ? [] : [{ item, line }];
+    });
   const since = feed.data?.pages[0]?.trackedSince;
 
   const onRefresh = async () => {
@@ -56,13 +62,14 @@ export function ActivityFeed({ accountId, worksiteId }: { accountId: string; wor
       </Button>
       {refreshFailed ? <AppText variant="muted">{t('activity.failed')}</AppText> : null}
       {items.length === 0 && !feed.hasNextPage ? <AppText variant="muted">{t('activity.none')}</AppText> : null}
-      {items.map((item) => {
-        const who = item.actor?.label ?? t('activity.system');
+      {items.map(({ item, line }) => {
+        // « Chantia » for an event nobody signed; « an account » for one named by nothing — never a blank (the web's rule, #597).
+        const who = item.actor === null ? t('activity.system') : item.actor.label.trim() === '' ? t('activity.anAccount') : item.actor.label;
         return (
           <View key={item.id} style={[styles.row, { borderTopColor: colors.border }]}>
             <Avatar name={who} size="sm" decorative />
             <View style={styles.text}>
-              <AppText>{activityLine(item, locale, t)}</AppText>
+              <AppText>{line}</AppText>
               <AppText variant="small">{`\u2068${who}\u2069 · ${momentLabel(item.occurredAt, locale)}`}</AppText>
             </View>
           </View>

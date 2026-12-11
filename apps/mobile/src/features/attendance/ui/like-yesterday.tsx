@@ -1,11 +1,10 @@
-import { Locale } from '@chantia/shared';
+import { Locale, likeYesterday } from '@chantia/shared';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Button } from '@/shared/ui/kit';
-import { likeYesterday } from '../model/like-yesterday';
 import { useAttendanceQueue } from '../offline/queue-provider';
 import type { KeptDay } from '../offline/storage';
 import { useSourceDay } from '../queries';

@@ -1,5 +1,3 @@
-import { ALL_READY } from '@/shared/config/readiness';
-
 /**
  * Whether « Lire un DAO » is offered (docs/29): open since the reading itself
  * is served (#510) — a draft with its Excel is read without AI; PDFs alone,
@@ -8,10 +6,10 @@ import { ALL_READY } from '@/shared/config/readiness';
 export const DAO_IMPORTS_READY = true as boolean;
 
 /**
- * Whether screen 2 takes corrections (docs/29): its route, `PUT …/proposal`,
- * comes with the back's PR 6a (#550). Off until it is on develop.
+ * Whether screen 2 takes corrections and makes the worksite (docs/29): open
+ * since the back serves `PUT …/proposal` (#550) and `POST …/validate` (#568).
  */
-export const DAO_PROPOSAL_EDIT_READY: boolean = ALL_READY || false;
+export const DAO_PROPOSAL_EDIT_READY = true as boolean;
 
 /**
  * Whether a read draft offers its exports — the schedule as CSV, the sheet

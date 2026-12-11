@@ -42,9 +42,9 @@ export function QuantityScreen({ worksiteId, taskId, taskLabel }: { worksiteId: 
     queryFn: (): Promise<Read<TaskItem[]>> =>
       fromApiOrPhone(
         () => fetchTaskItems(taskId),
-        (read) => keepItems(accountId, taskId, read),
+        (read) => keepItems(accountId, worksiteId, taskId, read),
         (read) => read,
-        () => readItems(accountId, taskId),
+        () => readItems(accountId, worksiteId, taskId),
       ),
     enabled: Boolean(accountId) && records,
     networkMode: 'always',

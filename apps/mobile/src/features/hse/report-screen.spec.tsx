@@ -1,0 +1,421 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { HSE_ERRORS, Permission, type IAttendanceDay, type IMyWorksite } from '@chantia/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import MockAdapter from 'axios-mock-adapter';
+import { siteDay } from '@/features/attendance/model/attendance';
+import { SessionProvider } from '@/features/session/session-provider';
+import { apiClient, sessionClient } from '@/shared/api/http-client';
+import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { dayOf } from '@/shared/lib/site-day';
+import { resumeWrites } from '@/shared/offline/outbox';
+import { resetMocks, router } from '@/test/mocks';
+import { goOnline } from '@/test/network';
+import { keepDay } from '@/features/attendance/offline/storage';
+import { formatDay } from '@/features/journal/model/day';
+import { occurredAtOf, siteClock } from './model/occurred';
+import { HseQueueProvider } from './offline/queue-provider';
+import { ReportScreen } from './ui/report-screen';
+import { fetchReportTeam } from './api';
+import { useReportTeam } from './team';
+import { Text } from 'react-native';
+import { keep } from '@/shared/offline/device-store';
+import AddSheet from '@/app/compose';
+
+let mockReady = false;
+jest.mock('./hse-ready', () => ({
+  get HSE_READY() {
+    return mockReady;
+  },
+}));
+let mockKeys = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
+const mockStore = new Map<string, string>();
+jest.mock('expo-secure-store', () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+  setItemAsync: jest.fn(async (key: string, value: string) => void mockStore.set(key, value)),
+  getItemAsync: jest.fn(async (key: string) => mockStore.get(key) ?? null),
+  deleteItemAsync: jest.fn(async (key: string) => void mockStore.delete(key)),
+}));
+
+const BASE = 'https://api.test';
+const WS = '00000000-0000-4000-8000-00000000a001';
+const W1 = '00000000-0000-4000-8000-000000007731';
+const W2 = '00000000-0000-4000-8000-000000007732';
+const W3 = '00000000-0000-4000-8000-000000007733';
+const WS2 = '00000000-0000-4000-8000-00000000a002';
+const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null };
+const URL = `${BASE}/worksites/${WS}/hse-events`;
+/** docs/36 §5.8: who may be named hurt — under hse:report alone, the workers assigned. */
+const TEAM_URL = `${BASE}/worksites/${WS}/hse-events/team`;
+const TEAM = [
+  { workerId: W1, name: 'Hedi Jaziri' },
+  { workerId: W2, name: 'Sami Gharbi' },
+];
+const teamAsked = () => api.history.get.filter((request) => request.url?.endsWith('/hse-events/team'));
+const worksite: IMyWorksite = { id: WS, code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 0, plannedProgress: 0, delayDays: 0, phases: [], nextSteps: [], memberCount: 2 };
+const member = (workerId: string, workerName: string) => ({ workerId, workerName, qualification: 'Manœuvre', present: true, hours: 8, taskId: null, tasks: [], corrections: [] });
+const day: IAttendanceDay = { worksiteId: WS, date: siteDay(), validatedAt: null, validatedBy: null, entries: [member(W1, 'Hedi Jaziri'), member(W2, 'Sami Gharbi')] };
+const access = (permissions: Permission[]) => ({ accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: [WS] }] });
+
+/** The next report sent is refused for its key, as another author's. */
+let refuseFirst = false;
+/** Every report sent is refused for good, as too old. */
+let tooOld = false;
+let api: MockAdapter;
+let renewals: MockAdapter;
+beforeEach(async () => {
+  resetMocks();
+  mockKeys = 0;
+  // The screen opens only with the flag: the queue is mounted under it.
+  mockReady = true;
+  await AsyncStorage.clear();
+  goOnline();
+  resumeWrites();
+  api = new MockAdapter(apiClient);
+  renewals = new MockAdapter(sessionClient);
+  mockStore.clear();
+  mockStore.set('chantia.session.refresh', 'refresh-0');
+  renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
+  api.onGet(`${BASE}/auth/me`).reply(200, ME);
+  api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT, Permission.TIMESHEET_READ]));
+  api.onGet(`${BASE}/my-worksites`).reply(200, [worksite]);
+  api.onGet(TEAM_URL).reply(200, TEAM);
+  refuseFirst = false;
+  tooOld = false;
+  api.onPost(URL).reply(() => {
+    if (tooOld) {
+      return [400, { statusCode: 400, message: 'x', errors: [{ field: 'occurredAt', code: HSE_ERRORS.occurredTooLongAgo, message: 'x' }] }];
+    }
+    if (refuseFirst) {
+      refuseFirst = false;
+      return [409, { statusCode: 409, message: 'x', errors: [{ field: 'requestId', code: HSE_ERRORS.requestIdTaken, message: 'x' }] }];
+    }
+    return [201, { id: 'e1' }];
+  });
+});
+afterEach(() => {
+  api.restore();
+  renewals.restore();
+});
+
+async function open() {
+  const view = await render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <SessionProvider>
+        <HseQueueProvider>
+          <I18nProvider accountLocale="fr" known>
+            <ReportScreen />
+          </I18nProvider>
+        </HseQueueProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findByText('Envoyer la déclaration');
+  return view;
+}
+const posted = () => api.history.post.filter((request) => request.url?.endsWith('/hse-events')).map((request) => JSON.parse(request.data as string) as Record<string, unknown>);
+const describeIt = async (words: string) => fireEvent.changeText(screen.getByLabelText('Ce qui s’est passé'), words);
+
+describe('a safety report from the « + » (docs/36 §4)', () => {
+  it('a near miss: three fields — no victim, no severity asked or sent', async () => {
+    const view = await open();
+    await fireEvent.press(screen.getByText('Presqu’accident'));
+    expect(screen.queryByText('Qui a été blessé')).toBeNull();
+    await describeIt('  Une planche tombée, personne dessous.  ');
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).toEqual({ requestId: expect.any(String), kind: 'near_miss', occurredAt: occurredAtOf(siteDay(), siteClock(new Date())), description: 'Une planche tombée, personne dessous.' });
+    expect(await screen.findByText(/Déclaration enregistrée/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('an accident: the victims picked from the day’s team, never typed, and how serious — said before it goes', async () => {
+    const view = await open();
+    await describeIt('Coupure à la main.');
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
+    await fireEvent.press(await screen.findByText('\u2068Sami Gharbi\u2069'));
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText('Dites la gravité.')).toBeTruthy();
+    expect(posted()).toEqual([]);
+    await fireEvent.press(screen.getByText('Soins sur place'));
+    await fireEvent.press(screen.getByText('Plus de détails'));
+    await fireEvent.changeText(screen.getByLabelText('Où (PK, dépôt…)'), 'PK 2+300');
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).toMatchObject({ kind: 'accident', victims: [W2], severity: 'first_aid', place: 'PK 2+300' });
+    expect(JSON.stringify(posted())).not.toMatch(/Sami/);
+    await view.unmount();
+  });
+
+  it('the team unreadable: an accident cannot be reported from here — a near miss can', async () => {
+    api.onGet(TEAM_URL).reply(500, { statusCode: 500, message: 'x' });
+    const view = await open();
+    expect(await screen.findByText(/L’équipe du chantier n’a pas pu être lue/)).toBeTruthy();
+    await describeIt('Chute de plain-pied.');
+    await fireEvent.press(screen.getByText('Soins sur place'));
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Presqu’accident'));
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await waitFor(() => expect(posted()).toEqual([expect.objectContaining({ kind: 'near_miss' })]));
+    await view.unmount();
+  });
+
+  it('when: a bad time said, a future one refused before it goes; past five days, a warning', async () => {
+    const view = await open();
+    await fireEvent.press(screen.getByText('Presqu’accident'));
+    await describeIt('Engin trop près de la tranchée.');
+    await fireEvent.changeText(screen.getByLabelText('Heure (par exemple 08:30)'), '8h30');
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText('L’heure s’écrit en heures et minutes, par exemple 08:30.')).toBeTruthy();
+    expect(screen.queryByText(/Plus de 5 jours/)).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText('Heure (par exemple 08:30)'), '08:30');
+    await fireEvent.press(screen.getByText(new RegExp(String(Number(dayOf(new Date(), 6).slice(8))))));
+    expect(await screen.findByText(/Plus de 5 jours/)).toBeTruthy();
+    expect(posted()).toEqual([]);
+    await view.unmount();
+  });
+
+  it('a refusal stays on the phone, readable: « Recommencer » only for a key taken, « Retirer » always', async () => {
+    refuseFirst = true;
+    const view = await open();
+    await fireEvent.press(screen.getByText('Presqu’accident'));
+    await describeIt('Câble arraché par la pelle.');
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText(/déjà été envoyée autrement/)).toBeTruthy();
+    expect(screen.getByText('Câble arraché par la pelle.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Recommencer'));
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1]!.requestId).not.toBe(posted()[0]!.requestId);
+    await waitFor(() => expect(screen.queryByText('Câble arraché par la pelle.')).toBeNull());
+    await view.unmount();
+  });
+
+  it('too old for the app: « Retirer » only — starting again would be refused the same — and taken off the phone', async () => {
+    tooOld = true;
+    const view = await open();
+    await fireEvent.press(screen.getByText('Presqu’accident'));
+    await describeIt('Tranchée non blindée, signalée trop tard.');
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText('Trop ancienne pour l’app : donnez-la au conducteur.')).toBeTruthy();
+    expect(screen.queryByText('Recommencer')).toBeNull();
+    await fireEvent.press(screen.getByText('Retirer du téléphone'));
+    await waitFor(() => expect(screen.queryByText('Tranchée non blindée, signalée trop tard.')).toBeNull());
+    expect(posted()).toHaveLength(1);
+    await view.unmount();
+  });
+
+  it('without timesheet:read: the team still read, by its own route under hse:report — the roll call never asked', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT]));
+    const view = await render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SessionProvider>
+          <HseQueueProvider>
+            <I18nProvider accountLocale="fr" known>
+              <ReportScreen />
+            </I18nProvider>
+          </HseQueueProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('\u2068Sami Gharbi\u2069')).toBeTruthy();
+    expect(teamAsked().map((request) => request.params as unknown)).toEqual([{ date: siteDay() }]);
+    expect(api.history.get.filter((request) => request.url?.includes('/attendance/'))).toEqual([]);
+    await view.unmount();
+  });
+
+  it('no worksite where the account may report: said, nothing to fill', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ]));
+    const view = await render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SessionProvider>
+          <HseQueueProvider>
+            <I18nProvider accountLocale="fr" known>
+              <ReportScreen />
+            </I18nProvider>
+          </HseQueueProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Aucun chantier où vous pouvez déclarer un accident.')).toBeTruthy();
+    expect(screen.queryByText('Envoyer la déclaration')).toBeNull();
+    await view.unmount();
+  });
+});
+
+describe('the team proposed: the chosen worksite’s, on the chosen day — read briefly, never kept', () => {
+  const villa: IMyWorksite = { ...worksite, id: WS2, code: 'VG', name: 'Villa Gammarth' };
+  const yesterday = dayOf(new Date(), 1);
+
+  it('another worksite chosen: the hurt picked on the first are dropped — never sent with the second', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: [Permission.HSE_REPORT, Permission.TIMESHEET_READ], allWorksites: false, worksiteIds: [WS, WS2] }] });
+    api.onGet(`${BASE}/my-worksites`).reply(200, [worksite, villa]);
+    api.onGet(`${BASE}/worksites/${WS2}/hse-events/team`).reply(200, [{ workerId: W3, name: 'Nabil Trabelsi' }]);
+    const view = await open();
+    await fireEvent.press(screen.getByText('RN7 nord'));
+    await fireEvent.press(await screen.findByText('\u2068Sami Gharbi\u2069'));
+    await fireEvent.press(screen.getByText('Villa Gammarth'));
+    expect(await screen.findByText('\u2068Nabil Trabelsi\u2069')).toBeTruthy();
+    await describeIt('Chute dans la fouille.');
+    await fireEvent.press(screen.getByText('Soins sur place'));
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
+    expect(posted()).toEqual([]);
+    await fireEvent.press(screen.getByText('\u2068Nabil Trabelsi\u2069'));
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(api.history.post[0]!.url).toContain(WS2);
+    expect(posted()[0]).toMatchObject({ victims: [W3] });
+    await view.unmount();
+  });
+
+  it('the day or worksite already chosen, touched again: the hurt stay', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: [Permission.HSE_REPORT, Permission.TIMESHEET_READ], allWorksites: false, worksiteIds: [WS, WS2] }] });
+    api.onGet(`${BASE}/my-worksites`).reply(200, [worksite, villa]);
+    const view = await open();
+    await fireEvent.press(screen.getByText('RN7 nord'));
+    await fireEvent.press(await screen.findByText('\u2068Sami Gharbi\u2069'));
+    await fireEvent.press(screen.getByText('RN7 nord'));
+    await fireEvent.press(screen.getByText(formatDay(siteDay(), 'fr')));
+    await describeIt('Chute dans la fouille.');
+    await fireEvent.press(screen.getByText('Soins sur place'));
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).toMatchObject({ victims: [W2] });
+    await view.unmount();
+  });
+
+  it('another day chosen: the team asked with today still — the date only bounds (#680) — the hurt chosen again', async () => {
+    const view = await open();
+    await fireEvent.press(await screen.findByText('\u2068Sami Gharbi\u2069'));
+    await fireEvent.press(screen.getByText(formatDay(yesterday, 'fr')));
+    expect(await screen.findByText('\u2068Sami Gharbi\u2069')).toBeTruthy();
+    expect(teamAsked().map((request) => (request.params as { date: string }).date)).toEqual(expect.arrayContaining([siteDay()]));
+    expect(teamAsked().every((request) => (request.params as { date: string }).date === siteDay())).toBe(true);
+    await describeIt('Chute dans la fouille.');
+    await fireEvent.press(screen.getByText('Soins sur place'));
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
+    expect(posted()).toEqual([]);
+    await view.unmount();
+  });
+
+  it('opening the screen writes nothing of the team on the phone; offline, the day the roll call kept is read, not written', async () => {
+    const view = await open();
+    expect(await screen.findByText('\u2068Sami Gharbi\u2069')).toBeTruthy();
+    const raw = JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
+    expect(raw).not.toMatch(/Sami|Hedi|attendance|hse-events/);
+    await view.unmount();
+
+    await keepDay(ME.id, day);
+    const dayKeys = async () => (await AsyncStorage.getAllKeys()).filter((key) => key.includes('attendance'));
+    const before = await AsyncStorage.multiGet(await dayKeys());
+    api.onGet(TEAM_URL).networkError();
+    const offline = await open();
+    expect(await screen.findByText('\u2068Hedi Jaziri\u2069')).toBeTruthy();
+    // The kept day read as it was — not written again, nothing added.
+    expect(await AsyncStorage.multiGet(await dayKeys())).toEqual(before);
+    expect(api.history.get.filter((request) => request.url?.includes('/attendance/'))).toEqual([]);
+    await offline.unmount();
+  });
+
+  it('offline without timesheet:read: the kept roll call not read — no names, said so; a near miss still goes', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT]));
+    await keepDay(ME.id, day);
+    api.onGet(TEAM_URL).networkError();
+    const view = await open();
+    expect(await screen.findByText('Hors réseau, sans pointage de ce jour gardé sur le téléphone : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.')).toBeTruthy();
+    expect(screen.queryByText('\u2068Hedi Jaziri\u2069')).toBeNull();
+    await view.unmount();
+  });
+
+  it('offline, no roll call kept for the day: said so, not « unreadable »', async () => {
+    api.onGet(TEAM_URL).networkError();
+    const view = await open();
+    expect(await screen.findByText(/^Hors réseau, sans pointage de ce jour/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('offline with the rights read from the phone, timesheet:read gone: the kept roll call not read', async () => {
+    // No fresh grant, so no purge: the day kept earlier is still there — the screen must not read it.
+    api.onGet(`${BASE}/me/access`).networkError();
+    await keep(ME.id, 'access', { accesses: [{ permissions: [Permission.WORKSITE_READ, Permission.HSE_REPORT], allWorksites: false, worksiteIds: [WS] }] });
+    await keepDay(ME.id, day);
+    api.onGet(TEAM_URL).networkError();
+    const view = await open();
+    expect(await screen.findByText(/^Hors réseau, sans pointage de ce jour/)).toBeTruthy();
+    expect(screen.queryByText('\u2068Hedi Jaziri\u2069')).toBeNull();
+    await view.unmount();
+  });
+
+  describe('asked only when it may be', () => {
+    function Probe({ date, allowed }: { date: string; allowed: boolean }) {
+      const team = useReportTeam(ME.id, WS, date, allowed);
+      return <Text>{team.data ? `${team.data.length} names` : 'none'}</Text>;
+    }
+    const probe = (date: string, allowed: boolean) =>
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <SessionProvider>
+            <Probe date={date} allowed={allowed} />
+          </SessionProvider>
+        </QueryClientProvider>,
+      );
+
+    it('with hse:report, a day a report may name: asked', async () => {
+      const view = await probe(siteDay(), true);
+      expect(await screen.findByText('2 names')).toBeTruthy();
+      await view.unmount();
+    });
+
+    it('without hse:report: never asked', async () => {
+      const view = await probe(siteDay(), false);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(teamAsked()).toEqual([]);
+      await view.unmount();
+    });
+  });
+
+  it('an Arabic name on a French screen: isolated on its chip — read and said as one piece', async () => {
+    api.onGet(TEAM_URL).reply(200, [{ workerId: W1, name: 'هادي الجزيري' }]);
+    const view = await open();
+    expect(await screen.findByText('\u2068هادي الجزيري\u2069')).toBeTruthy();
+    expect(screen.getByLabelText('\u2068هادي الجزيري\u2069')).toBeTruthy();
+    expect(screen.queryByText('هادي الجزيري')).toBeNull();
+    await view.unmount();
+  });
+
+  it('the answer holds more than a name: nothing else goes further than the reading', async () => {
+    api.onGet(TEAM_URL).reply(200, [{ workerId: W1, name: 'Hedi Jaziri', phone: '+21698000000', hourlyRate: 4321 }]);
+    expect(await fetchReportTeam(WS, siteDay())).toEqual([{ workerId: W1, name: 'Hedi Jaziri' }]);
+  });
+});
+
+describe('the « + » entry', () => {
+  it('closed: « Signaler un problème » stays « Bientôt », disabled; open: it leads to the report', async () => {
+    mockReady = false;
+    const closed = await render(
+      <I18nProvider accountLocale="fr" known>
+        <AddSheet />
+      </I18nProvider>,
+    );
+    expect(screen.getAllByText('Bientôt')).toHaveLength(2);
+    expect(screen.getByText('Signaler un problème').parent?.parent?.props.accessibilityState).toEqual({ disabled: true });
+    await closed.unmount();
+    mockReady = true;
+    const open = await render(
+      <I18nProvider accountLocale="fr" known>
+        <AddSheet />
+      </I18nProvider>,
+    );
+    expect(screen.queryByText('Bientôt')).toBeNull();
+    await fireEvent.press(screen.getByText('Signaler un problème'));
+    expect(router.push).toHaveBeenCalledWith('/hse');
+    await fireEvent.press(screen.getByText('Causerie sécurité'));
+    expect(router.push).toHaveBeenLastCalledWith('/safety-talk');
+    await open.unmount();
+    mockReady = false;
+  });
+});

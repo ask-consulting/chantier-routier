@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { RequireSession } from '@/features/auth';
+import { ClientSelect } from '@/features/clients';
 import { DAO_IMPORTS_READY, DaoImportsScreen } from '@/features/dao-imports';
 
 /** A tender read into a draft, and the drafts left to take up again (docs/28, screen 0); the draft is in the address. */
@@ -12,7 +13,7 @@ export default function Page() {
   return (
     <RequireSession>
       <Suspense>
-        <DaoImportsScreen />
+        <DaoImportsScreen ClientPicker={ClientSelect} />
       </Suspense>
     </RequireSession>
   );

@@ -28,6 +28,8 @@ export const FILE_KINDS = {
   journal_photo: { free: false, upload: [Permission.JOURNAL_WRITE] },
   // A photo of a task's control: read through its check, sent by whoever records progress.
   control_photo: { free: false, upload: [Permission.PROGRESS_RECORD] },
+  // A photo of a safety report or of a talk's signed sheet (docs/36): read under `hse:read` alone — it may show an injury.
+  hse_photo: { free: false, upload: [Permission.HSE_REPORT] },
   // A document of the tender file a worksite was made from (docs/29): attached
   // by its validation alone, never sent through `/files`, never served by it.
   dao_document: { free: false, upload: [] },
@@ -47,9 +49,17 @@ export function uploadPermissionsOf(kind: FileKind): readonly Permission[] {
 /** Kept only by the validation of a tender file, never sent through `POST /files`. */
 const ATTACHED_ONLY_FILE_KINDS: ReadonlySet<FileKind> = new Set(['dao_document']);
 
-/** Whether `POST /files` takes this kind at all: a kind that only a validation attaches, never. */
+/**
+ * Known, not taken yet by `POST /files`: no business row claims them so far,
+ * and the daily purge only removes the kinds the API claims — sent now, such
+ * a file would stay for good. `hse_photo` leaves this set with the API's first
+ * safety PR (docs/36 §9, step 2), which claims it and purges it.
+ */
+const NOT_YET_CLAIMED_FILE_KINDS: ReadonlySet<FileKind> = new Set(['hse_photo']);
+
+/** Whether `POST /files` takes this kind at all: never a kind only a validation attaches, nor one nothing claims yet. */
 export function isUploadableFileKind(kind: FileKind): boolean {
-  return !ATTACHED_ONLY_FILE_KINDS.has(kind);
+  return !ATTACHED_ONLY_FILE_KINDS.has(kind) && !NOT_YET_CLAIMED_FILE_KINDS.has(kind);
 }
 
 /** Read through `GET /files/:id`: belongs to no business document. */
@@ -58,7 +68,7 @@ export function isFreeFileKind(kind: string): boolean {
 }
 
 /** Kinds that are photos and nothing else: a PDF or a spreadsheet sent as one is refused (415). */
-const IMAGE_ONLY_FILE_KINDS: ReadonlySet<FileKind> = new Set(['journal_photo', 'control_photo']);
+const IMAGE_ONLY_FILE_KINDS: ReadonlySet<FileKind> = new Set(['journal_photo', 'control_photo', 'hse_photo']);
 
 /** Whether a file of that type may be kept as that kind. */
 export function fileKindAccepts(kind: FileKind, contentType: string): boolean {

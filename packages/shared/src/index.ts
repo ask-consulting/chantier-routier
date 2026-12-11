@@ -7,6 +7,7 @@ export * from './enums/expense.labels';
 export * from './enums/control.enums';
 export * from './enums/control.labels';
 export * from './enums/journal.enums';
+export * from './enums/hse.enums';
 export * from './enums/journal.labels';
 export * from './enums/contract.enums';
 export * from './enums/measurement.enums';
@@ -39,8 +40,10 @@ export * from './interfaces/client.interface';
 export * from './interfaces/supplier.interface';
 export * from './interfaces/purchase.interface';
 export * from './interfaces/expense.interface';
+export * from './interfaces/subcontract.interface';
 export * from './expenses/expense-rules';
 export * from './interfaces/journal.interface';
+export * from './interfaces/hse.interface';
 export * from './journal/journal-rules';
 export * from './interfaces/control-check.interface';
 export * from './control/control-rules';
@@ -83,16 +86,22 @@ export * from './planning/summary';
 export * from './planning/pay';
 export * from './planning/materials';
 export * from './planning/task-options';
+export * from './planning/links';
 
 // The daily roll call: which task a day is costed on, and when it is locked
 export * from './attendance/attendance';
 export * from './attendance/attendance-month';
 export * from './attendance/position-rules';
+export * from './attendance/like-yesterday';
 
 // Pay: the rate in force on a day, and what a day costs at it
 export * from './pay/rates';
 export * from './pay/payroll';
+export * from './pay/monthly';
 export * from './pay/payroll-validation';
+export * from './pay/employer-cost';
+export * from './pay/payroll-csv';
+export * from './pay/payroll-export-name';
 export * from './interfaces/payroll.interface';
 export * from './interfaces/reimbursement.interface';
 export * from './interfaces/my-reimbursements.interface';

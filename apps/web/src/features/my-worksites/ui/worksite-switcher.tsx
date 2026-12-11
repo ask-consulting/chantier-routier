@@ -51,7 +51,9 @@ export function WorksiteSwitcher({ variant, collapsed = false }: WorksiteSwitche
         title={collapsed ? name : undefined}
         className={cn(
           'flex min-w-0 items-center gap-2.5 text-start transition-colors',
-          variant === 'bar' && 'rounded-full bg-surface-muted py-1.5 ps-1.5 pe-3 hover:bg-border',
+          // A button is as wide as its text, not as its parent, whatever the parent's `min-w-0`:
+          // capped, a long name (up to 200 from a tender) is cut by `truncate` rather than push the page sideways.
+          variant === 'bar' && 'max-w-full rounded-full bg-surface-muted py-1.5 ps-1.5 pe-3 hover:bg-border',
           variant === 'rail' &&
             !collapsed &&
             'w-full rounded-xl border border-border p-2 hover:border-primary hover:bg-primary-subtle',

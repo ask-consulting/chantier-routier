@@ -1,7 +1,22 @@
-import type { KeptDay } from '../offline/storage';
+/**
+ * « Comme hier » at the roll call (docs/02 §3.4: the roll call starts from the
+ * day before), shared by the web and the phone so both fill in the same rows.
+ */
 
 /** How far back « comme hier » looks: the bound of everything kept on the phone. */
 export const LOOK_BACK_DAYS = 7;
+
+/** What « comme hier » reads of a day: who was there, on what — an `IAttendanceDay` or the phone's kept copy. */
+export interface LikeYesterdayDay {
+  date: string;
+  entries: readonly {
+    workerId: string;
+    present: boolean | null;
+    taskId?: string | null;
+    /** The worker's tasks that day. */
+    tasks: readonly { id: string }[];
+  }[];
+}
 
 /** The days before `date`, nearest first: yesterday, the day before… */
 export function daysBefore(date: string, count: number = LOOK_BACK_DAYS): string[] {
@@ -11,7 +26,8 @@ export function daysBefore(date: string, count: number = LOOK_BACK_DAYS): string
 }
 
 /** A day someone was present on: the one « comme hier » starts from — a Sunday, a day off, skipped. */
-export const worked = (day: KeptDay | null): day is KeptDay => day !== null && day.entries.some((entry) => entry.present === true);
+export const worked = <T extends LikeYesterdayDay>(day: T | null): day is T =>
+  day !== null && day.entries.some((entry) => entry.present === true);
 
 export interface LikeYesterdayTap {
   workerId: string;
@@ -30,7 +46,7 @@ export interface LikeYesterdayTap {
  * a task: yesterday's may no longer be theirs, and a task refused would
  * refuse the whole row. The API takes their task then.
  */
-export function likeYesterday(source: KeptDay, today: KeptDay | null, queued: ReadonlySet<string>): LikeYesterdayTap[] {
+export function likeYesterday(source: LikeYesterdayDay, today: LikeYesterdayDay | null, queued: ReadonlySet<string>): LikeYesterdayTap[] {
   const expected = today ? new Map(today.entries.map((entry) => [entry.workerId, entry])) : null;
   return source.entries.flatMap((entry) => {
     if (entry.present !== true || queued.has(entry.workerId)) {

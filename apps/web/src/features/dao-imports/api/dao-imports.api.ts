@@ -1,4 +1,4 @@
-import type { IDaoImport, IDaoImportSummary, IPutDaoProposal } from '@chantia/shared';
+import type { IDaoImport, IDaoImportSummary, IDaoImportValidated, IPutDaoProposal, IValidateDaoImport } from '@chantia/shared';
 import { apiClient, apiFetch } from '@/shared/api/http-client';
 import type { DaoExport } from '../model/exports';
 
@@ -41,6 +41,14 @@ export const readDaoImportAgain = (id: string) => apiFetch<IDaoImport>(`/dao-imp
  */
 export const putDaoProposal = (id: string, body: IPutDaoProposal) =>
   apiFetch<IDaoImport>(`/dao-imports/${encodeURIComponent(id)}/proposal`, { method: 'PUT', data: body });
+
+/**
+ * « Créer le chantier » (#568): the worksite and its contract from the
+ * proposal kept, in one transaction. Idempotent by `requestId`: sent again
+ * after a cut with the same body, the same worksite.
+ */
+export const validateDaoImport = (id: string, body: IValidateDaoImport) =>
+  apiFetch<IDaoImportValidated>(`/dao-imports/${encodeURIComponent(id)}/validate`, { method: 'POST', data: body });
 
 /**
  * An export of a read draft, as a file (docs/29, #574): asked with the

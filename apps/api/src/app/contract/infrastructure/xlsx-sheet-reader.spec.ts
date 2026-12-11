@@ -6,6 +6,7 @@ import { letter, sheetXml, xlsx, xlsxOf } from './xlsx-fixtures';
 import { planContractImport } from '../domain/contract-import';
 import {
   type ReadPace,
+  READ_PACE,
   readFirstSheet,
   readWorkbook,
   SHEET_LIMITS,
@@ -161,11 +162,15 @@ describe('readFirstSheet — what it refuses', () => {
       ['<c r="A"><v>1</v></c>', 'unreadable'],
     ];
     for (const [cell, problem] of cases) {
+      // Counted, not timed: the cells met, and the columns a row grew by.
+      const work = { steps: 0 };
       const started = Date.now();
-      expect(await refusal(() => read(xlsxOf([sheetOf(cell)])))).toBe(problem);
+      expect(await refusal(() => read(xlsxOf([sheetOf(cell)]), ROOMY, { ...READ_PACE, work }))).toBe(problem);
       // On the header row too: the first row is where the plan looks.
-      expect(await refusal(() => read(xlsxOf([sheetXml([[{ raw: cell.replace('2"', '1"') }]])])))).toBe(problem);
-      expect(Date.now() - started).toBeLessThan(100);
+      expect(await refusal(() => read(xlsxOf([sheetXml([[{ raw: cell.replace('2"', '1"') }]])]), ROOMY, { ...READ_PACE, work }))).toBe(problem);
+      // The header's one cell, kept; the far one met, and refused before any row grows to it.
+      expect(work.steps).toBeLessThanOrEqual(4);
+      expect(Date.now() - started).toBeLessThan(2_000);
     }
   });
 

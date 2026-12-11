@@ -1,13 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { CONSUMPTION_PERIOD_MAX_DAYS, siteToday, type IMaterialConsumption, type IWorksiteTask } from '@chantia/shared';
+import { CONSUMPTION_PERIOD_MAX_DAYS, Permission, siteToday, type IMaterialConsumption, type IWorksiteTask } from '@chantia/shared';
+import { usePermission } from '@/features/auth';
 import { Alert, Badge, EmptyState, Field, Select, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { formatDate } from '@/shared/lib/format';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { useConsumptions } from '../api/consumptions.queries';
-import { lastWeek, lowestTasks, materialName, periodRefusal, totals } from '../model/consumptions';
+import { correctable, lastWeek, lowestTasks, materialName, periodRefusal, totals } from '../model/consumptions';
+import { ConsumptionActions } from './consumption-actions';
 
 /** A name inside a sentence: isolated, so a Latin name keeps its place in an Arabic one. */
 const isolate = (name: string) => `\u2068${name}\u2069`;
@@ -21,7 +23,7 @@ function useQuantity() {
   return (quantity: number, unit: string) => `\u2066${number.format(quantity)}\u00a0${tUnits(unit, { count: quantity })}\u2069`;
 }
 
-function Line({ line, taskLabel }: { line: IMaterialConsumption; taskLabel: string | undefined }) {
+function Line({ line, taskLabel, actions }: { line: IMaterialConsumption; taskLabel: string | undefined; actions?: ReactNode }) {
   const t = useTranslations('consumptions');
   const locale = useLocale() as Locale;
   const quantity = useQuantity();
@@ -45,6 +47,7 @@ function Line({ line, taskLabel }: { line: IMaterialConsumption; taskLabel: stri
           )}
         </span>
       </TD>
+      {actions !== undefined && <TD>{actions}</TD>}
     </TRow>
   );
 }
@@ -69,6 +72,8 @@ export function WorksiteConsumptions({ worksiteId, tasks }: { worksiteId: string
   const named = new Map(lowest.map((task) => [task.id, task.label]));
   const lines = read.data ?? [];
   const summed = totals(lines, locale);
+  // Cancelling or correcting: consumption:record on this worksite. Without it, no column, no button.
+  const records = usePermission(Permission.CONSUMPTION_RECORD, worksiteId);
 
   return (
     <section className="flex flex-col gap-stack" aria-labelledby="consumptions-title">
@@ -118,11 +123,21 @@ export function WorksiteConsumptions({ worksiteId, tasks }: { worksiteId: string
                 <TH>{t('material')}</TH>
                 <TH className="text-end">{t('quantity')}</TH>
                 <TH>{t('recordedBy')}</TH>
+                {records && <TH>{t('actions')}</TH>}
               </tr>
             </THead>
             <tbody>
               {lines.map((line) => (
-                <Line key={line.id} line={line} taskLabel={named.get(line.taskId)} />
+                <Line
+                  key={line.id}
+                  line={line}
+                  taskLabel={named.get(line.taskId)}
+                  actions={
+                    !records ? undefined : correctable(line, today) ? (
+                      <ConsumptionActions worksiteId={worksiteId} line={line} name={isolate(materialName(line, locale))} tasks={lowest} today={today} />
+                    ) : null
+                  }
+                />
               ))}
             </tbody>
           </Table>

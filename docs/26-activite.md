@@ -12,6 +12,7 @@ Note de conception, **sans code**. **Validée sur le principe par le tech lead l
 - **Rien de la paie** : ni taux, ni changement de taux, ni clôture de mois, ni avance (`expense.type = advance`), ni remboursement, ni correction ou validation de paie. Ces écritures n'appellent jamais `ActivityLog.record`, et un test le vérifie.
 - **Aucun texte libre** : ni le motif d'une correction de pointage, ni le motif d'une réouverture, ni le texte d'une note au journal. Un texte libre lu par toute l'équipe pourrait dire le type d'une absence ou un montant de paie (relecture du front). Le motif reste dans l'historique de sa source (correction du pointage, historique de la tâche, journal), sous les droits de cette source.
 - **Jamais le type d'une absence** (congé payé, sans solde, non justifiée, docs/21) : le fil dit seulement « absent », et les compteurs du pointage disent « N absents ».
+- **Une ligne de planning ne nomme jamais une personne** (relecture de sécurité du 11 décembre 2026). Le fil lit une ligne de planning dans `task.label`, figé au moment de l'événement (§3), alors que le nom d'une personne ne l'est jamais. Un nom n'arrive donc que par `actor`, et, pour `timesheet.corrected` seulement, par `subjectLabel`, tous deux lus au moment de la lecture. Le web ne met dans la place de la ligne que `task.label`, et le nom de l'ouvrier seulement dans `timesheet.corrected`. Un test le vérifie pour chaque sorte (`activity-text.spec.ts`).
 - **Les tiers extérieurs** (maître d'ouvrage, bureau de contrôle : un accès marqué extérieur) ne voient que **l'avancement et le planning** : les sortes `task.done`, `task.reopened`, `control.checked` et `plan.edited`, et les attachements (`measurement.*`, §4). Cette liste est fixe dans le contrat (`ACTIVITY_OUTSIDE_KINDS`) ; elle ne dépend pas de leurs droits. Ranger `control.checked` dans l'avancement est **provisoire** : un contrôle dit où en est une ligne, pas ce qu'elle coûte. **`quantity.recorded` n'en fait pas partie** (décision provisoire, relecture de sécurité du 10 décembre 2026). Additionnés, les relevés redonneraient les quantités de l'entreprise, que l'attachement lui cache (`forOutsideParty`, #552), ainsi que les libellés du marché, lus sous `contract:read`. L'extérieur suit l'avancement par les attachements.
 
 ## 2. Les sources
@@ -45,7 +46,7 @@ Les deux façons possibles :
 
 1. **A ne peut pas montrer quatre sources sur onze.** L'avancement, le planning et les affectations sont modifiés sur place, sans trace : il n'y a rien à relire. Il faudrait de toute façon leur ajouter un historique, c'est-à-dire déjà une table d'événements, mais une par source.
 2. **La pagination.** Un curseur stable sur l'union de onze requêtes, chacune avec ses droits, demande de relire chaque source à chaque page, puis de fusionner. B, c'est une seule requête indexée : `WHERE worksite_id = $1 AND kind = ANY($sortes_lisibles) AND (occurred_at, id) < $curseur ORDER BY occurred_at DESC, id DESC LIMIT $n`.
-3. **Le texte est figé au moment de l'événement**, comme les libellés d'auteur ailleurs (`*_by_label`). Une tâche renommée plus tard ne réécrit pas ce qui s'est passé.
+3. **Le texte est figé au moment de l'événement**, comme les libellés d'auteur ailleurs (`*_by_label`). Une tâche renommée plus tard ne réécrit pas ce qui s'est passé. **Sauf le nom d'une personne**, qui n'est jamais figé (relecture de sécurité du 11 décembre 2026) : figé dans une ligne qu'on ne modifie plus, il ne pourrait plus être effacé, ni à la suppression d'un ouvrier ni sur une demande d'effacement (/suppression-compte).
 
 Ce que coûte B, et comment on le tient :
 
@@ -55,9 +56,10 @@ Ce que coûte B, et comment on le tient :
 - **Une table figée**, comme les remboursements : un déclencheur refuse UPDATE et DELETE, sauf la purge de la démo. Une annulation est un nouvel événement, jamais une ligne réécrite.
 - **Colonnes** :
   - `id`, `organization_id`, `worksite_id` ;
-  - `kind`, `occurred_at`, puis `actor_id` et `actor_label`, nullables ;
-  - `task_id` et `task_label`, nullables ;
-  - `subject_id`, l'identifiant de la donnée source, pour un lien ;
+  - `kind`, `occurred_at`, puis `actor_id`, nullable : le compte seulement, **jamais son nom**, lu au moment de la lecture. Un compte effacé laisse l'événement sans personne ;
+  - `task_id` et `task_label`, nullables. Une ligne du planning nomme un travail, **jamais une personne** : son libellé est figé, et ne doit donc pas porter de nom ;
+  - `subject_id`, l'identifiant de la donnée source, pour un lien, et `subject_label`, son nom figé, **sauf pour un ouvrier** (`timesheet.corrected`) : un CHECK de la base et `ActivityLog.record` le refusent. Le nom de l'ouvrier se lit au moment de la lecture, par `subject_id`. Un ouvrier supprimé, effacé ou d'une autre entreprise ne nomme personne ;
+  - **À la lecture**, `actor_id`, `task_id` et `subject_id` se résolvent par des lectures filtrées par entreprise (l'annuaire, `TENANT_PRISMA`), jamais par une jointure brute ;
   - `params jsonb`, ce que le client met en mots. **Jamais de montant** : un test de catalogue passe `moneyKeysIn` sur chaque `kind`.
   - Index sur `(worksite_id, occurred_at DESC, id DESC)`. Clé étrangère composite `(worksite_id, organization_id)`.
 

@@ -15,6 +15,18 @@ import { activityValues, dayLabel, messageKey, momentLabel } from '../model/acti
  * are skipped, never shown half (`knownActivity`). Read again on « Actualiser »
  * only: never by itself while someone reads.
  */
+/**
+ * Who did it: the account's name; « Chantia » for an event nobody signed. An
+ * account named by nothing (an invitation with no name) says « an account »,
+ * never a blank (provisional decision of the tech lead, 2026-12-11).
+ */
+function actorName(actor: IActivityItem['actor'], t: (key: 'system' | 'anAccount') => string): string {
+  if (actor === null) {
+    return t('system');
+  }
+  return actor.label.trim() === '' ? t('anAccount') : actor.label;
+}
+
 export function ActivityFeed({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('activity');
   const locale = useLocale() as Locale;
@@ -23,7 +35,13 @@ export function ActivityFeed({ worksiteId }: { worksiteId: string }) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
 
-  const items = (feed.data?.pages ?? []).flatMap((page) => page.items.map(knownActivity).filter((item): item is IActivityItem => item !== null));
+  // A kind this screen has no words for yet is skipped, like one off the contract (docs/26).
+  const items = (feed.data?.pages ?? [])
+    .flatMap((page) => page.items.map(knownActivity).filter((item): item is IActivityItem => item !== null))
+    .flatMap((item) => {
+      const values = activityValues(item, locale, t('unnamed'));
+      return values === null ? [] : [{ item, values }];
+    });
   const since = feed.data?.pages[0]?.trackedSince;
 
   const onRefresh = async () => {
@@ -67,15 +85,15 @@ export function ActivityFeed({ worksiteId }: { worksiteId: string }) {
         ) : (
           <>
             <ol aria-label={t('title')} className="flex flex-col">
-              {items.map((item) => (
+              {items.map(({ item, values }) => (
                 <li key={item.id} className="flex gap-3 border-t border-border py-3 first:border-t-0">
-                  <Avatar name={item.actor?.label ?? t('system')} size="sm" decorative />
+                  <Avatar name={actorName(item.actor, t)} size="sm" decorative />
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <p className="text-sm">
-                      {t(`kinds.${messageKey(item.kind)}`, activityValues(item, locale, t('unnamed')))}
+                      {t(`kinds.${messageKey(item.kind)}`, values)}
                     </p>
                     <p className="text-xs text-fg-muted">
-                      <bdi>{item.actor?.label ?? t('system')}</bdi> · <span className="whitespace-nowrap">{momentLabel(item.occurredAt, locale)}</span>
+                      <bdi>{actorName(item.actor, t)}</bdi> · <span className="whitespace-nowrap">{momentLabel(item.occurredAt, locale)}</span>
                     </p>
                   </div>
                 </li>

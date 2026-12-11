@@ -2,8 +2,8 @@ import { ApiError } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWorksitePlan } from '@/features/worksites/api';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
-import type { PlanLine } from './model/planning';
-import { forgetPlan, keepPlan, readPlan } from './storage';
+import type { Plan } from './model/planning';
+import { forgetPlan, keepPlan, planOf, readPlan } from './storage';
 
 /** Under « worksites »: what is sent there — a check, a quantity — reads it again. */
 export const planningKey = (accountId: string, id: string) => ['worksites', 'planning', accountId, id] as const;
@@ -18,12 +18,13 @@ export function usePlanning(accountId: string, id: string, enabled = true) {
   return useQuery({
     queryKey: planningKey(accountId, id),
     enabled: Boolean(accountId) && enabled,
-    queryFn: async (): Promise<Read<PlanLine[]>> => {
+    queryFn: async (): Promise<Read<Plan>> => {
       try {
         return await fromApiOrPhone(
           () => fetchWorksitePlan(id),
           (plan) => keepPlan(accountId, id, plan),
-          (plan) => plan.tasks as PlanLine[],
+          // Online in full — who made a check included; the links only once open.
+          (plan) => ({ lines: plan.tasks as Plan['lines'], links: planOf(plan).links }),
           () => readPlan(accountId, id),
         );
       } catch (error) {

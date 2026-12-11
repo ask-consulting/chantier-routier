@@ -55,7 +55,10 @@ export function CurrentWorksiteProvider({
     setChosen(null);
   }, []);
 
-  const missing = current.error instanceof ApiError && current.error.status === 404;
+  // Gone (404), or no longer readable at all (403: worksite:read taken away everywhere): the same way back to the list.
+  const missing = current.error instanceof ApiError && (current.error.status === 404 || current.error.status === 403);
+  // The list refused (403: worksite:read nowhere any more): no worksite to reach — said as an empty list, never a dead end.
+  const listRefused = list.error instanceof ApiError && list.error.status === 403;
   const value = useMemo<CurrentWorksiteValue>(
     () => ({
       worksite: current.data ?? null,
@@ -63,11 +66,11 @@ export function CurrentWorksiteProvider({
       worksites: list.data ?? [],
       isPending: id === null ? list.isPending : current.isPending,
       isMissing: missing,
-      isError: id === null ? list.isError : current.isError,
+      isError: id === null ? list.isError && !listRefused : current.isError,
       select,
       reset,
     }),
-    [current.data, current.isPending, current.isError, id, list, missing, select, reset],
+    [current.data, current.isPending, current.isError, id, list, missing, listRefused, select, reset],
   );
 
   return <CurrentWorksiteContext.Provider value={value}>{children}</CurrentWorksiteContext.Provider>;

@@ -9,15 +9,25 @@ import { MESSAGES, translate } from '@/shared/i18n/i18n';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { activityKey } from './api';
-import { activityLine } from './model/activity-text';
+import { activityLine, WORDED_KINDS, type WordedKind } from './model/activity-text';
 import { ACTIVITY_FEED_READY } from './ready';
 import { ActivityFeed } from './ui/activity-feed';
 
 const BASE = 'https://api.test';
-const URL = `${BASE}/worksites/rn7/activity`;
-const bare = (text: string) => text.replace(/[\u2068\u2069]/g, '');
+const URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/activity`;
+/** A line, worded — `null` (a kind not worded) fails here, never passes as an empty line. */
+jest.mock('@chantia/shared', () => {
+  const actual = jest.requireActual<typeof import('@chantia/shared')>('@chantia/shared');
+  // Shared, once docs/36's kinds are in: it lets `hse.reported` through; the phone has no words for it yet.
+  return { ...actual, knownActivity: (item: { kind: string }) => (item.kind === 'hse.reported' ? item : actual.knownActivity(item as never)) };
+});
 
-const SAMPLE: ActivityParams = {
+const bare = (text: string | null) => {
+  expect(text).not.toBeNull();
+  return text!.replace(/[\u2068\u2069]/g, '');
+};
+
+const SAMPLE: { [K in WordedKind]: ActivityParams[K] } = {
   'timesheet.validated': { date: '2026-12-07', present: 12, absent: 2 },
   'timesheet.corrected': { date: '2026-12-05' },
   'task.done': {},
@@ -46,7 +56,7 @@ const ev = (id: string, kind: ActivityKind = 'task.done', label = 'Bordures'): I
     task: { id: 't1', label },
     subjectLabel: 'Grave 0/20',
     subjectId: null,
-    params: SAMPLE[kind],
+    params: SAMPLE[kind as WordedKind],
   }) as IActivityItem;
 const page = (items: unknown[], nextCursor: string | null = null): IActivityPage => ({ items: items as IActivityPage['items'], nextCursor, trackedSince: '2026-12-01' });
 
@@ -65,7 +75,7 @@ async function open(locale: 'fr' | 'ar' = 'fr') {
   return render(
     <QueryClientProvider client={client}>
       <I18nProvider accountLocale={locale} known>
-        <ActivityFeed accountId="u1" worksiteId="rn7" />
+        <ActivityFeed accountId="u1" worksiteId="00000000-0000-4000-8000-0000000007a7" />
       </I18nProvider>
     </QueryClientProvider>,
   );
@@ -79,7 +89,8 @@ describe('the worksite’s activity', () => {
 
   it.each(['fr', 'ar'] as const)('words every kind in %s, with nothing left unfilled and no raw code', (locale) => {
     const t = (key: string, values?: Record<string, string | number>) => translate(locale as Locale, key, values);
-    for (const kind of Object.keys(SAMPLE) as ActivityKind[]) {
+    expect(Object.keys(SAMPLE).sort()).toEqual([...WORDED_KINDS].sort());
+    for (const kind of WORDED_KINDS) {
       const line = bare(activityLine(ev('e', kind), locale, t));
       expect(line).not.toMatch(/[{}]|activity\.|offline|refused|fuel|moved/);
       expect(line.length).toBeGreaterThan(5);
@@ -97,6 +108,44 @@ describe('the worksite’s activity', () => {
     expect(bare(activityLine(two, 'ar', ar))).toContain('زوز حاضرين، حتى حد غايب');
   });
 
+  it.each([Locale.FRENCH, Locale.ARABIC])('%s: a plan line never names a person — the line’s own label, or a dash; a worker only on a corrected day (docs/26 §1)', (locale) => {
+    const t = (key: string, values?: Record<string, string | number>) => translate(locale, key, values);
+    const lang = locale === Locale.FRENCH ? 'fr' : 'ar';
+    // A worker's name as the subject, an account's as the actor.
+    const named = (kind: ActivityKind, task: IActivityItem['task']) =>
+      ({ ...ev('n', kind), actor: { id: 'u1', label: 'Hedi Account' }, subjectLabel: 'Karim Worker', task }) as IActivityItem;
+    const times = (text: string, name: string) => text.split(name).length - 1;
+    // Each kind's departure from the rule, by name: none expected.
+    const off = (Object.keys(SAMPLE) as ActivityKind[]).flatMap((kind) => {
+      const withLine = bare(activityLine(named(kind, { id: 't1', label: 'Bordures T2' }), lang, t));
+      const without = bare(activityLine(named(kind, null), lang, t));
+      return [
+        // The account is said beside the line, never inside it.
+        withLine.includes('Hedi Account') || without.includes('Hedi Account') ? `${kind}: the account` : null,
+        // Without a plan line, its place is a dash — never the subject put there.
+        times(without, 'Karim Worker') !== times(withLine, 'Karim Worker') ? `${kind}: the subject in the line's place` : null,
+        withLine.includes('Bordures T2') && !without.includes('—') ? `${kind}: no dash` : null,
+      ].filter((one) => one !== null);
+    });
+    expect(off).toEqual([]);
+    const corrected = bare(activityLine(named('timesheet.corrected', { id: 't1', label: 'Bordures T2' }), lang, t));
+    expect(corrected).toContain('Karim Worker');
+    expect(corrected).not.toContain('Bordures T2');
+  });
+
+  it('skips a kind shared knows and this phone has no words for yet — never a raw code (docs/26, docs/36)', async () => {
+    const unworded = { ...ev('h', 'task.done'), kind: 'hse.reported', params: { kind: 'accident' } } as unknown as IActivityItem;
+    expect(activityLine(unworded, 'fr', (key) => key)).toBeNull();
+    api.onGet(URL).replyOnce(200, page([ev('a2', 'task.done', 'Caniveaux'), unworded, ev('a1', 'task.reopened')]));
+    const view = await open();
+    expect(await screen.findByText(/Caniveaux/)).toBeTruthy();
+    expect(lines()).toEqual(['« Caniveaux » marquée faite', '« Bordures » rouverte']);
+    // Two rows, two names: the skipped one left no blank row.
+    expect(screen.getAllByText(/Hedi Jaziri\u2069 ·/)).toHaveLength(2);
+    expect(screen.queryAllByText(/hse|activity\./)).toEqual([]);
+    await view.unmount();
+  });
+
   it('shows the events newest first, who and when — a kind it does not know, or params off the contract, skipped', async () => {
     api.onGet(URL).replyOnce(200, page([ev('a2', 'task.done', 'Caniveaux'), { ...ev('x', 'task.done'), kind: 'weather.changed' }, { ...ev('y', 'task.done'), params: { why: 'x' } }, ev('a1', 'task.reopened')]));
     const view = await open();
@@ -106,6 +155,19 @@ describe('the worksite’s activity', () => {
     expect(screen.getByText('Suivie depuis le 1 déc. 2026')).toBeTruthy();
     expect(screen.getByText('C’est tout : le fil commence là.')).toBeTruthy();
     await view.unmount();
+  });
+
+  it('who did it: « Chantia » for nobody, « Un compte » for an account named by nothing — never a blank', async () => {
+    api.onGet(URL).replyOnce(200, page([{ ...ev('a3'), actor: { id: 'u3', label: '' } }, { ...ev('a2'), actor: { id: 'u4', label: '  ' } }, { ...ev('a1'), actor: null }]));
+    const view = await open();
+    expect(await screen.findAllByText(/^\u2068Un compte\u2069 ·/)).toHaveLength(2);
+    expect(screen.getAllByText(/^\u2068Chantia\u2069 ·/)).toHaveLength(1);
+    expect(screen.queryAllByText(/^\u2068\s*\u2069 ·/)).toHaveLength(0);
+    await view.unmount();
+    api.onGet(URL).replyOnce(200, page([{ ...ev('a1'), actor: { id: 'u3', label: '' } }]));
+    const ar = await open('ar');
+    expect(await screen.findByText(/^\u2068حساب\u2069 ·/)).toBeTruthy();
+    await ar.unmount();
   });
 
   it('« Voir plus » reads the next page by its cursor', async () => {
@@ -129,7 +191,7 @@ describe('the worksite’s activity', () => {
     await fireEvent.press(screen.getByText('Actualiser'));
     await screen.findByText(/Caniveaux/);
     expect(lines()).toEqual(['« Caniveaux » marquée faite', '« Bordures » marquée faite', '« Regards » marquée faite']);
-    const held = client.getQueryData<{ pages: unknown[]; pageParams: unknown[] }>(activityKey('u1', 'rn7'))!;
+    const held = client.getQueryData<{ pages: unknown[]; pageParams: unknown[] }>(activityKey('u1', '00000000-0000-4000-8000-0000000007a7'))!;
     expect(held.pages).toHaveLength(held.pageParams.length);
 
     await fireEvent.press(screen.getByText('Actualiser'));
@@ -143,7 +205,7 @@ describe('the worksite’s activity', () => {
     const view = await open();
     expect(await screen.findByText('L’activité se lit en ligne : rien n’est gardé sur le téléphone.')).toBeTruthy();
     expect(api.history.get).toEqual([]);
-    const kept = client.getQueryCache().find({ queryKey: activityKey('u1', 'rn7') })!;
+    const kept = client.getQueryCache().find({ queryKey: activityKey('u1', '00000000-0000-4000-8000-0000000007a7') })!;
     expect(kept.options).toMatchObject({ networkMode: 'online', gcTime: 60_000 });
     await view.unmount();
   });

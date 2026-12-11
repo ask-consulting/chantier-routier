@@ -53,6 +53,8 @@ export const PERMISSION_CATALOG: readonly IPermissionDomain[] = [
     permissions: [Permission.MEASUREMENT_READ, Permission.MEASUREMENT_MANAGE, Permission.MEASUREMENT_SIGN],
   },
   { key: 'budget', scope: 'worksite', permissions: [Permission.BUDGET_READ, Permission.BUDGET_MANAGE] },
+  // Safety (docs/36): by worksite, never a company privilege.
+  { key: 'hse', scope: 'worksite', permissions: [Permission.HSE_READ, Permission.HSE_REPORT, Permission.HSE_MANAGE] },
   { key: 'documents', scope: 'worksite', permissions: [Permission.FILE_UPLOAD] },
   // A machine's day on a worksite (docs/30): of the worksite, while the fleet itself is the company's.
   { key: 'equipmentDay', scope: 'worksite', permissions: [Permission.EQUIPMENT_LOG] },
