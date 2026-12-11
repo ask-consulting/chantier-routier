@@ -152,6 +152,19 @@ Les règles qui comptent :
    conservation suit la décision du PO (§8).
 7. **La causerie** : les participants sont lisibles avec `timesheet:read` ou `hse:read`.
    Ce n'est pas une donnée de santé, mais c'est une liste de personnes.
+8. **Le choix des victimes** passe par `GET /worksites/:worksiteId/hse-events/team?date=`,
+   sous `hse:report` sur le chantier. L'appel du jour demande `timesheet:read` : sans cette
+   route, un profil qui n'a que `hse:report` ne pourrait jamais déclarer un accident. Elle
+   sert ce choix et rien d'autre.
+   - Elle renvoie les ouvriers **affectés** au chantier à cette date, pas le pointage.
+   - Chaque ligne ne contient que `{ workerId, name }` : ni taux, ni fonction, ni téléphone,
+     ni présence.
+   - La date est bornée comme la déclaration (`reportDateInRange`). Hors de la plage, la
+     route répond 400 `reportDateOutOfRange`.
+   - Un intervenant extérieur et le profil `WORKER` reçoivent 403 ; un chantier hors de
+     portée, ou d'une autre entreprise, 404.
+   - Contrat : `IHseTeamMember` (tech lead, 11 décembre 2026). Le back l'implémente après
+     HSE-2.
 
 La sécurité relira en particulier les points 1, 2, 3 et 6.
 
