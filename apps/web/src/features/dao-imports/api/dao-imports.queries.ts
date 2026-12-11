@@ -1,8 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, type IDaoImport, type IPutDaoProposal } from '@chantia/shared';
-import { fetchDaoImport, fetchDaoImports, putDaoProposal, readDaoImportAgain, uploadDaoImport } from './dao-imports.api';
+import { ApiError, type IDaoImport, type IPutDaoProposal, type IValidateDaoImport } from '@chantia/shared';
+import { fetchDaoImport, fetchDaoImports, putDaoProposal, readDaoImportAgain, uploadDaoImport, validateDaoImport } from './dao-imports.api';
 
 export const daoImportKeys = {
   all: ['dao-imports'] as const,
@@ -55,6 +55,29 @@ export function usePutDaoProposal(id: string) {
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409) {
         void queryClient.invalidateQueries({ queryKey: daoImportKeys.one(id) });
+      }
+    },
+  });
+}
+
+/**
+ * « Créer le chantier »: the draft read again after, whatever came back — made,
+ * it now names its worksite; refused for a draft changed or validated
+ * meanwhile (409), what stands now is shown.
+ */
+export function useValidateDaoImport(id: string) {
+  const queryClient = useQueryClient();
+  const readAgain = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: daoImportKeys.one(id) }),
+      queryClient.invalidateQueries({ queryKey: daoImportKeys.list() }),
+    ]);
+  return useMutation({
+    mutationFn: (body: IValidateDaoImport) => validateDaoImport(id, body),
+    onSuccess: readAgain,
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void readAgain();
       }
     },
   });

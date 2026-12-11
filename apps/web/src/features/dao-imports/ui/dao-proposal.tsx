@@ -10,6 +10,7 @@ import { Alert, Button, Card, CardBody, CardHeader, CardTitle, Table, TD, TH, TH
 import { usePutDaoProposal } from '../api/dao-imports.queries';
 import { changedFields, checkItem, checkSectionLabel, edited, hasEdits, NO_EDITS, putOf, typedOf, type ItemEdit, type ItemProblem, type ProposalEdits, type TypedItem } from '../model/proposal-edit';
 import { DAO_PROPOSAL_EDIT_READY } from '../model/ready';
+import { DaoValidate, DaoWorksiteMade, type ClientPicker } from './dao-validate';
 
 /**
  * Screen 2 of docs/28 and docs/29: what a `ready` draft proposes, to check
@@ -21,7 +22,7 @@ import { DAO_PROPOSAL_EDIT_READY } from '../model/ready';
  * shown at once — alerts and totals with it — marked « modifiée », and saved
  * as one whole proposal, or given up whole.
  */
-export function DaoProposalReview({ draft, proposal }: { draft: IDaoImport; proposal: IDaoProposal }) {
+export function DaoProposalReview({ draft, proposal, ClientPicker }: { draft: IDaoImport; proposal: IDaoProposal; ClientPicker: ClientPicker }) {
   const fileNames: FileNames = new Map(draft.files.map((file) => [file.id, { name: file.originalName, kind: file.kind }]));
   // The rule the API applies, from the grant: `budget:read` on every worksite. The API leaves the amounts out otherwise.
   const withPrices = usePermissionEverywhere(Permission.BUDGET_READ);
@@ -76,6 +77,12 @@ export function DaoProposalReview({ draft, proposal }: { draft: IDaoImport; prop
             setEdits(NO_EDITS);
           }}
         />
+      )}
+      {/* The worksite this draft made, or the way to make it from the proposal kept. */}
+      {draft.worksiteId !== null ? (
+        <DaoWorksiteMade worksiteId={draft.worksiteId} />
+      ) : (
+        editable && <DaoValidate draft={draft} proposal={proposal} unsaved={hasEdits(edits)} ClientPicker={ClientPicker} />
       )}
     </div>
   );

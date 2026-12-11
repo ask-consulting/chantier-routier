@@ -2666,6 +2666,33 @@
           "failed": "Les corrections n’ont pas été enregistrées. Réessayez."
         }
       },
+      "validate": {
+        "title": "Créer le chantier",
+        "intro": "Le chantier, sa fiche de marché et son bordereau sont créés en une fois, à partir de la proposition enregistrée. Le planning se prépare ensuite.",
+        "saveFirst": "Enregistrez d’abord vos corrections : le chantier se crée à partir de la proposition enregistrée.",
+        "name": "Nom du chantier",
+        "nameHint": "Proposé depuis l’objet du marché, {max} caractères au plus.",
+        "code": "Code du chantier",
+        "codeHint": "Proposé depuis le numéro de l’appel d’offres, {max} caractères au plus.",
+        "client": "Client",
+        "tooLong": "{max} caractères au plus.",
+        "create": "Créer le chantier",
+        "made": "Le chantier de ce DAO est créé.",
+        "open": "Ouvrir le chantier",
+        "errors": {
+          "codeTaken": "Ce code est déjà celui d’un autre chantier : choisissez-en un autre.",
+          "stale": "Le brouillon a changé entre-temps : il vient d’être relu. Vérifiez-le, puis créez le chantier.",
+          "duplicateNumber": "Deux lignes du bordereau ont le même numéro : corrigez-les et enregistrez avant de créer le chantier.",
+          "pricesNeedBudget": "La proposition contient des prix : seule une personne qui lit le budget de tous les chantiers peut créer ce chantier.",
+          "requestIdTaken": "La demande n’a pas abouti : recommencez.",
+          "notReady": "Ce brouillon n’est plus prêt : la page a été relue.",
+          "alreadyValidated": "Le chantier de ce DAO a déjà été créé : la page a été relue.",
+          "invalidName": "Ce nom n’est pas accepté.",
+          "invalidCode": "Ce code n’est pas accepté.",
+          "unknownClient": "Ce client n’existe plus : choisissez-en un autre.",
+          "failed": "Le chantier n’a pas pu être créé. Réessayez."
+        }
+      },
       "factsTitle": "Fiche du marché lue",
       "amountExclTax": "Montant du marché HT",
       "notRead": "Non lu : à saisir",

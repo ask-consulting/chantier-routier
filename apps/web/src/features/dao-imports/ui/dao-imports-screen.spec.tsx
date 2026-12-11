@@ -26,6 +26,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: state.push }),
   useSearchParams: () => new URLSearchParams(state.query),
 }));
+import { StubClientPicker } from './client-picker.stub';
 import { DaoImportsScreen } from './dao-imports-screen';
 
 const ID = '0b9a3c1e-5d2f-4a8b-9c7d-1e2f3a4b5c6d';
@@ -119,7 +120,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
   it('sends the documents and the Excel as one draft — documents first — then opens it', async () => {
     api.onGet('/dao-imports').reply(200, []);
     api.onPost('/dao-imports').reply(201, draft());
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     choose([sized('dao.pdf', 10), sized('cps.docx', 10)]);
     chooseSheet([sized('bpu.xlsx', 10)]);
     fireEvent.click(sendButton());
@@ -130,7 +131,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
 
   it('takes a PDF alone, and a Word alone', async () => {
     api.onGet('/dao-imports').reply(200, []);
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     choose([sized('dao.pdf', 10)]);
     expect(sendButton().disabled).toBe(false);
     fireEvent.click(removeButton('dao.pdf'));
@@ -140,7 +141,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
 
   it('shows each file with its kind in words, its name as text only, its size — and « Retirer » takes it out', async () => {
     api.onGet('/dao-imports').reply(200, []);
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     choose([sized('<img src=x onerror=alert(1)>.pdf', 1536), sized('cps.docx', 3 * MB)]);
     chooseSheet([sized('bpu.xlsx', 10)]);
     const documents = within(screen.getByRole('region', { name: 'Documents du DAO' }));
@@ -157,7 +158,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
 
   it('moves an Excel dropped among the documents to its place, and says so', async () => {
     api.onGet('/dao-imports').reply(200, []);
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     choose([sized('dao.pdf', 10), sized('bpu.xlsx', 10)]);
     expect(said('« bpu.xlsx » est un Excel : il est rangé dans le bordereau.')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Bordereau en Excel (facultatif)' })).getByText('bpu.xlsx')).toBeTruthy();
@@ -165,7 +166,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
 
   it('takes a Word 97 .doc as a document, shown as Word — and refuses another kind', async () => {
     api.onGet('/dao-imports').reply(200, []);
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     choose([sized('RC.DOC', 10), sized('plan.dwg', 10)]);
     const documents = within(screen.getByRole('region', { name: 'Documents du DAO' }));
     expect(documents.getByText('RC.DOC')).toBeTruthy();
@@ -177,7 +178,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
 
   it('refuses an Excel alone, and six documents — the limits from shared', async () => {
     api.onGet('/dao-imports').reply(200, []);
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     chooseSheet([sized('bpu.xlsx', 10)]);
     expect(screen.getByText('Ajoutez au moins un document PDF ou Word : l’Excel seul ne suffit pas.')).toBeTruthy();
     expect(sendButton().disabled).toBe(true);
@@ -190,7 +191,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
   it('sends nothing past its bounds, and says why — the API’s refusal too', async () => {
     api.onGet('/dao-imports').reply(200, []);
     api.onPost('/dao-imports').reply(...refusal(DAO_IMPORT_ERRORS.fileType));
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     choose([sized('dao.pdf', DOCUMENT_LIMITS.bytes + 1)]);
     expect(screen.getByText(`Un document de ${Math.round(DOCUMENT_LIMITS.bytes / MB)} Mo au plus, un Excel de ${Math.round(SHEET_LIMITS.bytes / MB)} Mo, ${Math.round(DAO_IMPORT_LIMITS.draftBytes / MB)} Mo en tout : retirez des pièces ou allégez les fichiers (un PDF compressé, par exemple).`)).toBeTruthy();
     expect(sendButton().disabled).toBe(true);
@@ -224,7 +225,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
   it('lists the drafts, a file’s name as text only — and offers no upload to whoever may not make a worksite', async () => {
     state.held = new Set([Permission.CONTRACT_MANAGE]);
     api.onGet('/dao-imports').reply(200, [summary({ status: 'ready', itemCount: 312, files: [{ id: 'f-1', kind: 'pdf', originalName: HOSTILE, size: 1, pages: 40, truncated: false }] })]);
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     const name = await screen.findByText(HOSTILE);
     const row = name.closest('tr')!;
     expect(row.querySelector('img')).toBeNull();
@@ -242,7 +243,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
       { id: 'f-3', kind: 'xlsx', originalName: 'BPU.xlsx', size: 1, pages: null, truncated: false },
     ];
     api.onGet('/dao-imports').reply(200, [summary({ status: 'ready', itemCount: 3, files })]);
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     const row = (await screen.findByText(HOSTILE)).closest('tr')!;
     expect(row.querySelector('img')).toBeNull();
     expect(within(row).getAllByText('lu en partie')).toHaveLength(1);
@@ -251,7 +252,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
 
     api.onGet(`/dao-imports/${ID}`).reply(200, draft({ status: 'ready', files, proposal: { lots: [], facts: {}, sections: [], items: [], printedTotals: undefined } }));
     state.query = `draft=${ID}`;
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     const alerts = (await screen.findAllByText(/a été lu en partie : des lignes peuvent manquer/)).map((node) => bare(node.closest('[role="alert"],[role="status"]')?.textContent ?? node.parentElement?.textContent));
     expect(alerts).toEqual([`${HOSTILE} a été lu en partie : des lignes peuvent manquer, vérifiez-les dans le document.`]);
     expect(document.querySelector('img')).toBeNull();
@@ -262,7 +263,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
     for (const over of [{ status: 'reading' as const }, { status: 'failed' as const, failure: DAO_IMPORT_FAILURES.costCap }]) {
       api.onGet(`/dao-imports/${ID}`).reply(200, draft({ ...over, files }));
       state.query = `draft=${ID}`;
-      renderWithProviders(<DaoImportsScreen />);
+      renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
       expect(await screen.findByText('RC.doc')).toBeTruthy();
       expect(screen.queryByText(/a été lu en partie/)).toBeNull();
       cleanup();
@@ -273,7 +274,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
   it('opens the list for an address naming no draft', async () => {
     state.query = 'draft=../../users';
     api.onGet('/dao-imports').reply(200, []);
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     expect(await screen.findByText('Aucun brouillon')).toBeTruthy();
     expect(api.history.get.map((call) => call.url)).toEqual(['/dao-imports']);
   });
@@ -287,7 +288,7 @@ describe('« Lire un DAO » — one draft', () => {
   it('asks again every 3 s while it is read, then stops once it is', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     api.onGet(`/dao-imports/${ID}`).replyOnce(200, draft()).onGet(`/dao-imports/${ID}`).reply(200, draft({ status: 'ready', proposal: { lots: [], facts: {}, sections: [], items: [], printedTotals: undefined } }));
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     expect(await screen.findByText(/Lecture en cours : elle prend quelques minutes/)).toBeTruthy();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DAO_READING_POLL_MS);
@@ -303,7 +304,7 @@ describe('« Lire un DAO » — one draft', () => {
   it('asks nothing while the tab is hidden', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     api.onGet(`/dao-imports/${ID}`).reply(200, draft());
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     await screen.findByText(/Lecture en cours : elle prend quelques minutes/);
     act(() => focusManager.setFocused(false));
     await act(async () => {
@@ -322,7 +323,7 @@ describe('« Lire un DAO » — one draft', () => {
     };
     for (const [failure, text] of Object.entries(said)) {
       api.onGet(`/dao-imports/${ID}`).reply(200, draft({ status: 'failed', failure: failure as IDaoImport['failure'] }));
-      renderWithProviders(<DaoImportsScreen />);
+      renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
       expect(await screen.findByText(text)).toBeTruthy();
       expect(document.body.textContent).not.toContain('overloaded');
       cleanup();
@@ -332,7 +333,7 @@ describe('« Lire un DAO » — one draft', () => {
 
   it('says a PDF cannot be read without the assistant — the Excel only — and to send the tender again with it', async () => {
     api.onGet(`/dao-imports/${ID}`).reply(200, draft({ status: 'failed', failure: DAO_IMPORT_FAILURES.aiDisabled }));
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     expect(await screen.findByText('Les PDF et les documents Word ne peuvent pas être lus pour l’instant : seul l’Excel du bordereau est lu. Déposez à nouveau le DAO avec son Excel.')).toBeTruthy();
     // Nowhere to turn it on from here: the screen never sends to the settings.
     expect(document.body.textContent).not.toContain('Paramètres');
@@ -343,13 +344,13 @@ describe('« Lire un DAO » — one draft', () => {
   it('reads a failed draft again — and says one no longer failed', async () => {
     api.onGet(`/dao-imports/${ID}`).reply(200, draft({ status: 'failed', failure: DAO_IMPORT_FAILURES.providerError }));
     api.onPost(`/dao-imports/${ID}/read`).replyOnce(200, draft()).onPost(`/dao-imports/${ID}/read`).reply(409, { message: 'x', errors: [{ field: 'id', code: DAO_IMPORT_ERRORS.notFailed, message: 'x' }] });
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Relire' }));
     expect(await screen.findByText(/Lecture en cours : elle prend quelques minutes/)).toBeTruthy();
     expect(api.history.post.map((call) => call.url)).toEqual([`/dao-imports/${ID}/read`]);
     cleanup();
 
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Relire' }));
     expect(await screen.findByText('Ce brouillon n’est pas en échec : il n’est pas relu.')).toBeTruthy();
   });
@@ -361,7 +362,7 @@ describe('« Lire un DAO » — one draft', () => {
       .replyOnce(409, { message: 'x', errors: [{ field: 'id', code: DAO_IMPORT_ERRORS.readAgainSpent, message: 'x' }] })
       .onPost(`/dao-imports/${ID}/read`)
       .reply(429, { message: 'x', errors: [{ field: 'file', code: 'contract.import.errors.tooMany', message: 'x' }] });
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Relire' }));
     expect(await screen.findByText(`Ce brouillon a déjà été relu ${DAO_IMPORT_LIMITS.readAgains} fois : déposez le DAO à nouveau.`)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Relire' }));
@@ -371,14 +372,14 @@ describe('« Lire un DAO » — one draft', () => {
 
   it('offers the exports of a read draft — and none while it is read, nor once it failed', async () => {
     api.onGet(`/dao-imports/${ID}`).reply(200, draft({ status: 'ready', proposal: { lots: [], facts: {}, sections: [], items: [], printedTotals: undefined } }));
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     expect(await screen.findByRole('button', { name: 'Bordereau (CSV)' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Fiche (JSON)' })).toBeTruthy();
     for (const over of [{ status: 'reading' as const }, { status: 'failed' as const, failure: DAO_IMPORT_FAILURES.providerError }]) {
       cleanup();
       api.reset();
       api.onGet(`/dao-imports/${ID}`).reply(200, draft(over));
-      renderWithProviders(<DaoImportsScreen />);
+      renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
       await screen.findByText('DAO RN7.pdf');
       expect(screen.queryByRole('button', { name: 'Bordereau (CSV)' })).toBeNull();
     }
@@ -387,11 +388,11 @@ describe('« Lire un DAO » — one draft', () => {
   it('offers no « Relire » to whoever may not make a worksite, and says a draft out of reach', async () => {
     state.held = new Set();
     api.onGet(`/dao-imports/${ID}`).replyOnce(200, draft({ status: 'failed', failure: DAO_IMPORT_FAILURES.providerError })).onGet(`/dao-imports/${ID}`).reply(404);
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     await screen.findByText('La lecture n’a pas abouti. Relisez dans quelques minutes.');
     expect(screen.queryByRole('button', { name: 'Relire' })).toBeNull();
     cleanup();
-    renderWithProviders(<DaoImportsScreen />);
+    renderWithProviders(<DaoImportsScreen ClientPicker={StubClientPicker} />);
     expect(await screen.findByText('Ce brouillon n’existe pas, ou ne vous est pas ouvert.')).toBeTruthy();
   });
 });
