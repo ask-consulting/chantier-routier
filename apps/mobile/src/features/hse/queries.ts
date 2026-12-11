@@ -1,6 +1,6 @@
-import { HseEventKind, type ICancelHseEvent, type IHseEvent } from '@chantia/shared';
+import { HseEventKind, type ICancelHseEvent, type ICorrectHseEvent, type IHseEvent } from '@chantia/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { cancelHseEvent, fetchHseEvents } from './api';
+import { cancelHseEvent, correctHseEvent, fetchHseEvents } from './api';
 
 const KINDS: readonly string[] = Object.values(HseEventKind);
 
@@ -28,6 +28,16 @@ export function useCancelHseEvent(accountId: string, worksiteId: string, eventId
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (body: ICancelHseEvent) => cancelHseEvent(worksiteId, eventId, body),
+    networkMode: 'always',
+    onSettled: () => queries.invalidateQueries({ queryKey: hseEventsKey(accountId, worksiteId) }),
+  });
+}
+
+/** Correcting a report, online only; the list is read again whatever the answer — a 409 says it changed in between. */
+export function useCorrectHseEvent(accountId: string, worksiteId: string, eventId: string) {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ICorrectHseEvent) => correctHseEvent(worksiteId, eventId, body),
     networkMode: 'always',
     onSettled: () => queries.invalidateQueries({ queryKey: hseEventsKey(accountId, worksiteId) }),
   });
