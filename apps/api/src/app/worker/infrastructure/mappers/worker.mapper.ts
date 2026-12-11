@@ -1,4 +1,5 @@
 import { Worker as PrismaWorker, Prisma } from '@prisma/client';
+import { PayBasis } from '@chantia/shared';
 import { Worker } from '../../domain/entities/worker.entity';
 
 export class WorkerMapper {
@@ -11,6 +12,7 @@ export class WorkerMapper {
       // Prisma hands back a BigInt; the domain works in numbers, and an hourly
       // rate at two decimals is nowhere near the precision that would hurt.
       hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate),
+      pay: row.payBasis !== null && row.rate !== null ? { payBasis: row.payBasis as PayBasis, rate: Number(row.rate) } : null,
       active: row.active,
       deletedAt: row.deletedAt,
       createdAt: row.createdAt,
@@ -25,6 +27,8 @@ export class WorkerMapper {
       name: worker.name,
       qualification: worker.qualification,
       hourlyRate: worker.hourlyRate,
+      payBasis: worker.pay?.payBasis ?? null,
+      rate: worker.pay?.rate ?? null,
       active: worker.active,
       deletedAt: worker.deletedAt,
     };

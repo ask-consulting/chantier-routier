@@ -1,6 +1,6 @@
 import { PayMode } from '../enums/plan.enums';
 import { roundMinor } from '../money/money';
-import { HOURS_PER_DAY } from '../planning/pay';
+import { HOURS_PER_DAY, SALARY_DAYS } from '../planning/pay';
 
 /** A rate and the day it starts to apply — one line of a rate history. */
 export interface DatedRate {
@@ -45,6 +45,7 @@ export interface PaidDay {
  *
  * - By the hour: the hours times the rate.
  * - By the day: the rate for a full day, in proportion for a shorter one.
+ * - By the month: the monthly salary frozen on the day, over 26 days.
  * - By the task: nothing per day. A lump sum is agreed for the whole task;
  *   when it counts is open question 3 of docs/02.
  */
@@ -59,6 +60,9 @@ export function dayCost(day: PaidDay): number {
       return roundMinor((day.rate * day.hours) / HOURS_PER_DAY);
     case PayMode.TASK:
       return 0;
+    case PayMode.MONTH:
+      // The salary in force that day over 26 working days, whatever the hours (docs/21).
+      return roundMinor(day.rate / SALARY_DAYS);
   }
 }
 

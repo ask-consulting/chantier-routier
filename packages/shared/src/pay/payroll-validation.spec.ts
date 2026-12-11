@@ -78,7 +78,10 @@ describe('the pay on a worker\'s file', () => {
   it('never takes hourlyRate with pay, nor on a worker paid by the month', () => {
     expect(workerPayProblem({ pay: pay(), hourlyRate: 5000 }, null, today)).toEqual({ field: 'pay', code: PAYROLL_ERRORS.payAndHourlyRate });
     expect(workerPayProblem({ hourlyRate: 5000 }, month, today)).toEqual({ field: 'hourlyRate', code: PAYROLL_ERRORS.hourlyRateOnMonthly });
+    expect(workerPayProblem({ hourlyRate: 5000 }, { payBasis: PayBasis.DAY }, today)).toEqual({ field: 'hourlyRate', code: PAYROLL_ERRORS.hourlyRateOnDaily });
     expect(workerPayProblem({ hourlyRate: 5000 }, { payBasis: PayBasis.HOUR }, today)).toBeNull();
+    // null is no rate sent: never a conflict with pay.
+    expect(workerPayProblem({ pay: pay(), hourlyRate: null }, null, today)).toBeNull();
     expect(workerPayProblem({ hourlyRate: 5000 }, null, today)).toBeNull();
   });
 

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { IAccessGrant, PayMode, Permission, PlanNodeLevel } from '@chantia/shared';
+import { IAccessGrant, PayBasis, PayMode, Permission, PlanNodeLevel } from '@chantia/shared';
+import { MonthlyWorkerModeException } from '@shared/domain/exceptions/monthly-worker-mode.exception';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   AlreadyOnTaskException,
@@ -89,7 +90,7 @@ const PAY = access('everywhere', true);
 beforeEach(() => {
   vi.resetAllMocks();
   team.findTask.mockResolvedValue(TASK);
-  team.findActiveWorker.mockResolvedValue({ hourlyRate: 6500 });
+  team.findActiveWorker.mockResolvedValue({ hourlyRate: 6500, payBasis: PayBasis.HOUR, rate: 6500 });
   team.isWorkerOnTask.mockResolvedValue(false);
   team.addWorker.mockImplementation(async (row) => row);
 });
@@ -105,6 +106,21 @@ describe('putting a worker on a task', () => {
 
     expect(team.addWorker.mock.calls.map((call) => call[0].rate)).toEqual([6500, 52000]);
     expect(team.addWorker.mock.calls[0]?.[0]).toMatchObject({ organizationId: 'org', taskId: 't' });
+  });
+
+  it('puts a worker paid by the month on it by the month, at the file\'s salary — never another way, nor anybody else by the month', async () => {
+    const monthly = { hourlyRate: null, payBasis: PayBasis.MONTH, rate: 1_300_000 };
+    team.findActiveWorker.mockResolvedValue(monthly);
+    // The salary is the file's: a rate given is not taken, and no budget is asked.
+    await assign.execute(new AssignTaskWorkerCommand('org', 't', { workerId: 'w', payMode: PayMode.MONTH, rate: 1 } as never, access('none')));
+    expect(team.addWorker.mock.calls[0]?.[0]).toMatchObject({ payMode: PayMode.MONTH, rate: 1_300_000 });
+
+    for (const payMode of [PayMode.HOUR, PayMode.DAY, PayMode.TASK]) {
+      await expect(run({ payMode, rate: 60000 })).rejects.toBeInstanceOf(MonthlyWorkerModeException);
+    }
+    team.findActiveWorker.mockResolvedValue({ hourlyRate: 6500, payBasis: PayBasis.HOUR, rate: 6500 });
+    await expect(run({ payMode: PayMode.MONTH })).rejects.toBeInstanceOf(MonthlyWorkerModeException);
+    expect(team.addWorker).toHaveBeenCalledOnce();
   });
 
   it('takes an agreed rate over the default', async () => {
@@ -356,6 +372,16 @@ describe('raising a worker on a task or on the worksite', () => {
     team.findWorksiteWorker.mockResolvedValue({ ...ASSIGNMENT, id: 'c', taskId: null });
     team.changeTaskWorkerRate.mockImplementation(async (_a, change) => change);
     team.changeWorksiteWorkerRate.mockImplementation(async (_a, change) => change);
+  });
+
+  it('never raises, nor takes to or from the month, the assignment of a worker paid by the month: the salary is the file\'s', async () => {
+    team.findTaskWorker.mockResolvedValue({ ...ASSIGNMENT, payMode: PayMode.MONTH, rate: 1_300_000 });
+    await expect(onTask.execute(new ChangeTaskWorkerRateCommand('a', { rate: 1_400_000 }, 'u'))).rejects.toBeInstanceOf(MonthlyWorkerModeException);
+    await expect(onWorksite.execute(new ChangeWorksiteWorkerRateCommand('c', { rate: 1_400_000, payMode: PayMode.MONTH }, 'u'))).rejects.toBeInstanceOf(
+      MonthlyWorkerModeException,
+    );
+    expect(team.changeTaskWorkerRate).not.toHaveBeenCalled();
+    expect(team.changeWorksiteWorkerRate).not.toHaveBeenCalled();
   });
 
   it('applies from today by default, keeps the way of paying, and trims the reason', async () => {

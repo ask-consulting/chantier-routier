@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PlainText } from '@shared/validation/plain-text';
-import { IsBoolean, IsOptional, IsPositive } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsOptional, IsPositive, ValidateNested } from 'class-validator';
+import { WorkerPayDto } from './worker-pay.dto';
 import { ICreateWorker } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
 
@@ -26,6 +28,15 @@ export class CreateWorkerDto implements ICreateWorker {
   @IsPositive()
   @IsOptional()
   hourlyRate?: number;
+
+  @ApiPropertyOptional({
+    type: WorkerPayDto,
+    description: 'How and how much they are paid (docs/21), in place of `hourlyRate`. Needs `payroll:manage`.',
+  })
+  @ValidateNested()
+  @Type(() => WorkerPayDto)
+  @IsOptional()
+  pay?: WorkerPayDto;
 
   @ApiPropertyOptional({ default: true })
   @IsBoolean()

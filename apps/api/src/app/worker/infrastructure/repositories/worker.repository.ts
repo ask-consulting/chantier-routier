@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { IRateChange, IWorkerRate, PayMode, RateChangeScope } from '@chantia/shared';
+import { IRateChange, IWorkerRate, PayBasis, PayMode, RateChangeScope } from '@chantia/shared';
 import {
   rateChangeData,
   today,
@@ -75,13 +75,14 @@ export class WorkerRepository implements WorkerRepositoryPort {
 
   async save(worker: Worker, rateChange?: WorkerRateChange): Promise<Worker> {
     // No rate yet, no line: the history starts with the first rate set.
-    if (!rateChange || worker.hourlyRate === null) {
+    const pay = worker.pay;
+    if (!rateChange || pay === null) {
       return WorkerMapper.toDomain(await writeUnchanged(this.prisma, worker));
     }
-    const rate = worker.hourlyRate;
     // One transaction: a worker refused as changed meanwhile leaves no line
-    // in the history either. The worker's own rate is by the hour; it
-    // applies from today.
+    // in the history either. The file's basis is the line's way of paying —
+    // by the month, the salary — from the day given, today by default. The
+    // file keeps the latest; what is in force on a day is read from here.
     const row = await this.prisma.$transaction(async (tx) => {
       const written = await writeUnchanged(tx, worker);
       await tx.workerRateChange.create({
@@ -89,10 +90,11 @@ export class WorkerRepository implements WorkerRepositoryPort {
           organizationId: worker.organizationId,
           workerId: worker.id,
           scope: RateChangeScope.WORKER,
-          payMode: PayMode.HOUR,
+          payMode: pay.payBasis as unknown as PayMode,
           previousRate: rateChange.previousRate,
-          rate,
-          effectiveFrom: today(),
+          rate: pay.rate,
+          effectiveFrom: rateChange.effectiveFrom ?? today(),
+          reason: rateChange.reason ?? null,
           changedById: rateChange.changedById,
         }),
       });
@@ -105,9 +107,24 @@ export class WorkerRepository implements WorkerRepositoryPort {
     const rows = await this.prisma.worker.findMany({
       where: { deletedAt: null },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
-      select: { id: true, hourlyRate: true },
+      select: { id: true, hourlyRate: true, payBasis: true, rate: true },
     });
-    return rows.map((row) => ({ workerId: row.id, hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate) }));
+    return rows.map((row) => ({
+      workerId: row.id,
+      hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate),
+      payBasis: row.payBasis as PayBasis | null,
+      rate: row.rate === null ? null : Number(row.rate),
+    }));
+  }
+
+  async assignedOtherwise(workerId: string, payBasis: PayBasis): Promise<boolean> {
+    // Going to the month: any other way is in the way. Leaving it: the month is.
+    const payMode = payBasis === PayBasis.MONTH ? { not: PayMode.MONTH } : PayMode.MONTH;
+    const [onWorksites, onTasks] = await Promise.all([
+      this.prisma.worksiteWorker.count({ where: { workerId, payMode } }),
+      this.prisma.taskWorker.count({ where: { workerId, payMode } }),
+    ]);
+    return onWorksites + onTasks > 0;
   }
 
   async listRateHistory(workerId: string): Promise<IRateChange[]> {

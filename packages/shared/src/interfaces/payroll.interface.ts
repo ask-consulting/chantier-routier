@@ -38,14 +38,24 @@ import type { PayBasis, PayMode, SalaryChangeRule } from '../enums/plan.enums';
 /** A worker's current rate, the one of their file — `null` while still to be set. */
 export interface IWorkerRate {
   workerId: string;
+  /** By the hour only: `null` for a worker paid by the day or the month (docs/21). */
   hourlyRate: number | null;
+  /** The file's way of paying, `null` while to be set. Sent by the API since the monthly pay (docs/21). */
+  payBasis?: PayBasis | null;
+  /** In millimes, by `payBasis`: the hour, the day, or the monthly salary. */
+  rate?: number | null;
 }
 
 export const PAYROLL_ERRORS = {
   invalidMonth: 'payroll.errors.invalidMonth',
   notReady: 'payroll.errors.notReady',
   alreadyClosed: 'payroll.errors.alreadyClosed',
-  /** Another way of paying (hour, day, task) asked for a worker paid by the month: field `payMode`. */
+  /**
+   * The month and the file disagree: another way (hour, day, task) asked for a
+   * worker paid by the month, the month asked for one who is not, a raise on
+   * their assignment (the salary is the file's), or their basis changed while
+   * assigned another way. Field `payMode`, or `pay.payBasis` on the file.
+   */
   monthlyWorkerMode: 'payroll.errors.monthlyWorkerMode',
   /** The amount worked out changed since the screen read it: field `computedAmount`, `params: { computed }`. */
   computedChanged: 'payroll.errors.computedChanged',
@@ -65,6 +75,8 @@ export const PAYROLL_ERRORS = {
   payAndHourlyRate: 'payroll.errors.payAndHourlyRate',
   /** `hourlyRate` sent for a worker paid by the month — it never makes them paid by the hour again: field `hourlyRate`. */
   hourlyRateOnMonthly: 'payroll.errors.hourlyRateOnMonthly',
+  /** `hourlyRate` sent for a worker paid by the day — an old client: it never makes them paid by the hour: field `hourlyRate`. */
+  hourlyRateOnDaily: 'payroll.errors.hourlyRateOnDaily',
   /** A rate that is not whole millimes above 0, at most `PAYROLL_AMOUNT_MAX`: field `pay.rate`, `params: { max }`. */
   rateInvalid: 'payroll.errors.rateInvalid',
   /** A new pay from a day before the site's today (`siteToday`): field `pay.effectiveFrom`. */

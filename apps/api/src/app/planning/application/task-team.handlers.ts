@@ -12,10 +12,12 @@ import {
   ITaskTeam,
   ITaskWorker,
   IWorksiteWorker,
+  PayBasis,
   PayMode,
   Permission,
   PlanNodeLevel,
 } from '@chantia/shared';
+import { MonthlyWorkerModeException } from '@shared/domain/exceptions/monthly-worker-mode.exception';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   AlreadyOnTaskException,
@@ -69,6 +71,19 @@ async function assignableTask(team: TaskTeamPort, taskId: string) {
  * file's rate, the pay's: only for whoever holds `payroll:read` (docs/21) —
  * anybody else gives one, or is asked to.
  */
+/**
+ * The rate of an assignment of a worker paid by the month (docs/21): the
+ * month and the file go together, both ways, and the salary is the file's —
+ * never one given here. `undefined` for anybody else: the usual rules.
+ */
+function monthlyRate(worker: { payBasis: PayBasis | null; rate: number | null }, payMode: PayMode): number | undefined {
+  const monthly = worker.payBasis === PayBasis.MONTH;
+  if (monthly !== (payMode === PayMode.MONTH)) {
+    throw new MonthlyWorkerModeException();
+  }
+  return monthly && worker.rate !== null ? worker.rate : undefined;
+}
+
 function teamRate(
   grant: IAccessGrant,
   worksiteId: string,
@@ -133,7 +148,7 @@ export class AssignTaskWorkerHandler implements ICommandHandler<AssignTaskWorker
     if (await this.team.isWorkerOnTask(taskId, data.workerId)) {
       throw new AlreadyOnTaskException('workerId');
     }
-    const rate = teamRate(grant, task.worksiteId, data.payMode, data.rate, worker.hourlyRate);
+    const rate = monthlyRate(worker, data.payMode) ?? teamRate(grant, task.worksiteId, data.payMode, data.rate, worker.hourlyRate);
     if (rate === null) {
       // By the task there is never a default; otherwise, none the caller may use.
       throw data.payMode === PayMode.TASK ? new TaskRateRequiredException() : new RateToSetException();
@@ -225,7 +240,7 @@ export class AttachWorksiteWorkerHandler implements ICommandHandler<AttachWorksi
     if (await this.team.isWorkerOnWorksite(worksiteId, data.workerId)) {
       throw new AlreadyOnWorksiteException();
     }
-    const rate = teamRate(grant, worksiteId, data.payMode, data.rate, worker.hourlyRate);
+    const rate = monthlyRate(worker, data.payMode) ?? teamRate(grant, worksiteId, data.payMode, data.rate, worker.hourlyRate);
     if (rate === null) {
       throw new RateToSetException();
     }
@@ -261,6 +276,11 @@ function rateChange(
   data: IChangeRate,
   changedById: string | null,
 ): RateChange {
+  // The salary of a worker paid by the month is the file's: never raised, nor
+  // taken to or from the month, on an assignment.
+  if (assignment.payMode === PayMode.MONTH || data.payMode === PayMode.MONTH) {
+    throw new MonthlyWorkerModeException();
+  }
   const today = isoDay(new Date());
   const effectiveFrom = data.effectiveFrom ?? today;
   if (!isValidEffectiveDate(effectiveFrom, today)) {

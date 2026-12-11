@@ -1,6 +1,8 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { PlainText } from '@shared/validation/plain-text';
-import { IsBoolean, IsISO8601, IsOptional, IsPositive } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsISO8601, IsOptional, IsPositive, ValidateNested } from 'class-validator';
+import { ChangeWorkerPayDto } from './worker-pay.dto';
 import { IUpdateWorker } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
 
@@ -37,6 +39,15 @@ export class UpdateWorkerDto implements IUpdateWorker {
   @IsPositive()
   @IsOptional()
   hourlyRate?: number;
+
+  @ApiPropertyOptional({
+    type: ChangeWorkerPayDto,
+    description: 'A new pay (docs/21), from a day, with its reason. Needs `payroll:manage`.',
+  })
+  @ValidateNested()
+  @Type(() => ChangeWorkerPayDto)
+  @IsOptional()
+  pay?: ChangeWorkerPayDto;
 
   @ApiPropertyOptional({ description: 'False when they leave. Keeps the history.' })
   @IsBoolean()

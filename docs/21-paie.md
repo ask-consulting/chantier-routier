@@ -328,6 +328,36 @@ Un jour présent d'un salarié au mois coûte **salaire en vigueur ce jour / 26*
 3. **Web** : la fiche ouvrier, le choix sous « Absent », le réglage, la validation ligne par ligne et la ligne « non imputé ».
 4. **Mobile** : le choix sous « Absent », à la journée ou à la demi-journée.
 
+### Étape 2 : l'API en quatre PR (note validée par le tech lead, 11 décembre 2026)
+
+L'API arrive en quatre PR, dans l'ordre **A → D → B → C**, une migration à la fois :
+
+- **A, la fiche et le mois** :
+  - la migration entière de la note (le mois dans `pay_mode`, `pay_basis` et `rate` sur la fiche, l'absence sur le pointage, le réglage, `payroll_line_validations`, `payroll:validate`) ;
+  - la fiche (`pay` à la création et au changement) ;
+  - les règles des affectations ;
+  - `dayCost` en mode mois (salaire / 26), parce que l'enum l'exige dès qu'il connaît `month`.
+- **D, le calcul du mois** dans shared (`monthlyPay`, retenues, `salaryChangeRule`), avec l'exemple 1 000 / 900 / 1 100 en test.
+- **B, l'absence au pointage** (le PUT, le retrait tracé, le congé protégé par la version).
+- **C, le réglage, la validation et la clôture** (`ownLine`, `absencesRemovedByPresence`, `linesToValidate`).
+
+**L'état d'une ligne n'est jamais stocké.** Une ligne est « validée » si sa dernière validation porte un `computedAmount` égal au calcul du jour, et « proposée » sinon. La comparaison porte **sur le montant seul** : deux changements qui se compensent au millime près laissent la ligne validée. C'est accepté, puisque le montant payé est le même. La trace garde le `computedAmount` validé, le montant retenu, le motif, l'heure et le compte (`validated_by_id`). Le nom de ce compte se lit à la lecture, jamais figé en libellé. Une trace n'est jamais modifiée ni supprimée (trigger), sauf le compte remis à null quand il est effacé, et la purge de la démonstration.
+
+**La fiche (A)** :
+
+- `pay: { payBasis, rate, effectiveFrom?, reason? }` sous `payroll:manage`, contrôlé par `workerPayProblem`, la règle de l'écran. Un ancien client qui n'envoie que `hourlyRate` paie à l'heure. Sur un ouvrier au jour, `hourlyRate` donne 400 `hourlyRateOnDaily` : il ne le fait pas non plus passer à l'heure.
+- `effectiveFrom` doit être un vrai jour `YYYY-MM-DD` avant toute comparaison. Ce refus vient des règles du corps, qui nomment le champ `pay`, pas `pay.effectiveFrom`. L'écran l'a déjà refusé avec la même règle.
+- La ligne d'historique (portée de la fiche) prend le mode de la base, la date et le motif.
+- `payBasis` et `rate` ne sont envoyés qu'avec `payroll:read` sur toute l'entreprise. Sans ce droit, ils sont **absents de la réponse**, jamais null. `GET /payroll/rates` les donne aussi.
+- `hourly_rate` est écrit en même temps : le taux pour une base `hour`, null sinon.
+
+**Les affectations (A)** :
+
+- Un salarié au mois n'est affecté qu'au mois, et seul lui l'est (400 `monthlyWorkerMode`, champ `payMode`). L'affectation prend le salaire de la fiche, jamais un taux envoyé, et ne demande pas le budget.
+- Le taux d'une affectation au mois ne se change pas, et une affectation ne passe pas au mois ni n'en sort par un changement de taux : le salaire est celui de la fiche.
+- Changer la base d'une fiche affectée autrement donne 400 `monthlyWorkerMode`, champ `pay.payBasis` (**décision provisoire**). On retire d'abord l'ouvrier de ses affectations, puis on change la base, puis on le réaffecte.
+- Le pointage fige le taux de l'affectation sur le jour. Pour un salarié au mois, ce taux reste celui de son affectation même après une hausse sur la fiche. **D lira donc le salaire en vigueur ce jour dans l'historique de la fiche**, et non sur le jour figé.
+
 ### Décisions du PO (7 décembre 2026)
 
 Toutes les questions de la première version sont tranchées :

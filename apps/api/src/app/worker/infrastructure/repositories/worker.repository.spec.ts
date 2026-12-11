@@ -67,6 +67,8 @@ function row(overrides: Record<string, unknown> = {}) {
     // Prisma hands back a BigInt — the rate in the currency's smallest unit —
     // and the mapper converts it: the one place that would notice if it stopped.
     hourlyRate: BigInt(18500),
+    payBasis: 'hour' as const,
+    rate: BigInt(18500),
     active: true,
     deletedAt: null,
     createdAt: new Date(),

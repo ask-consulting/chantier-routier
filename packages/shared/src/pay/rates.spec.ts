@@ -38,6 +38,14 @@ describe('dayCost', () => {
     expect(dayCost({ ...day, hours: 4 })).toBe(64_000);
   });
 
+  it('costs a day of a worker paid by the month the salary over 26, whatever the hours, rounded once', () => {
+    const month = { ...day, payMode: PayMode.MONTH, rate: 1_300_000 };
+    expect(dayCost(month)).toBe(50_000);
+    expect(dayCost({ ...month, hours: 4 })).toBe(50_000);
+    expect(dayCost({ ...month, rate: 1_000_000 })).toBe(38_462);
+    expect(dayCost({ ...month, present: false })).toBe(0);
+  });
+
   it('pays by the hour the hours times the rate, rounded once', () => {
     expect(dayCost({ ...day, payMode: PayMode.HOUR, rate: 16_333, hours: 7.5 })).toBe(122_498);
   });

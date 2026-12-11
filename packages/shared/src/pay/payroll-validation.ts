@@ -35,18 +35,23 @@ export function payrollValidationProblem(body: IValidatePayrollLine): PayrollPro
  * Why a worker's pay sent is refused (docs/21), the same on the screen and the
  * API. `current` is the file's way of paying, `null` at the creation; `today`
  * the site's (`siteToday`). `hourlyRate` never goes with `pay`, nor on a worker
- * paid by the month; a change needs its reason, the creation does not.
+ * paid by the month or the day; a change needs its reason, the creation does not.
  */
 export function workerPayProblem(
   body: { hourlyRate?: number | null; pay?: Partial<IChangeWorkerPay> },
   current: { payBasis?: PayBasis | null } | null,
   today: string,
 ): PayrollProblem | null {
-  if (body.pay !== undefined && body.hourlyRate !== undefined) {
+  // `null` is no rate sent: the API's DTO refuses it, and it never conflicts here.
+  const hourlyRate = body.hourlyRate ?? undefined;
+  if (body.pay !== undefined && hourlyRate !== undefined) {
     return { field: 'pay', code: PAYROLL_ERRORS.payAndHourlyRate };
   }
-  if (body.hourlyRate !== undefined && current?.payBasis === PayBasis.MONTH) {
+  if (hourlyRate !== undefined && current?.payBasis === PayBasis.MONTH) {
     return { field: 'hourlyRate', code: PAYROLL_ERRORS.hourlyRateOnMonthly };
+  }
+  if (hourlyRate !== undefined && current?.payBasis === PayBasis.DAY) {
+    return { field: 'hourlyRate', code: PAYROLL_ERRORS.hourlyRateOnDaily };
   }
   if (body.pay === undefined) {
     return null;

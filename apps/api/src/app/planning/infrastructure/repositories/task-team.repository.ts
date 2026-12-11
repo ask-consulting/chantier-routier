@@ -3,6 +3,7 @@ import {
   ITaskTeam,
   ITaskWorker,
   IWorksiteWorker,
+  PayBasis,
   PayMode,
   PlanNodeLevel,
   RateChangeScope,
@@ -65,12 +66,18 @@ export class TaskTeamRepository implements TaskTeamPort {
     return row ? { worksiteId: row.worksiteId, level: row.level as PlanNodeLevel } : null;
   }
 
-  async findActiveWorker(id: string): Promise<{ hourlyRate: number | null } | null> {
+  async findActiveWorker(id: string): Promise<{ hourlyRate: number | null; payBasis: PayBasis | null; rate: number | null } | null> {
     const row = await this.prisma.worker.findFirst({
       where: { id, active: true, deletedAt: null },
-      select: { hourlyRate: true },
+      select: { hourlyRate: true, payBasis: true, rate: true },
     });
-    return row ? { hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate) } : null;
+    return row
+      ? {
+          hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate),
+          payBasis: row.payBasis as PayBasis | null,
+          rate: row.rate === null ? null : Number(row.rate),
+        }
+      : null;
   }
 
   async findTeam(worksiteId: string): Promise<ITaskTeam> {

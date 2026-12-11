@@ -1,4 +1,4 @@
-import { IRateChange, IWorkerRate } from '@chantia/shared';
+import { IRateChange, IWorkerRate, PayBasis } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { Worker } from '../entities/worker.entity';
 
@@ -27,13 +27,22 @@ export interface WorkerRepositoryPort {
   listRateHistory(workerId: string): Promise<IRateChange[]>;
   /** The current rate of every worker not deleted, active or not, by name. */
   listRates(): Promise<IWorkerRate[]>;
+  /**
+   * Whether this worker is assigned, on a worksite or a task, in a way their
+   * file's new basis would not take: another way than the month for one going
+   * to the month, the month for one leaving it (docs/21).
+   */
+  assignedOtherwise(workerId: string, payBasis: PayBasis): Promise<boolean>;
 }
 
-/** A change of the worker's own rate, to record with it. */
+/** A change of the worker's own pay, to record with it. */
 export interface WorkerRateChange {
   /** `null` for the first rate, when the worker is created. */
   previousRate: number | null;
   changedById: string | null;
+  /** `YYYY-MM-DD`, the site's today by default. */
+  effectiveFrom?: string;
+  reason?: string | null;
 }
 
 export const WORKER_REPOSITORY_PORT = Symbol('WorkerRepositoryPort');

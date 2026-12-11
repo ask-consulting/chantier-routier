@@ -55,12 +55,12 @@ describe('TaskTeamRepository', () => {
       .mockResolvedValueOnce({ worksiteId: 'ws', level: 'task' })
       .mockResolvedValueOnce(null);
     prisma.worker.findFirst
-      .mockResolvedValueOnce({ hourlyRate: 6500n })
+      .mockResolvedValueOnce({ hourlyRate: 6500n, payBasis: 'hour', rate: 6500n })
       .mockResolvedValueOnce(null);
 
     await expect(repository.findTask('t')).resolves.toEqual({ worksiteId: 'ws', level: 'task' });
     await expect(repository.findTask('x')).resolves.toBeNull();
-    await expect(repository.findActiveWorker('w')).resolves.toEqual({ hourlyRate: 6500 });
+    await expect(repository.findActiveWorker('w')).resolves.toEqual({ hourlyRate: 6500, payBasis: 'hour', rate: 6500 });
     await expect(repository.findActiveWorker('x')).resolves.toBeNull();
     expect(prisma.worker.findFirst.mock.calls[0]?.[0].where).toEqual({
       id: 'w',
