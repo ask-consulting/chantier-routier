@@ -5,8 +5,11 @@ import {
   hseEventProblems,
   hseOccurredAt,
   HSE_ERRORS,
+  HSE_LIMITS,
   HseEventKind,
   type IAccessGrant,
+  type ICancelHseEvent,
+  type ICorrectHseEvent,
   type ICreateHseEvent,
   type IHseEvent,
   type IHseEventCreated,
@@ -16,7 +19,7 @@ import {
 import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port';
 import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { HseEventRefusedException, HseRequestIdTakenException } from '../domain/hse.exceptions';
+import { HseEventRefusedException, HseReasonRefusedException, HseRequestIdTakenException } from '../domain/hse.exceptions';
 import { HSE_PORT, HsePort, HseEventRow } from '../domain/hse.port';
 
 /** The caller as the safety routes need them: who, and what the guard loaded. */
@@ -45,6 +48,9 @@ function reachOf(caller: HseCaller, worksiteId: string): Reach {
   throw new ForbiddenException(`Missing permission: ${Permission.HSE_READ}`);
 }
 
+/** What a manager reads back of what they changed: everything under `hse:read`, the author's view otherwise. */
+const viewOf = (caller: HseCaller, worksiteId: string): Reach => (grantAllows(caller.grant, Permission.HSE_READ, worksiteId) ? 'all' : 'own');
+
 async function labels(names: AccountNames, ids: readonly (string | null)[]): Promise<Map<string, string>> {
   const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
   if (wanted.length === 0) {
@@ -59,7 +65,7 @@ async function labels(names: AccountNames, ids: readonly (string | null)[]): Pro
  * victim's name, no photo, no reason of a change: counts and days only.
  */
 export async function hseEventViews(names: AccountNames, rows: readonly HseEventRow[], reach: Reach): Promise<IHseEvent[]> {
-  const named = await labels(names, rows.flatMap((row) => [row.reportedById, row.cancelledById]));
+  const named = await labels(names, rows.flatMap((row) => [row.reportedById, row.cancelledById, ...row.corrections.map((one) => one.byId)]));
   const label = (id: string | null): string | null => (id === null ? null : (named.get(id) ?? null));
   const full = reach === 'all';
   return rows.map((row) => ({
@@ -79,7 +85,7 @@ export async function hseEventViews(names: AccountNames, rows: readonly HseEvent
     reportedAt: row.reportedAt.toISOString(),
     cancelled: row.cancelledAt ? { at: row.cancelledAt.toISOString(), byLabel: label(row.cancelledById), reason: full ? row.cancelReason : null } : null,
     closing: null,
-    corrections: [],
+    corrections: row.corrections.map((one) => ({ at: one.at.toISOString(), byLabel: label(one.byId), reason: full ? one.reason : null })),
     actions: [],
     // No action is decided before HSE-4: an accident is open, a near miss has nothing waiting.
     state: row.kind === HseEventKind.ACCIDENT ? 'open' : 'closed',
@@ -228,4 +234,119 @@ export class GetHseEventHandler implements IQueryHandler<GetHseEventQuery> {
   }
 }
 
-export const HSE_HANDLERS = [ReportHseEventHandler, GetHseEventsHandler, GetHseEventHandler];
+/** What a correction or a cancelling must say: something, within `reasonMax`. */
+function reasonOf(reason: string, missing: string): string {
+  if (!saysSomething(reason)) {
+    throw new HseReasonRefusedException(missing);
+  }
+  if ([...reason].length > HSE_LIMITS.reasonMax) {
+    throw new HseReasonRefusedException(HSE_ERRORS.reasonTooLong, { max: HSE_LIMITS.reasonMax });
+  }
+  return reason;
+}
+
+export class CorrectHseEventCommand {
+  constructor(
+    public readonly organizationId: string,
+    public readonly caller: HseCaller,
+    public readonly worksiteId: string,
+    public readonly eventId: string,
+    public readonly data: ICorrectHseEvent,
+  ) {}
+}
+
+/**
+ * Corrects a report (docs/36 §2.1), `hse:manage` on its worksite — checked by
+ * the guard, an outside party refused here. Then the report: unknown, 404;
+ * then why; then what it must say, against the clock of its reporting —
+ * corrected ten days on, it is not too old; then, under its lock, the version
+ * read (`updatedAt`) and the victims.
+ */
+@CommandHandler(CorrectHseEventCommand)
+export class CorrectHseEventHandler implements ICommandHandler<CorrectHseEventCommand> {
+  constructor(
+    @Inject(HSE_PORT) private readonly hse: HsePort,
+    @Inject(ACCOUNT_NAMES) private readonly names: AccountNames,
+  ) {}
+
+  async execute({ organizationId, caller, worksiteId, eventId, data }: CorrectHseEventCommand): Promise<IHseEvent> {
+    if (caller.external) {
+      throw new ForbiddenException(`Missing permission: ${Permission.HSE_MANAGE}`);
+    }
+    const current = await this.hse.event(worksiteId, eventId);
+    if (!current) {
+      throw new ResourceNotFoundException('HseEvent', eventId);
+    }
+    const reason = reasonOf(data.reason, HSE_ERRORS.reasonRequired);
+    const problems = hseEventProblems({ ...data, requestId: current.requestId }, current.reportedAt);
+    if ((data.photoIds?.length ?? 0) > 0 && !problems.some((problem) => problem.field === 'photoIds')) {
+      problems.push({ field: 'photoIds', code: HSE_ERRORS.invalid });
+    }
+    const taskId = data.taskId ?? null;
+    if (taskId !== null && !(await this.hse.taskOnWorksite(taskId, worksiteId))) {
+      problems.push({ field: 'taskId', code: HSE_ERRORS.invalid });
+    }
+    if (problems.length > 0) {
+      throw new HseEventRefusedException(problems);
+    }
+    const accident = data.kind === HseEventKind.ACCIDENT;
+    const row = await this.hse.correct({
+      organizationId,
+      worksiteId,
+      eventId,
+      readAt: new Date(data.updatedAt),
+      byId: caller.id,
+      reason,
+      kind: data.kind,
+      severity: accident ? data.severity! : null,
+      occurredAt: new Date(hseOccurredAt(data.occurredAt, current.reportedAt)),
+      taskId,
+      place: text(data.place),
+      description: data.description,
+      immediateActions: text(data.immediateActions),
+      victims: accident ? data.victims! : [],
+    });
+    if (!row) {
+      throw new ResourceNotFoundException('HseEvent', eventId);
+    }
+    const [view] = await hseEventViews(this.names, [row], viewOf(caller, worksiteId));
+    return view!;
+  }
+}
+
+export class CancelHseEventCommand {
+  constructor(
+    public readonly organizationId: string,
+    public readonly caller: HseCaller,
+    public readonly worksiteId: string,
+    public readonly eventId: string,
+    public readonly data: ICancelHseEvent,
+  ) {}
+}
+
+/** Cancels a report made by mistake, with why: kept, shown as cancelled, frozen from then on. Twice: 409. */
+@CommandHandler(CancelHseEventCommand)
+export class CancelHseEventHandler implements ICommandHandler<CancelHseEventCommand> {
+  constructor(
+    @Inject(HSE_PORT) private readonly hse: HsePort,
+    @Inject(ACCOUNT_NAMES) private readonly names: AccountNames,
+  ) {}
+
+  async execute({ organizationId, caller, worksiteId, eventId, data }: CancelHseEventCommand): Promise<IHseEvent> {
+    if (caller.external) {
+      throw new ForbiddenException(`Missing permission: ${Permission.HSE_MANAGE}`);
+    }
+    if (!(await this.hse.event(worksiteId, eventId))) {
+      throw new ResourceNotFoundException('HseEvent', eventId);
+    }
+    const reason = reasonOf(data.reason, HSE_ERRORS.cancelNeedsReason);
+    const row = await this.hse.cancel({ organizationId, worksiteId, eventId, byId: caller.id, reason });
+    if (!row) {
+      throw new ResourceNotFoundException('HseEvent', eventId);
+    }
+    const [view] = await hseEventViews(this.names, [row], viewOf(caller, worksiteId));
+    return view!;
+  }
+}
+
+export const HSE_HANDLERS = [ReportHseEventHandler, GetHseEventsHandler, GetHseEventHandler, CorrectHseEventHandler, CancelHseEventHandler];

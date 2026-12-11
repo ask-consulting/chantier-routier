@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsEnum, IsISO8601, IsOptional } from 'class-validator';
-import { HSE_LIMITS, HseEventKind, HseSeverity, ICreateHseEvent } from '@chantia/shared';
+import { ArrayMaxSize, IsArray, IsEnum, IsISO8601, IsOptional, IsString, MaxLength } from 'class-validator';
+import { HSE_LIMITS, HseEventKind, HseSeverity, ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent } from '@chantia/shared';
+import { OmitType } from '@nestjs/swagger';
 import { PlainText } from '@shared/validation/plain-text';
 import { IsUuid } from '@shared/validation/uuid';
 
@@ -59,4 +60,27 @@ export class CreateHseEventDto implements ICreateHseEvent {
   @IsArray()
   @IsUuid({ each: true })
   photoIds?: string[];
+}
+
+/** A reason as sent: a string, of reasonable size. Saying something and `reasonMax` are the handler's, with the contract's own codes. */
+const REASON_SENT_MAX = 4 * HSE_LIMITS.reasonMax;
+
+/** `PUT …/hse-events/:eventId`: the whole report again, why, and the `updatedAt` read. */
+export class CorrectHseEventDto extends OmitType(CreateHseEventDto, ['requestId'] as const) implements ICorrectHseEvent {
+  @ApiProperty({ description: 'Why: kept with what it said before, read under `hse:read`' })
+  @IsString()
+  @MaxLength(REASON_SENT_MAX)
+  reason!: string;
+
+  @ApiProperty({ description: 'The `updatedAt` read: another change in between gives 409' })
+  @IsISO8601({ strict: true })
+  updatedAt!: string;
+}
+
+/** `POST …/hse-events/:eventId/cancel`: why. */
+export class CancelHseEventDto implements ICancelHseEvent {
+  @ApiProperty()
+  @IsString()
+  @MaxLength(REASON_SENT_MAX)
+  reason!: string;
 }
