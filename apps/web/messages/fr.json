@@ -441,7 +441,7 @@
     "startsLater": "La fiche garde la paie actuelle jusqu’au {date} : la nouvelle est notée dans l’historique et s’applique ce jour-là.",
     "payReason": "Motif du changement",
     "payErrors": {
-      "rateInvalid": "Écrivez un montant en dinars, au-dessus de zéro et de {amountMax} au plus.",
+      "rateInvalid": "Écrivez un montant en dinars, au-dessus de zéro, et {amountMax} au plus.",
       "effectiveFromPast": "Choisissez aujourd’hui ou un jour suivant.",
       "basisChangeFromToday": "Un autre mode de paie commence aujourd’hui : seul un nouveau montant peut être daté plus tard.",
       "reasonRequired": "Dites pourquoi la paie change.",
@@ -1194,6 +1194,24 @@
     "send": "Envoyer"
   },
   "team": {
+    "absence": {
+      "of": "Motif de l’absence de {name}",
+      "halfOf": "Demi-journée d’absence de {name}",
+      "partOf": "Durée de l’absence de {name}",
+      "kind": {
+        "paid_leave": "Congé payé",
+        "unpaid_leave": "Congé sans solde",
+        "unjustified": "Absence non justifiée"
+      },
+      "part": {
+        "full": "Journée",
+        "half": "Demi-journée"
+      },
+      "toQualify": "Pas encore qualifiée",
+      "none": "Aucune",
+      "tapRemoves": "Marqué présent, cette journée d’absence sera retirée.",
+      "stale": "Ce jour a changé entre-temps : il vient d’être relu. Vérifiez-le, puis recommencez."
+    },
     "title": "Pointage du jour",
     "today": "Aujourd'hui",
     "previousDay": "Jour précédent",

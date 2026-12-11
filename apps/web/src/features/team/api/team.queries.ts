@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IAttendanceDay, IRecordAttendance } from '@chantia/shared';
+import { ApiError, type IAttendanceDay, type IRecordAttendance } from '@chantia/shared';
 import {
   fetchAttendanceDay,
   fetchRateHistory,
@@ -42,6 +42,12 @@ export function useRecordAttendance(worksiteId: string, date: string) {
       recordAttendance(worksiteId, date, workerId, payload),
     onSuccess: (day: IAttendanceDay) =>
       queryClient.setQueryData(attendanceKeys.day(worksiteId, date), day),
+    // Changed meanwhile (a leave set at the office): the day read again, as it stands now.
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: attendanceKeys.day(worksiteId, date) });
+      }
+    },
   });
 }
 

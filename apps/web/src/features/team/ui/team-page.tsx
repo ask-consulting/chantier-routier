@@ -24,6 +24,8 @@ import {
   useValidateAttendanceDay,
 } from '../api/team.queries';
 import { describeState, nextPresence, placementOf, shiftDay, isCalendarDay } from '../model/team';
+import { absencePayload, ATTENDANCE_ABSENCE_READY } from '../model/absence';
+import { AbsenceChoice } from './absence-choice';
 
 export interface TeamPageProps {
   /** The current worksite — chosen in the switcher, handed in by the route. */
@@ -70,9 +72,9 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   const failure = record.error ?? validate.error;
 
   // On a validated day, a change waits here for its reason.
-  const tap = (entry: IAttendanceEntry, taskId?: string | null) => {
-    const payload: IRecordAttendance =
-      taskId === undefined ? { present: nextPresence(entry) } : { present: true, taskId };
+  const tap = (entry: IAttendanceEntry, taskId?: string | null) =>
+    send(entry, taskId === undefined ? { present: nextPresence(entry) } : { present: true, taskId });
+  const send = (entry: IAttendanceEntry, payload: IRecordAttendance) => {
     if (locked) {
       setCorrecting({ entry, payload });
       setReason('');
@@ -234,6 +236,20 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                       </ul>
                     )}
 
+                    {/* Why absent, a whole day or half — or half a day of leave while present (docs/21, step B). */}
+                    {ATTENDANCE_ABSENCE_READY && editable && (
+                      <AbsenceChoice
+                        entry={entry}
+                        disabled={record.isPending}
+                        onChoose={(absence) => {
+                          const payload = absencePayload(entry, absence);
+                          if (payload !== null) {
+                            send(entry, payload);
+                          }
+                        }}
+                      />
+                    )}
+
                     {/* Several tasks that day: which one the day is costed on. */}
                     {here && entry.tasks.length > 1 && (
                       <div
@@ -277,7 +293,11 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
 
         {failure && (
           <Alert tone="danger">
-            {failure instanceof ApiError && failure.status === 403 ? t('locked') : t('saveError')}
+            {failure instanceof ApiError && failure.status === 403
+              ? t('locked')
+              : failure instanceof ApiError && failure.status === 409 && (failure.fields ?? []).some((field) => field.code === 'form.errors.stale')
+                ? t('absence.stale')
+                : t('saveError')}
           </Alert>
         )}
 
@@ -347,6 +367,13 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                   correcting.entry.tasks,
                   words,
                 )}
+                {/* The absence the correction sets, said with it. */}
+                {correcting.payload.absence !== undefined &&
+                  ` · ${
+                    correcting.payload.absence === null
+                      ? t(correcting.payload.present ? 'absence.none' : 'absence.toQualify')
+                      : `${t(`absence.kind.${correcting.payload.absence.kind}`)} · ${t(`absence.part.${correcting.payload.absence.part}`)}`
+                  }`}
               </span>
             </p>
             <label className="flex flex-col gap-1.5 text-sm font-medium">
