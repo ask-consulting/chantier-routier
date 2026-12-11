@@ -79,3 +79,29 @@ describe('every shelf kept on the phone is purged by a right, or says why not', 
     expect(Object.keys(EXCEPTIONS).filter((exception) => !names.includes(exception))).toEqual([]);
   });
 });
+
+/** Imports `test/kept-raw` — the writer that skips `keep`'s check. */
+export const importsKeptRaw = (source: string) => /from\s+['"](?:@\/test|(?:\.\.?\/)+(?:test\/)?)?\/?kept-raw['"]/.test(source);
+
+describe('test/kept-raw writes what keep refuses: for the specs only', () => {
+  const root = join(__dirname, '..', '..');
+  function every(dir: string): string[] {
+    return readdirSync(dir).flatMap((name) => {
+      const full = join(dir, name);
+      return statSync(full).isDirectory() ? every(full) : /\.tsx?$/.test(name) ? [full] : [];
+    });
+  }
+  const users = every(root).filter((file) => importsKeptRaw(readFileSync(file, 'utf8'))).map((file) => relative(root, file));
+
+  it('used by specs — the scan itself works', () => {
+    expect(users).toEqual(expect.arrayContaining(['shared/offline/kept-under-rights.spec.tsx']));
+  });
+
+  it('imported by no file of the app', () => {
+    expect(users.filter((file) => !/\.spec\.tsx?$/.test(file))).toEqual([]);
+  });
+
+  it.each([["import { keptRaw } from '@/test/kept-raw';"], ["import { keptRaw } from '../../test/kept-raw';"], ["import { keptRaw } from './kept-raw';"]])('an import « %s »: seen', (line) => {
+    expect(importsKeptRaw(line)).toBe(true);
+  });
+});
