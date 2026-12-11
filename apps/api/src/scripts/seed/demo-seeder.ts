@@ -64,6 +64,9 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     // A month of pay closed while testing restricts the delete of its workers
     // and tasks; frozen, it goes only under the purge's door above.
     prisma.payrollMonthRegularization.deleteMany({ where: inDemo }),
+    // A line's validation holds its worker, and is frozen the same way.
+    prisma.payrollLineValidation.deleteMany({ where: inDemo }),
+    prisma.payrollSettings.deleteMany({ where: inDemo }),
     // Never deleted either, but here: before the workers its pay ones name.
     prisma.expenseReimbursement.deleteMany({ where: inDemo }),
     prisma.payrollMonthLumpSum.deleteMany({ where: inDemo }),
@@ -92,6 +95,8 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     prisma.journalEntry.deleteMany({ where: inDemo }),
     // A tender file validated holds its worksite (restrict): its draft first, its files' rows with it.
     prisma.daoImport.deleteMany({ where: inDemo }),
+    // The feed tells of the worksites: gone before them (its trigger lets only this purge delete).
+    prisma.activityEvent.deleteMany({ where: inDemo }),
     // Cascades to their timesheets, journal days, files, task assignments and crews.
     prisma.worksite.deleteMany({ where: inDemo }),
     // Cascades to their contacts.

@@ -17,19 +17,23 @@ export enum PlanNodeLevel {
 /** French, Arabic, and Tunisian in Arabic (`aeb`) and in Latin letters. */
 export const PLAN_LABEL_LOCALES = ['fr', 'ar', 'aeb', 'aeb-Latn'];
 
-/** How a worker is paid on one task: for the whole task, by the day or by the hour. */
+/**
+ * How a worker is paid on one task or worksite: for the whole task, by the
+ * day, by the hour — or by the month, which only a worker paid by the month
+ * on their file takes, everywhere (docs/21).
+ */
 export enum PayMode {
   TASK = 'task',
   DAY = 'day',
   HOUR = 'hour',
+  MONTH = 'month',
 }
 
 /**
  * How a worker is paid, on their file (docs/21, « Mode de paie »): by the
  * hour, the day or the month. A worker paid by the month is so for the
  * company, never for one worksite: their attachments and assignments take
- * the month too (`PayMode.MONTH`, which comes with the migration — until
- * then no route accepts it), and the lump sum never applies to them.
+ * the month too (`PayMode.MONTH`), and the lump sum never applies to them.
  */
 export enum PayBasis {
   HOUR = 'hour',

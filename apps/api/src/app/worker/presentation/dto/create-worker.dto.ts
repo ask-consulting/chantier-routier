@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PlainText } from '@shared/validation/plain-text';
-import { IsBoolean, IsOptional, IsPositive } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsOptional, IsPositive, ValidateNested, ValidateIf } from 'class-validator';
+import { WorkerPayDto } from './worker-pay.dto';
 import { ICreateWorker } from '@chantia/shared';
 import { IsMoney } from '@shared/validation/is-money.decorator';
 
@@ -24,8 +26,19 @@ export class CreateWorkerDto implements ICreateWorker {
   // free, which is never true and would pass unnoticed in a cost report.
   @IsMoney()
   @IsPositive()
-  @IsOptional()
+  // Left out, or a number: never `null`, which would take the pay off the file
+  // without a reason or a line of history (docs/21).
+  @ValidateIf((body: { hourlyRate?: unknown }) => body.hourlyRate !== undefined)
   hourlyRate?: number;
+
+  @ApiPropertyOptional({
+    type: WorkerPayDto,
+    description: 'How and how much they are paid (docs/21), in place of `hourlyRate`. Needs `payroll:manage`.',
+  })
+  @ValidateNested()
+  @Type(() => WorkerPayDto)
+  @IsOptional()
+  pay?: WorkerPayDto;
 
   @ApiPropertyOptional({ default: true })
   @IsBoolean()

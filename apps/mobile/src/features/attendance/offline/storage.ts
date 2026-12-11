@@ -1,4 +1,4 @@
-import type { IAttendanceDay, IMyWorksite } from '@chantia/shared';
+import type { IAttendanceDay, IDayAbsence, IMyWorksite } from '@chantia/shared';
 import { keep, read, whenExpired } from '@/shared/offline/device-store';
 import { givenUpList } from '@/shared/offline/given-up';
 import { fresh, isQueuedTap, type QueuedTap } from './queue';
@@ -6,7 +6,7 @@ import { fresh, isQueuedTap, type QueuedTap } from './queue';
 /**
  * What the roll call keeps on the phone, reduced to the least: for a
  * worksite its id, code and name; for a worker their id, name,
- * qualification, state and task. No amount, no wage, no phone, no history of
+ * qualification, state, task and why absent — a kind. No amount, no wage, no phone, no history of
  * corrections.
  */
 export type KeptWorksite = Pick<IMyWorksite, 'id' | 'code' | 'name'>;
@@ -18,6 +18,10 @@ export type KeptDay = Pick<IAttendanceDay, 'worksiteId' | 'date' | 'validatedAt'
     present: boolean | null;
     taskId: string | null;
     tasks: { id: string; label: string }[];
+    /** Left out until the API sends it, and in a day kept before it did. */
+    absence?: IDayAbsence | null;
+    /** The day's last change, as read: sent back to replace a leave. */
+    updatedAt?: string | null;
   }[];
 };
 
@@ -48,13 +52,15 @@ export const keptDay = (day: IAttendanceDay): KeptDay => ({
   worksiteId: day.worksiteId,
   date: day.date,
   validatedAt: day.validatedAt,
-  entries: day.entries.map(({ workerId, workerName, qualification, present, taskId, tasks }) => ({
+  entries: day.entries.map(({ workerId, workerName, qualification, present, taskId, tasks, absence, updatedAt }) => ({
     workerId,
     workerName,
     qualification,
     present,
     taskId,
     tasks: tasks.map(({ id, label }) => ({ id, label })),
+    ...(absence ? { absence: { kind: absence.kind, part: absence.part } } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
   })),
 });
 

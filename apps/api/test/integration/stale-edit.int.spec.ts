@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { AcquisitionMethod, UserRole, WorksiteStatus } from '@chantia/shared';
+import { AcquisitionMethod, UserRole, WorksiteStatus, PayBasis } from '@chantia/shared';
 import { StaleEditException } from '../../src/app/shared/domain/exceptions/stale-edit.exception';
 import { Equipment } from '../../src/app/equipment/domain/entities/equipment.entity';
 import { EquipmentRepository } from '../../src/app/equipment/infrastructure/repositories/equipment.repository';
@@ -140,7 +140,7 @@ describe('a worker changed meanwhile', () => {
 
     await h.as(organizationId, () => repository.save(opened!.with({ name: 'Karim B.' })));
     await expect(
-      h.as(organizationId, () => repository.save(opened!.with({ hourlyRate: 21000 }), { previousRate: 18500, changedById: null })),
+      h.as(organizationId, () => repository.save(opened!.with({ hourlyRate: 21000 }), { pay: { payBasis: PayBasis.HOUR, rate: 21000 }, previousRate: 18500, changedById: null })),
     ).rejects.toBeInstanceOf(StaleEditException);
 
     const row = await h.base.worker.findUniqueOrThrow({ where: { id } });

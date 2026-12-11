@@ -926,6 +926,11 @@ export const fr = {
     everybody: 'Tous présents',
     state: { present: 'présent', absent: 'absent', untapped: 'pas encore pointé' },
     pill: { present: 'Présent', absent: 'Absent', untapped: 'À pointer' },
+    absence: {
+      of: 'Motif de l’absence de {name}',
+      kind: { paid_leave: 'Congé payé', unpaid_leave: 'Congé sans solde', unjustified: 'Absence non justifiée' },
+      part: { full: 'Journée', half: 'Demi-journée' },
+    },
     sending: 'en attente d’envoi',
     sheetOf: 'Fiche de {name}',
     taskOf: 'Tâche de {name}',
@@ -950,6 +955,7 @@ export const fr = {
     },
     errors: {
       reasonRequired: 'Indiquez le motif de la correction.',
+      changedAtOffice: 'Le bureau a changé ce jour entre-temps : son congé est gardé. Relisez la ligne, puis choisissez de nouveau.',
       reasonTooLong: 'Le motif tient en {max} caractères au plus.',
       inFuture: 'Ce jour n’est pas encore arrivé : on ne pointe pas à l’avance.',
       taskNotForWorker: 'Cette tâche n’est plus celle de l’ouvrier ce jour-là.',

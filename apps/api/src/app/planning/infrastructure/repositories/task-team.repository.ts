@@ -3,11 +3,12 @@ import {
   ITaskTeam,
   ITaskWorker,
   IWorksiteWorker,
+  PayBasis,
   PayMode,
   PlanNodeLevel,
   RateChangeScope,
 } from '@chantia/shared';
-import { rateChangeData, today } from '@shared/infrastructure/rate-history/rate-history';
+import { filePayInForce, rateChangeData, today } from '@shared/infrastructure/rate-history/rate-history';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { PaidAssignment, RateChange, TaskTeamPort } from '../../domain/ports/task-team.port';
 
@@ -65,12 +66,21 @@ export class TaskTeamRepository implements TaskTeamPort {
     return row ? { worksiteId: row.worksiteId, level: row.level as PlanNodeLevel } : null;
   }
 
-  async findActiveWorker(id: string): Promise<{ hourlyRate: number | null } | null> {
+  async findActiveWorker(id: string): Promise<{ hourlyRate: number | null; payBasis: PayBasis | null; rate: number | null } | null> {
     const row = await this.prisma.worker.findFirst({
       where: { id, active: true, deletedAt: null },
-      select: { hourlyRate: true },
+      select: { hourlyRate: true, payBasis: true, rate: true },
     });
-    return row ? { hourlyRate: row.hourlyRate === null ? null : Number(row.hourlyRate) } : null;
+    if (!row) {
+      return null;
+    }
+    // The pay in force today: a salary dated later is not the assignment's yet (docs/21).
+    const inForce = (await filePayInForce(this.prisma, [id])).get(id);
+    return {
+      hourlyRate: inForce ? (inForce.payBasis === PayBasis.HOUR ? inForce.rate : null) : row.hourlyRate === null ? null : Number(row.hourlyRate),
+      payBasis: inForce?.payBasis ?? (row.payBasis as PayBasis | null),
+      rate: inForce?.rate ?? (row.rate === null ? null : Number(row.rate)),
+    };
   }
 
   async findTeam(worksiteId: string): Promise<ITaskTeam> {

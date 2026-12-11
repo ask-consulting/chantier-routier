@@ -8,8 +8,9 @@ describe('defaultTaskRate', () => {
     expect(defaultTaskRate(PayMode.DAY, 6500)).toBe(6500 * HOURS_PER_DAY);
   });
 
-  it('proposes nothing for a lump sum: it is agreed per task', () => {
+  it('proposes nothing for a lump sum, agreed per task, nor by the month, the file\'s salary', () => {
     expect(defaultTaskRate(PayMode.TASK, 6500)).toBeNull();
+    expect(defaultTaskRate(PayMode.MONTH, 6500)).toBeNull();
   });
 });
 
@@ -17,6 +18,7 @@ describe('isWorksitePayMode', () => {
   it('pays a worker attached to the worksite by the day or the hour, never by the task', () => {
     expect(isWorksitePayMode(PayMode.DAY)).toBe(true);
     expect(isWorksitePayMode(PayMode.HOUR)).toBe(true);
+    expect(isWorksitePayMode(PayMode.MONTH)).toBe(true);
     expect(isWorksitePayMode(PayMode.TASK)).toBe(false);
   });
 });

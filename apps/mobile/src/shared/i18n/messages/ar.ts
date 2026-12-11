@@ -1010,6 +1010,11 @@ export const ar = {
     everybody: 'الكل حاضرين',
     state: { present: 'حاضر', absent: 'غايب', untapped: 'مازال ما تسجّلش' },
     pill: { present: 'حاضر', absent: 'غايب', untapped: 'باش يتسجّل' },
+    absence: {
+      of: 'علاش {name} غايب',
+      kind: { paid_leave: 'كونجي بالخلاص', unpaid_leave: 'كونجي بلا خلاص', unjustified: 'غياب بلا سبب' },
+      part: { full: 'النهار الكل', half: 'نص نهار' },
+    },
     sending: 'يستنّى باش يتبعث',
     sheetOf: 'بطاقة {name}',
     taskOf: 'مهمة {name}',
@@ -1045,6 +1050,7 @@ export const ar = {
     },
     errors: {
       reasonRequired: 'اكتب سبب التصليح.',
+      changedAtOffice: 'البيرو بدّل النهار هذا في الأثناء: الكونجي متاعو بقى. اقرا السطر، ومن بعد اختار من جديد.',
       reasonTooLong: 'السبب {max} حرف على الأكثر.',
       inFuture: 'النهار هذا مازال ما جاش: الحضور ما يتسجّلش قبل.',
       taskNotForWorker: 'المهمة هذي ما عادش متاع العامل في النهار هذاكا.',
