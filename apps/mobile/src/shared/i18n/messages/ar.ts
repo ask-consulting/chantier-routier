@@ -1355,6 +1355,7 @@ export const ar = {
       corrected: 'تصلّح {date} — السبب: {reason}',
       cancelled: 'تبطّل',
       cancelledOn: 'تبطّل {date} — السبب: {reason}',
+      closedOn: 'تسكّر من غير حاجات تتعمل {date} — السبب: {reason}',
       actions: { zero: 'الحاجات اللي تقرّرت: {done} تعملت من {count}', one: 'الحاجات اللي تقرّرت: {done} تعملت من {count}', two: 'الحاجات اللي تقرّرت: {done} تعملت من {count}', few: 'الحاجات اللي تقرّرت: {done} تعملت من {count}', many: 'الحاجات اللي تقرّرت: {done} تعملت من {count}', other: 'الحاجات اللي تقرّرت: {done} تعملت من {count}' },
       state: { open: 'مازال فما حاجات تتعمل', closed: 'تسكّر' },
     },

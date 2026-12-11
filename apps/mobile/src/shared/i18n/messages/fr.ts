@@ -1216,6 +1216,7 @@ export const fr = {
       corrected: 'Corrigé le {date} — motif : {reason}',
       cancelled: 'Annulée',
       cancelledOn: 'Annulée le {date} — motif : {reason}',
+      closedOn: 'Close sans suite le {date} — motif : {reason}',
       actions: { one: 'Suites : {done} faite sur {count}', other: 'Suites : {done} faites sur {count}' },
       state: { open: 'Suites en cours', closed: 'Close' },
     },

@@ -42,6 +42,7 @@ const full: IHseEvent = {
   reportedByLabel: 'Amel Ben Salah',
   reportedAt: '2026-12-10T09:00:00.000Z',
   cancelled: null,
+  closing: null,
   corrections: [{ at: '2026-12-10T10:00:00.000Z', byLabel: 'Karim Chef', reason: 'Mauvais PK' }],
   actions: [{ id: 'a1', text: 'Gants neufs', dueOn: null, ownerLabel: null, doneAt: '2026-12-10T11:00:00.000Z', doneByLabel: null }],
   state: 'open' as IHseEvent['state'],
@@ -105,6 +106,16 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     expect(screen.getByText('2 photos — réservées')).toBeTruthy();
     expect(screen.getByText(/Corrigé le .* — motif : réservé$/)).toBeTruthy();
     expect(screen.queryByText(/Hedi|Mauvais PK/)).toBeNull();
+    await view.unmount();
+  });
+
+  it('closed with no action: said, and why — « réservé » without hse:read', async () => {
+    const closing = { at: '2026-12-10T12:00:00.000Z', byLabel: null, reason: null };
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_REPORT]));
+    api.onGet(URL).reply(200, [{ ...authorView, closing, actions: [], state: 'closed' }]);
+    const view = await open();
+    await unfold();
+    expect(screen.getByText(/Close sans suite le .* — motif : réservé$/)).toBeTruthy();
     await view.unmount();
   });
 

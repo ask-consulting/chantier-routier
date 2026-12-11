@@ -85,6 +85,7 @@ function EventRow({ event, open, onToggle }: { event: IHseEvent; open: boolean; 
             </AppText>
           ))}
           {event.cancelled && <AppText variant="muted">{t('hse.read.cancelledOn', { date: momentLabel(event.cancelled.at, locale), reason: reason(event.cancelled) })}</AppText>}
+          {event.closing && <AppText variant="muted">{t('hse.read.closedOn', { date: momentLabel(event.closing.at, locale), reason: reason(event.closing) })}</AppText>}
           {event.actions.length > 0 && <AppText variant="muted">{t('hse.read.actions', { done: event.actions.filter((action) => action.doneAt !== null).length, count: event.actions.length })}</AppText>}
         </View>
       )}
