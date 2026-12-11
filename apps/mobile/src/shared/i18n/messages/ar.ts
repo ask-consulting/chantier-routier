@@ -1298,6 +1298,7 @@ export const ar = {
     end: 'هذا الكل: المتابعة بدات هوني.',
     trackedSince: 'متابعة من نهار {day}',
     system: 'Chantia',
+    anAccount: 'كونت',
     unnamed: '—',
     present: { zero: 'حتى حد حاضر', one: 'واحد حاضر', two: 'زوز حاضرين', few: '{count} حاضرين', many: '{count} حاضر', other: '{count} حاضر' },
     absent: { zero: 'حتى حد غايب', one: 'واحد غايب', two: 'زوز غايبين', few: '{count} غايبين', many: '{count} غايب', other: '{count} غايب' },

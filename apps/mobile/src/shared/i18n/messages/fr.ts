@@ -1159,6 +1159,7 @@ export const fr = {
     end: 'C’est tout : le fil commence là.',
     trackedSince: 'Suivie depuis le {day}',
     system: 'Chantia',
+    anAccount: 'Un compte',
     unnamed: '—',
     present: { one: '{count} présent', other: '{count} présents' },
     absent: { one: '{count} absent', other: '{count} absents' },
