@@ -188,7 +188,16 @@ export function usePutWorksiteContract(worksiteId: string) {
  */
 export function useWorksiteContractAmounts(worksiteId: string, enabled: boolean) {
   const settled = useAccessSettled();
-  return useQuery({ queryKey: contractKeys.amounts(worksiteId), queryFn: () => fetchWorksiteContractAmounts(worksiteId), enabled: enabled && settled });
+  // Never read again on a focus back: react-query would send it in the same pass as `/me/access`,
+  // before `settled` is read again (the tester's 403). The rights' reading turns `enabled` off; their
+  // answer turns it on again, and react-query reads the stale amounts then — once, and only if this
+  // screen still holds budget:read, or it is gone and asks nothing.
+  return useQuery({
+    queryKey: contractKeys.amounts(worksiteId),
+    queryFn: () => fetchWorksiteContractAmounts(worksiteId),
+    enabled: enabled && settled,
+    refetchOnWindowFocus: false,
+  });
 }
 
 /** The amount excluding tax: whatever the answer, the amounts are read again. */
