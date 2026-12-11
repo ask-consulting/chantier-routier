@@ -14,6 +14,7 @@ import {
   type IActivityItemReceived,
   type IActivityPage,
   isActivityKind,
+  Permission,
 } from '@chantia/shared';
 import { ACCOUNT_NAMES, type AccountNames } from '@shared/accounts/account-names.port';
 import { decodeActivityCursor, encodeActivityCursor } from '../domain/activity-cursor';
@@ -68,7 +69,12 @@ export class GetWorksiteActivityHandler implements IQueryHandler<GetWorksiteActi
     ]);
     const page = rows.slice(0, take);
     const last = page.at(-1);
-    const workerIds = page.flatMap((row) => (isActivityKind(row.kind) && ACTIVITY_SUBJECT[row.kind] === 'worker' && row.subjectId ? [row.subjectId] : []));
+    // A worker is named only to whoever reads the timesheet there: the others
+    // see whose day it was not, and their page reads no worker at all.
+    const namesWorkers = grantAllows(reader.grant, Permission.TIMESHEET_READ, worksiteId);
+    const workerIds = namesWorkers
+      ? page.flatMap((row) => (isActivityKind(row.kind) && ACTIVITY_SUBJECT[row.kind] === 'worker' && row.subjectId ? [row.subjectId] : []))
+      : [];
     const [accounts, workers] = await Promise.all([
       this.accounts.names(page.flatMap((row) => (row.actorId ? [row.actorId] : []))),
       this.events.workerNames(workerIds),
