@@ -40,6 +40,9 @@ l'engagement, il ne bouge que par une action du conducteur. Le retard propagé e
   durée à elle, elle prend celle de ses lignes ; la lier rendrait le calcul ambigu.
   Ajouter une ligne sous une ligne liée est refusé, 409 `taskHasLinks`, comme pour une ligne
   liée au bordereau qui doit rester du bas. L'écran le dit et propose d'ajouter à côté.
+  **L'ajout d'une ligne sous une autre prend le même verrou du chantier** (`SELECT … FOR
+  UPDATE`), puis vérifie `taskHasLinks` dans la transaction. Un test d'intégration lance les
+  deux en parallèle (lier une ligne, lui ajouter un enfant) : jamais une phase liée à la fin.
 - **Même chantier**, garanti par la clé (FK composées sur `(id, organization_id,
   worksite_id)`, comme `control_checks`).
 - **Pas de cycle** : vérifié par l'API dans la transaction qui ajoute le lien, le planning du
@@ -72,6 +75,10 @@ l'engagement, il ne bouge que par une action du conducteur. Le retard propagé e
     Un pourcentage saisi avant (docs/27) n'a pas de date : il ne compte pas.
   - `actualEnd` : le jour de `completed_at` (déjà posé par trigger), vide tant que la ligne
     n'est pas à 100 %.
+  - **Jour du chantier** : les horodatages (`control_checks.checked_at`,
+    `task_completions.at`, `completed_at`) sont ramenés au jour d'Africa/Tunis, la référence
+    de `siteToday`, avant le `MIN`. Test : un contrôle à 23 h 30 UTC compte pour le jour
+    suivant à Tunis.
 - Lues dans la requête du planning, par **une requête groupée par source**
   (`MIN(date) … GROUP BY task_id`), jamais ligne par ligne.
   - **Chaque requête est bornée au chantier** (`WHERE organization_id = … AND worksite_id =
@@ -224,7 +231,8 @@ entreprise : 404, comme une ligne inconnue.
 | `linkLagRange` | 400 | décalage hors bornes |
 | `linkNotLeaf` | 409 | une des deux lignes a des lignes en dessous |
 | `linkExists` | 409 | ce lien existe déjà |
-| `linkCycle` | 409 | le lien fermerait une boucle ; `params.path` : les libellés de la boucle, pour que l'écran la dise |
+| `linkCycle` | 409 | le lien fermerait une boucle ; `params.path` : les 20 premiers libellés de la boucle, et `params.truncated: true` au-delà, pour que l'écran dise « … » |
+| `linkLimit` | 409 | le chantier a déjà 2 000 liens (§8, condition 7) |
 | `taskHasLinks` | 409 | ajouter une ligne sous une ligne liée |
 | `worksiteCompleted` (existe) | 409 | créer, modifier ou supprimer un lien, ou poser un jalon, sur un chantier terminé (`completed`). Même règle que l'édition du planning. « Archivé » n'existe pas. Un chantier `suspended` garde son planning modifiable, comme aujourd'hui |
 | 404 (comme une ligne inconnue) | 404 | une des deux lignes supprimée entre la lecture et l'écriture, ou un lien déjà parti avec sa ligne (`PATCH`/`DELETE`) |
@@ -249,14 +257,15 @@ entreprise : 404, comme une ligne inconnue.
 
 ```sql
 CREATE TABLE task_links (
-  id               uuid PRIMARY KEY,
+  id               uuid NOT NULL,
   organization_id  uuid NOT NULL,
   worksite_id      uuid NOT NULL,
   predecessor_id   uuid NOT NULL,
   successor_id     uuid NOT NULL,
   kind             text NOT NULL DEFAULT 'finish_start',
   lag_days         integer NOT NULL DEFAULT 0,
-  created_at       timestamptz NOT NULL DEFAULT now(),
+  created_at       TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT pk_task_links PRIMARY KEY (id),
   CONSTRAINT fk_task_links_predecessor FOREIGN KEY (predecessor_id, organization_id, worksite_id)
     REFERENCES worksite_tasks (id, organization_id, worksite_id) ON DELETE CASCADE,
   CONSTRAINT fk_task_links_successor FOREIGN KEY (successor_id, organization_id, worksite_id)
@@ -358,3 +367,42 @@ passent donc sur une base existante. Le back le prouve quand même, comme après
   - le refus de cycle dit avec les libellés ;
   - « +4 j » rendu en arabe, avec ses six formes du pluriel ;
   - les contrôles négatifs de chaque garde.
+
+## 8. Conditions de l'API
+
+Posées par la sécurité (1 à 7) et le back (8 à 10) sur a343ae84. Elles s'ajoutent à ce qui
+précède.
+
+1. **Routes des liens** : `/task-links/:id` passe par `@WorksiteOf('taskLink')`, avec une
+   entrée `taskLink` dans `PrismaWorksiteLocator` sous `TENANT_PRISMA`, et
+   `@RequirePermissions(WORKSITE_MANAGE)`. **Même réponse** pour un lien inconnu, d'une autre
+   entreprise ou d'un chantier hors de portée, comme `/worksite-tasks/:id`. Tests A/B
+   (entreprises) et X/Y (chantiers).
+2. **Ce qui vient du corps** : jamais `organization_id` ni `worksite_id`. Ils viennent du jeton
+   et de la route. Toutes les écritures passent par `TENANT_PRISMA`.
+3. **Lectures des dates réelles** :
+   - les deux sources datées (`timesheets.date`, `quantity_entries.done_on`) passent par un
+     `groupBy` sur `TENANT_PRISMA` ;
+   - les deux sources horodatées (`control_checks.checked_at`, `task_completions.at`) passent
+     par `$queryRaw`, parce que `groupBy` ne sait pas faire `AT TIME ZONE 'Africa/Tunis'` (§3.3).
+     `organization_id` y est lu dans `TenantContext`, `worksite_id` dans la route.
+
+   Test A/B : un pointage de B sur un id de ligne de A ne donne aucune date à A.
+4. **`actualStart` et `actualEnd` ne portent qu'une date** : ni la source, ni une personne.
+   Test HTTP avec `worksite:read` seul, puis avec un intervenant extérieur : aucune autre clé
+   n'apparaît sur la ligne.
+5. **`causeTaskId`** désigne toujours une ligne du chantier lu. Testé une fois.
+6. **`linkCycle`** : `params.path` est borné aux 20 premiers libellés, avec `params.truncated:
+   true` au-delà. À l'écran, chaque libellé est isolé (FSI/PDI) et la suite se dit « … ».
+7. **Plafond de 2 000 liens par chantier**, 409 `linkLimit`. Le compte se fait dans la même
+   transaction, sous le même verrou du chantier que le cycle : deux ajouts en parallèle ne
+   passent jamais à 2 001. Le plafond borne aussi `linkMakesCycle`, qui parcourt au plus 2 000
+   arêtes. Le parcours est compté dans `work.steps`.
+8. **Lien et enfant en parallèle** : même verrou, `taskHasLinks` vérifié dans la transaction
+   (§3.1), avec son test d'intégration.
+9. **Jour du chantier** pour les horodatages (§3.3), avec le test à 23 h 30 UTC.
+10. **Pour le code** :
+    - la migration suit les conventions du dépôt : `TIMESTAMP(3)`, `pk_task_links`, un `id`
+      sans défaut en base ;
+    - un `PATCH` de dates ou de `is_control` sur un jalon est refusé par l'API avant d'écrire
+      (`milestoneHasDuration`, `milestoneIsControl`), jamais par le CHECK, qui donnerait un 500.
