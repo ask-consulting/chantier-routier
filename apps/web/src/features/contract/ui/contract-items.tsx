@@ -10,6 +10,8 @@ import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { typed } from '@/shared/lib/typed';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
+import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
+import { contractKeys } from '../api/contract.api';
 import { useContractItems, useContractSections, useDeleteContractItem, useSaveContractItem } from '../api/contract.queries';
 import { bySection, formatQuantity, refusal } from '../model/contract-display';
 import { ContractImportDialog } from './contract-import';
@@ -22,12 +24,16 @@ import { ContractImportDialog } from './contract-import';
 export function ContractItems({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('contract');
   const tForm = useTranslations('form.errors');
+  const tNav = useTranslations('worksiteNav');
   const locale = useLocale() as Locale;
-  const items = useContractItems(worksiteId);
-  const canManage = usePermission(Permission.CONTRACT_MANAGE, worksiteId);
-  // The chapters, under contract:read only: without it, never asked — the flat list it was.
+  // The schedule and its chapters, under contract:read on this worksite only: without it,
+  // never asked — and taken away while open, what was read leaves the cache at once.
   const readsContract = usePermission(Permission.CONTRACT_READ, worksiteId);
+  const items = useContractItems(worksiteId, readsContract);
   const sections = useContractSections(worksiteId, readsContract);
+  useForgetWhenDenied(contractKeys.items(worksiteId), readsContract);
+  useForgetWhenDenied(contractKeys.sections(worksiteId), readsContract);
+  const canManage = usePermission(Permission.CONTRACT_MANAGE, worksiteId);
   const [editing, setEditing] = useState<IContractItem | 'new' | null>(null);
   const [removing, setRemoving] = useState<IContractItem | null>(null);
   const [importing, setImporting] = useState(false);
@@ -35,6 +41,10 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
   const remove = useDeleteContractItem(worksiteId);
   const priced = items.data?.some((item) => item.unitPrice !== undefined) ?? false;
   const why = refusal(remove.error, (key) => tForm.has(key));
+
+  if (!readsContract) {
+    return <EmptyState title={tNav('noAccess')} description={tNav('noAccessDescription')} />;
+  }
 
   const add = canManage && (
     <div className="flex flex-wrap justify-end gap-2">
@@ -104,7 +114,7 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
             </tr>
           </THead>
           <tbody>
-            {bySection(items.data, sections.data ?? []).map((group) => [
+            {bySection(items.data, readsContract ? (sections.data ?? []) : []).map((group) => [
               // A chapter's heading: its number left to right, its title isolated — an Arabic title keeps its place.
               (sections.data?.length ?? 0) > 0 && (
                 <tr key={`section:${group.section?.id ?? 'none'}`} className="border-t border-border bg-surface-muted">

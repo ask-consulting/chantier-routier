@@ -11,3 +11,4 @@ export { ExpectedLatePenalty } from './ui/expected-late-penalty';
 export { TaskQuantities } from './ui/task-quantities';
 export { LinearView } from './ui/linear-view';
 export { contractKeys } from './api/contract.api';
+export { useForgetContractWhenDenied } from './api/contract.queries';

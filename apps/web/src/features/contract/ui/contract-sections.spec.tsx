@@ -10,6 +10,8 @@ let granted = new Set<Permission>();
 vi.mock('@/features/auth', () => ({
   usePermission: (permission: Permission, worksiteId?: string) => worksiteId === 'ws-1' && granted.has(permission),
 }));
+import { contractKeys } from '../api/contract.api';
+import { useForgetContractWhenDenied } from '../api/contract.queries';
 import { bySection } from '../model/contract-display';
 import { ContractItems } from './contract-items';
 
@@ -71,12 +73,25 @@ describe('the schedule laid out by chapter (docs/28)', () => {
     expect(within(heading).getByText('2').getAttribute('dir')).toBe('ltr');
   });
 
-  it('without contract:read on this worksite: the chapters never asked — the flat list it was', async () => {
+  it('without contract:read on this worksite: neither the schedule nor its chapters asked — access refused', async () => {
     granted = new Set();
     renderWithProviders(<ContractItems worksiteId="ws-1" />);
-    await screen.findByText('Déblais');
-    expect(mock.history.get.map((request) => request.url)).not.toContain(SECTIONS_URL);
-    expect(screen.queryByText('Hors chapitre')).toBeNull();
+    expect(await screen.findByText('Accès refusé')).toBeTruthy();
+    expect(mock.history.get).toEqual([]);
+    expect(screen.queryByText('Déblais')).toBeNull();
+  });
+
+  it('contract:read taken away while open: the schedule and its chapters leave the cache at once, nothing asked again', async () => {
+    mock.onGet(SECTIONS_URL).reply(200, SECTIONS);
+    const view = renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    await screen.findByRole('columnheader', { name: /Chaussée/ });
+    const asked = mock.history.get.length;
+    granted = new Set();
+    view.rerender(<ContractItems worksiteId="ws-1" />);
+    expect(await screen.findByText('Accès refusé')).toBeTruthy();
+    expect(view.queryClient.getQueryData(contractKeys.items('ws-1'))).toBeUndefined();
+    expect(view.queryClient.getQueryData(contractKeys.sections('ws-1'))).toBeUndefined();
+    expect(mock.history.get).toHaveLength(asked);
   });
 
   it('no chapter on the worksite, or the chapters unread: the flat list, no heading', async () => {
@@ -86,6 +101,30 @@ describe('the schedule laid out by chapter (docs/28)', () => {
     await waitFor(() => expect(mock.history.get.map((request) => request.url)).toContain(SECTIONS_URL));
     expect(screen.queryByText('Hors chapitre')).toBeNull();
     expect(rowTexts()).toHaveLength(ITEMS.length);
+  });
+});
+
+describe('useForgetContractWhenDenied — the screen that stays', () => {
+  function Screen({ allowed }: { allowed: boolean }) {
+    useForgetContractWhenDenied(allowed);
+    return null;
+  }
+
+  it('contract:read held nowhere: every worksite’s schedule and chapters go; the rest of the cache stays', () => {
+    const view = renderWithProviders(<Screen allowed />);
+    const cache = view.queryClient;
+    cache.setQueryDefaults(['contract'], { gcTime: Infinity });
+    cache.setQueryData(contractKeys.items('ws-1'), ITEMS);
+    cache.setQueryData(contractKeys.items('ws-2'), ITEMS);
+    cache.setQueryData(contractKeys.sections('ws-2'), SECTIONS);
+    cache.setQueryData(contractKeys.sheet('ws-1'), { kept: true });
+    view.rerender(<Screen allowed />);
+    expect(cache.getQueryData(contractKeys.items('ws-1'))).toEqual(ITEMS);
+    view.rerender(<Screen allowed={false} />);
+    expect(cache.getQueryData(contractKeys.items('ws-1'))).toBeUndefined();
+    expect(cache.getQueryData(contractKeys.items('ws-2'))).toBeUndefined();
+    expect(cache.getQueryData(contractKeys.sections('ws-2'))).toBeUndefined();
+    expect(cache.getQueryData(contractKeys.sheet('ws-1'))).toEqual({ kept: true });
   });
 });
 
