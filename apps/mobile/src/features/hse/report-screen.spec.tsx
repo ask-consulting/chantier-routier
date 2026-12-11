@@ -152,7 +152,7 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
   it('the team unreadable: an accident cannot be reported from here — a near miss can', async () => {
     api.onGet(TEAM_URL).reply(500, { statusCode: 500, message: 'x' });
     const view = await open();
-    expect(await screen.findByText(/L’équipe du jour n’a pas pu être lue/)).toBeTruthy();
+    expect(await screen.findByText(/L’équipe du chantier n’a pas pu être lue/)).toBeTruthy();
     await describeIt('Chute de plain-pied.');
     await fireEvent.press(screen.getByText('Soins sur place'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));

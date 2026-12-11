@@ -1229,7 +1229,7 @@ export const fr = {
       late: 'Plus de 5 jours : envoyez-la vite, l’app ne la prend plus après 7 jours.',
       victims: 'Qui a été blessé',
       teamEmpty: 'Aucun ouvrier n’est affecté à ce chantier.',
-      teamUnreadable: 'L’équipe du jour n’a pas pu être lue : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.',
+      teamUnreadable: 'L’équipe du chantier n’a pas pu être lue : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.',
       teamOffline: 'Hors réseau, sans pointage de ce jour gardé sur le téléphone : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.',
       teamLoading: 'Lecture de l’équipe du chantier…',
       severity: 'Gravité',
