@@ -1,4 +1,4 @@
-import { CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, MaterialUnit, type ActivityKind, type IActivityItem } from '@chantia/shared';
+import { ACTIVITY_TALK_TOPICS, CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, HseEventKind, MaterialUnit, type ActivityKind, type IActivityItem } from '@chantia/shared';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 type Locale = 'fr' | 'ar';
@@ -16,6 +16,8 @@ export const momentLabel = (instant: string, locale: Locale) =>
   new Intl.DateTimeFormat(intl(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(instant));
 
 const MATERIAL_UNITS: readonly string[] = Object.values(MaterialUnit);
+const HSE_KINDS: readonly string[] = Object.values(HseEventKind);
+const TALK_TOPICS: readonly string[] = ACTIVITY_TALK_TOPICS;
 
 /** A contract unit written by hand: « m2 », « m3 », « م3 » raised — anything else as kept (the web's `raisedUnit`, #694). */
 export const raisedUnit = (unit: string) => unit.replace(/^(k?m|م)([23])$/u, (_, base: string, power: string) => `${base}${power === '2' ? '\u00b2' : '\u00b3'}`);
@@ -46,6 +48,8 @@ export const WORDED_KINDS = [
   'measurement.submitted',
   'measurement.signed',
   'measurement.refused',
+  'hse.reported',
+  'safety_talk.held',
 ] as const satisfies readonly ActivityKind[];
 export type WordedKind = (typeof WORDED_KINDS)[number];
 
@@ -105,6 +109,12 @@ export function activityLine(item: IActivityItem, locale: Locale, t: Translate):
       return say({ number: item.params.number, paper: item.params.mode === 'offline' ? t('activity.paper') : '' });
     case 'measurement.refused':
       return say({ number: item.params.number });
+    case 'hse.reported':
+      // Its kind alone: never a severity, a victim, a text (docs/36 §5.3). A kind this phone does not know: skipped.
+      return HSE_KINDS.includes(item.params.kind) ? t(`activity.kinds.hse_reported.${item.params.kind}`) : null;
+    case 'safety_talk.held':
+      // The topic's code, `other` for a free text — never the text itself, the participants or the notes.
+      return TALK_TOPICS.includes(item.params.topic) ? say({ topic: t(`activity.talkTopics.${item.params.topic}`) }) : null;
     default:
       // A kind shared knows and this phone does not word yet: skipped, never a raw code.
       return null;

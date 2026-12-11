@@ -1546,6 +1546,17 @@ export const ar = {
     dates: '، من {start} لـ {end}',
     order: ' (بون {order})',
     onTask: '، على «{task}»',
+    talkTopics: {
+      traffic: 'حركة الكراهب والكميونات والإشارات',
+      machines: 'الماكينات',
+      trenches: 'الحفر',
+      heat: 'السخانة',
+      ppe: 'لباس الحماية',
+      lifting: 'رفع الحمول',
+      products: 'المواد الخطيرة',
+      housekeeping: 'النظافة والترتيب',
+      other: 'موضوع آخر',
+    },
     paper: ' على الورق',
     planActions: { added: 'سطر تزاد', renamed: 'سطر تبدّل اسمو', deleted: 'سطر تنحّى', moved: 'سطر تحرّك' },
     kinds: {
@@ -1567,6 +1578,8 @@ export const ar = {
       measurement_submitted: 'المحضر عدد {number} تبعث، موقوف في {periodEnd}',
       measurement_signed: 'المحضر عدد {number} تمضى{paper}',
       measurement_refused: 'المحضر عدد {number} ترفض',
+      hse_reported: { accident: 'حادث تصرّح بيه', near_miss: '«كان باش يصير حادث» تصرّح بيه' },
+      safety_talk_held: 'حديث السلامة تعمل: {topic}',
     },
   },
 };
