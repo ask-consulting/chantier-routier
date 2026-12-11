@@ -11,6 +11,7 @@ import { formatDay, keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
 import { HSE_READY } from '@/features/hse/hse-ready';
+import { useSeesSiteMachines } from '@/features/site-equipment/queries';
 import { EQUIPMENT_DAY_READY } from '@/features/equipment-day/ready';
 import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
@@ -68,6 +69,7 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const seesCosts = usePermission(Permission.BUDGET_READ, worksite.id);
   const seesContract = usePermission(Permission.CONTRACT_READ, worksite.id);
   const seesStatements = usePermission(Permission.MEASUREMENT_READ, worksite.id);
+  const seesMachines = useSeesSiteMachines(worksite.id);
   // The safety reports: read under hse:read, the author's own under hse:report (docs/36 §5).
   const readsSafety = usePermission(Permission.HSE_READ, worksite.id);
   const reportsSafety = usePermission(Permission.HSE_REPORT, worksite.id);
@@ -179,6 +181,9 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
           ) : null}
           {HSE_READY && seesSafety ? (
             <Button onPress={() => router.push({ pathname: '/hse-events', params: { worksite: worksite.id } })}>{t('hse.read.open')}</Button>
+          ) : null}
+          {seesMachines ? (
+            <Button onPress={() => router.push({ pathname: '/site-equipment', params: { worksite: worksite.id } })}>{t('siteEquipment.open')}</Button>
           ) : null}
           {/* Read with worksite:read alone (docs/24). */}
           <Button onPress={() => router.push({ pathname: '/planning', params: { worksite: worksite.id } })}>{t('worksites.detail.planning')}</Button>
