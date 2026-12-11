@@ -96,11 +96,12 @@ export class Worker {
   with(changes: {
     name?: string;
     qualification?: string | null;
-    hourlyRate?: number;
+    hourlyRate?: number | null;
     pay?: WorkerPay;
     active?: boolean;
   }): Worker {
-    const pay = changes.pay ?? (changes.hourlyRate === undefined ? this.pay : payOf(null, changes.hourlyRate));
+    // No rate, or a null one: the pay unchanged — never taken off the file here.
+    const pay = changes.pay ?? (changes.hourlyRate === undefined || changes.hourlyRate === null ? this.pay : payOf(null, changes.hourlyRate));
     return new Worker(
       this.id,
       this.organizationId,

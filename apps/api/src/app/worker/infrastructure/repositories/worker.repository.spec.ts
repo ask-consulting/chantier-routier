@@ -1,3 +1,4 @@
+import { PayBasis } from '@chantia/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { Worker } from '../../domain/entities/worker.entity';
@@ -198,7 +199,7 @@ describe('WorkerRepository, the rate history', () => {
     const { repository, historyCreate, $transaction } = setup();
     const worker = WorkerMapper.toDomain(row());
 
-    await repository.save(worker, { previousRate: 16, changedById: 'u' });
+    await repository.save(worker, { pay: { payBasis: PayBasis.HOUR, rate: 18_500 }, previousRate: 16, changedById: 'u' });
 
     expect($transaction).toHaveBeenCalledTimes(1);
     expect(historyCreate.mock.calls[0]?.[0]).toMatchObject({
@@ -218,7 +219,7 @@ describe('WorkerRepository, the rate history', () => {
     updateMany.mockResolvedValueOnce({ count: 0 });
 
     await expect(
-      repository.save(WorkerMapper.toDomain(row()), { previousRate: 16, changedById: 'u' }),
+      repository.save(WorkerMapper.toDomain(row()), { pay: { payBasis: PayBasis.HOUR, rate: 18_500 }, previousRate: 16, changedById: 'u' }),
     ).rejects.toBeInstanceOf(StaleEditException);
     expect(historyCreate).not.toHaveBeenCalled();
   });

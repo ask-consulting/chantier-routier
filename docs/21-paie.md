@@ -350,6 +350,12 @@ L'API arrive en quatre PR, dans l'ordre **A → D → B → C**, une migration �
 - La ligne d'historique (portée de la fiche) prend le mode de la base, la date et le motif.
 - `payBasis` et `rate` ne sont envoyés qu'avec `payroll:read` sur toute l'entreprise. Sans ce droit, ils sont **absents de la réponse**, jamais null. `GET /payroll/rates` les donne aussi.
 - `hourly_rate` est écrit en même temps : le taux pour une base `hour`, null sinon.
+- **La fiche ne porte que la paie en vigueur** (décision du tech lead, 2026-12-11). Un changement daté plus tard va seulement dans l'historique. La fiche, `GET /payroll/rates` et les affectations le lisent à sa date (`filePayInForce` : la dernière ligne de la fiche arrivée à échéance, sinon les colonnes), sans tâche planifiée. Une affectation créée avant cette date prend donc le salaire en vigueur, jamais le futur.
+- **Une autre base commence aujourd'hui** : une base différente datée plus tard donne 400 `basisChangeFromToday`, champ `pay.effectiveFrom`. Seul le montant peut être daté plus tard. Sinon, les affectations faites dans l'intervalle dans l'ancien mode contrediraient la fiche à cette date.
+- **`hourlyRate: null` est refusé** (400, champ `hourlyRate`) : il ne retire jamais la paie d'une fiche. Dans le domaine, un `hourlyRate` nul veut dire « inchangé ».
+- **L'ancien chemin `hourlyRate`** (un nombre) sur un ouvrier à l'heure, sans motif, est toléré pour les anciens clients (**décision provisoire**). Il prend fin avec la migration qui supprime `hourly_rate`.
+- **Le motif d'une validation**, en base : jamais vide, 500 caractères au plus (`ck_payroll_line_validations_reason_text`), et obligatoire si le montant retenu diffère du calcul.
+- **Le nom du validateur** (`validated_by_id`) se lira dans l'annuaire filtré par entreprise (C).
 
 **Les affectations (A)** :
 

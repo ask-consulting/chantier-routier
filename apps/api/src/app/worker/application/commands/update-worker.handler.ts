@@ -57,16 +57,22 @@ export class UpdateWorkerHandler implements ICommandHandler<UpdateWorkerCommand>
       throw new WorkerPayException(problem);
     }
     const { pay: sent, ...rest } = data;
-    const next = worker.with({ ...rest, pay: sent ? { payBasis: sent.payBasis, rate: sent.rate } : undefined });
-    const basis = next.pay?.payBasis ?? null;
+    const effectiveFrom = sent?.effectiveFrom ?? today;
+    // The file holds the pay in force: one dated later goes to the history
+    // only, and the file reads it there on its day (docs/21).
+    const later = effectiveFrom > today;
+    const given = worker.with({ ...rest, pay: sent ? { payBasis: sent.payBasis, rate: sent.rate } : undefined });
+    const next = later ? worker.with(rest) : given;
+    const basis = given.pay?.payBasis ?? null;
     if (basis !== null && basis !== (worker.pay?.payBasis ?? null) && (await this.repository.assignedOtherwise(worker.id, basis))) {
       // A worker paid by the month is so everywhere: their assignments first.
       throw new MonthlyWorkerModeException('pay.payBasis');
     }
-    const changed = next.pay !== null && (next.pay.payBasis !== worker.pay?.payBasis || next.pay.rate !== worker.pay?.rate);
+    const pay = given.pay;
+    const changed = pay !== null && (pay.payBasis !== worker.pay?.payBasis || pay.rate !== worker.pay?.rate);
     return this.repository.save(
       next,
-      changed ? { previousRate: worker.pay?.rate ?? null, changedById, effectiveFrom: sent?.effectiveFrom ?? today, reason: sent?.reason?.trim() || null } : undefined,
+      changed ? { pay, previousRate: worker.pay?.rate ?? null, changedById, effectiveFrom, reason: sent?.reason?.trim() || null } : undefined,
     );
   }
 }

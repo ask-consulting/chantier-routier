@@ -126,7 +126,8 @@ describe('the rates are the pay’s, through HTTP', () => {
     expect(read.statusCode).toBe(200);
     expect(read.json() as IWorkerRate[]).toEqual([
       { workerId: amel.id, hourlyRate: null, payBasis: null, rate: null },
-      { workerId: zied.id, hourlyRate: 18_500, payBasis: null, rate: null },
+      // A file with an hourly rate alone (written before the basis): by the hour, as the file reads it.
+      { workerId: zied.id, hourlyRate: 18_500, payBasis: 'hour', rate: 18_500 },
     ]);
     for (const caller of [c.budget, c.payOnAList]) {
       expect((await get(caller.token, '/payroll/rates')).statusCode).toBe(403);
@@ -142,7 +143,7 @@ describe('the rates are the pay’s, through HTTP', () => {
       const c = await aCompany();
       const zied = await c.worker('Zied', 18_500n, { payBasis: 'hour', rate: 18_500n });
 
-      const changed = await send(c.pay.token, 'PATCH', `/workers/${zied.id}`, { pay: { ...MONTHLY, effectiveFrom: '2999-02-01' } });
+      const changed = await send(c.pay.token, 'PATCH', `/workers/${zied.id}`, { pay: MONTHLY });
       expect(changed.statusCode).toBe(200);
       expect(changed.json()).toMatchObject({ payBasis: 'month', rate: 1_200_000 });
       expect(changed.json()).not.toHaveProperty('hourlyRate');
@@ -152,7 +153,6 @@ describe('the rates are the pay’s, through HTTP', () => {
         payMode: 'month',
         previousRate: 18_500n,
         rate: 1_200_000n,
-        effectiveFrom: new Date('2999-02-01T00:00:00Z'),
         reason: 'passage au mois',
         changedById: c.pay.id,
       });
@@ -197,6 +197,38 @@ describe('the rates are the pay’s, through HTTP', () => {
       // Paid by the month or the day: an hourly rate from an old client is refused, not taken.
       await send(c.pay.token, 'PATCH', `/workers/${zied.id}`, { pay: MONTHLY });
       await refused({ hourlyRate: 20_000 }, 'hourlyRate', 'payroll.errors.hourlyRateOnMonthly');
+    });
+
+    it('keeps the salary in force on the file and the assignments until a raise dated later comes due', async () => {
+      const c = await aCompany();
+      const zied = await c.worker('Zied', null, { payBasis: 'month', rate: 1_200_000n });
+      const raise = await send(c.pay.token, 'PATCH', `/workers/${zied.id}`, { pay: { payBasis: 'month', rate: 1_400_000, effectiveFrom: '2999-02-01', reason: 'augmentation' } });
+      expect(raise.statusCode).toBe(200);
+      expect(raise.json()).toMatchObject({ payBasis: 'month', rate: 1_200_000 });
+      expect(await h.base.worker.findUniqueOrThrow({ where: { id: zied.id } })).toMatchObject({ rate: 1_200_000n });
+      expect(await h.base.workerRateChange.findFirstOrThrow({ where: { workerId: zied.id } })).toMatchObject({ rate: 1_400_000n, effectiveFrom: new Date('2999-02-01T00:00:00Z') });
+      expect((await get(c.pay.token, '/payroll/rates')).json()).toEqual([{ workerId: zied.id, hourlyRate: null, payBasis: 'month', rate: 1_200_000 }]);
+
+      // Its day comes (written back to today here): the file reads it from the history.
+      await h.base.workerRateChange.updateMany({ where: { workerId: zied.id }, data: { effectiveFrom: new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z') } });
+      expect((await get(c.pay.token, `/workers/${zied.id}`)).json()).toMatchObject({ payBasis: 'month', rate: 1_400_000 });
+      expect((await get(c.pay.token, '/payroll/rates')).json()).toEqual([{ workerId: zied.id, hourlyRate: null, payBasis: 'month', rate: 1_400_000 }]);
+    });
+
+    it('refuses a null hourly rate: the pay and the history unchanged', async () => {
+      const c = await aCompany();
+      const zied = await c.worker('Zied', null, { payBasis: 'month', rate: 1_200_000n });
+      for (const [method, url, payload] of [
+        ['PATCH', `/workers/${zied.id}`, { hourlyRate: null }],
+        ['POST', '/workers', { name: 'Amel', hourlyRate: null }],
+      ] as const) {
+        const answer = await send(c.pay.token, method, url, payload);
+        expect(answer.statusCode, method).toBe(400);
+        expect((answer.json() as Refusal).errors.map((e) => e.field)).toContain('hourlyRate');
+      }
+      expect(await h.base.worker.findUniqueOrThrow({ where: { id: zied.id } })).toMatchObject({ payBasis: 'month', rate: 1_200_000n });
+      expect(await h.base.workerRateChange.count({ where: { workerId: zied.id } })).toBe(0);
+      expect(await h.base.worker.count({ where: { organizationId: c.organizationId, name: 'Amel' } })).toBe(0);
     });
 
     it('never changes the basis of a worker assigned another way', async () => {

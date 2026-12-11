@@ -24,7 +24,7 @@ const prisma = {
     findFirst: vi.fn(),
     update: vi.fn(),
   },
-  workerRateChange: { create: vi.fn() },
+  workerRateChange: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
   // An interactive transaction runs on the same client; a batch resolves in order.
   $transaction: vi.fn(),
 };
@@ -50,7 +50,18 @@ beforeEach(() => {
 const historyLine = () => prisma.workerRateChange.create.mock.calls[0]?.[0].data;
 
 describe('TaskTeamRepository', () => {
+  it('gives an assignment the salary in force today: the file\'s, or a line of its history come due — never one dated later', async () => {
+    prisma.worker.findFirst.mockResolvedValue({ hourlyRate: null, payBasis: 'month', rate: 1_200_000n });
+    prisma.workerRateChange.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ workerId: 'w', payMode: 'month', rate: 1_400_000n }]);
+
+    await expect(repository.findActiveWorker('w')).resolves.toEqual({ hourlyRate: null, payBasis: 'month', rate: 1_200_000 });
+    await expect(repository.findActiveWorker('w')).resolves.toEqual({ hourlyRate: null, payBasis: 'month', rate: 1_400_000 });
+    // Only the file's own lines, come due by the site's today.
+    expect(prisma.workerRateChange.findMany.mock.calls[0]?.[0].where).toMatchObject({ workerId: { in: ['w'] }, scope: 'worker', effectiveFrom: { lte: expect.any(Date) } });
+  });
+
   it('reads a task and an active worker, and nothing else', async () => {
+    prisma.workerRateChange.findMany.mockResolvedValue([]);
     prisma.worksiteTask.findFirst
       .mockResolvedValueOnce({ worksiteId: 'ws', level: 'task' })
       .mockResolvedValueOnce(null);

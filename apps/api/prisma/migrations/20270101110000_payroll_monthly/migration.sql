@@ -56,8 +56,9 @@ CREATE TABLE "public"."payroll_line_validations" (
     CONSTRAINT "pk_payroll_line_validations" PRIMARY KEY ("id"),
     CONSTRAINT "ck_payroll_line_validations_month" CHECK ("month" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
     CONSTRAINT "ck_payroll_line_validations_retained" CHECK ("retained_amount" >= 0 AND "retained_amount" <= 1000000000),
-    -- Another amount than the one worked out, only with its reason.
-    CONSTRAINT "ck_payroll_line_validations_reason" CHECK ("retained_amount" = "computed_amount" OR "reason" IS NOT NULL)
+    -- Another amount than the one worked out, only with its reason. A reason is never blank, at most 500 characters.
+    CONSTRAINT "ck_payroll_line_validations_reason" CHECK ("retained_amount" = "computed_amount" OR "reason" IS NOT NULL),
+    CONSTRAINT "ck_payroll_line_validations_reason_text" CHECK ("reason" IS NULL OR length(btrim("reason")) BETWEEN 1 AND 500)
 );
 
 CREATE INDEX "ix_payroll_line_validations_organization_id_month_worker_id" ON "public"."payroll_line_validations"("organization_id", "month", "worker_id", "validated_at" DESC);

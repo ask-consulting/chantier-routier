@@ -1,6 +1,6 @@
 import { IRateChange, IWorkerRate, PayBasis } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
-import { Worker } from '../entities/worker.entity';
+import { Worker, type WorkerPay } from '../entities/worker.entity';
 
 /**
  * Every method here is implicitly scoped to the caller's organization: the
@@ -37,6 +37,8 @@ export interface WorkerRepositoryPort {
 
 /** A change of the worker's own pay, to record with it. */
 export interface WorkerRateChange {
+  /** The pay the line gives: the file's, or one dated later that the file does not hold yet. */
+  pay: WorkerPay;
   /** `null` for the first rate, when the worker is created. */
   previousRate: number | null;
   changedById: string | null;
