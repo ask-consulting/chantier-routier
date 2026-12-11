@@ -79,7 +79,8 @@ describe('why a worker is absent, on the web roll call (docs/21, step B)', () =>
     await waitFor(() => expect(sent()).toHaveLength(2));
     expect(sent()).toEqual([
       { present: false, absence: { kind: 'paid_leave', part: 'full' } },
-      { present: false, absence: { kind: 'paid_leave', part: 'half' } },
+      // Half of a leave kept: a change of the leave, sent with the day's version as read.
+      { present: false, absence: { kind: 'paid_leave', part: 'half' }, expectedUpdatedAt: READ },
     ]);
   });
 
@@ -111,8 +112,9 @@ describe('why a worker is absent, on the web roll call (docs/21, step B)', () =>
     const group = await kinds();
     expect((within(group).getByRole('button', { name: 'Absence non justifiée' }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(group).getByRole('button', { name: 'Pas encore qualifiée' }) as HTMLButtonElement).disabled).toBe(true);
-    // A leave for another leave needs no version.
-    expect((within(group).getByRole('button', { name: 'Congé sans solde' }) as HTMLButtonElement).disabled).toBe(false);
+    // Another leave is a change too: closed without the version. The same leave, sent again, is not.
+    expect((within(group).getByRole('button', { name: 'Congé sans solde' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(group).getByRole('button', { name: 'Congé payé' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('says a « Present » takes a whole day of absence off — not half a day', async () => {
@@ -124,6 +126,15 @@ describe('why a worker is absent, on the web roll call (docs/21, step B)', () =>
     renderWithProviders(<TeamPage worksiteId={WS} />);
     await kinds();
     expect(screen.queryByText('Marqué présent, cette journée d’absence sera retirée.')).toBeNull();
+  });
+
+  it('sends a tap that takes a whole day of leave off with the version read — a leave set at the office wins over an old page', async () => {
+    api.onGet(DAY_URL).reply(200, day(entry({ absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL } })));
+    api.onPut(PUT).reply(200, day(entry({ present: true })));
+    renderWithProviders(<TeamPage worksiteId={WS} />);
+    await kinds();
+    fireEvent.click(screen.getAllByRole('button', { name: /Karim Ben Salah/ })[0]!);
+    await waitFor(() => expect(sent()).toEqual([{ present: true, expectedUpdatedAt: READ }]));
   });
 
   it('says a day changed meanwhile, and reads it again', async () => {
