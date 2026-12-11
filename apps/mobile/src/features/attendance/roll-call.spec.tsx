@@ -154,7 +154,7 @@ describe('the roll call, on the API', () => {
 
     await fireEvent.press(screen.getByLabelText('Hedi Jaziri, مازال ما تسجّلش'));
     // Refused: said in Arabic under the row, from the key the queue keeps.
-    expect(await screen.findByText('الحضور هذا ما يتبدّلش من الكونت متاعك.')).toBeTruthy();
+    expect(await screen.findByText('الحضور هذا ما يتبدّلش من حسابك.')).toBeTruthy();
     for (const french of [/présent/i, /pointage/i, /Tous/, /À pointer/, /Fiche de/, /modifiable/]) {
       expect(screen.queryAllByText(french)).toEqual([]);
     }
@@ -332,7 +332,7 @@ describe('the roll call, on the API', () => {
     expect(await screen.findByText('Ce pointage n’est pas modifiable depuis votre compte.')).toBeTruthy();
 
     await view.rerender(tree('ar'));
-    expect(await screen.findByText('الحضور هذا ما يتبدّلش من الكونت متاعك.')).toBeTruthy();
+    expect(await screen.findByText('الحضور هذا ما يتبدّلش من حسابك.')).toBeTruthy();
     expect(screen.queryByText('Ce pointage n’est pas modifiable depuis votre compte.')).toBeNull();
   });
 
