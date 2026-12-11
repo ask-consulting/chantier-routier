@@ -203,7 +203,9 @@ Le contrat est dans `packages/shared/src/interfaces/reimbursement.interface.ts`.
 
 **Découpage.** Ce contrat d'abord, puis E1 (la table `expense_reimbursements`, sa migration, les soldes, le remboursement et l'annulation), puis E2 (la paie, le relevé, le filet de D2). La migration de E1 vient après celle des clés composites. La sécurité relit E1 et E2.
 
-## Mode de paie : à l'heure, au jour ou au mois (note de conception, 7 décembre 2026, à valider par le PO avant tout code)
+## Mode de paie : à l'heure, au jour ou au mois (note de conception, 7 décembre 2026)
+
+> Statut : **validée par le PO le 2026-12-11**, sur ses décisions du 7 décembre (ci-dessous) et les deux décisions du tech lead du 10 décembre (ce que valide le comptable, et le net).
 
 Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour ou **au mois**. Pour un salarié au mois, ce qui compte n'est pas un prorata des jours pointés. Ce sont les **congés payés ou sans solde** et les **absences non justifiées**. Le montant calculé n'est qu'une **base** : le comptable **valide** chaque ligne du mois, en la corrigeant au besoin.
 
@@ -215,7 +217,7 @@ Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour 
 
 ### Ce qui s'ajoute
 
-1. **Le mois comme mode de paie** : `PayMode.MONTH = 'month'` (enum `pay_mode` en base), à côté de `hour`, `day` et `task`. Un salarié au mois l'est pour l'entreprise et non pour un chantier. Le mode se pose donc sur **la fiche de l'ouvrier** :
+1. **Le mois comme mode de paie** : `PayMode.MONTH = 'month'` (enum `pay_mode` en base), à côté de `hour`, `day` et `task`. Il entre dans shared **avec la migration**, pas avant : l'API valide `payMode` par son enum, et un `month` accepté avant que la base le connaisse finirait en erreur 500. Le contrat donne d'abord `PayBasis` (`hour` | `day` | `month`), pour la fiche. Un salarié au mois l'est pour l'entreprise et non pour un chantier. Le mode se pose donc sur **la fiche de l'ouvrier** :
    - `workers.pay_basis` (`hour` | `day` | `month`) et `workers.rate`, qui remplacent `hourly_rate` ;
    - pour `month`, `rate` est le **salaire mensuel**, et ses changements vont dans `worker_rate_changes` avec la portée de la fiche, déjà prévue (`RateChangeScope`) ;
    - une affectation d'un salarié au mois prend `pay_mode = month` et le salaire de la fiche ; elle ne peut pas porter un autre mode ;
@@ -226,6 +228,12 @@ Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour 
    - `timesheets.absence_part`, un enum `absence_part` (`full`, `half`), présent si et seulement si `absence` l'est ;
    - CHECK : `absence IS NULL OR absence_part = 'half' OR present = false`. Une demi-journée d'absence peut accompagner une demi-journée pointée présente ; une journée entière, non.
    - Elle se saisit **là où l'on pointe déjà « absent »**, sur le web et le mobile : un choix de plus sous « Absent » (« Congé payé », « Congé sans solde », « Absence non justifiée »), puis « Journée » ou « Demi-journée ». Il n'y a ni table ni écran de congés à part : le pointage reste la seule vérité du jour.
+   - **Sur le mobile, le choix n'apparaît que sous « Absent »** (règle du mobile, validée par le tech lead le 2026-12-11) : une demi-journée y garde `present = false`. Le cas « présent le matin, congé l'après-midi » reste sur le web pour l'instant (décision provisoire). Le PUT du pointage pourra accepter une demi-journée d'absence avec `present: true` pour le web, mais ce n'est pas obligatoire dans la première étape de l'API.
+   - **Un champ absent du PUT veut dire « inchangé »**, jamais « remis à null » : c'est `absence: null` qui retire une absence. Un PUT sans `absence`, rejoué depuis une ancienne file du téléphone, garde donc un congé posé ensuite au bureau. Un test d'intégration de l'API le vérifie.
+   - **Exception, jugée sur l'état qui en résulte** (arbitrage du tech lead, 2026-12-11, sur la proposition du mobile) : `present: true` sans `absence` **retire une absence d'une journée entière** et **garde une demi-journée** (`absenceAfter`, shared). Le retrait n'est pas muet : l'API le trace comme une correction du pointage, avec le motif automatique `attendance.reasons.presentOnAbsence` (« présent pointé sur un jour d'absence »), et la ligne du mois le compte (`absencesRemovedByPresence`) pour que le comptable le voie à la validation. Le 400 `absenceWhilePresent` ne vaut que pour une journée entière envoyée explicitement avec `present: true`. La base n'a donc jamais « présent » avec une journée entière d'absence. Raison : un refus définitif dans la file hors ligne bloquerait l'ouvrier sans recours, alors qu'un retrait tracé se corrige à la validation.
+   - **Un congé n'est pas écrasé par le terrain** (règle retenue parmi les deux proposées) : remplacer un congé payé ou sans solde par `null` ou `unjustified` exige `expectedUpdatedAt` égal au `updatedAt` du jour lu, sinon 409 `form.errors.stale` (`absenceOverwriteNeedsVersion`, shared). Une ancienne app, qui n'envoie jamais `absence`, n'est pas touchée. La règle est tenue par l'API, pas par la discipline d'un client.
+   - **Sur un jour validé**, poser ou retirer une absence est un changement : `reason` est exigé, comme pour toute correction. Le retrait automatique ci-dessus passe par la même trace, avec son motif automatique.
+   - **Le type d'absence n'est pas un montant** : le mobile peut le garder dans sa file hors ligne. La réponse du pointage ne porte aucun montant.
 3. **Un réglage d'entreprise, `salaryChangeRule`**, dans Paramétrage, rubrique Paie, sous `payroll:manage` :
    - `prorata` (par défaut) : l'ancien salaire jusqu'à la veille du changement, le nouveau à partir de sa date, sur la base de 26 jours ;
    - `wholeMonth` : le nouveau salaire sur tout le mois où il prend effet.
@@ -254,10 +262,24 @@ Demande du PO, relayée par le tech lead : payer un ouvrier à l'heure, au jour 
 - **Le corps de la validation**, `POST /payroll/:month/lines/:workerId/validate` : `{ computedAmount, retainedAmount, reason? }`.
   - `computedAmount` est le montant calculé **que le comptable a vu**. L'API le recalcule sous le verrou du mois ; s'il a changé entre-temps (un jour validé, un taux corrigé), elle répond 409 `payroll.errors.computedChanged`, champ `computedAmount`, avec `params: { computed }`, le nouveau montant. Rien n'est écrit, et l'écran relit la ligne (relecture du front).
   - `retainedAmount` différent de `computedAmount` sans motif : 400 `payroll.errors.reasonRequired`, champ `reason`. Un motif plus long que 500 caractères : 400 `payroll.errors.reasonTooLong`, avec `params: { max: 500 }`.
-  - Un mois clos : 409 `payroll.errors.monthClosed` (existant).
+  - Un mois clos : 409 `payroll.errors.monthClosed`, champ `month` (un code de la paie, `PAYROLL_ERRORS.monthClosed` ; celui des remboursements reste le leur).
 - **Si le calcul change après la validation** (un pointage corrigé, un taux modifié), la ligne **revient à « proposée »**. La correction reste proposée en suggestion, et l'écart entre l'ancien et le nouveau calcul est affiché.
 - **La clôture du mois est refusée** tant qu'une ligne reste proposée : 409 `payroll.errors.linesToValidate`, champ `month`, avec `params: { workers: { workerId, workerName }[] }`, dans l'ordre des noms.
-- **Les régularisations de D2** portent sur le **montant retenu** des mois clos, plus sur le montant calculé.
+- **Ce que valide le comptable** (décision du tech lead, 10 décembre 2026) : `computedAmount` est **la base du mois** (brut + forfaits + remboursements − avances, la définition de D2), jamais le report ni la régularisation, qui viennent d'autres mois. Une ligne validée ne revient donc pas à « proposée » parce qu'un mois précédent a bougé.
+- **Le net part de la base retenue** : `validation.retainedAmount` sur une ligne validée, `computedAmount` sur une ligne proposée, même revenue à « proposée » (son ancien retenu ne compte plus tant qu'elle n'est pas revalidée). `net` et `owedNext` se calculent ensuite comme avant : base retenue + régularisation − report, jamais un net négatif, le surplus en `owedNext`. Il n'y a pas de champ « payé » à part : `net` est ce qui est payé.
+- **Les bornes de la validation** (`payrollValidationProblem`, shared, la même règle à l'écran et dans l'API) :
+  - `retainedAmount` est un entier de millimes, de 0 à `PAYROLL_AMOUNT_MAX` (un million de dinars), sinon 400 `payroll.errors.retainedAmountInvalid` ;
+  - le motif est un `PlainText` (ni caractère de contrôle ni marque de direction), d'au plus `PAYROLL_REASON_MAX` caractères comptés comme l'API les compte ;
+  - **on ne valide pas sa propre ligne** : 403 `payroll.errors.ownLine` quand le compte appelant est lié à l'ouvrier de la ligne (décision provisoire du tech lead, 2026-12-11) ;
+  - à la clôture, sous le verrou du mois, chaque ligne est recalculée : une ligne dont le calcul a changé redevient « proposée », et `linesToValidate` nomme celles qui restent à valider.
+- **La paie sur la fiche** (`workerPayProblem`, shared) :
+  - `hourlyRate` et `pay` envoyés ensemble : 400 `payAndHourlyRate`. `hourlyRate` sur un ouvrier au mois : 400 `hourlyRateOnMonthly`, il ne le refait jamais passer à l'heure ;
+  - `rate` est un entier de millimes, > 0, au plus `PAYROLL_AMOUNT_MAX` (400 `rateInvalid`) ;
+  - `effectiveFrom` se compte sur `siteToday` : un jour passé donne 400 `effectiveFromPast` ;
+  - `reason` est obligatoire pour un changement, pas à la création.
+- **Les régularisations de D2** (décision du tech lead, 10 décembre 2026) valent **le nouveau calcul moins le calcul figé à la clôture**, jamais le nouveau calcul moins le montant retenu : la correction du comptable reste acquise et ne s'efface pas au premier recalcul.
+  - Exemple : un mois clos avec un calcul de 1 000 dinars, retenu à 900 par le comptable. Un jour corrigé ensuite porte le calcul à 1 100. La régularisation vaut 1 100 − 1 000 = **+100**, payée sur le premier mois ouvert : l'ouvrier aura reçu 900 + 100 = **1 000** en tout.
+  - Un test unitaire du calcul reprendra cet exemple, quand le calcul viendra.
 - **La migration** donne `payroll:validate` aux profils existants qui ont `payroll:manage`, pour ne bloquer aucune clôture le jour du déploiement. Le profil comptable et l'admin l'ont par défaut.
 
 ### Le coût du chantier (docs/20)
@@ -283,16 +305,22 @@ Un jour présent d'un salarié au mois coûte **salaire en vigueur ce jour / 26*
 ### Découpage, une fois la note validée
 
 1. **Contrat (shared)**, relu par le front et le mobile :
-   - `PayMode.MONTH`, `AbsenceKind` et `AbsencePart` ;
+   - `PayBasis`, `AbsenceKind` et `AbsencePart` (`PayMode.MONTH` vient avec la migration, voir le point 1 plus haut) ;
    - `payBasis` et `rate` sur `IWorker`, à côté de `hourlyRate` (déprécié, une version) ;
    - les codes `payroll.errors.monthlyWorkerMode`, `computedChanged`, `reasonRequired`, `reasonTooLong` et `linesToValidate`, avec leurs `params` ;
    - `SalaryChangeRule` ;
    - `Permission.PAYROLL_VALIDATE` ;
    - l'état, le montant retenu et la trace sur la ligne de paie ;
    - le compteur `untypedAbsences` ;
-   - les règles `monthlyPay`, `dayCost` en mode mois et le taux horaire de référence.
+   - `payrollValidationProblem` et `retainedBase`, pour la validation d'une ligne.
+   Les règles `monthlyPay`, `dayCost` en mode mois et le taux horaire de référence arrivent dans shared avec le calcul de l'API, avec leurs tests (dont l'exemple chiffré de la régularisation).
 2. **API** :
-   - la migration, la fiche et l'absence au pointage ;
+   - la migration, `PayMode.MONTH`, la fiche et l'absence au pointage, avec leurs tests d'intégration :
+     - le PUT rejoué sans `absence` qui garde un congé ;
+     - le retrait tracé d'une journée entière par un « Présent », et la demi-journée gardée ;
+     - le congé remplacé par `null` ou `unjustified` : 409 sans `expectedUpdatedAt` à jour, accepté avec ;
+     - la fiche lue avec `worker:read` seul, sans `payBasis` ni `rate` ;
+   - `payroll:validate` donné aux profils qui ont `payroll:manage` **dans la migration ou après**, jamais avant : si un CHECK de la base porte sur les codes de droits, le code doit y être d'abord ;
    - le réglage ;
    - la validation (`POST /payroll/:month/lines/:workerId/validate`) ;
    - le refus de clôture ;
@@ -310,7 +338,7 @@ Toutes les questions de la première version sont tranchées :
 5. Les heures supplémentaires valent pour tous les modes.
 6. Le comptable valide chaque ligne, avec une correction motivée au besoin.
 
-Le front relit la note, puis le PO la valide. Aucune ligne de code avant.
+Le front a relu la note. Validée provisoirement par le tech lead le 2026-12-10, elle est validée par le PO le 2026-12-11.
 
 ## Questions ouvertes (décisions provisoires)
 
