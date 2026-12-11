@@ -19,6 +19,8 @@ export function refusalKey(error: unknown, form: 'cancelForm' | 'correctForm'): 
     const known = (error.fields ?? []).map((one) => BY_CODE[one.code]).find((key) => key !== undefined);
     if (known) return known;
     if (error.status === 409) return 'hse.stale';
+    // A refusal of a field this screen has no words for: said as such, as the web — never « n’a pas abouti ».
+    if (error.status === 400) return 'hse.invalid';
   }
   return `hse.${form}.failed`;
 }
