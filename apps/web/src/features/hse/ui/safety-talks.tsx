@@ -198,7 +198,8 @@ export function SafetyTalkForm({
     setTried(true);
     create.reset();
     const current = { ...draft, date: day };
-    if (team === null || talkProblems(current, members, new Date()).length > 0) {
+    // The team unreadable leaves nobody to tick: refused here by the participants' rule, as the API would.
+    if (talkProblems(current, members, new Date()).length > 0) {
       return;
     }
     create.mutate(talkBody(current, members, requestId), { onSuccess: (answer) => onDone(answer.replayed === true), onError: afterFailure });
