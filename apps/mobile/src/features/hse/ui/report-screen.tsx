@@ -14,6 +14,7 @@ import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { occurredAtOf, offeredDays, siteClock } from '../model/occurred';
 import { useHseQueue } from '../offline/queue-provider';
+import { problemLimit } from '../model/problem-limit';
 
 /** A name from the API, isolated: an Arabic name never turns the chip's sentence around, nor a Latin one an Arabic screen. */
 const isolate = (text: string) => `\u2068${text}\u2069`;
@@ -185,7 +186,7 @@ export function ReportScreen() {
       )}
       {error && (
         <View accessibilityRole="alert" style={[styles.box, { backgroundColor: colors.dangerSubtle }]}>
-          <AppText style={{ color: colors.dangerOnSubtle }}>{t(error, { max: HSE_LIMITS.victimsMax })}</AppText>
+          <AppText style={{ color: colors.dangerOnSubtle }}>{t(error, { max: problemLimit(error) })}</AppText>
         </View>
       )}
       {sent && !error && <AppText>{t('hse.form.queued')}</AppText>}

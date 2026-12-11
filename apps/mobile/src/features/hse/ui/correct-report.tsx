@@ -6,6 +6,7 @@ import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Chip } from '@/shared/ui/kit';
 import { refusalKey } from '../model/refusal';
+import { problemLimit } from '../model/problem-limit';
 import { useCorrectHseEvent } from '../queries';
 
 const SEVERITIES = [HseSeverity.FIRST_AID, HseSeverity.MEDICAL, HseSeverity.LOST_TIME, HseSeverity.SERIOUS];
@@ -78,7 +79,7 @@ export function CorrectReport({ event, accountId, worksiteId }: { event: IHseEve
       <AppText variant="small">{t('hse.correctForm.reasonHint')}</AppText>
       {problem && (
         <View accessibilityRole="alert">
-          <AppText style={{ color: colors.danger }}>{t(problem, { max: HSE_LIMITS.victimsMax })}</AppText>
+          <AppText style={{ color: colors.danger }}>{t(problem, { max: problemLimit(problem) })}</AppText>
         </View>
       )}
       <Button variant="primary" onPress={() => (correct.isPending ? undefined : send())}>

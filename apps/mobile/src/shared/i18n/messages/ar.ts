@@ -1444,7 +1444,7 @@ export const ar = {
         occurredInFuture: 'الوقت هذا مازال ما جاش.',
         occurredTooLongAgo: 'فات أكثر من 7 أيّام: قديم برشا للتطبيقة، عطيه للمسؤول.',
         invalid: 'فما خانة موش صحيحة.',
-        tooManyPhotos: '6 تصاور على الأكثر.',
+        tooManyPhotos: '{max} تصاور على الأكثر.',
       },
     },
     severity: {
