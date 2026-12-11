@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { Permission, type IAttendanceDay, type IAttendanceEntry, type IMyWorksite } from '@chantia/shared';
+import { Permission, type IAttendanceDay, type IAttendanceEntry, type IMyWorksite, daysBefore, likeYesterday } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
@@ -10,7 +10,6 @@ import { reopen } from '@/shared/offline/device-store';
 import { resumeWrites, setPendingWrites } from '@/shared/offline/outbox';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
-import { daysBefore, likeYesterday } from './model/like-yesterday';
 import { AttendanceQueueProvider, useAttendanceQueue } from './offline/queue-provider';
 import { Text } from 'react-native';
 import { keepDay, keepWorksites, keptDay, readQueue } from './offline/storage';
