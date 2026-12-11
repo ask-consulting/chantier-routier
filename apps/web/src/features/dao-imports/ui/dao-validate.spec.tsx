@@ -57,7 +57,7 @@ const refusal = (status: number, field: string, code: string) => [status, { mess
 describe('« Créer le chantier » from a read draft (docs/29)', () => {
   it('proposes the market’s label and its tender number, and makes the worksite from the proposal kept', async () => {
     api.onPost(URL).reply(200, { worksiteId: 'w-9' });
-    renderWithProviders(<DaoValidate draft={draft} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
+    renderWithProviders(<DaoValidate draft={draft} version={4} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
     expect((screen.getByLabelText('Nom du chantier') as HTMLInputElement).value).toBe('Réhabilitation de la RN7');
     expect((screen.getByLabelText('Code du chantier') as HTMLInputElement).value).toBe('AO-2026-12');
     fireEvent.change(screen.getByLabelText('Code du chantier'), { target: { value: '  RN7-26  ' } });
@@ -68,9 +68,19 @@ describe('« Créer le chantier » from a read draft (docs/29)', () => {
     expect(body).toEqual({ requestId: expect.stringMatching(UUID), version: 4, worksiteName: 'Réhabilitation de la RN7', worksiteCode: 'RN7-26', clientId: null });
   });
 
+  it('proposes a title read over two lines as one — the API takes no line break in a name', async () => {
+    api.onPost(URL).reply(200, { worksiteId: 'w-9' });
+    const twoLines: IDaoProposal = { ...proposal, facts: { ...proposal.facts, label: { value: 'Réhabilitation de la RN7\r\n\tentre   Béja et Jendouba\u200F', source: null } } };
+    renderWithProviders(<DaoValidate draft={draft} version={4} proposal={twoLines} unsaved={false} ClientPicker={StubClientPicker} />);
+    expect((screen.getByLabelText('Nom du chantier') as HTMLInputElement).value).toBe('Réhabilitation de la RN7 entre Béja et Jendouba');
+    fireEvent.click(create());
+    await screen.findByText('Le chantier de ce DAO est créé.');
+    expect(posted()[0]).toMatchObject({ worksiteName: 'Réhabilitation de la RN7 entre Béja et Jendouba' });
+  });
+
   it('sends the client picked', async () => {
     api.onPost(URL).reply(200, { worksiteId: 'w-9' });
-    renderWithProviders(<DaoValidate draft={draft} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
+    renderWithProviders(<DaoValidate draft={draft} version={4} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
     await screen.findByRole('option', { name: 'Ministère de l’Équipement' });
     fireEvent.change(screen.getByLabelText('Client'), { target: { value: 'c-1' } });
     fireEvent.click(create());
@@ -79,13 +89,13 @@ describe('« Créer le chantier » from a read draft (docs/29)', () => {
   });
 
   it('waits for the corrections not saved: the worksite is made from the proposal kept', () => {
-    renderWithProviders(<DaoValidate draft={draft} proposal={proposal} unsaved ClientPicker={StubClientPicker} />);
+    renderWithProviders(<DaoValidate draft={draft} version={4} proposal={proposal} unsaved ClientPicker={StubClientPicker} />);
     expect(screen.getByText('Enregistrez d’abord vos corrections : le chantier se crée à partir de la proposition enregistrée.')).toBeTruthy();
     expect(create().disabled).toBe(true);
   });
 
   it('sends no name or code empty, or past its bound as shared counts it', () => {
-    renderWithProviders(<DaoValidate draft={draft} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
+    renderWithProviders(<DaoValidate draft={draft} version={4} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
     fireEvent.change(screen.getByLabelText('Code du chantier'), { target: { value: '   ' } });
     expect(create().disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Code du chantier'), { target: { value: 'x'.repeat(51) } });
@@ -99,7 +109,7 @@ describe('« Créer le chantier » from a read draft (docs/29)', () => {
   it('keeps its key when sent again unchanged after a cut — the same worksite — and draws a new one once the body changed', async () => {
     api.onPost(URL).networkErrorOnce();
     api.onPost(URL).reply(...refusal(409, 'worksiteCode', 'form.errors.worksiteCodeTaken'));
-    renderWithProviders(<DaoValidate draft={draft} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
+    renderWithProviders(<DaoValidate draft={draft} version={4} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
     fireEvent.click(create());
     expect(await screen.findByText('Le chantier n’a pas pu être créé. Réessayez.')).toBeTruthy();
     fireEvent.click(create());
@@ -116,7 +126,7 @@ describe('« Créer le chantier » from a read draft (docs/29)', () => {
   it('draws a new key after the API said the key was taken', async () => {
     api.onPost(URL).replyOnce(...refusal(409, 'requestId', 'daoImport.errors.requestIdTaken'));
     api.onPost(URL).reply(200, { worksiteId: 'w-9' });
-    renderWithProviders(<DaoValidate draft={draft} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
+    renderWithProviders(<DaoValidate draft={draft} version={4} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
     fireEvent.click(create());
     expect(await screen.findByText('La demande n’a pas abouti : recommencez.')).toBeTruthy();
     fireEvent.click(create());
@@ -133,7 +143,7 @@ describe('« Créer le chantier » from a read draft (docs/29)', () => {
   ])('says a refusal by its code (%#), and reads the draft again on a 409', async (answer, said) => {
     api.onPost(URL).reply(answer[0], answer[1]);
     api.onGet(`/dao-imports/${ID}`).reply(200, draft);
-    renderWithProviders(<DaoValidate draft={draft} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
+    renderWithProviders(<DaoValidate draft={draft} version={4} proposal={proposal} unsaved={false} ClientPicker={StubClientPicker} />);
     fireEvent.click(create());
     expect(await screen.findByText(said)).toBeTruthy();
   });
@@ -148,6 +158,15 @@ describe('the worksite on screen 2', () => {
     state.held = new Set([Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE]);
     renderWithProviders(<DaoProposalReview draft={draft} proposal={proposal} ClientPicker={StubClientPicker} />);
     expect(screen.getByRole('button', { name: 'Créer le chantier' })).toBeTruthy();
+  });
+
+  it('offers no card for a draft without the version read: the API takes 1 at least, never 0', () => {
+    state.held = new Set([Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE]);
+    for (const version of [undefined, 0]) {
+      renderWithProviders(<DaoProposalReview draft={{ ...draft, version }} proposal={proposal} ClientPicker={StubClientPicker} />);
+      expect(screen.queryByRole('button', { name: 'Créer le chantier' })).toBeNull();
+      cleanup();
+    }
   });
 
   it('shows the worksite a draft made, with the way to it, to any reader — and never a second « Créer », even to whoever could make one', () => {

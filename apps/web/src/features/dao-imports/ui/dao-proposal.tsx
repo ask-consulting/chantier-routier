@@ -29,7 +29,9 @@ export function DaoProposalReview({ draft, proposal, ClientPicker }: { draft: ID
   // The right to send a tender is the right to correct it: a worksite and its contract, everywhere.
   const contract = usePermissionEverywhere(Permission.CONTRACT_MANAGE);
   const worksite = usePermissionEverywhere(Permission.WORKSITE_MANAGE);
-  const editable = DAO_PROPOSAL_EDIT_READY && contract && worksite && draft.worksiteId === null;
+  // The version read goes with every write, 1 at least as the API asks: without it, nothing is offered to write — never a 0 sent.
+  const version = draft.version !== undefined && draft.version >= 1 ? draft.version : null;
+  const editable = DAO_PROPOSAL_EDIT_READY && contract && worksite && draft.worksiteId === null && version !== null;
   const [edits, setEdits] = useState<ProposalEdits>(NO_EDITS);
   const shown = edited(proposal, edits);
   const save = usePutDaoProposal(draft.id);
@@ -66,12 +68,12 @@ export function DaoProposalReview({ draft, proposal, ClientPicker }: { draft: ID
         edit={editable ? { edits, onItem, onSection, refused } : null}
       />
       {withPrices && <Totals proposal={shown} />}
-      {editable && (hasEdits(edits) || save.isError) && (
+      {editable && version !== null && (hasEdits(edits) || save.isError) && (
         <SaveBar
           pending={save.isPending}
           error={save.error}
           dirty={hasEdits(edits)}
-          onSave={() => save.mutate(putOf(draft.version ?? 0, shown, withPrices), { onSuccess: () => setEdits(NO_EDITS) })}
+          onSave={() => save.mutate(putOf(version, shown, withPrices), { onSuccess: () => setEdits(NO_EDITS) })}
           onReset={() => {
             save.reset();
             setEdits(NO_EDITS);
@@ -82,7 +84,8 @@ export function DaoProposalReview({ draft, proposal, ClientPicker }: { draft: ID
       {draft.worksiteId !== null ? (
         <DaoWorksiteMade worksiteId={draft.worksiteId} />
       ) : (
-        editable && <DaoValidate draft={draft} proposal={proposal} unsaved={hasEdits(edits)} ClientPicker={ClientPicker} />
+        editable &&
+        version !== null && <DaoValidate draft={draft} version={version} proposal={proposal} unsaved={hasEdits(edits)} ClientPicker={ClientPicker} />
       )}
     </div>
   );

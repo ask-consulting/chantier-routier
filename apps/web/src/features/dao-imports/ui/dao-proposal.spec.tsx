@@ -300,4 +300,16 @@ describe('screen 2 — corrections, saved as one proposal (docs/29, #550)', () =
     expect(screen.queryByRole('button', { name: /^Corriger/ })).toBeNull();
     expect(screen.queryByText(/Les prix restent attachés/)).toBeNull();
   });
+
+  it('offers no correction without the version read: the API takes 1 at least, so a 0 is never sent', () => {
+    state.held = new Set(MAKES);
+    versioned(priced);
+    expect(screen.getAllByRole('button', { name: /^Corriger/ }).length).toBeGreaterThan(0);
+    cleanup();
+    for (const version of [undefined, 0]) {
+      renderWithProviders(<DaoProposalReview draft={{ ...draft, proposal: priced, version }} proposal={priced} ClientPicker={StubClientPicker} />);
+      expect(screen.queryByRole('button', { name: /^Corriger/ })).toBeNull();
+      cleanup();
+    }
+  });
 });

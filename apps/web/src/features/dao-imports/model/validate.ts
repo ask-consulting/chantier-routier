@@ -1,4 +1,4 @@
-import { ApiError, DAO_IMPORT_ERRORS, fitPlainText, type IDaoProposal, type IValidateDaoImport } from '@chantia/shared';
+import { ApiError, cleanImportedText, DAO_IMPORT_ERRORS, fitPlainText, type IDaoProposal, type IValidateDaoImport } from '@chantia/shared';
 
 /** As `ICreateWorksite`: the API's bounds on a worksite's name and code. */
 export const WORKSITE_NAME_MAX = 200;
@@ -8,9 +8,11 @@ export const WORKSITE_CODE_MAX = 50;
  * A text cut to a bound as the API counts it (`fitPlainText`, shared's one
  * unit: a surrogate pair or a character with its selector is one), never
  * inside a character, without the spaces at its ends. The API cuts nothing:
- * past its bound, a 400.
+ * past its bound, a 400. Read from the tender, it is made one line first
+ * (`cleanImportedText`, the rule `PlainText` follows): a title over two lines,
+ * its tabs or its marks would be a 400 too.
  */
-export const cutTo = (text: string, max: number): string => fitPlainText(text.trim(), max);
+export const cutTo = (text: string, max: number): string => fitPlainText(cleanImportedText(text).text, max);
 
 /** What the form proposes: the market's title (up to 500) as the worksite's name, its tender number as its code, each cut to its bound. */
 export function validationDefaults(proposal: IDaoProposal): { worksiteName: string; worksiteCode: string } {

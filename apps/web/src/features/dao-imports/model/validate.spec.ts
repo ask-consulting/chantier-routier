@@ -16,6 +16,12 @@ describe('the validation form’s model', () => {
     expect(hearts).toBe(`${'a'.repeat(WORKSITE_CODE_MAX - 1)}${heart}`);
   });
 
+  it('makes a text read from the tender one line before its cut: breaks, tabs, runs of spaces, marks', () => {
+    expect(cutTo('Route\r\nRN7\u2028lot\t2  nord\u200F', WORKSITE_NAME_MAX)).toBe('Route RN7 lot 2 nord');
+    // Cut after: a break counted as one space, never as two units of the bound.
+    expect(cutTo(`${'a'.repeat(WORKSITE_CODE_MAX - 2)}\r\nbc`, WORKSITE_CODE_MAX)).toBe(`${'a'.repeat(WORKSITE_CODE_MAX - 2)} b`);
+  });
+
   it('keeps the key for the same body — after a cut — and draws a new one when the body changed', () => {
     const body = { version: 3, worksiteName: 'RN7', worksiteCode: 'AO-12', clientId: null };
     let drawn = 0;

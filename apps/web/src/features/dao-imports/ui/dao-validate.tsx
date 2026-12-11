@@ -53,11 +53,14 @@ const fits = (text: string, max: number): boolean => {
  */
 export function DaoValidate({
   draft,
+  version,
   proposal,
   unsaved,
   ClientPicker,
 }: {
   draft: IDaoImport;
+  /** The draft's version read, 1 at least: the API refuses any other. */
+  version: number;
   proposal: IDaoProposal;
   unsaved: boolean;
   ClientPicker: ClientPicker;
@@ -76,7 +79,7 @@ export function DaoValidate({
       last.current = null;
     }
     const attempt = attemptFor(last.current, {
-      version: draft.version ?? 0,
+      version,
       worksiteName: values.worksiteName.trim(),
       worksiteCode: values.worksiteCode.trim(),
       clientId: values.clientId || null,
