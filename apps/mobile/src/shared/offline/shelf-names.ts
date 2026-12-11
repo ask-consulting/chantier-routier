@@ -21,6 +21,7 @@ export const SHELVES = {
   worksite: 'worksites.one.',
   deadline: 'worksites.deadline.',
   taskItems: 'quantities.items.',
+  siteMaterials: 'site-materials.',
 } as const;
 
 /** Lists of worksites kept whole: each worksite in them, `{ id }`, under `worksite:read` on it. */

@@ -52,6 +52,7 @@ const shelvesOf = (id: string) => [
   `${SHELVES.worksite}${id}`,
   `${SHELVES.deadline}${id}`,
   `${SHELVES.taskItems}${id}.task-1`,
+  `${SHELVES.siteMaterials}${id}`,
 ];
 
 async function keepAll() {
@@ -199,7 +200,7 @@ describe('on reading the rights from the API — with no screen of theirs open',
     api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ]));
     const view = await mount();
     expect(await screen.findByText('reads')).toBeTruthy();
-    const onWorksiteReadAlone = [SHELVES.equipmentDay, SHELVES.plan, SHELVES.worksite];
+    const onWorksiteReadAlone = [SHELVES.equipmentDay, SHELVES.plan, SHELVES.worksite, SHELVES.siteMaterials];
     await waitFor(async () => expect(await names()).toEqual(['access', ...[...shelvesOf(A), ...shelvesOf(B)].filter((name) => onWorksiteReadAlone.some((prefix) => name.startsWith(prefix))), LISTS.worksites].sort()));
     await view.unmount();
   });
