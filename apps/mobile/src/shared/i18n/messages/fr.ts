@@ -42,6 +42,11 @@ export const fr = {
   planning: {
     head: 'Avancement {progress} % — prévu {planned} % aujourd’hui',
     lateBy: { one: '{count} jour de retard', other: '{count} jours de retard' },
+    slip: '\u2066+{count} j\u2069',
+    slipSaid: { one: 'attendue {count} jour après la date prévue', other: 'attendue {count} jours après la date prévue' },
+    after: 'après {tasks}',
+    afterMore: { one: '{tasks} et {count} autre', other: '{tasks} et {count} autres' },
+    critical: 'décide de la date de fin',
     late: 'En retard',
     coming: 'Les 7 prochains jours',
     all: 'Tout le planning',
