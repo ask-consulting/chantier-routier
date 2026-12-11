@@ -5,9 +5,33 @@ import { plainTextLength } from '../text/plain-text-length';
 
 export type PayrollProblem = { field: string; code: string; params?: { max: number } };
 
-/** An amount of pay: whole millimes, at most `PAYROLL_AMOUNT_MAX` — from 0, or above it. Never a float. */
-export function isPayrollAmount(amount: unknown, { aboveZero = false } = {}): amount is number {
-  return typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= (aboveZero ? 1 : 0) && amount <= PAYROLL_AMOUNT_MAX;
+/**
+ * An amount of pay: whole millimes, at most `PAYROLL_AMOUNT_MAX` — from 0, or
+ * above it (`aboveZero`: a rate), or from −`PAYROLL_AMOUNT_MAX` (`signed`: a
+ * month's base, below 0 when the advances pass what was earned). Never a float.
+ */
+export function isPayrollAmount(amount: unknown, { aboveZero = false, signed = false } = {}): amount is number {
+  const least = signed ? -PAYROLL_AMOUNT_MAX : aboveZero ? 1 : 0;
+  return typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= least && amount <= PAYROLL_AMOUNT_MAX;
+}
+
+/**
+ * A month's base as typed, in millimes — read as an expense's amount is (a
+ * comma or a point before at most three decimals, no thousands separator),
+ * with a sign in front allowed: « - » or « − ». Held to what the API takes
+ * (`isPayrollAmount`, `signed`); null otherwise. The web and the phone read it the same way.
+ */
+export function parsePayrollAmount(input: string): number | null {
+  const match = /^([-\u2212]?)(\d+)(?:[.,](\d{1,3}))?$/.exec(input.trim());
+  if (!match) {
+    return null;
+  }
+  const [, sign = '', whole = '', decimals = ''] = match;
+  // A very long run of digits loses precision here, but only far past the bound: refused.
+  const size = Number(whole) * 1000 + Number(decimals.padEnd(3, '0'));
+  const millimes = sign === '' ? size : -size;
+  // « -0 » is 0, never a negative zero sent.
+  return isPayrollAmount(millimes, { signed: true }) ? millimes + 0 : null;
 }
 
 function reasonProblem(reason: string, field: string, required: boolean): PayrollProblem | null {
@@ -25,7 +49,7 @@ function reasonProblem(reason: string, field: string, required: boolean): Payrol
  * API's, under the month's lock.
  */
 export function payrollValidationProblem(body: IValidatePayrollLine): PayrollProblem | null {
-  if (!isPayrollAmount(body.retainedAmount)) {
+  if (!isPayrollAmount(body.retainedAmount, { signed: true })) {
     return { field: 'retainedAmount', code: PAYROLL_ERRORS.retainedAmountInvalid, params: { max: PAYROLL_AMOUNT_MAX } };
   }
   return reasonProblem(body.reason?.trim() ?? '', 'reason', body.retainedAmount !== body.computedAmount);

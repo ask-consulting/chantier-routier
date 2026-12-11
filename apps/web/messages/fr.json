@@ -714,7 +714,7 @@
       "saidSlip": "{days, plural, one {# jour après la date prévue} other {# jours après la date prévue}}",
       "saidAfter": "après {labels}",
       "saidCritical": "décide de la date de fin",
-      "slip": "\u2066+{days} j\u2069",
+      "slip": "⁦+{days} j⁩",
       "afterButton": "Après…",
       "afterOf": "Ce qui vient avant « {label} »",
       "title": "« {label} » vient après…",
@@ -2615,7 +2615,7 @@
       "untypedAbsences": "{count, plural, one {# absence pas encore qualifiée} other {# absences pas encore qualifiées}}",
       "absencesRemovedByPresence": "{count, plural, one {# absence retirée par un « présent »} other {# absences retirées par un « présent »}}",
       "problems": {
-        "notAnAmount": "Montant invalide : un montant en dinars, zéro ou plus.",
+        "notAnAmount": "Montant invalide : un montant en dinars, avec un signe moins devant s’il est négatif.",
         "reasonRequired": "Le montant retenu diffère du calcul : dites pourquoi.",
         "reasonTooLong": "Le motif dépasse {max} caractères."
       },
@@ -2627,7 +2627,7 @@
         "monthClosed": "Le mois a été clos entre-temps : la ligne ne peut plus être validée.",
         "forbidden": "Vous n’avez plus le droit de valider la paie.",
         "ownLine": "Vous ne validez pas votre propre paie : quelqu’un d’autre qui en a le droit doit la valider.",
-        "notAnAmount": "Le montant retenu n’est pas valable : écrivez un montant en dinars, à partir de zéro.",
+        "notAnAmount": "Le montant retenu n’est pas valable : écrivez un montant en dinars, avec un signe moins devant s’il est négatif.",
         "failed": "La validation a échoué. Réessayez."
       }
     }
@@ -2847,10 +2847,10 @@
         "doc": "Word"
       },
       "remove": "Retirer",
-      "removeNamed": "Retirer \u2068{name}\u2069",
-      "movedToSheet": "« \u2068{name}\u2069 » est un Excel : il est rangé dans le bordereau.",
-      "movedToDocuments": "« \u2068{name}\u2069 » est un document : il est rangé dans les documents du DAO.",
-      "rejectedType": "« \u2068{name}\u2069 » n’est ni un PDF, ni un Word, ni un Excel : il n’est pas ajouté.",
+      "removeNamed": "Retirer ⁨{name}⁩",
+      "movedToSheet": "« ⁨{name}⁩ » est un Excel : il est rangé dans le bordereau.",
+      "movedToDocuments": "« ⁨{name}⁩ » est un document : il est rangé dans les documents du DAO.",
+      "rejectedType": "« ⁨{name}⁩ » n’est ni un PDF, ni un Word, ni un Excel : il n’est pas ajouté.",
       "send": "Lancer la lecture",
       "sending": "Envoi : {percent} %"
     },
@@ -2991,7 +2991,7 @@
       "alerts": {
         "title": "À vérifier avant de valider",
         "none": "Rien à signaler dans la lecture : vérifiez tout de même chaque valeur avec sa source.",
-        "duplicates": "{count, plural, one {Un numéro d’article est en double : \u2068{numbers}\u2069. La validation le refusera : corrigez-le.} other {# numéros d’article sont en double : \u2068{numbers}\u2069. La validation les refusera : corrigez-les.}}",
+        "duplicates": "{count, plural, one {Un numéro d’article est en double : ⁨{numbers}⁩. La validation le refusera : corrigez-le.} other {# numéros d’article sont en double : ⁨{numbers}⁩. La validation les refusera : corrigez-les.}}",
         "totalsDiffer": "Les totaux recalculés diffèrent des totaux imprimés dans le DAO : comparez-les ligne à ligne.",
         "amountDiffers": "Le total HT recalculé diffère du montant du marché lu dans la fiche.",
         "zeroQuantity": "{count, plural, one {# article a une quantité nulle.} other {# articles ont une quantité nulle.}}",
