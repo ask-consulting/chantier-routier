@@ -218,6 +218,23 @@ describe('ContractItems', () => {
   });
 });
 
+describe('ItemDialog before the account’s rights are read', () => {
+  it('neither asks for a price nor sends one on the role’s guess alone', async () => {
+    grantRead = false;
+    mock.onPost('/worksites/ws-1/contract-items').reply(201, item);
+    renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ajouter un article' }));
+    expect(screen.queryByLabelText(/Prix unitaire/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^N°/), { target: { value: '4.1' } });
+    fireEvent.change(screen.getByLabelText(/^Unité/), { target: { value: 'm2' } });
+    fireEvent.change(screen.getByLabelText(/Qté au marché/), { target: { value: '12,5' } });
+    fireEvent.change(screen.getByLabelText(/^Désignation/), { target: { value: 'Imprégnation' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]!.data as string)).not.toHaveProperty('unitPrice');
+  });
+});
+
 describe('TaskQuantities', () => {
   it('shows what a task carries, past what was planned, and its entries with their PK', async () => {
     renderWithProviders(<TaskQuantities worksiteId="ws-1" />);

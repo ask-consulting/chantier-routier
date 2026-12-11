@@ -57,6 +57,26 @@ describe('no base profile for worker', () => {
     expect(access?.profile.baseKey).toBe(UserRole.FOREMAN);
   });
 
+  it('keeps the accesses chosen for an existing worker account through every change it may take — its role never re-derived', async () => {
+    const c = await h.company([{ role: UserRole.ADMIN }]);
+    const own = await h.base.accessProfile.create({
+      data: { organizationId: c.organizationId, name: 'Pointeur', description: '', permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_READ] },
+    });
+    const { user } = await h.as(c.organizationId, () =>
+      invite.execute(new InviteUserCommand(c.organizationId, { ...typed(), role: UserRole.WORKER, accesses: [{ profileId: own.id, allWorksites: true, worksiteIds: [] }] }, c.accounts[0]!.id)),
+    );
+    const update = new UpdateUserHandler(h.users, { revokeAllForUser: async () => undefined } as never, h.access, { isCompanyWorker: async () => false } as never);
+    const held = () => h.base.userAccess.findMany({ where: { userId: user.id }, select: { profileId: true, allWorksites: true } });
+    const before = await held();
+    expect(before).toEqual([{ profileId: own.id, allWorksites: true }]);
+
+    // A name, the same role sent again, off and on again: the accesses stay.
+    for (const change of [{ firstName: 'Nourhene' }, { role: UserRole.WORKER }, { active: false }, { active: true }]) {
+      await h.as(c.organizationId, () => update.execute(new UpdateUserCommand(user.id, change, c.accounts[0]!.id)));
+      expect(await held()).toEqual(before);
+    }
+  });
+
   it('refuses worker on the account as it stands under the lock — moved off worker by another administrator in between, its accesses kept', async () => {
     const c = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.ADMIN }]);
     const own = await h.base.accessProfile.create({

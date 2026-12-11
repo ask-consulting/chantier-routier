@@ -364,6 +364,14 @@ export class AccessRepository implements AccessRepositoryPort {
     });
   }
 
+  /**
+   * Replaces every access of the account by its role's base profile — on its
+   * creation, and when its role changes. **Without a base profile (`worker`),
+   * it removes them all**: never to be called on an existing `worker` account
+   * holding accesses chosen for it. The callers keep to that: a new account
+   * (its invitation's accesses follow), a role actually changed, and no change
+   * ever moves an account to `worker` (`RoleWithoutProfileException`).
+   */
   async syncFromRole(user: { id: string; organizationId: string; role: UserRole }, tx?: Transaction): Promise<void> {
     const base = baseProfileFor(user.role);
     // Everything on the one connection of the caller's transaction, when there
