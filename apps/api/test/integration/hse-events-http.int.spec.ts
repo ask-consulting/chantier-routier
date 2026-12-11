@@ -662,6 +662,34 @@ describe('the safety reports of a worksite, through HTTP', () => {
       await h.base.hseEvent.update({ where: { id: event.id }, data: { cancelledAt: new Date(), cancelReason: 'Doublon' } });
     });
 
+    it('changes a report’s victims only in the transaction that made it, or with its correction — never after a change of updated_at alone, nor after its author erased, in SQL', async () => {
+      const { c, hurt, event } = await aReport();
+      const other = await c.worker('Karim');
+      const add = (tx: Prisma.TransactionClient) =>
+        tx.$executeRawUnsafe(
+          `INSERT INTO "public"."hse_event_victims" ("event_id", "worker_id", "organization_id", "worksite_id") VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
+          event.id,
+          other.id,
+          c.organizationId,
+          c.first.id,
+        );
+      const remove = (tx: Prisma.TransactionClient) => tx.$executeRawUnsafe(`DELETE FROM "public"."hse_event_victims" WHERE "event_id" = $1::uuid AND "worker_id" = $2::uuid`, event.id, hurt.id);
+      const touch = (tx: Prisma.TransactionClient) => tx.$executeRawUnsafe(`UPDATE "public"."hse_events" SET "updated_at" = "updated_at" + interval '1 second' WHERE "id" = $1::uuid`, event.id);
+      const erase = (tx: Prisma.TransactionClient) => tx.$executeRawUnsafe(`UPDATE "public"."hse_events" SET "reported_by_id" = NULL WHERE "id" = $1::uuid`, event.id);
+      // updated_at alone, outside a cancelling or the end of keeping: no change of a report.
+      await expect(h.base.$transaction(async (tx) => { await touch(tx); })).rejects.toThrow(/hse_event/);
+      for (const victims of [add, remove]) {
+        await expect(h.base.$transaction(async (tx) => { await touch(tx); await victims(tx); })).rejects.toThrow(/hse_event/);
+        // The author erased — an exception of its own — opens nothing of the victims.
+        await expect(h.base.$transaction(async (tx) => { await erase(tx); await victims(tx); })).rejects.toThrow(/change only with its correction/);
+      }
+      expect(await h.base.hseEventVictim.findMany({ where: { eventId: event.id }, select: { workerId: true } })).toEqual([{ workerId: hurt.id }]);
+      // The control: the author erased alone passes; still the victims stay.
+      await h.base.$transaction(async (tx) => { await erase(tx); });
+      await expect(h.base.$transaction(async (tx) => { await add(tx); })).rejects.toThrow(/change only with its correction/);
+      expect(await h.base.hseEvent.findUniqueOrThrow({ where: { id: event.id } })).toMatchObject({ reportedById: null, version: 1 });
+    });
+
     it('never moves a report nor changes its author, even with its version kept — each identity column, in SQL', async () => {
       const { c, event } = await aReport();
       const other = await aCompany();
