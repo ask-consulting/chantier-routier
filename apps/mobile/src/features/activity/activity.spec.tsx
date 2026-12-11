@@ -73,8 +73,8 @@ async function open(locale: 'fr' | 'ar' = 'fr') {
 const lines = () => screen.queryAllByText(/marquée faite|rouverte/).map((node) => bare(String(node.props.children)));
 
 describe('the worksite’s activity', () => {
-  it('is closed until the API serves it (docs/26 §6)', () => {
-    expect(ACTIVITY_FEED_READY).toBe(false);
+  it('is open, now that the API serves it (docs/26 §6)', () => {
+    expect(ACTIVITY_FEED_READY).toBe(true);
   });
 
   it.each(['fr', 'ar'] as const)('words every kind in %s, with nothing left unfilled and no raw code', (locale) => {

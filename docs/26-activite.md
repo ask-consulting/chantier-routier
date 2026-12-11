@@ -110,6 +110,8 @@ Le client traduit `activity.<kind>` en fr et en ar avec `params`, sur le modèle
 
 **Les drapeaux restent fermés tant que la route n'existe pas** (tech lead, 10 décembre 2026). `ACTIVITY_FEED_READY` côté web, et son pendant côté mobile, ne s'ouvrent pas avant que l'API réponde à `GET /worksites/:id/activity`. On peut écrire et relire les écrans avant, mais pas les montrer.
 
+**Ouverture** (tech lead, 11 décembre 2026) : le web et le mobile ouvrent leur drapeau dans deux PR fusionnées ensemble, **après** le déploiement de l'API sur dev, quand `GET /worksites/:id/activity` y répond. Le testeur passe ensuite sur les deux. Sur le mobile, l'onglet « Activité » est proposé, mais le chantier s'ouvre toujours sur « Phases » : le fil n'est lu qu'une fois son onglet choisi, en ligne seulement.
+
 Une seule migration ouverte à la fois : celle-ci passe après les consommations et le mode de paie, sauf décision contraire du tech lead.
 
 ## 7. Questions ouvertes (décisions provisoires)
