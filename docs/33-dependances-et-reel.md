@@ -1,0 +1,296 @@
+# Planning piloté : dépendances, jalons, dates réelles, retard qui se propage (note de conception)
+
+Statut : **proposition du front, à valider par le tech lead, puis à relire par le back pour l'API.**
+Rien n'est codé. Inventaire des écarts du MVP, points B3 et B4 ; docs/02 §3.3.
+
+## 1. Ce que le conducteur doit pouvoir faire
+
+1. Dire que « la couche de base ne commence que trois jours après la fin du compactage » : une
+   **dépendance fin → début, avec un décalage**.
+2. Poser des **jalons** : « réception de la couche de forme », « ordre de service de démarrage ».
+3. Voir sur le Gantt, ligne par ligne, **le prévu et le réel** : quand la tâche a vraiment
+   commencé, où elle en est, et quand elle finira au rythme actuel.
+4. Voir **le retard d'une tâche se reporter sur celles qui en dépendent**, jusqu'à la fin du
+   chantier, et savoir quelles tâches la commandent (chemin critique).
+
+Ce que le planning ne fait jamais : **recaler tout seul les dates prévues.** Le prévu est
+l'engagement, il ne bouge que par une action du conducteur. Le retard propagé est une
+**prévision**, montrée à côté.
+
+## 2. Ce qui existe
+
+- `worksite_tasks` : trois niveaux, `planned_start`/`planned_end` (date), `progress`,
+  `completed_at` (posé par trigger au passage à 100 %), `is_control`, `requalify`.
+- `taskForecast` (shared, `costs/cost-rules.ts`) : fin prévue au rythme actuel, **partie de
+  `plannedStart`**. Une tâche commencée avec dix jours de retard est donc prévue trop tôt :
+  c'est le premier défaut que les dates réelles corrigent.
+- `isLate` et `isControlMissing` donnent les alertes `late` et `controlMissing` du tableau de
+  bord (`IPlanFigures.alerts`), jamais affichées sur le planning lui-même.
+- Le Gantt web montre le prévu et la fin contractuelle ; le mobile lit le planning (docs/24).
+
+## 3. Décisions proposées
+
+### 3.1 Dépendances
+
+- **Une seule sorte au MVP : fin → début** (FS), avec un **décalage en jours calendaires**,
+  négatif possible (chevauchement : « le bicouche commence 2 jours avant la fin de
+  l'imprégnation »). Début → début et fin → fin viendront si le terrain les demande ; la
+  colonne `kind` existe dès maintenant pour ne pas migrer la table plus tard.
+- **Entre lignes du bas seulement** (celles qui n'ont pas d'enfants). Une phase n'a pas de
+  durée à elle, elle prend celle de ses lignes ; la lier rendrait le calcul ambigu.
+  Ajouter une ligne sous une ligne liée est refusé, 409 `taskHasLinks`, comme pour une ligne
+  liée au bordereau qui doit rester du bas. L'écran le dit et propose d'ajouter à côté.
+- **Même chantier**, garanti par la clé (FK composées sur `(id, organization_id,
+  worksite_id)`, comme `control_checks`).
+- **Pas de cycle** : vérifié par l'API dans la transaction qui ajoute le lien, le planning du
+  chantier verrouillé (`SELECT … FOR UPDATE` sur la ligne du chantier), avec la fonction
+  pure de shared `linkMakesCycle`. La base ne sait pas le vérifier par un CHECK.
+- **Jours calendaires, sans calendrier de travail** (décision provisoire). Le vendredi
+  après-midi, les fêtes et les intempéries viendront avec le journal (§3.15) : un calendrier
+  par chantier changera le calcul, pas le contrat.
+- Supprimer une ligne supprime ses liens (`ON DELETE CASCADE`). La confirmation de
+  suppression (docs/22) dit « et N liens ».
+
+### 3.2 Jalons
+
+- Une ligne du bas marquée `isMilestone` : **une date, pas de durée** (`plannedStart =
+  plannedEnd`, ou les deux vides).
+- Son avancement vient de la case « fait » (`progressBy: 'done'`, docs/27) : ni quantité, ni
+  pourcentage. **Un jalon n'est pas un contrôle** : les deux à la fois sont refusés.
+- Il se lie comme une tâche : « réception de la couche de forme » → « couche de base ».
+
+### 3.3 Dates réelles
+
+- **Calculées, jamais saisies au MVP.**
+  - `actualStart` : le premier jour où la ligne a reçu un fait — un pointage sur elle, une
+    quantité, un contrôle, une case « fait », un avancement. Le plus tôt de ces jours.
+  - `actualEnd` : le jour de `completed_at` (déjà posé par trigger), vide tant que la ligne
+    n'est pas à 100 %.
+- Lues dans la requête du planning, par **une requête groupée par source**
+  (`MIN(date) … GROUP BY task_id`), jamais ligne par ligne : un test de coût compte les
+  lectures (`work.steps`), sans chrono.
+- **`taskForecast` part de `actualStart`** quand il existe, de `plannedStart` sinon. C'est le
+  correctif du défaut du §2. Le tableau de bord en profite sans autre changement.
+- Une date de début saisie à la main (« commencé avant l'application ») reste une question
+  ouverte, §6.
+
+### 3.4 Le retard qui se propage
+
+Une fonction pure de shared, `expectedSchedule(tasks, links, today)`, la même pour l'API, le
+web et le mobile. **Passe avant** sur les lignes du bas, dans l'ordre topologique :
+
+- **Finie** : début et fin réels.
+- **Commencée** : début réel ; fin = `taskForecast`, jamais avant aujourd'hui.
+- **Pas commencée** : début attendu = le plus tard de
+  - son début prévu,
+  - aujourd'hui, si son début prévu est passé,
+  - pour chaque prédécesseur, sa fin attendue + 1 + décalage.
+
+  Sa **durée prévue est gardée**, et la fin attendue en découle.
+
+Elle rend pour chaque ligne `expectedStart`, `expectedEnd` et `slipDays` (fin attendue moins
+fin prévue, en jours ; jamais négatif au MVP). Les phases prennent le plus tôt et le plus tard
+de leurs lignes, comme aujourd'hui. La fin attendue du chantier est la plus tardive.
+
+**Passe arrière** pour la marge totale (`totalFloat`) de chaque ligne du bas, contre la fin
+attendue du chantier. Marge nulle : la ligne est **critique**, c'est elle qui commande la fin.
+
+Lignes sans dates : hors du calcul ; leurs liens ne propagent rien. L'écran le dit, sans
+inventer de date.
+
+### 3.5 Alertes
+
+Calculées, jamais stockées : aucune migration pour elles.
+
+- `late` (existe) garde sa règle, mais avec la fin attendue.
+- **`notStarted`** : début prévu passé, aucun fait sur la ligne (docs/02 : « tâche non
+  commencée à sa date »).
+- **`pushed`** : ligne pas commencée dont la fin attendue dépasse la fin prévue **à cause
+  d'un prédécesseur**. Elle nomme ce prédécesseur (`causeTaskId`) : c'est l'« impact sur les
+  tâches qui en dépendent ».
+
+Toutes nomment une ligne de planning, jamais une personne (docs/26).
+
+### 3.6 Le Gantt
+
+- **Deux traits par ligne** : le prévu, fin et clair ; l'attendu en dessous, plein jusqu'à
+  l'avancement, hachuré au-delà, rouge quand `slipDays > 0`. Avec le texte « +4 j » au bout,
+  pour qui ne voit pas la couleur.
+- **Jalon** : un losange à sa date, plein quand il est fait.
+- **Liens** : des flèches de la fin du prédécesseur au début du successeur, en coude. En arabe,
+  le Gantt est en miroir (déjà le cas) et les flèches aussi.
+- **Critique** : un liseré sur les lignes à marge nulle, et le filtre « Chemin critique ».
+- **Lecteur d'écran** : chaque ligne dit « prévu du … au …, attendu au …, 4 jours de retard,
+  après "Compactage" » ; les flèches ne sont pas lues, la phrase suffit.
+- **Créer un lien** : dans le mode édition (docs/22), « Après… » sur une ligne du bas, qui
+  ouvre une liste des lignes du bas du chantier. Il n'y a pas de glisser-déposer au MVP : il est
+  inaccessible au clavier et peu fiable au doigt. Le décalage est un champ en jours.
+- **Mobile** (docs/24, lecture) : « +4 j » et « après "Compactage" » sur la ligne ; pas
+  d'édition des liens.
+
+## 4. Contrat de shared proposé
+
+### 4.1 Lecture
+
+```ts
+// worksite-plan.interface.ts
+export interface IWorksiteTask {
+  // … l'existant
+  /** Optionnels tant que l'API ne les envoie pas, puis requis (même chemin que `progressBy`). */
+  isMilestone?: boolean;
+  /** Le premier jour d'un fait sur la ligne ; `null` : pas commencée. Calculé, jamais saisi. */
+  actualStart?: string | null;
+  /** Le jour où elle est passée à 100 % ; `null` : pas finie. */
+  actualEnd?: string | null;
+}
+
+export enum TaskLinkKind { FINISH_START = 'finish_start' }
+
+export interface ITaskLink {
+  id: string;
+  predecessorId: string;
+  successorId: string;
+  kind: TaskLinkKind;
+  /** Jours calendaires, négatif = chevauchement. */
+  lagDays: number;
+}
+
+export interface IWorksitePlan {
+  tasks: IWorksiteTask[];
+  /** Optionnel tant que l'API ne l'envoie pas. */
+  links?: ITaskLink[];
+}
+
+export const TASK_LINK_LAG_MIN = -60;
+export const TASK_LINK_LAG_MAX = 365;
+```
+
+### 4.2 Écriture (`worksite:manage` sur le chantier, comme l'édition du planning)
+
+| Action | Route | Réponse |
+|---|---|---|
+| Lier | `POST /worksites/:worksiteId/plan/links { predecessorId, successorId, lagDays, kind? }` | 201 `{ id }` |
+| Changer le décalage | `PATCH /task-links/:id { lagDays }` | 204 |
+| Délier | `DELETE /task-links/:id` | 204 |
+| Jalon | `POST …/plan/tasks { …, isMilestone? }` et `PATCH /worksite-tasks/:id { isMilestone }` | inchangé |
+
+`IUpdateWorksiteTask` gagne `isMilestone?: boolean`. Un lien d'un autre chantier ou d'une autre
+entreprise : 404, comme une ligne inconnue.
+
+### 4.3 Refus, ajoutés à `PLAN_EDIT_ERRORS`
+
+| Code | Statut | Quand |
+|---|---|---|
+| `linkSelf` | 400 | prédécesseur = successeur |
+| `linkLagRange` | 400 | décalage hors bornes |
+| `linkNotLeaf` | 409 | une des deux lignes a des lignes en dessous |
+| `linkExists` | 409 | ce lien existe déjà |
+| `linkCycle` | 409 | le lien fermerait une boucle ; `params.path` : les libellés de la boucle, pour que l'écran la dise |
+| `taskHasLinks` | 409 | ajouter une ligne sous une ligne liée |
+| `milestoneHasDuration` | 400 | jalon avec deux dates différentes |
+| `milestoneIsControl` | 409 | jalon et contrôle à la fois |
+| `milestoneMeasured` | 409 | jalon avec quantité ou articles du bordereau |
+
+### 4.4 Chiffres
+
+- `ITaskFigure` gagne `expectedStart`, `expectedEnd`, `slipDays`, `totalFloat` et `critical`.
+  `forecastEnd` reste, égal à `expectedEnd`, pour les applications installées.
+- `FigureAlertKind` gagne `notStarted` et `pushed` ; `IFigureAlert` gagne
+  `causeTaskId: string | null`.
+
+### 4.5 Fonctions pures de shared, testées dans shared
+
+- `linkMakesCycle` ;
+- `expectedSchedule` ;
+- `taskForecast` modifiée (départ de `actualStart`).
+
+## 5. Ce que la base porte (migration unique, côté back)
+
+```sql
+CREATE TABLE task_links (
+  id               uuid PRIMARY KEY,
+  organization_id  uuid NOT NULL,
+  worksite_id      uuid NOT NULL,
+  predecessor_id   uuid NOT NULL,
+  successor_id     uuid NOT NULL,
+  kind             text NOT NULL DEFAULT 'finish_start',
+  lag_days         integer NOT NULL DEFAULT 0,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT fk_task_links_predecessor FOREIGN KEY (predecessor_id, organization_id, worksite_id)
+    REFERENCES worksite_tasks (id, organization_id, worksite_id) ON DELETE CASCADE,
+  CONSTRAINT fk_task_links_successor FOREIGN KEY (successor_id, organization_id, worksite_id)
+    REFERENCES worksite_tasks (id, organization_id, worksite_id) ON DELETE CASCADE,
+  CONSTRAINT ck_task_links_not_self CHECK (predecessor_id <> successor_id),
+  CONSTRAINT ck_task_links_kind CHECK (kind IN ('finish_start')),
+  CONSTRAINT ck_task_links_lag CHECK (lag_days BETWEEN -60 AND 365)
+);
+CREATE UNIQUE INDEX uq_task_links_pair ON task_links (predecessor_id, successor_id);
+CREATE INDEX ix_task_links_successor ON task_links (successor_id);
+CREATE INDEX ix_task_links_worksite ON task_links (organization_id, worksite_id);
+
+ALTER TABLE worksite_tasks ADD COLUMN is_milestone boolean NOT NULL DEFAULT false;
+ALTER TABLE worksite_tasks ADD CONSTRAINT ck_worksite_tasks_milestone_one_day
+  CHECK (NOT is_milestone OR planned_start IS NOT DISTINCT FROM planned_end);
+ALTER TABLE worksite_tasks ADD CONSTRAINT ck_worksite_tasks_milestone_not_control
+  CHECK (NOT (is_milestone AND is_control));
+```
+
+- Les commentaires de la migration n'ont **pas de point-virgule** : le script de dérive découpe
+  dessus.
+- Les bornes du décalage et la liste des `kind` du CHECK **reprennent les constantes de
+  shared** : le test d'intégration le vérifie.
+- L'unicité de la paire, le cycle et la règle « ligne du bas » sont vérifiés par l'API. La
+  base porte l'unicité, le même chantier et le « pas soi-même ».
+- **Pas de colonne pour les dates réelles**, calculées à la lecture (§3.3). Si le test de coût
+  montre un problème, une colonne `actual_start` tenue par trigger, comme `completed_at`,
+  viendra dans une seconde migration.
+- Pas de RLS nouvelle : le chemin `TENANT_PRISMA` des autres tables du planning.
+
+## 6. Questions ouvertes, avec la décision provisoire
+
+| Question | Décision provisoire |
+|---|---|
+| Calendrier de travail (vendredi, fêtes, intempéries) | Jours calendaires ; calendrier par chantier plus tard, avec le journal. |
+| Début réel saisi à la main | Non au MVP ; une ligne commencée avant l'application prend son premier fait. |
+| Recaler le prévu sur l'attendu | Non, jamais automatique. Une action « Recaler le planning » viendra après, avec une trace. |
+| Début → début, fin → fin | Plus tard ; `kind` prévu dans la table. |
+| Liens vers une phase | Non : lignes du bas seulement. |
+| Activité (docs/26) pour un lien ajouté | Non au MVP : ajouter une sorte demande une migration du CHECK des événements. |
+
+## 7. Découpage proposé
+
+1. **shared** (back ou front, à convenir) : types optionnels, codes de refus, `linkMakesCycle`,
+   `expectedSchedule`, `taskForecast` sur `actualStart`, avec leurs tests.
+2. **API** : migration, routes des liens, `isMilestone`, `links` et dates réelles dans
+   `GET …/plan`, chiffres et alertes. Les tests d'intégration relisent par HTTP, et un test de
+   coût compte les lectures.
+3. **Web**, derrière `PLAN_LINKS_READY` :
+   - Gantt prévu/attendu, losanges, flèches, critique ;
+   - « Après… » et le décalage dans le mode édition ;
+   - jalon ;
+   - alertes sur le planning.
+4. **Mobile** : « +N j » et « après … » dans la lecture du planning.
+5. Les champs passent de optionnels à requis quand l'API est déployée.
+
+### Tests prévus
+
+- **shared**, `expectedSchedule` :
+  - une chaîne de trois lignes ;
+  - un décalage négatif ;
+  - deux prédécesseurs, le plus tardif commande ;
+  - une ligne finie qui ne bouge plus ;
+  - une ligne sans dates ignorée ;
+  - la marge et le chemin critique.
+- **shared**, `linkMakesCycle` : direct, à trois, et un faux positif évité.
+- **API** :
+  - un lien entre deux chantiers refusé par la clé ;
+  - le CHECK `not_self` ;
+  - le cycle, 409 avec son chemin ;
+  - une ligne liée qui reçoit un enfant, 409 ;
+  - la suppression d'une ligne emporte ses liens ;
+  - les dates réelles relues par HTTP après un pointage.
+- **Web** :
+  - la phrase du lecteur d'écran ;
+  - le refus de cycle dit avec les libellés ;
+  - « +4 j » rendu en arabe, avec ses six formes du pluriel ;
+  - les contrôles négatifs de chaque garde.
