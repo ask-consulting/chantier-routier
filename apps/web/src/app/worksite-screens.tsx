@@ -1,7 +1,7 @@
 'use client';
 
 import { ACTIVITY_FEED_READY, ActivityFeed } from '@/features/activity';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Permission, siteToday, taskOptions, WorksiteStatus } from '@chantia/shared';
@@ -25,7 +25,7 @@ import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
 import { Subcontracts } from '@/features/subcontracts';
 import { TeamPage, useAttendanceDay, WorkerMonth } from '@/features/team';
-import { HseEvents } from '@/features/hse';
+import { HseEvents, SafetyTalks } from '@/features/hse';
 import { useWorksite, WorksitePage } from '@/features/worksites';
 import { TaskBudgets, WorksiteCostDashboard } from '@/features/costs';
 
@@ -425,7 +425,18 @@ function HseOnSite({ worksiteId }: { worksiteId: string }) {
   const reports = usePermission(Permission.HSE_REPORT, worksiteId);
   const day = useAttendanceDay(reports ? worksiteId : null, siteToday(new Date()), { brief: true });
   const team = day.isSuccess ? day.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName })) : null;
-  return <HseEvents worksiteId={worksiteId} team={team} />;
+  // The talk's day: its roll call offers who was there (docs/36 §3) — read briefly, never written.
+  const [talkDay, setTalkDay] = useState(() => siteToday(new Date()));
+  // The roll call is read under timesheet:read only: without it, nothing asked — the form says why.
+  const readsTeam = usePermission(Permission.TIMESHEET_READ, worksiteId);
+  const talkRead = useAttendanceDay(reports && readsTeam ? worksiteId : null, talkDay, { brief: true });
+  const talkTeam = talkRead.isSuccess ? talkRead.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName, present: entry.present })) : null;
+  return (
+    <div className="flex flex-col gap-section">
+      <HseEvents worksiteId={worksiteId} team={team} />
+      <SafetyTalks worksiteId={worksiteId} day={talkDay} onDay={setTalkDay} team={talkTeam} />
+    </div>
+  );
 }
 
 /** The page itself answers 404 while `HSE_READY` is closed (`app/hse/page.tsx`). */

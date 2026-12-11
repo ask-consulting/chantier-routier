@@ -1,14 +1,16 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ICancelHseEvent, ICloseHseEvent, ICorrectHseEvent, ICreateHseAction, ICreateHseEvent } from '@chantia/shared';
-import { addHseAction, cancelHseEvent, closeHseEvent, correctHseEvent, createHseEvent, fetchHseEvents, fetchHseOwners, markHseActionDone } from './hse.api';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ICancelHseEvent, ICloseHseEvent, ICorrectHseEvent, ICreateHseAction, ICreateHseEvent, ICreateSafetyTalk } from '@chantia/shared';
+import { addHseAction, cancelHseEvent, closeHseEvent, correctHseEvent, createHseEvent, createSafetyTalk, fetchHseEvents, fetchHseOwners, fetchSafetyTalks, markHseActionDone } from './hse.api';
 
 export const hseKeys = {
   all: ['hse'] as const,
   events: (worksiteId: string) => [...hseKeys.all, worksiteId] as const,
   /** Under the reports' key: a write read again invalidates it too — an owner gone from the worksite drops off the list. */
   owners: (worksiteId: string) => [...hseKeys.all, worksiteId, 'owners'] as const,
+  /** Under the reports' key too: the worksite's safety, read again together. */
+  talks: (worksiteId: string) => [...hseKeys.all, worksiteId, 'talks'] as const,
 };
 
 /** In memory only, a minute once the page is left: a report may name the hurt (docs/36 §4, « rien de lu n'est gardé »). */
@@ -69,5 +71,26 @@ export function useCloseHseEvent(worksiteId: string, eventId: string) {
   return useMutation({
     mutationFn: (body: ICloseHseEvent) => closeHseEvent(worksiteId, eventId, body),
     onSettled: () => queryClient.invalidateQueries({ queryKey: hseKeys.events(worksiteId) }),
+  });
+}
+
+/** The talks, page by page going back; in memory only, a minute once the page is left — a list of people (docs/36 §5.7). */
+export function useSafetyTalks(worksiteId: string, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: hseKeys.talks(worksiteId),
+    queryFn: ({ pageParam }) => fetchSafetyTalks(worksiteId, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled,
+    gcTime: 60_000,
+  });
+}
+
+/** The list read again whatever the answer: a refusal may mean the team changed. */
+export function useCreateSafetyTalk(worksiteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ICreateSafetyTalk) => createSafetyTalk(worksiteId, body),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: hseKeys.talks(worksiteId) }),
   });
 }
