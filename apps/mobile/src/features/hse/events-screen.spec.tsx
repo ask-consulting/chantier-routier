@@ -199,3 +199,105 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     await view.unmount();
   });
 });
+
+describe('cancelling a report, under hse:manage (docs/36 §5)', () => {
+  const CANCEL = `${URL}/e1/cancel`;
+  const manager = () => api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_READ, Permission.HSE_MANAGE]));
+
+  it('without hse:manage: no way to cancel', async () => {
+    const view = await open();
+    await unfold();
+    expect(screen.queryByText('Annuler la déclaration')).toBeNull();
+    await view.unmount();
+  });
+
+  it('hse:manage on another worksite only: no way to cancel here', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, {
+      accesses: [
+        { profileId: 'p1', profileName: 'Chef', permissions: [Permission.HSE_READ], allWorksites: false, worksiteIds: [WS] },
+        { profileId: 'p2', profileName: 'HSE', permissions: [Permission.HSE_MANAGE], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-00000000a002'] },
+      ],
+    });
+    const view = await open();
+    await unfold();
+    expect(screen.getByText(full.description!)).toBeTruthy();
+    expect(screen.queryByText('Annuler la déclaration')).toBeNull();
+    await view.unmount();
+  });
+
+  it('a report already cancelled: no way to cancel it again', async () => {
+    manager();
+    api.onGet(URL).reply(200, [{ ...full, cancelled: { at: '2026-12-10T12:00:00.000Z', byLabel: 'Karim Chef', reason: 'Doublon' } }]);
+    const view = await open();
+    await unfold();
+    expect(screen.getByText(/Annulée le/)).toBeTruthy();
+    expect(screen.queryByText('Annuler la déclaration')).toBeNull();
+    await view.unmount();
+  });
+
+  it('says why first: nothing sent without a reason', async () => {
+    manager();
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), '   ');
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    expect(await screen.findByText('Dites pourquoi.')).toBeTruthy();
+    expect(api.history.post).toEqual([]);
+    await view.unmount();
+  });
+
+  it('sends the reason, trimmed, then reads the list again', async () => {
+    manager();
+    api.onPost(CANCEL).reply(204);
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), '  Doublon  ');
+    api.onGet(URL).reply(200, [{ ...full, cancelled: { at: '2026-12-10T12:00:00.000Z', byLabel: 'Amel Ben Salah', reason: 'Doublon' } }]);
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    expect(JSON.parse(api.history.post[0]!.data as string)).toEqual({ reason: 'Doublon' });
+    expect(await screen.findByText(/Annulée le .*\u2068Doublon\u2069/)).toBeTruthy();
+    expect(screen.queryByText('Annuler la déclaration')).toBeNull();
+    await view.unmount();
+  });
+
+  it('offline: said it cancels online only; nothing waits on the phone', async () => {
+    manager();
+    api.onPost(CANCEL).networkError();
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), 'Doublon');
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    expect(await screen.findByText('Pas de réseau : l’annulation se fait en ligne seulement.')).toBeTruthy();
+    const raw = JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
+    expect(raw).not.toMatch(/Doublon|cancel/);
+    await view.unmount();
+  });
+
+  it('refused by the API: said, the report not shown cancelled', async () => {
+    manager();
+    api.onPost(CANCEL).reply(409, { statusCode: 409, message: 'stale', code: 'form.errors.stale' });
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), 'Doublon');
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    expect(await screen.findByText('L’annulation n’a pas abouti. Réessayez.')).toBeTruthy();
+    expect(screen.queryByText(/Annulée le/)).toBeNull();
+    await view.unmount();
+  });
+
+  it('« Garder la déclaration » closes the form, nothing sent', async () => {
+    manager();
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.press(screen.getByText('Garder la déclaration'));
+    expect(screen.queryByLabelText('Pourquoi l’annuler')).toBeNull();
+    expect(api.history.post).toEqual([]);
+    await view.unmount();
+  });
+});

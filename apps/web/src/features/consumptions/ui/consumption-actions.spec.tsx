@@ -127,6 +127,17 @@ describe('cancelling or correcting a consumption from the web (docs/25), under c
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('the quantity pre-filled as the list writes it — « 12,5 », never « 12.5 » — and sent back as the number', async () => {
+    rights.held = new Set(['consumption:record']);
+    api.onPost('/material-consumptions/c-2/replace').reply(201, line({ id: 'c-3' }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Corriger la ligne \u2068Sable\u2069' }));
+    expect((await screen.findByLabelText('Quantité') as HTMLInputElement).value).toBe('12,5');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Corriger' }));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]!.data.quantity).toBe(12.5);
+  });
+
   it('a quantity the API would refuse is said before sending — nothing sent', async () => {
     rights.held = new Set(['consumption:record']);
     show();

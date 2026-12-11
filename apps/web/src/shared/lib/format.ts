@@ -1,5 +1,6 @@
 import { intlLocale, type Locale } from '@/shared/i18n/config';
-import { fromStoredAmount, getCurrency } from './currency';
+import { formatMoney, roundMinor } from '@chantia/shared';
+import { getCurrency } from './currency';
 
 /**
  * Money and dates, formatted for the reading language.
@@ -15,27 +16,20 @@ import { fromStoredAmount, getCurrency } from './currency';
  * a status, the sign of a variance — belongs to that feature's `model/` instead.
  */
 
-/** `value` is an amount as the API stores it, in the currency's smallest unit. */
-export function formatAmount(
-  value: number | null | undefined,
-  locale: Locale,
-  /**
-   * Zero by default — a worksite budget in the tens of thousands does not
-   * want millimes. An hourly rate does: 6,500 DT rounded to 7 DT is not a
-   * display choice, it is 500 millimes lost on every hour the person works,
-   * silently compounding across a payroll. Pass 3 for anything paid by the hour.
-   */
-  maximumFractionDigits = 0,
-): string {
+/**
+ * `value` is an amount as the API stores it, in the currency's smallest unit.
+ * Written by shared's `formatMoney`, the phone's format too (PROVISIONAL —
+ * tech lead 2026-12-11, until the PO's opinion): « 1 234,567 DT », the
+ * millimes always shown — a rounded cost is a choice the reader cannot see.
+ * Isolated: it keeps its place in a sentence of either direction.
+ */
+export function formatAmount(value: number | null | undefined, locale: Locale): string {
   // An em dash for a missing amount — never `0 DT`, which is a real figure.
-  if (value === null || value === undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
-  return new Intl.NumberFormat(intlLocale(locale), {
-    style: 'currency',
-    currency: getCurrency(),
-    maximumFractionDigits,
-  }).format(fromStoredAmount(value));
+  // A product computed on the screen (a preview) may carry a fraction of a millime: rounded once, as the API rounds.
+  return formatMoney(roundMinor(value), locale, getCurrency());
 }
 
 export function formatDate(value: string | null | undefined, locale: Locale): string {

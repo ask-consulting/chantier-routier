@@ -60,7 +60,7 @@ export function SubcontractDetail({
                 {' · '}
                 {byLabel(statement.byLabel)}
                 {statement.amount !== undefined && (
-                  <span className="tabular-nums text-fg-muted"> · {formatAmount(statement.amount, locale, 3)}</span>
+                  <span className="tabular-nums text-fg-muted"> · {formatAmount(statement.amount, locale)}</span>
                 )}
               </span>
               {statement.reason !== null && (
@@ -85,8 +85,8 @@ export function SubcontractDetail({
                 <span>
                   <span className="tabular-nums">
                     {t('amendmentFromTo', {
-                      from: formatAmount(amendment.previousAmount, locale, 3),
-                      to: formatAmount(amendment.amount, locale, 3),
+                      from: formatAmount(amendment.previousAmount, locale),
+                      to: formatAmount(amendment.amount, locale),
                     })}
                   </span>
                   {' · '}

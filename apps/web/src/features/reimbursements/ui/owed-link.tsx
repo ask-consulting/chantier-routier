@@ -30,7 +30,7 @@ export function OwedLink({ workerId }: { workerId: string | null }) {
   }
   return (
     <ButtonLink href={`${SCREEN}?${new URLSearchParams({ person: person.userId }).toString()}`} variant="ghost" size="sm">
-      {t(person.owed > 0 ? 'owedFromPayroll' : 'overpaidFromPayroll', { amount: formatAmount(Math.abs(person.owed), locale, 3) })}
+      {t(person.owed > 0 ? 'owedFromPayroll' : 'overpaidFromPayroll', { amount: formatAmount(Math.abs(person.owed), locale) })}
     </ButtonLink>
   );
 }

@@ -46,7 +46,7 @@ export function WorksiteExpenses({ worksiteId, mine = false }: { worksiteId: str
   return (
     <div className="flex flex-col gap-section">
       <p className="text-sm text-fg-muted">
-        {t('total')} <span className="font-semibold text-fg tabular-nums">{formatAmount(totalOfExpenses(list), locale, 3)}</span>
+        {t('total')} <span className="font-semibold text-fg tabular-nums">{formatAmount(totalOfExpenses(list), locale)}</span>
       </p>
       <Table>
         <THead>
@@ -86,7 +86,7 @@ export function WorksiteExpenses({ worksiteId, mine = false }: { worksiteId: str
                 </TD>
                 <TD>{EXPENSE_PAID_FROM_LABELS[expense.paidFrom][locale]}</TD>
                 <TD className={`text-end tabular-nums ${cancelled ? 'line-through text-fg-muted' : ''}`}>
-                  {formatAmount(expense.amount, locale, 3)}
+                  {formatAmount(expense.amount, locale)}
                 </TD>
                 <TD className="text-end">
                   <div className="flex justify-end gap-2">
@@ -190,7 +190,7 @@ function CancelDialog({ worksiteId, expense, onClose }: { worksiteId: string; ex
       <div className="flex flex-col gap-3">
         <p className="text-sm text-fg-muted">
           {t('cancelDescription', {
-            amount: formatAmount(expense.amount, locale, 3),
+            amount: formatAmount(expense.amount, locale),
             date: formatDate(expense.spentOn, locale),
           })}
         </p>

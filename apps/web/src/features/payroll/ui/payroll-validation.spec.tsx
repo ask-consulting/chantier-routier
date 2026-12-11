@@ -122,7 +122,7 @@ describe('validating a line', () => {
     api.onPost(validateUrl('k-1')).reply(204);
     render();
     await openValidate();
-    expect(within(dialog()).getByText('Montant calculé : 700,000 TND', BARE)).toBeTruthy();
+    expect(within(dialog()).getByText('Montant calculé : 700,000 DT', BARE)).toBeTruthy();
     expect((within(dialog()).getByLabelText(/Montant retenu/) as HTMLInputElement).value).toBe('700.000');
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Valider' }));
     await screen.findByText('Validée');
@@ -193,7 +193,7 @@ describe('validating a line', () => {
     render();
     await openValidate();
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Valider' }));
-    expect(await within(dialog()).findByText('Le calcul a changé entre-temps : il vaut maintenant 740,000 TND. Vérifiez le montant avant de valider.', BARE)).toBeTruthy();
+    expect(await within(dialog()).findByText('Le calcul a changé entre-temps : il vaut maintenant 740,000 DT. Vérifiez le montant avant de valider.', BARE)).toBeTruthy();
     await waitFor(() => expect((within(dialog()).getByLabelText(/Montant retenu/) as HTMLInputElement).value).toBe('740.000'));
     expect(gets()).toBe(2);
   });
@@ -220,9 +220,9 @@ describe('what a line says of its validation', () => {
     const validation = { computedAmount: 700_000, retainedAmount: 700_000, reason: null, by: { id: 'u-1', label: 'Amel K.' }, at: '2026-11-30T09:00:00.000Z' };
     api.onGet(MONTH_URL).reply(200, month([line({ computedAmount: 730_000, validation })]));
     render();
-    expect(await screen.findByText('Calcul changé + 30,000 TND depuis la validation', BARE)).toBeTruthy();
+    expect(await screen.findByText('Calcul changé + 30,000 DT depuis la validation', BARE)).toBeTruthy();
     fireEvent.click(validateButton('Karim Benali'));
-    expect(within(dialog()).getByText(/Le calcul a changé de \+ 30,000 TND depuis la dernière validation : Amel K\. avait retenu 700,000 TND le/, BARE)).toBeTruthy();
+    expect(within(dialog()).getByText(/Le calcul a changé de \+ 30,000 DT depuis la dernière validation : Amel K\. avait retenu 700,000 DT le/, BARE)).toBeTruthy();
   });
 
   it('says what moved with no author when the account that validated is gone', async () => {
@@ -230,14 +230,14 @@ describe('what a line says of its validation', () => {
     api.onGet(MONTH_URL).reply(200, month([line({ computedAmount: 730_000, validation })]));
     render();
     await openValidate();
-    expect(within(dialog()).getByText(/^Le calcul a changé de \+ 30,000 TND depuis la dernière validation : 700,000 TND avait été retenu le/, BARE)).toBeTruthy();
+    expect(within(dialog()).getByText(/^Le calcul a changé de \+ 30,000 DT depuis la dernière validation : 700,000 DT avait été retenu le/, BARE)).toBeTruthy();
   });
 
   it('shows a corrected line’s amount worked out, and its reason as text only', async () => {
     const validation = { computedAmount: 700_000, retainedAmount: 650_000, reason: HOSTILE, by: { id: 'u-1', label: 'Amel K.' }, at: '2026-11-30T09:00:00.000Z' };
     api.onGet(MONTH_URL).reply(200, month([line({ status: 'validated', net: 650_000, validation })]));
     render();
-    expect(await screen.findByText('Corrigé — calcul : 700,000 TND.', { exact: false, ...BARE })).toBeTruthy();
+    expect(await screen.findByText('Corrigé — calcul : 700,000 DT.', { exact: false, ...BARE })).toBeTruthy();
     const reason = screen.getByText(HOSTILE);
     expect(reason.tagName).toBe('BDI');
     expect(document.querySelector('img')).toBeNull();

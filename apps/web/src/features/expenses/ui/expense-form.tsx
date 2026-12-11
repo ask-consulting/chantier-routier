@@ -188,7 +188,7 @@ export function ExpenseForm({
         <CardBody className="flex flex-col gap-3">
           <Alert tone="success">
             {t('recorded', {
-              amount: formatAmount(recorded.amount, locale, 3),
+              amount: formatAmount(recorded.amount, locale),
               type: EXPENSE_TYPE_LABELS[recorded.type][locale],
               worksite: attempt?.worksiteName ?? worksiteName,
             })}
@@ -302,7 +302,7 @@ export function ExpenseForm({
             disabled={held}
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
-            hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale, 3) }) : t('amountHint')}
+            hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale) }) : t('amountHint')}
           />
           <Field label={t('spentOn')} type="date" required disabled={held} max={latest} value={spentOn} onChange={(event) => setSpentOn(event.target.value)} />
           <Field label={t('label')} disabled={held} maxLength={EXPENSE_LABEL_MAX} value={label} onChange={(event) => setLabel(event.target.value)} />
