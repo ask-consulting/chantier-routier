@@ -36,7 +36,7 @@ describe('money', () => {
   });
 });
 
-describe('formatMoney (provisional display format, tech lead 2026-12-11)', () => {
+describe('formatMoney (the display format the PO decided, 2026-12-11)', () => {
   /** The visible text: the isolates taken off, the narrow no-break space shown as a plain one. */
   const seen = (text: string) => text.replace(/[\u2066\u2068\u2069]/g, '').replace(/\u202f/g, ' ').replace(/\u00a0/g, ' ');
 
