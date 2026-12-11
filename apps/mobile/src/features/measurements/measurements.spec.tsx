@@ -24,7 +24,7 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
-const LIST_URL = `${BASE}/worksites/rn7/measurement-statements`;
+const LIST_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/measurement-statements`;
 const ONE_URL = `${BASE}/measurement-statements/st-1`;
 const ENGINEER = { kind: UserKind.EXTERNAL, externalRole: ExternalRole.ENGINEER };
 const STAFF = { kind: UserKind.STAFF, externalRole: null };
@@ -32,7 +32,7 @@ const SIGNER = [Permission.WORKSITE_READ, Permission.MEASUREMENT_READ, Permissio
 
 const statement = (over: Partial<IMeasurementStatement> = {}): IMeasurementStatement => ({
   id: 'st-1',
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   number: 3,
   periodStart: '2026-11-01',
   periodEnd: '2026-11-30',
@@ -76,7 +76,7 @@ afterEach(() => {
 
 let client: QueryClient;
 async function open(ui: React.ReactElement, permissions: Permission[] = SIGNER, locale: string | null = null) {
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Ingénieur', permissions, allWorksites: false, worksiteIds: ['rn7'] }] });
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Ingénieur', permissions, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await render(
     <QueryClientProvider client={client}>
@@ -94,7 +94,7 @@ const keptText = async () => JSON.stringify(await AsyncStorage.multiGet(await As
 describe('the statements, for the client’s engineer', () => {
   it('lists them, the one waiting for the engineer said so — and keeps nothing of them', async () => {
     api.onGet(LIST_URL).reply(200, [statement(), statement({ id: 'st-0', number: 2, status: MeasurementStatus.SIGNED })]);
-    await open(<StatementsScreen worksiteId="rn7" />);
+    await open(<StatementsScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('À viser')).toBeTruthy();
     expect(screen.getByText('Attachement n° 2')).toBeTruthy();
     expect(screen.getByText('Visé')).toBeTruthy();
@@ -105,14 +105,14 @@ describe('the statements, for the client’s engineer', () => {
   });
 
   it('is opened from the worksite with measurement:read — and not offered without it', async () => {
-    const RN7: IMyWorksite = { id: 'rn7', code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 40, plannedProgress: 45, delayDays: 0, phases: [], nextSteps: [], memberCount: 6 };
-    api.onGet(`${BASE}/my-worksites/rn7`).reply(200, RN7);
-    await open(<WorksiteScreen id="rn7" />);
+    const RN7: IMyWorksite = { id: '00000000-0000-4000-8000-0000000007a7', code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 40, plannedProgress: 45, delayDays: 0, phases: [], nextSteps: [], memberCount: 6 };
+    api.onGet(`${BASE}/my-worksites/00000000-0000-4000-8000-0000000007a7`).reply(200, RN7);
+    await open(<WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />);
     await fireEvent.press(await screen.findByLabelText('Attachements'));
-    expect(router.push).toHaveBeenCalledWith({ pathname: '/measurements', params: { worksite: 'rn7' } });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/measurements', params: { worksite: '00000000-0000-4000-8000-0000000007a7' } });
     await screen.unmount();
 
-    await open(<WorksiteScreen id="rn7" />, [Permission.WORKSITE_READ]);
+    await open(<WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />, [Permission.WORKSITE_READ]);
     await screen.findByText('RN7 nord');
     await act(async () => new Promise((done) => setTimeout(done, 50)));
     expect(screen.queryByLabelText('Attachements')).toBeNull();
@@ -120,7 +120,7 @@ describe('the statements, for the client’s engineer', () => {
 
   it('asks nothing without measurement:read', async () => {
     api.onGet(LIST_URL).reply(200, [statement()]);
-    await open(<StatementsScreen worksiteId="rn7" />, [Permission.WORKSITE_READ]);
+    await open(<StatementsScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, [Permission.WORKSITE_READ]);
     expect(await screen.findByText('Vous ne pouvez pas lire les attachements de ce chantier.')).toBeTruthy();
     expect(api.history.get.filter((call) => `${call.url}`.endsWith('/measurement-statements'))).toHaveLength(0);
   });
@@ -128,7 +128,7 @@ describe('the statements, for the client’s engineer', () => {
   it('says offline that they are read online, and asks nothing', async () => {
     goOffline();
     api.onGet(LIST_URL).reply(200, [statement()]);
-    await open(<StatementsScreen worksiteId="rn7" />);
+    await open(<StatementsScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('Les attachements se lisent en ligne : ils ne sont jamais gardés sur le téléphone.')).toBeTruthy();
     expect(api.history.get.filter((call) => `${call.url}`.endsWith('/measurement-statements'))).toHaveLength(0);
   });
@@ -216,7 +216,7 @@ describe('the statements, for the client’s engineer', () => {
   });
 
   it('takes the worksite from the statement, never from the link', async () => {
-    // measurement:sign on rn7 only; the statement is another worksite's.
+    // measurement:sign on 00000000-0000-4000-8000-0000000007a7 only; the statement is another worksite's.
     api.onGet(ONE_URL).reply(200, statement({ worksiteId: 'villa' }));
     await open(<StatementScreen id="st-1" />);
     expect(await screen.findByText('Soumis')).toBeTruthy();

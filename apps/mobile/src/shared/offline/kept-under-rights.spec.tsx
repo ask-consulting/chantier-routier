@@ -6,6 +6,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { Text } from 'react-native';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { holdAccount, keep, keptNames, read, reopen } from '@/shared/offline/device-store';
+import { keptRaw } from '@/test/kept-raw';
 import { goOffline, goOnline } from '@/test/network';
 import { LISTS, purgeByRights, SHELVES } from './kept-under-rights';
 import { SessionProvider } from '@/features/session/session-provider';
@@ -129,11 +130,14 @@ describe('what is kept under a right goes with the right — as the API asks it'
 
   it('kept under a name no purge knows of: refused, in the tests as in development', async () => {
     await expect(keep(ME.id, 'x.y', 1)).rejects.toThrow('Kept under a name no purge knows of: x.y');
+    // Under a shelf's prefix, without a worksite's id after it: what the purge would never read.
+    await expect(keep(ME.id, `${SHELVES.plan}queue`, 1)).rejects.toThrow(`no purge knows of: ${SHELVES.plan}queue`);
+    await expect(keep(ME.id, `${SHELVES.plan}${A}.queue`, 1)).resolves.toBeUndefined();
     await expect(keep(ME.id, `${SHELVES.plan}${A}`, 1)).resolves.toBeUndefined();
   });
 
   it('a name under a prefix without a worksite’s id after it — a queue, say: never purged', async () => {
-    await keep(ME.id, `${SHELVES.plan}queue`, [{ own: 'entry' }]);
+    await keptRaw(ME.id, `${SHELVES.plan}queue`, [{ own: 'entry' }]);
     await purgeByRights(ME.id, grant([]));
     expect(await names()).toContain(`${SHELVES.plan}queue`);
   });

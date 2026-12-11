@@ -21,7 +21,7 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
-const PLAN = `${BASE}/worksites/rn7/plan`;
+const PLAN = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`;
 
 const task = (label: string, more: Partial<IWorksiteTask> = {}): IWorksiteTask => ({
   id: label,
@@ -54,7 +54,7 @@ const DEEP: IWorksiteTask[] = [
   }),
 ];
 const WORKSITE: IMyWorksite = {
-  id: 'rn7',
+  id: '00000000-0000-4000-8000-0000000007a7',
   code: 'RN7',
   name: 'RN7 nord',
   client: null,
@@ -81,8 +81,8 @@ beforeEach(async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: ['worksite:read'], allWorksites: false, worksiteIds: ['rn7'] }] });
-  api.onGet(`${BASE}/my-worksites/rn7`).reply(200, WORKSITE);
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: ['worksite:read'], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
+  api.onGet(`${BASE}/my-worksites/00000000-0000-4000-8000-0000000007a7`).reply(200, WORKSITE);
 });
 afterEach(() => {
   // A spy left behind (Intl, above) never reaches the next test, even when this one fails.
@@ -97,7 +97,7 @@ async function open(locale: string | null = null) {
     <QueryClientProvider client={queries}>
       <SessionProvider>
         <I18nProvider accountLocale={locale} known>
-          <PlanningScreen worksiteId="rn7" />
+          <PlanningScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />
         </I18nProvider>
       </SessionProvider>
     </QueryClientProvider>,

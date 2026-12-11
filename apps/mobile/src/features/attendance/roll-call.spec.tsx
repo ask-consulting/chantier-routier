@@ -29,8 +29,8 @@ jest.mock('expo-secure-store', () => ({
 
 const BASE = 'https://api.test';
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn' };
-const WS1 = { id: 'ws-1', code: 'RN7', name: 'RN7 nord' };
-const WS2 = { id: 'ws-2', code: 'RR117', name: 'RR117 Sousse' };
+const WS1 = { id: '00000000-0000-4000-8000-0000000007a1', code: 'RN7', name: 'RN7 nord' };
+const WS2 = { id: '00000000-0000-4000-8000-0000000007a2', code: 'RR117', name: 'RR117 Sousse' };
 const TODAY = siteDay();
 
 /** A name in a sentence shown: isolated, first strong. */
@@ -209,7 +209,7 @@ describe('the roll call, on the API', () => {
   });
 
   it('keeps the worksite chosen by this account, and forgets one the account is no longer on', async () => {
-    api.onGet(new RegExp(`${BASE}/worksites/ws-\\d/attendance/`)).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
+    api.onGet(new RegExp(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a\\d/attendance/`)).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
     await open(FOREMAN, [WS1, WS2]);
 
     expect(await screen.findByText('Choisissez le chantier à pointer.')).toBeTruthy();
