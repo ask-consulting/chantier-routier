@@ -23,6 +23,7 @@ import {
 import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
 import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
+import { Subcontracts } from '@/features/subcontracts';
 import { TeamPage, WorkerMonth } from '@/features/team';
 import { useWorksite, WorksitePage } from '@/features/worksites';
 import { TaskBudgets, WorksiteCostDashboard } from '@/features/costs';
@@ -201,6 +202,31 @@ export function PurchasesScreen() {
       )}
     </CurrentWorksite>
   );
+}
+
+/**
+ * The worksite's subcontracts (docs/35): under `purchase:read` on this
+ * worksite, like its orders. The planning's lines come from the planning
+ * feature, for the lines a contract covers and their progress.
+ */
+export function SubcontractsScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Allowed permission={Permission.PURCHASE_READ} worksiteId={worksite.id}>
+          <Section title={t('subcontracts')} name={worksite.name}>
+            <SubcontractsWithPlan worksiteId={worksite.id} />
+          </Section>
+        </Allowed>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+function SubcontractsWithPlan({ worksiteId }: { worksiteId: string }) {
+  const plan = useWorksitePlan(worksiteId);
+  return <Subcontracts worksiteId={worksiteId} tasks={plan.data?.tasks ?? []} />;
 }
 
 /** The market sheet, the schedule of items, then the quantities done task by task. */
