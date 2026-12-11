@@ -216,7 +216,7 @@ et trouve `null`, la déclaration entière gardée.
   `occurredInFuture`, `occurredTooLongAgo`, `tooManyPhotos`, `participantNotOnWorksite`,
   `cancelNeedsReason`, `requestIdTaken` (409) ;
 - `ACTIVITY_KINDS` : `hse.reported` (params `{ kind }`, **sans la gravité**, §5 point 3) et
-  `safety_talk.held` (params `{ topic, count }`).
+  `safety_talk.held` (params `{ topic }` : le code du sujet, `'other'` pour un texte libre, §7.1).
 
 ## 7. Ce que la base doit porter
 
