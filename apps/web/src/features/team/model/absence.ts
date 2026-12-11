@@ -1,11 +1,11 @@
 import {
   AbsenceKind,
   absenceAfter,
-  absenceOverwriteNeedsVersion,
   AbsencePart,
   type IAttendanceEntry,
   type IDayAbsence,
   type IRecordAttendance,
+  leaveChangeNeedsVersion,
 } from '@chantia/shared';
 import { ALL_READY } from '@/shared/config/readiness';
 
@@ -56,16 +56,17 @@ export function withPart(entry: Pick<IAttendanceEntry, 'present' | 'absence'>, p
 
 /**
  * The PUT for an absence chosen on a row: the presence as recorded, the
- * absence sent (`null` takes the reason off — « to qualify »). Replacing a
- * leave by no reason or « not justified » goes with the day's `updatedAt` as
- * read, the API's guard against an old copy overwriting a leave set at the
- * office (409 `form.errors.stale`); without it read, nothing is sent: `null`.
+ * absence sent (`null` takes the reason off — « to qualify »). A leave
+ * changed in any way — another kind or part, taken off — goes with the day's
+ * `updatedAt` as read (`leaveChangeNeedsVersion`), the API's guard against an
+ * old copy overwriting a leave set at the office (409 `form.errors.stale`);
+ * without it read, nothing is sent: `null`.
  */
 export function absencePayload(entry: Pick<IAttendanceEntry, 'present' | 'absence' | 'updatedAt'>, sent: IDayAbsence | null): IRecordAttendance | null {
   if (entry.present === null) {
     return null;
   }
-  const needsVersion = absenceOverwriteNeedsVersion(keptAbsence(entry), sent);
+  const needsVersion = leaveChangeNeedsVersion(keptAbsence(entry), { present: entry.present, absence: sent });
   if (needsVersion && !entry.updatedAt) {
     return null;
   }
@@ -79,6 +80,18 @@ export function absencePayload(entry: Pick<IAttendanceEntry, 'present' | 'absenc
  */
 export function tapRemovesAbsence(entry: Pick<IAttendanceEntry, 'present' | 'absence'>, present: boolean): boolean {
   return absenceAfter(keptAbsence(entry), { present }).removed;
+}
+
+/**
+ * The PUT of a tap on a name: the presence, and the task when one is picked.
+ * A « present » that takes a whole day of leave off (`absenceAfter`) goes with
+ * the day's `updatedAt` as read, as the absence's choice does — a leave set
+ * at the office wins over a tap on an old page. Without it read, it goes as
+ * it is: the API answers 409 and the day is read again, never a leave lost.
+ */
+export function tapPayload(entry: Pick<IAttendanceEntry, 'absence' | 'updatedAt'>, present: boolean, taskId?: string | null): IRecordAttendance {
+  const payload: IRecordAttendance = taskId === undefined ? { present } : { present, taskId };
+  return leaveChangeNeedsVersion(keptAbsence(entry), { present }) && entry.updatedAt ? { ...payload, expectedUpdatedAt: entry.updatedAt } : payload;
 }
 
 /** Same absence, or both none. */

@@ -94,9 +94,10 @@ export interface IRecordAttendance {
    * shown to the accountant — and keeps half a day. `null` takes the reason
    * off: an absence « to qualify », counted and never held back. A whole day
    * sent with `present: true`: 400 `attendance.errors.absenceWhilePresent`,
-   * field `absence`. A paid or unpaid leave replaced by `null` or
-   * `unjustified` needs `expectedUpdatedAt` as read (`absenceOverwriteNeedsVersion`):
-   * else 409 `form.errors.stale`. On a validated day, setting or taking off an
+   * field `absence`. A paid or unpaid leave changed in any way — another
+   * kind or part, taken off by `null`, or by a « present » that takes a whole
+   * day off — needs `expectedUpdatedAt` as read (`leaveChangeNeedsVersion`):
+   * else 409 `form.errors.stale`. The same leave sent again needs nothing. On a validated day, setting or taking off an
    * absence is a change: `reason` required. The mobile sets it under
    * « Absent » only; half a day while present is the web's. A kind, never an
    * amount: a queue may keep it, and the roll call's answer carries none.
@@ -197,8 +198,35 @@ export function absenceAfter(kept: IDayAbsence | null, sent: { present: boolean;
   return { absence: kept, removed: false };
 }
 
-/** Whether a PUT replaces a paid or unpaid leave by no reason or `unjustified`: then only with `expectedUpdatedAt` as read. */
+const isLeave = (absence: IDayAbsence | null): absence is IDayAbsence =>
+  absence?.kind === AbsenceKind.PAID_LEAVE || absence?.kind === AbsenceKind.UNPAID_LEAVE;
+
+/**
+ * Whether a PUT changes a paid or unpaid leave kept on the day — in any way:
+ * another kind, another part, taken off by `null`, or by a « present »
+ * without `absence` that takes a whole day off (`absenceAfter`). Then only
+ * with `expectedUpdatedAt` as read: a leave set at the office is not
+ * overwritten by an old copy (409 `form.errors.stale`). The same leave sent
+ * again, or a PUT that leaves it as it is, needs nothing. Judged on what the
+ * day becomes — the API's own rule (security, step B of the pay).
+ */
+export function leaveChangeNeedsVersion(kept: IDayAbsence | null, sent: { present: boolean; absence?: IDayAbsence | null }): boolean {
+  if (!isLeave(kept)) {
+    return false;
+  }
+  const after = absenceAfter(kept, sent).absence;
+  return after === null || after.kind !== kept.kind || after.part !== kept.part;
+}
+
+/**
+ * Whether a PUT replaces a paid or unpaid leave by no reason or `unjustified`:
+ * the narrower rule from before, kept as it was so that no caller changes
+ * under its feet.
+ *
+ * @deprecated The API asks the version for a leave changed in any way —
+ * another kind or part, or taken off by a « present »: use
+ * `leaveChangeNeedsVersion`, which judges the whole PUT.
+ */
 export function absenceOverwriteNeedsVersion(kept: IDayAbsence | null, sent: IDayAbsence | null | undefined): boolean {
-  const leave = kept?.kind === AbsenceKind.PAID_LEAVE || kept?.kind === AbsenceKind.UNPAID_LEAVE;
-  return leave && (sent === null || sent?.kind === AbsenceKind.UNJUSTIFIED);
+  return isLeave(kept) && (sent === null || sent?.kind === AbsenceKind.UNJUSTIFIED);
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COMPANY_PRIVILEGES } from '../access/permission-catalog';
 import { AbsencePart, AbsenceKind, PayBasis } from '../enums/plan.enums';
 import { Permission } from '../enums/permission.enums';
-import { absenceAfter, absenceOverwriteNeedsVersion, absenceProblem, ATTENDANCE_ABSENCE_ERRORS } from '../interfaces/attendance.interface';
+import { absenceAfter, absenceOverwriteNeedsVersion, absenceProblem, ATTENDANCE_ABSENCE_ERRORS, leaveChangeNeedsVersion } from '../interfaces/attendance.interface';
 import { PAYROLL_AMOUNT_MAX, PAYROLL_ERRORS, PAYROLL_REASON_MAX } from '../interfaces/payroll.interface';
 import { isPayrollAmount, payrollValidationProblem, retainedBase, workerPayProblem } from './payroll-validation';
 
@@ -141,5 +141,28 @@ describe('the absence a PUT of the roll call leaves', () => {
     expect(absenceOverwriteNeedsVersion(full, unpaid)).toBe(false);
     expect(absenceOverwriteNeedsVersion(unjustified, null)).toBe(false);
     expect(absenceOverwriteNeedsVersion(null, unjustified)).toBe(false);
+  });
+
+  it('asks the version read for a leave changed in any way — judged on what the day becomes', () => {
+    const paidFull = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL };
+    const paidHalf = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.HALF };
+    const unpaidFull = { kind: AbsenceKind.UNPAID_LEAVE, part: AbsencePart.FULL };
+    const unjustified = { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL };
+    // Another kind, another part, taken off, or turned to « not justified »: the version.
+    expect(leaveChangeNeedsVersion(paidFull, { present: false, absence: unpaidFull })).toBe(true);
+    expect(leaveChangeNeedsVersion(unpaidFull, { present: false, absence: paidFull })).toBe(true);
+    expect(leaveChangeNeedsVersion(paidFull, { present: false, absence: paidHalf })).toBe(true);
+    expect(leaveChangeNeedsVersion(paidFull, { present: false, absence: null })).toBe(true);
+    expect(leaveChangeNeedsVersion(paidFull, { present: false, absence: unjustified })).toBe(true);
+    // A « present » without absence takes a whole day of leave off: the version too.
+    expect(leaveChangeNeedsVersion(paidFull, { present: true })).toBe(true);
+    // The same leave sent again, or a PUT that leaves it as it was: nothing.
+    expect(leaveChangeNeedsVersion(paidFull, { present: false, absence: { ...paidFull } })).toBe(false);
+    expect(leaveChangeNeedsVersion(paidFull, { present: false })).toBe(false);
+    expect(leaveChangeNeedsVersion(paidHalf, { present: true })).toBe(false);
+    // Not a leave kept: never.
+    expect(leaveChangeNeedsVersion(unjustified, { present: true })).toBe(false);
+    expect(leaveChangeNeedsVersion(unjustified, { present: false, absence: null })).toBe(false);
+    expect(leaveChangeNeedsVersion(null, { present: false, absence: paidFull })).toBe(false);
   });
 });
