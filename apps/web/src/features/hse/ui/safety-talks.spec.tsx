@@ -210,6 +210,16 @@ describe('holding a talk (docs/36 §3)', () => {
     expect((screen.getByLabelText('Karim Benali') as HTMLInputElement).checked).toBe(true);
   });
 
+  it('tells the page when its form opens and closes — the roll call is read only in between', async () => {
+    const onHolding = vi.fn();
+    renderWithProviders(<SafetyTalks worksiteId="ws-1" day={TODAY} onDay={() => undefined} team={TEAM} onHolding={onHolding} />);
+    expect(onHolding).not.toHaveBeenCalled();
+    await hold();
+    expect(onHolding).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }));
+    expect(onHolding).toHaveBeenLastCalledWith(false);
+  });
+
   it('the roll call still being read: never said unreadable, nobody offered yet', async () => {
     show({ [TODAY]: undefined });
     await hold();
