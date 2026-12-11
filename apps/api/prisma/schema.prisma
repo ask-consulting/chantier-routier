@@ -153,6 +153,7 @@ model User {
 
   hseEventsReported HseEvent[] @relation("HseEventReportedBy")
   hseEventsCancelled HseEvent[] @relation("HseEventCancelledBy")
+  hseEventVersions HseEventVersion[]
   @@unique([personId, organizationId], map: "uq_app_users_person_id_organization_id")
   @@index([organizationId], map: "ix_app_users_organization_id")
   @@map("app_users")
@@ -2693,12 +2694,15 @@ model HseEvent {
   cancelledById    String?   @map("cancelled_by_id") @db.Uuid
   cancelReason     String?   @map("cancel_reason")
   updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at")
+  /// Raised by one with each correction, the version before kept in `hse_event_versions` (trigger).
+  version          Int       @default(1)
 
   worksite    Worksite         @relation(fields: [worksiteId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_hse_events_worksites")
   task        WorksiteTask?    @relation(fields: [taskId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Restrict, map: "fk_hse_events_worksite_tasks")
   reportedBy  User?            @relation("HseEventReportedBy", fields: [reportedById], references: [id], onDelete: SetNull, map: "fk_hse_events_reported_by")
   cancelledBy User?            @relation("HseEventCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull, map: "fk_hse_events_cancelled_by")
   victims     HseEventVictim[]
+  versions    HseEventVersion[]
 
   @@unique([organizationId, requestId], map: "uq_hse_events_organization_id_request_id")
   @@unique([id, organizationId, worksiteId], map: "uq_hse_events_id_organization_id_worksite_id")
@@ -2723,5 +2727,34 @@ model HseEventVictim {
   @@id([eventId, workerId], map: "pk_hse_event_victims")
   @@index([workerId], map: "ix_hse_event_victims_worker_id")
   @@map("hse_event_victims")
+  @@schema("public")
+}
+
+/// What a safety report said before a correction (docs/36 §7, point 3): one row
+/// per correction, frozen — its author erased aside. Victims by worker id.
+model HseEventVersion {
+  id               String   @id(map: "pk_hse_event_versions") @default(uuid()) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  worksiteId       String   @map("worksite_id") @db.Uuid
+  eventId          String   @map("event_id") @db.Uuid
+  version          Int
+  kind             String
+  severity         String?
+  occurredAt       DateTime @map("occurred_at")
+  taskId           String?  @map("task_id") @db.Uuid
+  place            String?
+  description      String?
+  immediateActions String?  @map("immediate_actions")
+  victimIds        String[] @map("victim_ids") @db.Uuid
+  byId             String?  @map("by_id") @db.Uuid
+  at               DateTime @default(now())
+  reason           String
+
+  event HseEvent @relation(fields: [eventId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_hse_event_versions_hse_events")
+  by    User?    @relation(fields: [byId], references: [id], onDelete: SetNull, map: "fk_hse_event_versions_by")
+
+  @@unique([eventId, version], map: "uq_hse_event_versions_event_id_version")
+  @@index([byId], map: "ix_hse_event_versions_by_id")
+  @@map("hse_event_versions")
   @@schema("public")
 }
