@@ -11,6 +11,7 @@ import {
   EmailAlreadyUsedException,
   ExternalWithoutAccessException,
   PersonGoneException,
+  RoleWithoutProfileException,
   UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
 import { InviteUserHandler } from './invite-user.handler';
@@ -46,7 +47,7 @@ const data = {
   email: 'Leila@Batimed.tn',
   firstName: 'Leila',
   lastName: 'Trabelsi',
-  role: UserRole.WORKER,
+  role: UserRole.FOREMAN,
   locale: Locale.FRENCH,
 };
 const ACCESSES = [{ profileId: 'sec', allWorksites: false, worksiteIds: ['rr'] }];
@@ -84,6 +85,18 @@ describe('InviteUserHandler and accesses', () => {
 
     expect(access.check).not.toHaveBeenCalled();
     expect(access.assign).not.toHaveBeenCalled();
+  });
+
+  it('takes worker — sent or by default — only with accesses: it has no base profile (PO, 2026-12-11)', async () => {
+    for (const sent of [{ ...data, role: UserRole.WORKER }, { ...data, role: undefined }, { ...data, role: UserRole.WORKER, accesses: [] }]) {
+      const refused = await handler.execute(new InviteUserCommand('org', sent, 'me')).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(RoleWithoutProfileException);
+      expect((refused as RoleWithoutProfileException).fieldErrors).toEqual([expect.objectContaining({ field: 'accesses', code: 'access.errors.roleWithoutProfile' })]);
+    }
+    expect(users.save).not.toHaveBeenCalled();
+    // With a profile chosen: what the web sends for a profile of the company's own.
+    await handler.execute(new InviteUserCommand('org', { ...data, role: UserRole.WORKER, accesses: ACCESSES }, 'me'));
+    expect(users.save).toHaveBeenCalledTimes(1);
   });
 
   it('invites an outside party with its accesses, checked against the boundary — never a role nor a worker', async () => {
@@ -143,7 +156,7 @@ describe('InviteUserHandler and accesses', () => {
       handler.execute(new InviteUserCommand('org', { ...data, accesses: ACCESSES }, 'secretary')),
     ).rejects.toThrow('administrators only');
     expect(access.assertMayManage).toHaveBeenLastCalledWith('secretary', null, {
-      role: UserRole.WORKER,
+      role: UserRole.FOREMAN,
       accesses: ACCESSES,
       externalRole: null,
     });

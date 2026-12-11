@@ -13,6 +13,7 @@ import {
   monthBounds,
   extraHoursOf,
   monthPay,
+  isPayrollAmount,
   rateOn,
   grantAllows,
   Permission,
@@ -161,10 +162,11 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
     }
 
     // The rate in force that day, frozen on the row: a raise dated later does
-    // not reach it, and a correction of a past day keeps that day's rate.
-    const rate = data.present
-      ? rateOn(await this.port.findRateHistory(workerId, worksiteId, taskId), date)
-      : null;
+    // not reach it, and a correction of a past day keeps that day's rate. One
+    // out of bounds, copied from an old `hourly_rate`, is no rate: the day is
+    // said « at no rate », to set again (decision of the tech lead, 2026-12-11).
+    const inForce = data.present ? rateOn(await this.port.findRateHistory(workerId, worksiteId, taskId), date) : null;
+    const rate = inForce !== null && isPayrollAmount(inForce.rate, { aboveZero: true }) ? inForce : null;
 
     const hours = hoursFor(data.present, data.hours);
     const before = existing

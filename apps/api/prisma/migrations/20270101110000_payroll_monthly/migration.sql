@@ -17,7 +17,18 @@ ALTER TABLE "public"."workers"
     ADD COLUMN "rate" BIGINT,
     ADD CONSTRAINT "ck_workers_rate" CHECK ("rate" IS NULL OR ("pay_basis" IS NOT NULL AND "rate" > 0 AND "rate" <= 1000000000));
 -- A file with a rate is paid by the hour, as it was. One without stays without a basis.
-UPDATE "public"."workers" SET "pay_basis" = 'hour', "rate" = "hourly_rate" WHERE "hourly_rate" IS NOT NULL;
+-- So does one whose rate is outside what ck_workers_rate holds (hourly_rate never
+-- had a bound): its pay is set again by hand, and the count is shown at deploy.
+UPDATE "public"."workers" SET "pay_basis" = 'hour', "rate" = "hourly_rate" WHERE "hourly_rate" > 0 AND "hourly_rate" <= 1000000000;
+DO $$
+DECLARE
+    left_out BIGINT;
+BEGIN
+    SELECT count(*) INTO left_out FROM "public"."workers" WHERE "hourly_rate" IS NOT NULL AND "pay_basis" IS NULL;
+    IF left_out > 0 THEN
+        RAISE NOTICE 'payroll_monthly: % worker file(s) left without a basis, rate out of bounds', left_out;
+    END IF;
+END $$;
 
 -- Why absent, for the whole day or half of it. A whole day goes only with a day absent.
 ALTER TABLE "public"."timesheets"

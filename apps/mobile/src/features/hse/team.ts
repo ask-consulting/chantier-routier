@@ -1,7 +1,11 @@
+import { Permission, type IHseTeamMember } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { fetchAttendanceDay } from '@/features/attendance/api';
+import { siteDay } from '@/features/attendance/model/attendance';
 import { readDay } from '@/features/attendance/offline/storage';
+import { useAllows } from '@/features/session/use-permission';
 import { NetworkError } from '@/shared/api/http-client';
+import { fetchReportTeam } from './api';
 
 export interface HseTeamMember {
   workerId: string;
@@ -11,15 +15,18 @@ export interface HseTeamMember {
 }
 
 /**
- * Who may have been hurt: the roll call of the day the report names, by name
- * only. Read briefly — in memory, gone a minute after the screen — and
+ * Who was at a safety talk: the roll call of the day, by name only — a
+ * report's victims come from `useReportTeam`, never from here. Read briefly — in memory, gone a minute after the screen — and
  * **never written to the phone** (no `keepDay`): the report needs the names,
  * not the day. Offline, the day the roll call already kept is read, never
  * written; no day kept, no team — and no accident from here, a near miss yes.
  * `allowed`: `hse:report` on that worksite — without it, nothing is asked,
- * even on a deep link.
+ * even on a deep link. The roll call is read under `timesheet:read` too, as
+ * the API asks it (`GET …/attendance/:date`): without it, nothing is asked
+ * either, and the screen says why (`useReadsRollCall`).
  */
 export function useHseTeam(accountId: string, worksiteId: string | null, date: string, allowed: boolean) {
+  const readsRollCall = useReadsRollCall(worksiteId);
   return useQuery({
     queryKey: ['hse', accountId, 'team', worksiteId, date],
     queryFn: async (): Promise<HseTeamMember[]> => {
@@ -34,8 +41,54 @@ export function useHseTeam(accountId: string, worksiteId: string | null, date: s
         return kept.value.entries.map(({ workerId, workerName, present }) => ({ workerId, workerName, present }));
       }
     },
+    enabled: allowed && readsRollCall && Boolean(accountId) && worksiteId !== null,
+    networkMode: 'always',
+    gcTime: 60_000,
+  });
+}
+
+/** Offline, and no roll call kept to read — or none this account may read: no names, said so. */
+export class TeamOffline extends Error {}
+
+/**
+ * Who may have been hurt, for a report: `GET …/hse-events/team`, under
+ * `hse:report` alone — the workers assigned to the worksite, by name. Read
+ * briefly, in memory — gone a minute after the screen — and **never written
+ * to the phone**. Asked with the site's today, whatever the day chosen: the
+ * date only bounds the asking, the API answers who is assigned now (docs/36
+ * §5.8, #680). Offline, the chosen day the roll call
+ * already kept is read, never written — only with `timesheet:read` there,
+ * the right that kept it; else `TeamOffline`: no accident from here, a near
+ * miss yes. `allowed`: `hse:report` on that worksite — without it, nothing
+ * is asked, even on a deep link.
+ */
+export function useReportTeam(accountId: string, worksiteId: string | null, date: string, allowed: boolean) {
+  const readsRollCall = useReadsRollCall(worksiteId);
+  return useQuery({
+    // The chosen day is in the key for the offline fallback, which reads that day's roll call; online, another day reads the same list again.
+    queryKey: ['hse', accountId, 'report-team', worksiteId, date],
+    queryFn: async ({ signal }): Promise<IHseTeamMember[]> => {
+      try {
+        return await fetchReportTeam(worksiteId!, siteDay(), signal);
+      } catch (error) {
+        if (!(error instanceof NetworkError)) {
+          throw error;
+        }
+        const kept = readsRollCall ? await readDay(accountId, worksiteId!, date) : null;
+        if (!kept) {
+          throw new TeamOffline();
+        }
+        return kept.value.entries.map(({ workerId, workerName }) => ({ workerId, name: workerName }));
+      }
+    },
     enabled: allowed && Boolean(accountId) && worksiteId !== null,
     networkMode: 'always',
     gcTime: 60_000,
   });
+}
+
+/** `timesheet:read` on the worksite: the team comes from its roll call. */
+export function useReadsRollCall(worksiteId: string | null): boolean {
+  const allows = useAllows();
+  return worksiteId !== null && allows(Permission.TIMESHEET_READ, worksiteId);
 }

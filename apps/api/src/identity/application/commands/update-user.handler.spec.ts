@@ -5,6 +5,7 @@ import { UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
 import {
   ExternalAccountFieldException,
+  RoleWithoutProfileException,
   SelfTargetedActionException,
   UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
@@ -137,6 +138,17 @@ describe('UpdateUserHandler — acting on somebody else', () => {
       new UpdateUserCommand('other', { role: UserRole.ADMIN }, 'me'),
     );
     expect(updated.role).toBe(UserRole.ADMIN);
+  });
+
+  it('moves nobody to worker — it has no base profile (PO, 2026-12-11) — but takes it resent unchanged', async () => {
+    const { handler, users } = build(aUser({ id: 'other', role: UserRole.FOREMAN }));
+    const refused = await handler.execute(new UpdateUserCommand('other', { role: UserRole.WORKER }, 'me')).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(RoleWithoutProfileException);
+    expect((refused as RoleWithoutProfileException).fieldErrors).toEqual([expect.objectContaining({ field: 'role', code: 'access.errors.roleWithoutProfile' })]);
+    expect(users.change).not.toHaveBeenCalled();
+
+    const already = build(aUser({ id: 'other', role: UserRole.WORKER }));
+    await expect(already.handler.execute(new UpdateUserCommand('other', { role: UserRole.WORKER, firstName: 'Ada' }, 'me'))).resolves.toMatchObject({ role: UserRole.WORKER });
   });
 
   it('lets nobody but an administrator promote, demote or deactivate an administrator', async () => {

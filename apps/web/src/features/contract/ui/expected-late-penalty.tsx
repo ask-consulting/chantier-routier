@@ -53,7 +53,7 @@ function Money({ worksiteId, days }: { worksiteId: string; days: number }) {
   if (penalty === null) {
     return <p className="text-fg-muted">{t('notWorkedOut')}</p>;
   }
-  const amount = formatAmount(penalty.amount, locale, 3);
+  const amount = formatAmount(penalty.amount, locale);
   return (
     <>
       <p className="font-medium">{t(penalty.capped ? 'amountCapped' : 'amount', { amount })}</p>

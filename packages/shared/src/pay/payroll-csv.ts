@@ -50,6 +50,22 @@ const thousandths = (value: number): number => Math.round(value * 1000) / 1000;
 const orEmpty = (amount: number | null): string => (amount === null ? '' : csvDinars(amount));
 
 /**
+ * `GET /payroll/:month/export.csv` (docs/34 §3), each status with one meaning
+ * — the screen asks for a blob and tells the refusals apart by status alone:
+ * - 200: the file, `text/csv; charset=utf-8`, `Cache-Control: no-store`,
+ *   `X-Content-Type-Options: nosniff`, named by `payrollExportDisposition`. A
+ *   month closed with no line is 200 too — its header alone — and logged
+ *   (`lastExport.lines: 0`). Every export is logged before the file is sent;
+ *   a refusal logs none.
+ * - 400 `PAYROLL_ERRORS.invalidMonth`, field `month`: not `YYYY-MM`, or not
+ *   begun yet.
+ * - 403: no `payroll:read` on every worksite — a list of worksites is not
+ *   enough.
+ * - 409 `PAYROLL_ERRORS.notClosed`, field `month`: the route's only 409.
+ * - Never 404 nor 422.
+ */
+
+/**
  * The file of a month: a row per line, in the order given — the screen's, by
  * name — then a total row, each column the sum of the lines: the file adds up
  * to the millime. The rate is the month's (`employerChargeRateBp`), frozen at

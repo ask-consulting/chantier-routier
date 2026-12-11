@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Text } from 'react-native';
 import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
 import { isOnline } from '@/shared/api/online';
-import { forgetAccount, forgetExpired, keep, MAX_AGE_MS, read, reopen, withinAge } from '@/shared/offline/device-store';
+import { forgetAccount, forgetExpired, keep, MAX_AGE_MS, read, reopen, withinAge, holdAccount } from '@/shared/offline/device-store';
 import { pendingWrites, resumeWrites, setPendingWrites, stopWrites } from '@/shared/offline/outbox';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { fetchMyAccess } from '@/features/session/use-permission';
@@ -37,7 +37,8 @@ const uuid = (name: string) => `00000000-0000-4000-8000-${[...name].map((char) =
 const [W1, W2, W8, W9, WB, T1] = ['w1', 'w2', 'w8', 'w9', 'w-of-b', 't1'].map(uuid) as [string, string, string, string, string, string];
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn' };
 const WS1 = { id: uuid('ws-1'), code: 'RN7', name: 'RN7 nord', client: 'Ministère', progress: 40, plannedProgress: 50, delayDays: 3 };
-const FOREMAN = [Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE];
+// The API asks worksite:read on the worksite as well, for every route under it (PermissionsGuard).
+const FOREMAN = [Permission.WORKSITE_READ, Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE];
 const grant = (permissions: Permission[]) => ({
   accesses: [{ profileId: 'p1', profileName: 'Chef de chantier', permissions, allWorksites: false, worksiteIds: [WS1.id] }],
 });
@@ -209,30 +210,30 @@ describe('the network', () => {
 
 describe('what the phone keeps', () => {
   it('keeps under the account: another account never reads it', async () => {
-    await keep('u1', 'thing', { a: 1 }, 1_000);
-    expect((await read('u1', 'thing', 2_000))?.value).toEqual({ a: 1 });
-    expect(await read('u2', 'thing', 2_000)).toBeNull();
+    await keep('u1', 'access', { a: 1 }, 1_000);
+    expect((await read('u1', 'access', 2_000))?.value).toEqual({ a: 1 });
+    expect(await read('u2', 'access', 2_000)).toBeNull();
     expect((await AsyncStorage.getAllKeys()).every((key) => key.startsWith('chantia.device.u1.'))).toBe(true);
   });
 
   it('throws away what is older than seven days, on read and at start-up', async () => {
-    await keep('u1', 'old', 1, 0);
-    await keep('u2', 'old', 2, 0);
-    await keep('u1', 'new', 3, MAX_AGE_MS);
-    expect(await read('u1', 'old', MAX_AGE_MS + 1)).toBeNull();
+    await keep('u1', 'attendance.queue', 1, 0);
+    await keep('u2', 'attendance.queue', 2, 0);
+    await keep('u1', 'journal.queue', 3, MAX_AGE_MS);
+    expect(await read('u1', 'attendance.queue', MAX_AGE_MS + 1)).toBeNull();
     await forgetExpired(MAX_AGE_MS + 1);
-    expect(await AsyncStorage.getAllKeys()).toEqual(['chantia.device.u1.new']);
+    expect(await AsyncStorage.getAllKeys()).toEqual(['chantia.device.u1.journal.queue']);
   });
 
   it('forgets one account whole, and a late write for it brings nothing back until it signs in again', async () => {
-    await keep('u1', 'a', 1);
-    await keep('u2', 'a', 2);
+    await keep('u1', 'expenses.queue', 1);
+    await keep('u2', 'expenses.queue', 2);
     await forgetAccount('u1');
-    await keep('u1', 'late', 3);
-    expect(await AsyncStorage.getAllKeys()).toEqual(['chantia.device.u2.a']);
+    await keep('u1', 'hse.queue', 3);
+    expect(await AsyncStorage.getAllKeys()).toEqual(['chantia.device.u2.expenses.queue']);
     reopen('u1');
-    await keep('u1', 'again', 4);
-    expect(await read('u1', 'again')).not.toBeNull();
+    await keep('u1', 'deliveries.queue', 4);
+    expect(await read('u1', 'deliveries.queue')).not.toBeNull();
   });
 
   it('keeps the least: no hours, no corrections, no figures of a worksite, no names in the rights', async () => {
@@ -254,6 +255,7 @@ describe('what the phone keeps', () => {
     expect(keptWorksites([WS1 as never])).toEqual([{ id: WS1.id, code: 'RN7', name: 'RN7 nord' }]);
 
     api.onGet(`${BASE}/me/access`).reply(200, grant(FOREMAN));
+    holdAccount('u1');
     await fetchMyAccess('u1');
     expect(JSON.parse((await AsyncStorage.getItem('chantia.device.u1.access'))!).value).toEqual({
       accesses: [{ permissions: FOREMAN, allWorksites: false, worksiteIds: [WS1.id] }],

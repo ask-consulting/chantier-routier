@@ -1,4 +1,5 @@
 import { isPlural, Locale, missingKeys, PLURAL_FORMS, type Messages } from '@chantia/shared';
+import { dt } from '@/test/money';
 import { render, screen, waitFor } from '@testing-library/react-native';
 import * as Updates from 'expo-updates';
 import { DevSettings, I18nManager, Text } from 'react-native';
@@ -167,8 +168,8 @@ describe('plurals and formats', () => {
   });
 
   it('formats amounts and times in the language — Latin digits in both', () => {
-    expect(formatAmount(1_230_000, 0, 'ar')).toBe('1\u00a0230\u00a0د.ت');
-    expect(formatAmount(1_230_000, 0, 'fr')).toBe('1\u00a0230\u00a0DT');
+    expect(formatAmount(1_230_000, 'ar')).toBe(dt('1 230,000 د.ت'));
+    expect(formatAmount(1_230_000, 'fr')).toBe(dt('1 230,000 DT'));
     expect(relativeTime(30, 'ar')).toBe('منذ 30\u00a0د');
     expect(relativeTime(24 * 60, 'ar')).toBe('أمس');
   });

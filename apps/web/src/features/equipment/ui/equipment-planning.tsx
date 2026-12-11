@@ -182,7 +182,7 @@ function AssignmentRow({
             </p>
             {assignment.cost !== undefined && (
               <p className="text-fg-muted">
-                {t('assignmentCost', { amount: formatAmount(assignment.cost, locale, 3) })}
+                {t('assignmentCost', { amount: formatAmount(assignment.cost, locale) })}
               </p>
             )}
             {assignment.notes && <p className="text-xs text-fg-muted">{assignment.notes}</p>}
@@ -343,7 +343,7 @@ function AssignmentForm({
 
       {form.previewCost !== null && (
         <p className="rounded-control bg-surface-muted px-3 py-2 text-sm text-fg-muted">
-          {t('assignmentPreview', { amount: formatAmount(form.previewCost, locale, 3) })}
+          {t('assignmentPreview', { amount: formatAmount(form.previewCost, locale) })}
         </p>
       )}
 

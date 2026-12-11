@@ -2,7 +2,8 @@ import { HSE_LIMITS, HseEventKind, HseSeverity, hseEventIsLate, hseEventProblems
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
-import { useHseTeam } from '../team';
+import { TeamOffline, useReportTeam } from '../team';
+import { useNotKnown } from '@/features/session/ui/not-known';
 import { formatDay } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
@@ -13,6 +14,9 @@ import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { occurredAtOf, offeredDays, siteClock } from '../model/occurred';
 import { useHseQueue } from '../offline/queue-provider';
+
+/** A name from the API, isolated: an Arabic name never turns the chip's sentence around, nor a Latin one an Arabic screen. */
+const isolate = (text: string) => `\u2068${text}\u2069`;
 
 const SEVERITIES = [HseSeverity.FIRST_AID, HseSeverity.MEDICAL, HseSeverity.LOST_TIME, HseSeverity.SERIOUS];
 
@@ -30,7 +34,8 @@ export function ReportScreen() {
   const accountId = user?.id ?? '';
   const allows = useAllows();
   const queue = useHseQueue();
-  const worksites = (useWorksites(accountId).data?.value ?? []).filter((worksite) => allows(Permission.HSE_REPORT, worksite.id));
+  const list = useWorksites(accountId);
+  const worksites = (list.data?.value ?? []).filter((worksite) => allows(Permission.HSE_REPORT, worksite.id));
   const [chosen, setChosen] = useState<string | null>(null);
   const worksiteId = chosen ?? (worksites.length === 1 ? worksites[0]!.id : null);
   const [kind, setKind] = useState(HseEventKind.ACCIDENT);
@@ -46,11 +51,15 @@ export function ReportScreen() {
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   // A worksite chosen before the rights changed: nothing read without hse:report there.
-  const team = useHseTeam(accountId, worksiteId, day, worksiteId !== null && allows(Permission.HSE_REPORT, worksiteId));
+  const team = useReportTeam(accountId, worksiteId, day, worksiteId !== null && allows(Permission.HSE_REPORT, worksiteId));
   const accident = kind === HseEventKind.ACCIDENT;
   const occurredAt = occurredAtOf(day, time);
   const field = [styles.field, { borderColor: colors.border, color: colors.fg, backgroundColor: colors.surfaceRaised }];
 
+  const notKnown = useNotKnown(list);
+  if (notKnown) {
+    return notKnown;
+  }
   if (worksites.length === 0) {
     return (
       <Screen>
@@ -132,7 +141,7 @@ export function ReportScreen() {
             />
           ))}
         </View>
-        <TextInput value={time} onChangeText={setTime} accessibilityLabel={t('hse.form.time')} keyboardType="numbers-and-punctuation" maxLength={5} style={[field, { width: 96 }]} />
+        <TextInput value={time} onChangeText={setTime} accessibilityLabel={t('hse.form.time')} keyboardType="numbers-and-punctuation" maxLength={5} style={[field, { minWidth: 96, alignSelf: 'flex-start' }]} />
         {occurredAt && hseEventIsLate(occurredAt, new Date()) && <AppText style={{ color: colors.dangerOnSubtle }}>{t('hse.form.late')}</AppText>}
       </Card>
       {accident && (
@@ -149,7 +158,7 @@ export function ReportScreen() {
                     <Chip
                       key={one.workerId}
                       on={on}
-                      label={one.workerName}
+                      label={isolate(one.name)}
                       onPress={() => setVictims(on ? victims.filter((victim) => victim !== one.workerId) : [...victims, one.workerId].slice(0, HSE_LIMITS.victimsMax))}
                     />
                   );
@@ -157,7 +166,7 @@ export function ReportScreen() {
               </View>
             )
           ) : (
-            <AppText>{team.isError ? t('hse.form.teamUnreadable') : t('hse.form.teamLoading')}</AppText>
+            <AppText>{t(team.error instanceof TeamOffline ? 'hse.form.teamOffline' : team.isError ? 'hse.form.teamUnreadable' : 'hse.form.teamLoading')}</AppText>
           )}
           <AppText variant="muted">{t('hse.form.severity')}</AppText>
           <View accessibilityRole="radiogroup" style={styles.wrap}>

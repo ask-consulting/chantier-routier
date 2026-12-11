@@ -3,15 +3,16 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRequestId } from '@/shared/lib/request-id';
-import { HSE_LIMITS, HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
+import { HSE_LIMITS, HseEventKind, HseSeverity, siteToday, type IHseEvent } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import { cn } from '@/shared/lib/cn';
-import { Alert, Button, Checkbox, Field, Select } from '@/shared/ui';
-import { useCorrectHseEvent, useCreateHseEvent } from '../api/hse.queries';
+import { Alert, Button, Checkbox, Field, Select, Skeleton } from '@/shared/ui';
+import { useCorrectHseEvent, useCreateHseEvent, useHseTeam } from '../api/hse.queries';
 import {
   correctionBody,
   correctionProblems,
   correctionTeam,
+  isolate,
   draftOf,
   hseBody,
   hseDraftProblems,
@@ -64,8 +65,10 @@ export function TextArea({ label, hint, error, value, onChange, rows = 3 }: { la
  * has none, and no severity. Photos are the phone's for now: `hse_photo` is
  * not uploadable until the API claims it.
  *
- * `team`: the workers the report may name; `null` when it could not be read —
- * an accident cannot be reported then, a near miss still can.
+ * The workers a report may name: `GET …/hse-events/team` (`IHseTeamMember`),
+ * read under `hse:report` alone while the form is open — never the roll
+ * call, which asks `timesheet:read`. Unread, an accident cannot be reported;
+ * a near miss still can.
  *
  * `correcting`: a report read whole (`correctable`), corrected under
  * `hse:manage` — the whole report again, with why, on the clock of its
@@ -73,12 +76,10 @@ export function TextArea({ label, hint, error, value, onChange, rows = 3 }: { la
  */
 export function HseReportForm({
   worksiteId,
-  team: teamRead,
   onDone,
   correcting,
 }: {
   worksiteId: string;
-  team: readonly HseTeamMember[] | null;
   onDone: () => void;
   correcting?: IHseEvent;
 }) {
@@ -87,7 +88,12 @@ export function HseReportForm({
   const severities = useTranslations('hse.severity');
   // Kept after a cut or a 5xx — sent again, it is the same report; renewed after a refusal.
   const { requestId, afterFailure } = useRequestId();
-  const team = correcting ? correctionTeam(teamRead, correcting) : teamRead;
+  // The date only bounds the asking: the API answers who is assigned now (docs/36 §5.8).
+  const read = useHseTeam(worksiteId, siteToday(new Date()), true);
+  // Still being read (`undefined`): no victim can be picked yet, so an accident is held by the victims' own rule.
+  const teamRead: readonly HseTeamMember[] | null | undefined = read.isSuccess ? read.data : read.isError ? null : undefined;
+  // A correction offers the report's own victims too, whatever the read.
+  const team = correcting ? correctionTeam(teamRead ?? null, correcting) : teamRead;
   const [reason, setReason] = useState('');
   const [draft, setDraft] = useState<HseDraft>(() => correcting ? draftOf(correcting) : ({
     kind: HseEventKind.ACCIDENT,
@@ -158,7 +164,9 @@ export function HseReportForm({
         <>
           <fieldset className="flex flex-col gap-2" aria-describedby={errorOf('victims') ? 'hse-victims-error' : undefined}>
             <legend className="mb-1.5 text-sm font-medium">{t('victims')}</legend>
-            {team === null ? (
+            {team === undefined ? (
+              <Skeleton className="h-10" />
+            ) : team === null ? (
               <Alert tone="signal">{t('teamUnreadable')}</Alert>
             ) : team.length === 0 ? (
               <p className="text-sm text-fg-muted">{t('teamEmpty')}</p>
@@ -166,7 +174,7 @@ export function HseReportForm({
               team.map((member) => (
                 <Checkbox
                   key={member.workerId}
-                  label={member.name}
+                  label={isolate(member.name)}
                   checked={draft.victims.includes(member.workerId)}
                   onChange={(event) =>
                     set({ victims: event.target.checked ? [...draft.victims, member.workerId] : draft.victims.filter((id) => id !== member.workerId) })

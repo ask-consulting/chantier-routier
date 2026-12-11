@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
+import { HseEventKind, HseSeverity, siteToday, type IHseEvent } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 
@@ -51,7 +51,16 @@ afterEach(() => {
   cleanup();
 });
 
-const show = (team: typeof TEAM | null = TEAM) => renderWithProviders(<HseEvents worksiteId="ws-1" team={team} />);
+/** The report's team, from its own route (`…/hse-events/team`) — `null`: that read fails. */
+const TEAM_URL = new RegExp(`^${URL}/team\\?date=\\d{4}-\\d{2}-\\d{2}$`);
+const show = (team: typeof TEAM | null = TEAM) => {
+  if (team === null) {
+    api.onGet(TEAM_URL).reply(500);
+  } else {
+    api.onGet(TEAM_URL).reply(200, team);
+  }
+  return renderWithProviders(<HseEvents worksiteId="ws-1" />);
+};
 const open = async (when = /PK 2\+300/) => fireEvent.click(await screen.findByRole('button', { name: when }));
 const posted = () => api.history.post.map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
 
@@ -73,7 +82,7 @@ describe('who sees the reports (docs/36 §5)', () => {
     expect(within(detail).getByText('3 photos')).toBeTruthy();
     expect(within(detail).queryByText(/Blessés/)).toBeNull();
     // Of a correction, the day alone: no reason drawn, not even empty.
-    const correction = within(detail).getByText(/^Corrigé le .*\.$/);
+    const correction = within(detail).getByText(/^Corrigée le .*\.$/);
     expect(correction.querySelector('bdi')).toBeNull();
     // Withheld, the severity is left out — never a guess in its place: the row says its kind and its state, nothing more.
     const row = screen.getByRole('button', { name: /PK 2\+300/ });
@@ -103,7 +112,7 @@ describe('who sees the reports (docs/36 §5)', () => {
     expect(screen.getByText('Karim Benali').tagName).toBe('BDI');
     expect(screen.getByText('Heure corrigée')).toBeTruthy();
     // Names typed in another script are isolated inside the sentence.
-    expect(screen.getByText(/^Déclaré par /).textContent).toContain('\u2068سامي\u2069');
+    expect(screen.getByText(/^Déclarée par /).textContent).toContain('\u2068سامي\u2069');
     expect(screen.getByText(/^par /).textContent).toBe('par \u2068آمنة\u2069');
     // Read only: no form without hse:report.
     expect(screen.queryByRole('button', { name: 'Déclarer un accident' })).toBeNull();
@@ -115,9 +124,30 @@ describe('who sees the reports (docs/36 §5)', () => {
     api.onGet(URL).reply(200, [event({ cancelled: { at: '2026-12-10T12:00:00.000Z', byLabel: null, reason: 'Doublon' }, reportedByLabel: null, description: null, place: null })]);
     show();
     await open(/Annulée/);
-    expect(screen.getByText(/^Déclaré le /)).toBeTruthy();
+    expect(screen.getByText(/^Déclarée le /)).toBeTruthy();
     expect(screen.getByText('Le détail a été retiré à la fin de sa conservation.')).toBeTruthy();
     expect(screen.getByText('Doublon')).toBeTruthy();
+  });
+
+  it('an action done says by whom and when — or when alone; its text anonymised is said so, never a blank', async () => {
+    rights.held = new Set(['hse:read']);
+    const action = { id: 'a-1', text: 'Baliser le PK', dueOn: null, ownerLabel: null, doneAt: null, doneByLabel: null };
+    api.onGet(URL).reply(200, [
+      event({
+        actions: [
+          { ...action, doneAt: '2026-12-10T12:00:00.000Z', doneByLabel: 'سامي' },
+          { ...action, id: 'a-2', text: null, doneAt: '2026-12-10T12:00:00.000Z' },
+          { ...action, id: 'a-3' },
+        ],
+      }),
+    ]);
+    show();
+    await open();
+    expect(screen.getByText(/^faite par /).textContent).toMatch(/^faite par \u2068سامي\u2069 le /);
+    expect(screen.getAllByText(/^faite le /)).toHaveLength(1);
+    // An action open says nothing of being done; one anonymised, the keeping's sentence.
+    expect(screen.getAllByText(/^faite /)).toHaveLength(2);
+    expect(screen.getByText('Le détail a été retiré à la fin de sa conservation.')).toBeTruthy();
   });
 
   it('says a right taken back apart from a failure', async () => {
@@ -152,7 +182,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
     describeIt('  Chute depuis le marchepied.  ');
-    fireEvent.click(screen.getByLabelText('Sami Trabelsi'));
+    fireEvent.click(await screen.findByLabelText('\u2068Sami Trabelsi\u2069'));
     fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'medical' } });
     send();
     await waitFor(() => expect(api.history.post).toHaveLength(1));
@@ -170,7 +200,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
     fireEvent.click(screen.getByLabelText('Presqu’accident'));
-    expect(screen.queryByLabelText('Karim Benali')).toBeNull();
+    expect(screen.queryByLabelText('\u2068Karim Benali\u2069')).toBeNull();
     expect(screen.queryByLabelText('Gravité')).toBeNull();
     describeIt('Le godet est passé près du piéton.');
     send();
@@ -248,7 +278,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
     describeIt('Chute');
-    fireEvent.click(screen.getByLabelText('Karim Benali'));
+    fireEvent.click(await screen.findByLabelText('\u2068Karim Benali\u2069'));
     fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'first_aid' } });
     send();
     const said = await screen.findByText('Une des personnes choisies n’est pas sur ce chantier.');
@@ -262,7 +292,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     api.onPost(URL).reply(201, event({ kind: HseEventKind.NEAR_MISS }));
     show(null);
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
-    expect(screen.getByText(/L’équipe du jour n’a pas pu être lue/)).toBeTruthy();
+    expect(await screen.findByText(/L’équipe du chantier n’a pas pu être lue/)).toBeTruthy();
     describeIt('Chute');
     send();
     await waitFor(() => expect(screen.getByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy());
@@ -270,6 +300,39 @@ describe('reporting from the web (docs/36 §2)', () => {
     fireEvent.click(screen.getByLabelText('Presqu’accident'));
     send();
     await waitFor(() => expect(api.history.post).toHaveLength(1));
+  });
+
+  it('names each worker isolated — an Arabic name never reorders the label around it', async () => {
+    show([{ workerId: 'w-9', name: 'سامي' }]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    expect(await screen.findByLabelText('\u2068سامي\u2069')).toBeTruthy();
+  });
+
+  it('while the team is being read: said as loading, never as unreadable — and no accident sent yet', async () => {
+    api.onGet(TEAM_URL).reply(() => new Promise(() => undefined));
+    renderWithProviders(<HseEvents worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    describeIt('Chute');
+    send();
+    await waitFor(() => expect(screen.getByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy());
+    expect(screen.queryByText(/n’a pas pu être lue/)).toBeNull();
+    expect(api.history.post).toHaveLength(0);
+  });
+
+  it('under hse:report alone — no timesheet:read: the team read from its own route, never the roll call; an accident goes', async () => {
+    api.onPost(URL).reply(201, event());
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    fireEvent.click(await screen.findByLabelText('\u2068Karim Benali\u2069'));
+    describeIt('Chute');
+    fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'first_aid' } });
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    const asked = api.history.get.map((call) => call.url ?? '');
+    expect(asked.filter((url) => url.includes('/attendance/'))).toEqual([]);
+    // Today's, and read again after the send (under the reports' key): a refusal may mean the team changed.
+    expect(asked.filter((url) => TEAM_URL.test(url))).toEqual([`${URL}/team?date=${siteToday(new Date())}`, `${URL}/team?date=${siteToday(new Date())}`]);
+    expect(screen.queryByText(/vient du pointage/)).toBeNull();
   });
 });
 
@@ -295,7 +358,7 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Corriger la déclaration' }));
     // The report's own victim stays offered, though not on today's roll call.
-    expect((screen.getByLabelText('Hedi Jaziri') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('\u2068Hedi Jaziri\u2069') as HTMLInputElement).checked).toBe(true);
     fireEvent.change(screen.getByLabelText('Ce qui s’est passé'), { target: { value: 'Chute depuis le marchepied, main gauche.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la correction' }));
     expect(await screen.findByText('Dites pourquoi.')).toBeTruthy();
@@ -318,6 +381,19 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
       reason: 'Main précisée',
       updatedAt: '2026-12-10T11:00:00.000Z',
     });
+  });
+
+  it('a photo of the report missing by the time it reaches the API: said, never the raw code', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [whole()]);
+    api.onPut(`${URL}/e-1`).reply(400, { statusCode: 400, message: 'x', errors: [{ field: 'photoIds', code: 'hse.errors.photoRemoved', message: 'x' }] });
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Corriger la déclaration' }));
+    fireEvent.change(screen.getByLabelText('Pourquoi la corriger'), { target: { value: 'Lieu précisé' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la correction' }));
+    expect(await screen.findByText('Une photo de la déclaration manque : relisez-la, puis recommencez.')).toBeTruthy();
+    expect(screen.queryByText(/photoRemoved/)).toBeNull();
   });
 
   it('judges a correction on the clock of the reporting — ten days on, a report of then is not too old', async () => {
@@ -404,13 +480,13 @@ describe('what follows a report (docs/36 §2.2), under hse:manage', () => {
     await settle();
     expect(api.history.post).toHaveLength(0);
     fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: ' Poser un garde-corps ' } });
-    await screen.findByRole('option', { name: 'Nabil Haddad' });
+    await screen.findByRole('option', { name: /Nabil Haddad/ });
     fireEvent.change(screen.getByLabelText('Qui s’en charge'), { target: { value: 'u-3' } });
     fireEvent.change(screen.getByLabelText('Pour quand'), { target: { value: '2026-12-20' } });
     const reads = api.history.get.filter((call) => call.url === URL).length;
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
     await waitFor(() => expect(api.history.post).toHaveLength(1));
-    expect(posted()[0]).toEqual({ text: 'Poser un garde-corps', ownerId: 'u-3', dueOn: '2026-12-20' });
+    expect(posted()[0]).toEqual({ requestId: expect.stringMatching(/^[0-9a-f-]{36}$/), text: 'Poser un garde-corps', ownerId: 'u-3', dueOn: '2026-12-20' });
     await waitFor(() => expect(api.history.get.filter((call) => call.url === URL).length).toBeGreaterThan(reads));
     expect(screen.queryByLabelText('Ce qui doit être fait')).toBeNull();
   });
@@ -424,7 +500,7 @@ describe('what follows a report (docs/36 §2.2), under hse:manage', () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
     fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: 'Garde-corps' } });
-    await screen.findByRole('option', { name: 'Amel Ben Salah' });
+    await screen.findByRole('option', { name: /Amel Ben Salah/ });
     fireEvent.change(screen.getByLabelText('Qui s’en charge'), { target: { value: 'u-2' } });
     const ownerReads = () => api.history.get.filter((call) => call.url === `${URL}/owners`).length;
     const before = ownerReads();
@@ -432,6 +508,103 @@ describe('what follows a report (docs/36 §2.2), under hse:manage', () => {
     expect(await screen.findByText('Cette personne n’a plus accès au chantier : choisissez-en une autre.')).toBeTruthy();
     expect((screen.getByLabelText('Qui s’en charge') as HTMLSelectElement).value).toBe('');
     await waitFor(() => expect(ownerReads()).toBeGreaterThan(before));
+  });
+
+  it('one action however many sends: its key kept after a cut, even through a 400 that follows — then a new form, a new key', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    api.onGet(`${URL}/owners`).reply(200, OWNERS);
+    api
+      .onPost(`${URL}/e-1/actions`)
+      .networkErrorOnce()
+      .onPost(`${URL}/e-1/actions`)
+      .replyOnce(400, { statusCode: 400, message: 'x', errors: [{ field: 'dueOn', code: 'form.errors.invalid', message: 'x' }] })
+      .onPost(`${URL}/e-1/actions`)
+      .reply(201, event());
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: 'Garde-corps' } });
+    const send = () => fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    await screen.findByText('La déclaration n’a pas été envoyée. Réessayez.');
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Ajouter la suite' })[0]!.hasAttribute('disabled')).toBe(false));
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(3));
+    const keys = posted().map((body) => body.requestId);
+    expect(new Set(keys).size).toBe(1);
+    await waitFor(() => expect(screen.queryByLabelText('Ce qui doit être fait')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: 'Autre chose' } });
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(4));
+    expect(posted()[3]!.requestId).not.toBe(keys[0]);
+  });
+
+  it('a resend the API already had: « already recorded », the form closed — never a draft kept as new', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    api.onGet(`${URL}/owners`).reply(200, OWNERS);
+    api.onPost(`${URL}/e-1/actions`).reply(200, { ...event(), replayed: true });
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: 'Garde-corps' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
+    expect(await screen.findByText('Cette suite était déjà enregistrée : la voici dans la liste.')).toBeTruthy();
+    expect(screen.queryByLabelText('Ce qui doit être fait')).toBeNull();
+    // A new action: the notice goes.
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    expect(screen.queryByText(/déjà enregistrée/)).toBeNull();
+  });
+
+  it('a first creation says nothing more', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    api.onGet(`${URL}/owners`).reply(200, OWNERS);
+    api.onPost(`${URL}/e-1/actions`).reply(201, { ...event(), replayed: false });
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: 'Garde-corps' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
+    await waitFor(() => expect(screen.queryByLabelText('Ce qui doit être fait')).toBeNull());
+    expect(screen.queryByText(/déjà enregistrée/)).toBeNull();
+  });
+
+  it('a refusal alone renews the key — nothing was saved', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    api.onGet(`${URL}/owners`).reply(200, OWNERS);
+    api
+      .onPost(`${URL}/e-1/actions`)
+      .replyOnce(400, { statusCode: 400, message: 'x', errors: [{ field: 'dueOn', code: 'form.errors.invalid', message: 'x' }] })
+      .onPost(`${URL}/e-1/actions`)
+      .reply(201, event());
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: 'Garde-corps' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ajouter la suite' }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
+    await waitFor(() => expect(api.history.post).toHaveLength(2));
+    expect(posted()[1]!.requestId).not.toBe(posted()[0]!.requestId);
+  });
+
+  it('names each owner isolated in the list: a name cannot turn the line around', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    api.onGet(`${URL}/owners`).reply(200, [{ id: 'u-9', label: 'עמית \u202Ex' }]);
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    const option = await screen.findByRole('option', { name: /x/ });
+    expect(option.textContent).toBe('\u2068עמית \u202Ex\u2069');
   });
 
   it('owners unread: the action is still added, with nobody', async () => {
@@ -446,7 +619,7 @@ describe('what follows a report (docs/36 §2.2), under hse:manage', () => {
     fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: 'Garde-corps' } });
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
     await waitFor(() => expect(api.history.post).toHaveLength(1));
-    expect(posted()[0]).toEqual({ text: 'Garde-corps', ownerId: null, dueOn: null });
+    expect(posted()[0]).toEqual({ requestId: expect.stringMatching(/^[0-9a-f-]{36}$/), text: 'Garde-corps', ownerId: null, dueOn: null });
   });
 
   it('marks an action done, once — done by another meanwhile, said', async () => {
@@ -515,5 +688,28 @@ describe('what follows a report (docs/36 §2.2), under hse:manage', () => {
     show();
     await open();
     expect(screen.queryByRole('button', { name: /Ajouter une suite|Marquer faite|Clore sans suite/ })).toBeNull();
+  });
+});
+
+describe('a report as a newer API may send it', () => {
+  it('a severity this screen does not know: no badge, never a raw key — the report still shown', async () => {
+    rights.held = new Set(['hse:read']);
+    api.onGet(URL).reply(200, [event({ severity: 'fatal' as never })]);
+    show();
+    expect(await screen.findByRole('button', { name: /PK 2\+300/ })).toBeTruthy();
+    expect(screen.queryByText(/fatal|severity\./)).toBeNull();
+  });
+
+  it('two corrections at the same instant: both said, each with its own key', async () => {
+    rights.held = new Set(['hse:read']);
+    const at = '2026-12-10T11:00:00.000Z';
+    api.onGet(URL).reply(200, [event({ corrections: [{ at, byLabel: 'Amel B.', reason: 'Mauvais PK' }, { at, byLabel: 'Amel B.', reason: 'Mauvaise heure' }] })]);
+    const warned = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    show();
+    await open();
+    expect(screen.getByText('Mauvais PK')).toBeTruthy();
+    expect(screen.getByText('Mauvaise heure')).toBeTruthy();
+    expect(warned.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+    warned.mockRestore();
   });
 });

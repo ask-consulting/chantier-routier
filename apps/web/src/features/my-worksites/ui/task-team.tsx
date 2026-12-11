@@ -288,7 +288,7 @@ function TaskRow({
             <li key={w.id} className={`${chip} bg-primary-subtle text-primary-on-subtle`}>
               <WorkerIcon className="size-3.5" aria-hidden />
               {w.workerName} · {t(`pay.${w.payMode}`)}
-              {w.rate !== undefined && ` · ${formatAmount(w.rate, locale, 3)}`}
+              {w.rate !== undefined && ` · ${formatAmount(w.rate, locale)}`}
               {canManage && (
                 <button
                   type="button"
@@ -379,7 +379,7 @@ function Crew({ worksiteId, team, onAttach }: { worksiteId: string; team: ITaskT
             >
               <WorkerIcon className="size-3.5" aria-hidden />
               {w.workerName} · {t(`pay.${w.payMode}`)}
-              {w.rate !== undefined && ` · ${formatAmount(w.rate, locale, 3)}`}
+              {w.rate !== undefined && ` · ${formatAmount(w.rate, locale)}`}
               {canManage && (
                 <button
                   type="button"

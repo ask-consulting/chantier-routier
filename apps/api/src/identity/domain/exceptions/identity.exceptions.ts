@@ -177,6 +177,20 @@ export class ExternalWithoutAccessException extends DomainException {
   }
 }
 
+/**
+ * `worker` has no base profile (PO, 2026-12-11): an account of that role gets
+ * only the accesses it is given — invited without any, or moved to it, it would
+ * hold nothing. Refused: give it a profile instead.
+ */
+export class RoleWithoutProfileException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(field: 'accesses' | 'role') {
+    const message = 'This role has no base profile: give the account a profile';
+    super(message, [{ field, code: 'access.errors.roleWithoutProfile', message }]);
+  }
+}
+
 /** An outside party has no staff role and no worker record: those are the company's people. */
 export class ExternalAccountFieldException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';

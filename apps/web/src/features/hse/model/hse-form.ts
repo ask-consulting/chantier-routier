@@ -69,6 +69,7 @@ const SHARED_CODE_KEYS: Record<string, string> = {
   [HSE_ERRORS.occurredInFuture]: 'occurredInFuture',
   [HSE_ERRORS.occurredTooLongAgo]: 'occurredTooLongAgo',
   [HSE_ERRORS.tooManyPhotos]: 'tooManyPhotos',
+  [HSE_ERRORS.photoRemoved]: 'photoRemoved',
   [HSE_ERRORS.requestIdTaken]: 'requestIdTaken',
   [HSE_ERRORS.cancelNeedsReason]: 'reasonRequired',
   [HSE_ERRORS.stale]: 'stale',
@@ -190,7 +191,9 @@ export function actionProblems(draft: HseActionDraft): HseFormProblem[] {
   return text.length > HSE_LIMITS.actionTextMax ? [{ field: 'text', key: 'tooLong' }] : [];
 }
 
-export const actionBody = (draft: HseActionDraft): ICreateHseAction => ({
+/** `requestId`: the form's own, kept while it is open — a resend after a cut is one action. */
+export const actionBody = (draft: HseActionDraft, requestId: string): ICreateHseAction => ({
+  requestId,
   text: draft.text.trim(),
   ownerId: draft.ownerId === '' ? null : draft.ownerId,
   dueOn: draft.dueOn === '' ? null : draft.dueOn,

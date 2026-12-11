@@ -2,18 +2,21 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { HseEventKind, Permission, type IHseAction, type IHseEvent } from '@chantia/shared';
+import { HseEventKind, HseSeverity, Permission, type IHseAction, type IHseEvent } from '@chantia/shared';
 import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
 import { useHseEvents, useMarkHseActionDone } from '../api/hse.queries';
-import { closable, correctable, hseErrorKey, isolate, type HseTeamMember } from '../model/hse-form';
+import { closable, correctable, hseErrorKey, isolate } from '../model/hse-form';
 import { HseActionForm } from './hse-action-form';
 import { HseCancelForm } from './hse-cancel-form';
 import { HseCloseForm } from './hse-close-form';
 import { HseReportForm } from './hse-report-form';
+
+/** A severity this screen knows: one sent by a newer API is left out, never shown as a raw key. */
+const SEVERITIES: readonly string[] = Object.values(HseSeverity);
 
 const when = (iso: string, locale: Locale) =>
   new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Tunis' }).format(new Date(iso));
@@ -25,7 +28,7 @@ const when = (iso: string, locale: Locale) =>
  * The screen shows what the API sends, nothing guessed: a field it withholds
  * (`null`) is left out, never filled with « 0 » or « nobody ».
  */
-export function HseEvents({ worksiteId, team }: { worksiteId: string; team: readonly HseTeamMember[] | null }) {
+export function HseEvents({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('hse');
   const reports = usePermission(Permission.HSE_REPORT, worksiteId);
   const reads = usePermission(Permission.HSE_READ, worksiteId);
@@ -44,7 +47,7 @@ export function HseEvents({ worksiteId, team }: { worksiteId: string; team: read
         (reporting ? (
           <Card>
             <CardBody>
-              <HseReportForm worksiteId={worksiteId} team={team} onDone={() => setReporting(false)} />
+              <HseReportForm worksiteId={worksiteId} onDone={() => setReporting(false)} />
             </CardBody>
           </Card>
         ) : (
@@ -66,7 +69,6 @@ export function HseEvents({ worksiteId, team }: { worksiteId: string; team: read
             <li key={event.id}>
               <HseEventRow
                 worksiteId={worksiteId}
-                team={team}
                 manages={manages}
                 event={event}
                 open={opened === event.id}
@@ -82,14 +84,12 @@ export function HseEvents({ worksiteId, team }: { worksiteId: string; team: read
 
 function HseEventRow({
   worksiteId,
-  team,
   manages,
   event,
   open,
   onToggle,
 }: {
   worksiteId: string;
-  team: readonly HseTeamMember[] | null;
   /** `hse:manage` on this worksite: correct a report read whole, cancel one. */
   manages: boolean;
   event: IHseEvent;
@@ -99,6 +99,8 @@ function HseEventRow({
   const t = useTranslations('hse');
   const locale = useLocale() as Locale;
   const [acting, setActing] = useState<'correct' | 'cancel' | 'action' | 'close' | null>(null);
+  // A resend the API already had: said once, the action being in the list read again.
+  const [replayed, setReplayed] = useState(false);
   const detailId = `hse-${event.id}`;
   return (
     <Card>
@@ -110,7 +112,7 @@ function HseEventRow({
             <bdi>{event.place}</bdi>
           </span>
         )}
-        {event.severity && <Badge tone="neutral">{t(`severity.${event.severity}`)}</Badge>}
+        {event.severity && SEVERITIES.includes(event.severity) && <Badge tone="neutral">{t(`severity.${event.severity}`)}</Badge>}
         {event.cancelled ? <Badge tone="neutral">{t('cancelled')}</Badge> : <Badge tone={event.state === 'open' ? 'info' : 'success'}>{t(`state.${event.state}`)}</Badge>}
       </button>
       {open && (
@@ -171,8 +173,9 @@ function HseEventRow({
           )}
           {event.corrections.length > 0 && (
             <ul className="flex flex-col gap-1 text-fg-muted">
-              {event.corrections.map((correction) => (
-                <li key={correction.at}>
+              {event.corrections.map((correction, index) => (
+                // Two corrections may share an instant: the place in the list keeps each its own.
+                <li key={`${correction.at}-${index}`}>
                   {t('correctedOn', { date: formatDate(correction.at, locale) })}
                   {/* Why, under hse:read only: the author sees the day alone (docs/36 §7.1). */}
                   {correction.reason && (
@@ -192,9 +195,17 @@ function HseEventRow({
                 {event.actions.map((action) => (
                   <li key={action.id} className="flex flex-wrap items-center gap-2">
                     <Badge tone={action.doneAt ? 'success' : 'neutral'}>{t(action.doneAt ? 'actionDone' : 'actionOpen')}</Badge>
-                    {action.text && <bdi>{action.text}</bdi>}
+                    {/* Emptied at the end of its keeping: said so, never a blank (docs/36 §8). */}
+                    {action.text === null ? <span className="text-fg-muted">{t('anonymised')}</span> : <bdi>{action.text}</bdi>}
                     {action.ownerLabel && <span className="text-fg-muted">{t('actionOwner', { name: isolate(action.ownerLabel) })}</span>}
                     {action.dueOn && <span className="text-fg-muted">{t('actionDue', { date: formatDate(action.dueOn, locale) })}</span>}
+                    {action.doneAt && (
+                      <span className="text-fg-muted">
+                        {action.doneByLabel === null
+                          ? t('actionDoneOn', { date: formatDate(action.doneAt, locale) })
+                          : t('actionDoneBy', { name: isolate(action.doneByLabel), date: formatDate(action.doneAt, locale) })}
+                      </span>
+                    )}
                     {manages && event.cancelled === null && action.doneAt === null && <MarkDone worksiteId={worksiteId} eventId={event.id} action={action} />}
                   </li>
                 ))}
@@ -208,7 +219,13 @@ function HseEventRow({
                   {t('correct')}
                 </Button>
               )}
-              <Button variant="secondary" onClick={() => setActing('action')}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setReplayed(false);
+                  setActing('action');
+                }}
+              >
                 {t('addAction')}
               </Button>
               {closable(event) && (
@@ -221,9 +238,19 @@ function HseEventRow({
               </Button>
             </div>
           )}
-          {acting === 'action' && <HseActionForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}
+          {replayed && <Alert tone="info">{t('actionReplayed')}</Alert>}
+          {acting === 'action' && (
+            <HseActionForm
+              worksiteId={worksiteId}
+              event={event}
+              onDone={(again) => {
+                setActing(null);
+                setReplayed(again === true);
+              }}
+            />
+          )}
           {acting === 'close' && <HseCloseForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}
-          {acting === 'correct' && <HseReportForm worksiteId={worksiteId} team={team} correcting={event} onDone={() => setActing(null)} />}
+          {acting === 'correct' && <HseReportForm worksiteId={worksiteId} correcting={event} onDone={() => setActing(null)} />}
           {acting === 'cancel' && <HseCancelForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}
         </CardBody>
       )}

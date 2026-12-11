@@ -127,8 +127,8 @@ describe('the month’s pay', () => {
   it('says a regularization with its sign, either way — a line of it alone, no day, included', async () => {
     api.onGet(MONTH_URL).reply(200, month([line({ regularization: 20_000 }), line({ workerId: 'k-2', workerName: 'Nour', presentDays: 0, hours: 0, gross: 0, net: -1_500, regularization: -1_500 })]));
     renderWithProviders(<PayrollMonth month={MONTH} onMonth={() => undefined} onWorker={() => undefined} />);
-    const plus = await screen.findByText(/^Régularisation .\+.20,000/);
-    const minus = screen.getByText(/^Régularisation .−.1,500/);
+    const plus = await screen.findByText(/^Régularisation .\+\W*20,000/);
+    const minus = screen.getByText(/^Régularisation .−\W*1,500/);
     // Each one left-to-right piece, its sign kept with its figure.
     for (const said of [plus, minus]) {
       expect(said.textContent!.at(-1)!.charCodeAt(0)).toBe(0x2069);
@@ -243,20 +243,20 @@ describe('a worker’s statement', () => {
     expect(said.textContent).not.toContain('versée par');
     expect(said.textContent).not.toContain('—');
     // One left-to-right piece: the minus never parts from its figure in an Arabic sentence.
-    expect(said.textContent).toMatch(new RegExp(String.fromCharCode(0x2066) + '−' + String.fromCharCode(0xa0) + '200,000'));
+    expect(said.textContent).toMatch(new RegExp(String.fromCharCode(0x2066) + '−' + String.fromCharCode(0xa0) + String.fromCharCode(0x2068, 0x2066) + '200,000'));
   });
 
   it('says what the pay pays back, by the day it was paid (step E)', async () => {
     api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, reimbursements: [{ id: 'r-1', paidOn: '2026-11-20', amount: 35_000 }] });
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
-    expect(await screen.findByText(/^Remboursement de l’argent avancé, du .*20.*: 35,000/)).toBeTruthy();
+    expect(await screen.findByText(/^Remboursement de l’argent avancé, du .*20.*: \W*35,000/)).toBeTruthy();
   });
 
   it('says each regularization by the month it corrects, with its sign', async () => {
     api.onGet(`${MONTH_URL}/workers/k-1`).reply(200, { ...STATEMENT, regularizations: [{ month: '2026-10', amount: 20_000 }, { month: '2026-09', amount: -1_000 }] });
     renderWithProviders(<PayStatement month={MONTH} workerId="k-1" onBack={() => undefined} />);
-    expect(await screen.findByText(/^Régularisation de octobre 2026 : .\+.20,000/)).toBeTruthy();
-    expect(screen.getByText(/^Régularisation de septembre 2026 : .−.1,000/)).toBeTruthy();
+    expect(await screen.findByText(/^Régularisation de octobre 2026 : .\+\W*20,000/)).toBeTruthy();
+    expect(screen.getByText(/^Régularisation de septembre 2026 : .−\W*1,000/)).toBeTruthy();
   });
 
   it('says nothing of a difference while the detail still comes to the totals', async () => {

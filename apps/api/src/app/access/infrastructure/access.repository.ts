@@ -370,6 +370,12 @@ export class AccessRepository implements AccessRepositoryPort {
     // is one: it holds the lock, and a second connection would wait on it.
     await this.inTransaction(tx, async (tx) => {
       await this.ensureBaseProfiles(user.organizationId, tx);
+      // No base profile (`worker`): no access from the role — never another
+      // profile in its place. The accesses chosen with an invitation follow.
+      if (!base) {
+        await tx.userAccess.deleteMany({ where: { userId: user.id } });
+        return;
+      }
       const profile = await tx.accessProfile.findFirstOrThrow({
         where: { organizationId: user.organizationId, baseKey: base.key },
       });

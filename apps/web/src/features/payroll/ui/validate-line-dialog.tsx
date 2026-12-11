@@ -30,7 +30,7 @@ const asTyped = (millimes: number) => {
 export function ValidateLineDialog({ month, line, onClose }: { month: string; line: IPayrollLineToValidate; onClose: () => void }) {
   const t = useTranslations('payroll.validation');
   const locale = useLocale() as Locale;
-  const money = (value: number) => formatAmount(value, locale, 3);
+  const money = (value: number) => formatAmount(value, locale);
   const validate = useValidatePayrollLine(month);
   // A refusal of an earlier opening is not this one's.
   useEffect(() => validate.reset(), []); // eslint-disable-line react-hooks/exhaustive-deps

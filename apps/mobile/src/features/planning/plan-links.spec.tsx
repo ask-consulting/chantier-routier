@@ -25,7 +25,7 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
-const PLAN = `${BASE}/worksites/rn7/plan`;
+const PLAN = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`;
 const DAY_MS = 86_400_000;
 const TODAY = siteToday(new Date());
 const day = (offset: number) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + offset * DAY_MS).toISOString().slice(0, 10);
@@ -54,7 +54,7 @@ const TREE: IWorksiteTask[] = [
 ];
 const LINKS = [{ id: 'l1', predecessorId: 'compactage', successorId: 'couche', kind: TaskLinkKind.FINISH_START, lagDays: 0 }];
 const WORKSITE: IMyWorksite = {
-  id: 'rn7',
+  id: '00000000-0000-4000-8000-0000000007a7',
   code: 'RN7',
   name: 'RN7 nord',
   client: null,
@@ -81,8 +81,8 @@ beforeEach(async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: ['worksite:read'], allWorksites: false, worksiteIds: ['rn7'] }] });
-  api.onGet(`${BASE}/my-worksites/rn7`).reply(200, WORKSITE);
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: ['worksite:read'], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
+  api.onGet(`${BASE}/my-worksites/00000000-0000-4000-8000-0000000007a7`).reply(200, WORKSITE);
 });
 afterEach(() => {
   api.restore();
@@ -95,7 +95,7 @@ async function open(locale: string | null = null) {
     <QueryClientProvider client={queries}>
       <SessionProvider>
         <I18nProvider accountLocale={locale} known>
-          <PlanningScreen worksiteId="rn7" />
+          <PlanningScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />
         </I18nProvider>
       </SessionProvider>
     </QueryClientProvider>,
@@ -158,8 +158,8 @@ describe('the planning’s links, read on the phone (docs/33 §3.6)', () => {
     api.onGet(PLAN).reply(200, { tasks: TREE, links: LINKS });
     const first = await open();
     await screen.findByRole('button', { name: /^Chaussée, / });
-    await waitFor(async () => expect((await readPlan('u1', 'rn7'))?.value.links).toEqual([{ predecessorId: 'compactage', successorId: 'couche', lagDays: 0 }]));
-    const kept = (await readPlan('u1', 'rn7'))!.value;
+    await waitFor(async () => expect((await readPlan('u1', '00000000-0000-4000-8000-0000000007a7'))?.value.links).toEqual([{ predecessorId: 'compactage', successorId: 'couche', lagDays: 0 }]));
+    const kept = (await readPlan('u1', '00000000-0000-4000-8000-0000000007a7'))!.value;
     expect(kept.lines[0]!.children[0]).toMatchObject({ actualStart: day(-6), actualEnd: null });
     await first.unmount();
 
@@ -191,26 +191,26 @@ describe('the planning’s links, read on the phone (docs/33 §3.6)', () => {
       api.onGet(PLAN).replyOnce(200, { tasks: TREE, links: LINKS });
       const kept = await open();
       await screen.findByRole('button', { name: /^Chaussée, / });
-      await waitFor(async () => expect((await readPlan('u1', 'rn7'))?.value.links).toHaveLength(1));
-      expect(JSON.stringify((await read('u1', 'planning.rn7'))?.value)).toMatch(/actualStart/);
+      await waitFor(async () => expect((await readPlan('u1', '00000000-0000-4000-8000-0000000007a7'))?.value.links).toHaveLength(1));
+      expect(JSON.stringify((await read('u1', 'planning.00000000-0000-4000-8000-0000000007a7'))?.value)).toMatch(/actualStart/);
       await kept.unmount();
 
       api.onGet(PLAN).replyOnce(status, { message: 'x' });
       const gone = await open();
       expect(await screen.findByText('Le planning n’a pas pu être lu.')).toBeTruthy();
       // The raw store, under the very key it was kept by: nothing left.
-      await waitFor(async () => expect(await read('u1', 'planning.rn7')).toBeNull());
+      await waitFor(async () => expect(await read('u1', 'planning.00000000-0000-4000-8000-0000000007a7')).toBeNull());
       await gone.unmount();
     }
   });
 
   it('reads the bare lines an older version kept, with no link; a link off the format is not shown', async () => {
     const lines = [{ id: 'a', level: 'subtask', label: 'A', isControl: false, plannedStart: null, plannedEnd: null, progress: 0, children: [] }];
-    await keep('u1', 'planning.rn7', lines);
-    expect((await readPlan('u1', 'rn7'))?.value).toEqual({ lines, links: [] });
-    await keep('u1', 'planning.rn7', { lines, links: [{ predecessorId: 'a', successorId: 'b', lagDays: 0, label: 'Karim' }] });
-    expect(await readPlan('u1', 'rn7')).toBeNull();
-    await keep('u1', 'planning.rn7', { lines, links: [{ predecessorId: 'a', successorId: 'b', lagDays: 400 }] });
-    expect(await readPlan('u1', 'rn7')).toBeNull();
+    await keep('u1', 'planning.00000000-0000-4000-8000-0000000007a7', lines);
+    expect((await readPlan('u1', '00000000-0000-4000-8000-0000000007a7'))?.value).toEqual({ lines, links: [] });
+    await keep('u1', 'planning.00000000-0000-4000-8000-0000000007a7', { lines, links: [{ predecessorId: 'a', successorId: 'b', lagDays: 0, label: 'Karim' }] });
+    expect(await readPlan('u1', '00000000-0000-4000-8000-0000000007a7')).toBeNull();
+    await keep('u1', 'planning.00000000-0000-4000-8000-0000000007a7', { lines, links: [{ predecessorId: 'a', successorId: 'b', lagDays: 400 }] });
+    expect(await readPlan('u1', '00000000-0000-4000-8000-0000000007a7')).toBeNull();
   });
 });

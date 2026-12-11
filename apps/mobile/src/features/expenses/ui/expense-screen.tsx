@@ -133,7 +133,7 @@ export function ExpenseScreen() {
         <View style={[styles.box, { backgroundColor: colors.successSubtle, flexDirection: 'row', gap: space.sm }]}>
           <CircleCheck size={20} color={colors.successOnSubtle} />
           <AppText style={{ color: colors.successOnSubtle, fontWeight: '600', flex: 1 }}>
-            {t(`expense.saved.${state}`, { amount: formatAmount(saved.amount, 3), type: EXPENSE_TYPE_LABELS[saved.type][locale] })}
+            {t(`expense.saved.${state}`, { amount: formatAmount(saved.amount), type: EXPENSE_TYPE_LABELS[saved.type][locale] })}
           </AppText>
         </View>
         {queued?.refused && <AppText style={{ color: colors.danger }}>{t(queued.refused)}</AppText>}
@@ -168,7 +168,7 @@ export function ExpenseScreen() {
         </View>
         {/* What will be recorded, read back before it is sent: « 12,500 » is twelve dinars and a half. */}
         <View accessibilityLiveRegion="polite">
-          <AppText variant="small">{millimes === null ? t('expense.amountHint') : t('expense.recognized', { amount: formatAmount(millimes, 3) })}</AppText>
+          <AppText variant="small">{millimes === null ? t('expense.amountHint') : t('expense.recognized', { amount: formatAmount(millimes) })}</AppText>
         </View>
       </Card>
 
@@ -351,7 +351,7 @@ function Waiting() {
             <AppText style={{ flex: 1 }}>
               {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.worksiteName}
             </AppText>
-            <AppText style={{ fontWeight: '600' }}>{formatAmount(expense.amount, 3)}</AppText>
+            <AppText style={{ fontWeight: '600' }}>{formatAmount(expense.amount)}</AppText>
           </View>
           <AppText variant="small" style={expense.refused || expense.photoLost ? { color: colors.danger } : undefined}>
             {t(expense.refused ?? (expense.photoLost ? 'expense.photoLost' : 'expense.keptNote'))}
@@ -404,7 +404,7 @@ function MyExpenses({ accountId, worksiteId }: { accountId: string; worksiteId: 
             {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.spentOn}
           </AppText>
           <AppText style={{ fontWeight: '600', color: expense.cancelledAt ? colors.fgMuted : colors.fg }}>
-            {expense.cancelledAt ? t('expense.cancelled') : formatAmount(expense.amount, 3)}
+            {expense.cancelledAt ? t('expense.cancelled') : formatAmount(expense.amount)}
           </AppText>
         </View>
       ))}

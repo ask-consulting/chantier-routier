@@ -1,3 +1,4 @@
+import { HSE_LIMITS } from '@chantia/shared';
 import { dayOf } from '@/shared/lib/site-day';
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -18,3 +19,6 @@ export function occurredAtOf(day: string, time: string): string | null {
 
 /** The days offered: today, then back to six days before — the API takes seven at most. */
 export const offeredDays = (now: Date): string[] => Array.from({ length: 7 }, (_, back) => dayOf(now, back));
+
+/** A talk's days: today, then back `talkDaysMax` days — both ends included, as `talkDateInRange` takes them. */
+export const talkDays = (now: Date): string[] => Array.from({ length: HSE_LIMITS.talkDaysMax + 1 }, (_, back) => dayOf(now, back));

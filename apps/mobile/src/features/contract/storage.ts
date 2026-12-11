@@ -1,7 +1,8 @@
 import { keep, read } from '@/shared/offline/device-store';
+import { SHELVES } from '@/shared/offline/kept-under-rights';
 import { isKeptFacts, type MarketFacts } from './model/facts';
 
-const factsName = (worksiteId: string) => `contract.facts.${worksiteId}`;
+const factsName = (worksiteId: string) => `${SHELVES.contractFacts}${worksiteId}`;
 
 /** By account, seven days at most, gone when the account leaves: the device store's rules. */
 export const keepFacts = (accountId: string, worksiteId: string, facts: MarketFacts | null) => keep(accountId, factsName(worksiteId), facts);

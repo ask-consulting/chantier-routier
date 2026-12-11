@@ -1,4 +1,4 @@
-import type { ICancelHseEvent, ICloseHseEvent, ICorrectHseEvent, ICreateHseAction, ICreateHseEvent, IHseEvent, IHseOwner } from '@chantia/shared';
+import { HSE_LIMITS, type ICancelHseEvent, type ICloseHseEvent, type ICorrectHseEvent, type ICreateHseAction, type ICreateHseEvent, type ICreateSafetyTalk, type IHseEvent, type IHseEventCreated, type IHseOwner, type IHseTeamMember, type ISafetyTalkCreated, type ISafetyTalkPage } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
 
 /**
@@ -29,9 +29,9 @@ export function cancelHseEvent(worksiteId: string, eventId: string, body: ICance
   return apiFetch<IHseEvent>(`${eventPath(worksiteId, eventId)}/cancel`, { method: 'POST', data: body });
 }
 
-/** `hse:manage`: an action decided after the report; the report read again comes back. */
-export function addHseAction(worksiteId: string, eventId: string, body: ICreateHseAction): Promise<IHseEvent> {
-  return apiFetch<IHseEvent>(`${eventPath(worksiteId, eventId)}/actions`, { method: 'POST', data: body });
+/** `hse:manage`: an action decided after the report; the report read again comes back — `replayed` when the same `requestId` was already taken. */
+export function addHseAction(worksiteId: string, eventId: string, body: ICreateHseAction): Promise<IHseEventCreated> {
+  return apiFetch<IHseEventCreated>(`${eventPath(worksiteId, eventId)}/actions`, { method: 'POST', data: body });
 }
 
 /** `hse:manage`: an action done — once; done already, 409 `actionAlreadyDone`. */
@@ -47,4 +47,25 @@ export function closeHseEvent(worksiteId: string, eventId: string, body: ICloseH
 /** `hse:manage`: who may take an action on this worksite — a name, and an id only to name them. */
 export function fetchHseOwners(worksiteId: string): Promise<IHseOwner[]> {
   return apiFetch<IHseOwner[]>(`${eventsPath(worksiteId)}/owners`);
+}
+
+/** Whom an accident may name (`IHseTeamMember`), under `hse:report` alone — never the roll call. `date` only bounds the asking. */
+export function fetchHseTeam(worksiteId: string, date: string): Promise<IHseTeamMember[]> {
+  return apiFetch<IHseTeamMember[]>(`${eventsPath(worksiteId)}/team?date=${encodeURIComponent(date)}`);
+}
+
+const talksPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/safety-talks`;
+
+/** A page of the worksite's talks, newest first: all of them under `hse:read`, the caller's own under `hse:report` alone. `cursor`: the page before's, opaque. */
+export function fetchSafetyTalks(worksiteId: string, cursor: string | null): Promise<ISafetyTalkPage> {
+  const query = new URLSearchParams({ limit: String(HSE_LIMITS.talkPageDefault) });
+  if (cursor !== null) {
+    query.set('cursor', cursor);
+  }
+  return apiFetch<ISafetyTalkPage>(`${talksPath(worksiteId)}?${query.toString()}`);
+}
+
+/** `hse:report`: the same `requestId` sent again gives back the talk kept, `replayed` — never a second one. */
+export function createSafetyTalk(worksiteId: string, body: ICreateSafetyTalk): Promise<ISafetyTalkCreated> {
+  return apiFetch<ISafetyTalkCreated>(talksPath(worksiteId), { method: 'POST', data: body });
 }
