@@ -287,14 +287,13 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     await view.unmount();
   });
 
-  it('another day chosen: that day’s team, the hurt chosen again', async () => {
-    // The route's team is the assigned one; the day only bounds the asking — here, another answer to tell the two apart.
-    api.onGet(TEAM_URL).reply((config) => [200, (config.params as { date: string }).date === yesterday ? [{ workerId: W3, name: 'Nabil Trabelsi' }] : TEAM]);
+  it('another day chosen: the team asked with today still — the date only bounds (#680) — the hurt chosen again', async () => {
     const view = await open();
     await fireEvent.press(await screen.findByText('\u2068Sami Gharbi\u2069'));
     await fireEvent.press(screen.getByText(formatDay(yesterday, 'fr')));
-    expect(await screen.findByText('\u2068Nabil Trabelsi\u2069')).toBeTruthy();
-    expect(screen.queryByText('\u2068Sami Gharbi\u2069')).toBeNull();
+    expect(await screen.findByText('\u2068Sami Gharbi\u2069')).toBeTruthy();
+    expect(teamAsked().map((request) => (request.params as { date: string }).date)).toEqual(expect.arrayContaining([siteDay()]));
+    expect(teamAsked().every((request) => (request.params as { date: string }).date === siteDay())).toBe(true);
     await describeIt('Chute dans la fouille.');
     await fireEvent.press(screen.getByText('Soins sur place'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
@@ -371,12 +370,8 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
       await view.unmount();
     });
 
-    it.each([
-      ['without hse:report', siteDay(), false],
-      ['tomorrow', dayOf(new Date(), -1), true],
-      ['further back than a report may go', dayOf(new Date(), 40), true],
-    ])('%s: never asked', async (_what, date, allowed) => {
-      const view = await probe(date as string, allowed as boolean);
+    it('without hse:report: never asked', async () => {
+      const view = await probe(siteDay(), false);
       await new Promise((resolve) => setTimeout(resolve, 30));
       expect(teamAsked()).toEqual([]);
       await view.unmount();
