@@ -77,6 +77,19 @@ export interface ICreateSubcontract {
   taskIds: string[];
 }
 
+/**
+ * The answer to a creation keyed by `requestId` — a contract (201 `{ id }`)
+ * or a statement. `replayed`: the same `requestId` sent again by the same
+ * author on the same worksite — and, for a statement, on the same contract
+ * (`subcontractId`) — what was kept the first time, given back (200 rather
+ * than 201), never a second one. Any other case: 409 `requestIdTaken`, field
+ * `requestId`, with no id.
+ */
+export interface ISubcontractCreated {
+  id: string;
+  replayed: boolean;
+}
+
 /** `PATCH /subcontracts/:id`. `amount` needs `amendmentReason`, and `budget:read` — 403 before any comparison without it. Never `null` on `amount` nor `taskIds`. */
 export interface IUpdateSubcontract {
   version: number;
@@ -119,6 +132,8 @@ export const SUBCONTRACT_ERRORS = {
   subcontractInUse: 'subcontracts.errors.subcontractInUse',
   /** 400: an expense linked to a contract whose type is not `subcontracting` — refused before writing. */
   expenseSubcontractMismatch: 'subcontracts.errors.expenseSubcontractMismatch',
+  /** 409, field `requestId`: the key is another author's, another worksite's, or for a statement another contract's — no id given (`ISubcontractCreated`). */
+  requestIdTaken: 'subcontracts.errors.requestIdTaken',
   worksiteCompleted: 'form.errors.worksiteCompleted',
   stale: 'form.errors.stale',
 } as const;

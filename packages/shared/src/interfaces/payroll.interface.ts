@@ -71,7 +71,7 @@ export const PAYROLL_ERRORS = {
   monthClosed: 'payroll.errors.monthClosed',
   /** A month closed with lines still proposed: field `month`, `params: { workers: { workerId, workerName }[] }`, by name. */
   linesToValidate: 'payroll.errors.linesToValidate',
-  /** An amount kept that is not whole millimes from 0 to `PAYROLL_AMOUNT_MAX`: field `retainedAmount`, `params: { max }`. */
+  /** An amount kept that is not whole millimes from −`PAYROLL_AMOUNT_MAX` to `PAYROLL_AMOUNT_MAX`: field `retainedAmount`, `params: { max }`. */
   retainedAmountInvalid: 'payroll.errors.retainedAmountInvalid',
   /** 403: the caller's account is the worker of the line — nobody validates their own pay. Field `workerId`. */
   ownLine: 'payroll.errors.ownLine',
@@ -121,8 +121,10 @@ export interface IPayrollLineValidation {
  * `POST /payroll/:month/lines/:workerId/validate` (`payroll:validate`), 200
  * `IPayrollLine`. Refused, in this order:
  * - by `payrollValidationProblem`, the same on the screen: `retainedAmount`
- *   not whole millimes from 0 to `PAYROLL_AMOUNT_MAX` (400
- *   `retainedAmountInvalid`), a reason too long or missing (400);
+ *   not whole millimes from −`PAYROLL_AMOUNT_MAX` to `PAYROLL_AMOUNT_MAX` (400
+ *   `retainedAmountInvalid`) — below 0 when the advances pass what was
+ *   earned: the net stays at 0, the rest owed next month (`owedNext`) —
+ *   a reason too long or missing (400);
  * - the caller's account linked to the line's worker: 403 `ownLine`
  *   (provisional decision of the tech lead, 2026-12-11);
  * - a worker of no line of the month: 404; a closed month: 409 `monthClosed`;

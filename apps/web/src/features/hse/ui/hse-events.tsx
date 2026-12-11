@@ -9,7 +9,8 @@ import { formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
 import { useHseEvents } from '../api/hse.queries';
-import type { HseTeamMember } from '../model/hse-form';
+import { correctable, isolate, type HseTeamMember } from '../model/hse-form';
+import { HseCancelForm } from './hse-cancel-form';
 import { HseReportForm } from './hse-report-form';
 
 const when = (iso: string, locale: Locale) =>
@@ -26,6 +27,7 @@ export function HseEvents({ worksiteId, team }: { worksiteId: string; team: read
   const t = useTranslations('hse');
   const reports = usePermission(Permission.HSE_REPORT, worksiteId);
   const reads = usePermission(Permission.HSE_READ, worksiteId);
+  const manages = usePermission(Permission.HSE_MANAGE, worksiteId);
   const events = useHseEvents(worksiteId, reports || reads);
   const [reporting, setReporting] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
@@ -60,7 +62,14 @@ export function HseEvents({ worksiteId, team }: { worksiteId: string; team: read
         <ul className="flex flex-col gap-2">
           {events.data.map((event) => (
             <li key={event.id}>
-              <HseEventRow event={event} open={opened === event.id} onToggle={() => setOpened(opened === event.id ? null : event.id)} />
+              <HseEventRow
+                worksiteId={worksiteId}
+                team={team}
+                manages={manages}
+                event={event}
+                open={opened === event.id}
+                onToggle={() => setOpened(opened === event.id ? null : event.id)}
+              />
             </li>
           ))}
         </ul>
@@ -69,9 +78,25 @@ export function HseEvents({ worksiteId, team }: { worksiteId: string; team: read
   );
 }
 
-function HseEventRow({ event, open, onToggle }: { event: IHseEvent; open: boolean; onToggle: () => void }) {
+function HseEventRow({
+  worksiteId,
+  team,
+  manages,
+  event,
+  open,
+  onToggle,
+}: {
+  worksiteId: string;
+  team: readonly HseTeamMember[] | null;
+  /** `hse:manage` on this worksite: correct a report read whole, cancel one. */
+  manages: boolean;
+  event: IHseEvent;
+  open: boolean;
+  onToggle: () => void;
+}) {
   const t = useTranslations('hse');
   const locale = useLocale() as Locale;
+  const [acting, setActing] = useState<'correct' | 'cancel' | null>(null);
   const detailId = `hse-${event.id}`;
   return (
     <Card>
@@ -116,7 +141,7 @@ function HseEventRow({ event, open, onToggle }: { event: IHseEvent; open: boolea
           {event.photoCount > 0 && <p>{t('photos', { count: event.photoCount })}</p>}
           <p className="text-fg-muted">
             {event.reportedByLabel
-              ? t('reportedBy', { name: event.reportedByLabel, date: when(event.reportedAt, locale) })
+              ? t('reportedBy', { name: isolate(event.reportedByLabel), date: when(event.reportedAt, locale) })
               : t('reportedNoAuthor', { date: when(event.reportedAt, locale) })}
           </p>
           {event.cancelled && (
@@ -154,13 +179,27 @@ function HseEventRow({ event, open, onToggle }: { event: IHseEvent; open: boolea
                   <li key={action.id} className="flex flex-wrap items-center gap-2">
                     <Badge tone={action.doneAt ? 'success' : 'neutral'}>{t(action.doneAt ? 'actionDone' : 'actionOpen')}</Badge>
                     {action.text && <bdi>{action.text}</bdi>}
-                    {action.ownerLabel && <span className="text-fg-muted">{t('actionOwner', { name: action.ownerLabel })}</span>}
+                    {action.ownerLabel && <span className="text-fg-muted">{t('actionOwner', { name: isolate(action.ownerLabel) })}</span>}
                     {action.dueOn && <span className="text-fg-muted">{t('actionDue', { date: formatDate(action.dueOn, locale) })}</span>}
                   </li>
                 ))}
               </ul>
             </div>
           )}
+          {manages && event.cancelled === null && acting === null && (
+            <div className="flex flex-wrap gap-2">
+              {correctable(event) && (
+                <Button variant="secondary" onClick={() => setActing('correct')}>
+                  {t('correct')}
+                </Button>
+              )}
+              <Button variant="secondary" onClick={() => setActing('cancel')}>
+                {t('cancelReport')}
+              </Button>
+            </div>
+          )}
+          {acting === 'correct' && <HseReportForm worksiteId={worksiteId} team={team} correcting={event} onDone={() => setActing(null)} />}
+          {acting === 'cancel' && <HseCancelForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}
         </CardBody>
       )}
     </Card>

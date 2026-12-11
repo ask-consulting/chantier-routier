@@ -26,8 +26,9 @@ export interface QueuedTap {
   absence?: IDayAbsence | null;
   /**
    * The day's `updatedAt` as read when the tap was made — only when it
-   * replaces a leave (`absenceOverwriteNeedsVersion`): a leave set at the
-   * office since then is never overwritten (409, said on the row).
+   * changes a leave (`leaveChangeNeedsVersion`), « present » on a whole day
+   * of it included: a leave set at the office since then is never
+   * overwritten (409 on `absence`, refused for good, said on the row).
    */
   expectedUpdatedAt?: string;
   queuedAt: number;
@@ -101,7 +102,8 @@ export function isQueuedTap(value: unknown): value is QueuedTap {
     absence(tap.absence) &&
     // An absence goes with an absent day only: the mobile sets it under « Absent ».
     (tap.present === false || tap.absence === undefined) &&
-    (tap.expectedUpdatedAt === undefined || (text(tap.expectedUpdatedAt, 40) && tap.absence !== undefined)) &&
+    // A version goes with any tap: « present » on a whole day of leave asks it too.
+    (tap.expectedUpdatedAt === undefined || text(tap.expectedUpdatedAt, 40)) &&
     count(tap.queuedAt) &&
     count(tap.attempts) &&
     count(tap.nextTryAt) &&

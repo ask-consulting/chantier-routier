@@ -147,13 +147,39 @@ describe('validating a line', () => {
     expect(JSON.parse(api.history.post[0]!.data as string)).toEqual({ computedAmount: 700_000, retainedAmount: 650_000, reason: 'Deux jours payés en avance' });
   });
 
+  it('a base below 0 — the advances past what was earned: shown with its sign, kept as is with no reason, and a minus typed read', async () => {
+    api.onGet(MONTH_URL).reply(200, month([line({ computedAmount: -60_500 })]));
+    api.onPost(validateUrl('k-1')).reply(204);
+    render();
+    await openValidate();
+    expect((within(dialog()).getByLabelText(/Montant retenu/) as HTMLInputElement).value).toBe('-60.500');
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Valider' }));
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    expect(JSON.parse(api.history.post[0]!.data as string)).toEqual({ computedAmount: -60_500, retainedAmount: -60_500 });
+  });
+
+  it('reads « −70 » typed as a base below 0 — a reason asked, as for any other amount', async () => {
+    api.onGet(MONTH_URL).reply(200, month([line({ computedAmount: -60_000 })]));
+    api.onPost(validateUrl('k-1')).reply(204);
+    render();
+    await openValidate();
+    fireEvent.change(within(dialog()).getByLabelText(/Montant retenu/), { target: { value: '\u221270' } });
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Valider' }));
+    expect(await within(dialog()).findByText('Le montant retenu diffère du calcul : dites pourquoi.')).toBeTruthy();
+    expect(api.history.post).toHaveLength(0);
+    fireEvent.change(within(dialog()).getByLabelText(/Motif/), { target: { value: 'Avance rendue' } });
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Valider' }));
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    expect(JSON.parse(api.history.post[0]!.data as string)).toEqual({ computedAmount: -60_000, retainedAmount: -70_000, reason: 'Avance rendue' });
+  });
+
   it('sends no amount that is not one, nor a reason past 500 characters', async () => {
     api.onGet(MONTH_URL).reply(200, month([line()]));
     render();
     await openValidate();
     fireEvent.change(within(dialog()).getByLabelText(/Montant retenu/), { target: { value: 'abc' } });
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Valider' }));
-    expect(await within(dialog()).findByText('Montant invalide : un montant en dinars, zéro ou plus.')).toBeTruthy();
+    expect(await within(dialog()).findByText('Montant invalide : un montant en dinars, avec un signe moins devant s’il est négatif.')).toBeTruthy();
     fireEvent.change(within(dialog()).getByLabelText(/Montant retenu/), { target: { value: '700' } });
     fireEvent.change(within(dialog()).getByLabelText(/Motif/), { target: { value: 'x'.repeat(501) } });
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Valider' }));
@@ -177,7 +203,7 @@ describe('validating a line', () => {
     [[403, { message: 'x' }] as const, 'Vous n’avez plus le droit de valider la paie.'],
     // A 403 of its own: the right is held, the line is the caller's own pay.
     [refusal(403, 'payroll.errors.ownLine', 'workerId'), 'Vous ne validez pas votre propre paie : quelqu’un d’autre qui en a le droit doit la valider.'],
-    [refusal(400, 'payroll.errors.retainedAmountInvalid', 'retainedAmount'), 'Le montant retenu n’est pas valable : écrivez un montant en dinars, à partir de zéro.'],
+    [refusal(400, 'payroll.errors.retainedAmountInvalid', 'retainedAmount'), 'Le montant retenu n’est pas valable : écrivez un montant en dinars, avec un signe moins devant s’il est négatif.'],
     [[500, { message: 'x' }] as const, 'La validation a échoué. Réessayez.'],
   ])('says a refusal by its code (%#)', async (answer, said) => {
     api.onGet(MONTH_URL).reply(200, month([line()]));

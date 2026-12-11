@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { PAYROLL_REASON_MAX, parseExpenseAmount } from '@chantia/shared';
+import { PAYROLL_REASON_MAX, parsePayrollAmount } from '@chantia/shared';
 import { Alert, Button, Dialog, Field } from '@/shared/ui';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
@@ -12,7 +12,11 @@ import { signed } from '../model/signed';
 import { moved, validateFailure, validationBody, validationProblem, type IPayrollLineToValidate } from '../model/validation';
 
 /** « 700.000 »: an amount as the field takes it — millimes written out. */
-const asTyped = (millimes: number) => `${Math.trunc(millimes / 1000)}.${String(millimes % 1000).padStart(3, '0')}`;
+/** The amount as the field shows it: below 0 when the advances pass what was earned, its sign in front. */
+const asTyped = (millimes: number) => {
+  const size = Math.abs(millimes);
+  return `${millimes < 0 ? '-' : ''}${Math.trunc(size / 1000)}.${String(size % 1000).padStart(3, '0')}`;
+};
 
 /**
  * The accountant validates a line (docs/21, « Mode de paie »): the amount
@@ -36,7 +40,7 @@ export function ValidateLineDialog({ month, line, onClose }: { month: string; li
 
   const computed = line.computedAmount;
   const amount = typed ?? asTyped(computed);
-  const retained = parseExpenseAmount(amount);
+  const retained = parsePayrollAmount(amount);
   const problem = validationProblem(computed, retained, reason);
   const failure = validate.isError ? validateFailure(validate.error) : null;
   const gap = moved(line);

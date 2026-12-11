@@ -1,4 +1,4 @@
-import { HSE_ERRORS, HSE_LIMITS, HseEventKind, hseEventProblems, type HseSeverity, type ICreateHseEvent } from '@chantia/shared';
+import { HSE_ERRORS, HSE_LIMITS, HseEventKind, hseEventProblems, type HseSeverity, type ICancelHseEvent, type ICorrectHseEvent, type ICreateHseEvent, type IHseEvent } from '@chantia/shared';
 
 /** A worker the report may name: one of the worksite's team, never a free text (docs/36 §5). */
 export interface HseTeamMember {
@@ -19,7 +19,7 @@ export interface HseDraft {
 }
 
 /** The field a problem goes under, and its message key under `hse.form.errors`. */
-export type HseFormProblem = { field: 'occurredAt' | 'place' | 'description' | 'victims' | 'severity' | 'immediateActions' | 'photoIds' | 'form'; key: string };
+export type HseFormProblem = { field: 'occurredAt' | 'place' | 'description' | 'victims' | 'severity' | 'immediateActions' | 'photoIds' | 'reason' | 'form'; key: string };
 
 const blank = (text: string) => (text.trim() === '' ? null : text.trim());
 
@@ -55,6 +55,8 @@ const SHARED_CODE_KEYS: Record<string, string> = {
   [HSE_ERRORS.occurredTooLongAgo]: 'occurredTooLongAgo',
   [HSE_ERRORS.tooManyPhotos]: 'tooManyPhotos',
   [HSE_ERRORS.requestIdTaken]: 'requestIdTaken',
+  [HSE_ERRORS.cancelNeedsReason]: 'reasonRequired',
+  [HSE_ERRORS.stale]: 'stale',
 };
 
 /** A refusal's code as a message key; one this screen does not know says the form is wrong, never the raw code. */
@@ -86,3 +88,66 @@ export function localInputValue(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
+/** A name typed by somebody, inside a sentence of the other script: isolated, so it cannot turn the sentence around. */
+export const isolate = (text: string): string => `\u2068${text}\u2069`;
+
+/**
+ * Whether a report can be corrected from this screen: a correction sends the
+ * whole report again (`PUT`), so it must have been read whole — the victims
+ * and the photos (`hse:read`), its text (not anonymised) — and not cancelled.
+ * Read in part, a correction would take off what was withheld.
+ */
+export const correctable = (event: IHseEvent): boolean =>
+  event.cancelled === null && event.victims !== null && event.photos !== null && event.description !== null;
+
+/** The report as the form holds it, to be corrected. */
+export function draftOf(event: IHseEvent): HseDraft {
+  return {
+    kind: event.kind,
+    occurredAt: localInputValue(new Date(event.occurredAt)),
+    place: event.place ?? '',
+    description: event.description ?? '',
+    victims: (event.victims ?? []).map((victim) => victim.workerId),
+    severity: event.severity,
+    immediateActions: event.immediateActions ?? '',
+  };
+}
+
+/** The workers a correction may name: the team read, and the report's own victims — an accident of last week names who is not on today's roll call. */
+export function correctionTeam(team: readonly HseTeamMember[] | null, event: IHseEvent): HseTeamMember[] {
+  const named = (event.victims ?? []).filter((victim) => !(team ?? []).some((member) => member.workerId === victim.workerId));
+  return [...(team ?? []), ...named];
+}
+
+/**
+ * The correction's body: the whole report again, with its task and its photos
+ * as read — a correction never takes one off — why, and the `updatedAt` read
+ * (another change in between: 409 `stale`).
+ */
+export function correctionBody(draft: HseDraft, event: IHseEvent, reason: string): ICorrectHseEvent {
+  const { requestId: _unused, ...body } = hseBody(draft, '');
+  void _unused;
+  return { ...body, taskId: event.taskId, photoIds: (event.photos ?? []).map((photo) => photo.id), reason: reason.trim(), updatedAt: event.updatedAt };
+}
+
+/** A reason, required, as the API bounds it: for a correction and for cancelling. */
+export function reasonProblems(reason: string): HseFormProblem[] {
+  const trimmed = reason.trim();
+  if (trimmed === '') {
+    return [{ field: 'reason', key: 'reasonRequired' }];
+  }
+  return trimmed.length > HSE_LIMITS.reasonMax ? [{ field: 'reason', key: 'tooLong' }] : [];
+}
+
+/**
+ * What a correction would have refused: the report's rules, on the clock of
+ * its reporting (`reportedAt`, docs/36 §7) — a report corrected ten days on
+ * is not too old — and a reason.
+ */
+export const correctionProblems = (draft: HseDraft, event: IHseEvent, reason: string): HseFormProblem[] => [
+  ...hseDraftProblems(draft, new Date(event.reportedAt)),
+  ...reasonProblems(reason),
+];
+
+export const cancelBody = (reason: string): ICancelHseEvent => ({ reason: reason.trim() });
