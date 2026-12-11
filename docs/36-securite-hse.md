@@ -139,6 +139,11 @@ Les règles qui comptent :
    `worksite:read`, et la gravité est peut-être une donnée de santé (§8) : elle reste sous
    `hse:read`. Même règle que pour une
    ligne de planning : rien qui nomme une personne n'y est figé.
+   **L'entrée du fil garde la sorte d'origine** : elle est écrite à la déclaration et n'est
+   jamais réécrite. Un presqu'accident corrigé ensuite en accident reste « Presqu'accident
+   déclaré » dans le fil ; la fiche, sous `hse:read`, dit la sorte corrigée et garde la
+   version d'avant. Une correction n'écrit rien au fil (pas de sorte prévue). À trancher par
+   le PO s'il veut qu'une correction de la sorte soit dite au fil.
 4. **Un ouvrier** (`WORKER`) ne voit rien de la HSE dans le MVP. Qu'une victime puisse lire sa
    propre déclaration est une question au PO (§8).
 5. **Un intervenant extérieur** (§3.17) ne voit jamais un événement HSE dans le MVP. Si un
