@@ -52,7 +52,7 @@ Ces huit règles traversent tous les modules. Les changer après coup coûte che
 | **Admin / Direction** | `admin` | Web et mobile |
 | **Conducteur de travaux** | `site_manager` | Web et mobile |
 | **Chef de chantier** | `foreman` | Mobile |
-| **Ouvrier** | `worker` | Mobile |
+| **Ouvrier** | `worker` | Mobile ; aucun écran à lui dans le MVP (« mes heures », « ma paie ») : après le MVP (PO, 2026-12-11) |
 | **Intervenant extérieur** : maître d'ouvrage, maître d'œuvre ou bureau d'études, bureau de contrôle, laboratoire | à créer | Web et mobile, sur invitation, limité aux chantiers où il est invité |
 
 Un intervenant extérieur n'appartient pas à l'entreprise. Il **lit** le chantier où il est
