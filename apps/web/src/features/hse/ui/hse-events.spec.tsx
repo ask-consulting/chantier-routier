@@ -382,3 +382,138 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
     expect(await screen.findByText('La déclaration a changé entre-temps : relisez-la, puis recommencez.')).toBeTruthy();
   });
 });
+
+describe('what follows a report (docs/36 §2.2), under hse:manage', () => {
+  const OWNERS = [
+    { id: 'u-2', label: 'Amel Ben Salah' },
+    { id: 'u-3', label: 'Nabil Haddad' },
+  ];
+  const todo = { id: 'a-1', text: 'Poser un garde-corps', dueOn: null, ownerLabel: 'Nabil H.', doneAt: null, doneByLabel: null };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('adds an action — what, who by the owners read, for when — and reads the list again', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    api.onGet(`${URL}/owners`).reply(200, OWNERS);
+    api.onPost(`${URL}/e-1/actions`).reply(201, event());
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
+    expect(await screen.findByText('Dites ce qui doit être fait.')).toBeTruthy();
+    await settle();
+    expect(api.history.post).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: ' Poser un garde-corps ' } });
+    await screen.findByRole('option', { name: 'Nabil Haddad' });
+    fireEvent.change(screen.getByLabelText('Qui s’en charge'), { target: { value: 'u-3' } });
+    fireEvent.change(screen.getByLabelText('Pour quand'), { target: { value: '2026-12-20' } });
+    const reads = api.history.get.filter((call) => call.url === URL).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    expect(posted()[0]).toEqual({ text: 'Poser un garde-corps', ownerId: 'u-3', dueOn: '2026-12-20' });
+    await waitFor(() => expect(api.history.get.filter((call) => call.url === URL).length).toBeGreaterThan(reads));
+    expect(screen.queryByLabelText('Ce qui doit être fait')).toBeNull();
+  });
+
+  it('an owner gone from the worksite meanwhile: said, the choice taken off and the owners read again', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    api.onGet(`${URL}/owners`).reply(200, OWNERS);
+    api.onPost(`${URL}/e-1/actions`).replyOnce(400, { statusCode: 400, message: 'x', errors: [{ field: 'ownerId', code: 'hse.errors.ownerNotOnWorksite', message: 'x' }] });
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: 'Garde-corps' } });
+    await screen.findByRole('option', { name: 'Amel Ben Salah' });
+    fireEvent.change(screen.getByLabelText('Qui s’en charge'), { target: { value: 'u-2' } });
+    const ownerReads = () => api.history.get.filter((call) => call.url === `${URL}/owners`).length;
+    const before = ownerReads();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
+    expect(await screen.findByText('Cette personne n’a plus accès au chantier : choisissez-en une autre.')).toBeTruthy();
+    expect((screen.getByLabelText('Qui s’en charge') as HTMLSelectElement).value).toBe('');
+    await waitFor(() => expect(ownerReads()).toBeGreaterThan(before));
+  });
+
+  it('owners unread: the action is still added, with nobody', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    api.onGet(`${URL}/owners`).reply(500);
+    api.onPost(`${URL}/e-1/actions`).reply(201, event());
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    expect(await screen.findByText(/La liste des responsables n’a pas pu être lue/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: 'Garde-corps' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    expect(posted()[0]).toEqual({ text: 'Garde-corps', ownerId: null, dueOn: null });
+  });
+
+  it('marks an action done, once — done by another meanwhile, said', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event({ actions: [todo, { ...todo, id: 'a-2', doneAt: '2026-12-10T12:00:00.000Z', doneByLabel: 'Amel B.' }] })]);
+    api.onPost(`${URL}/e-1/actions/a-1/done`).replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'actionId', code: 'hse.errors.actionAlreadyDone', message: 'x' }] });
+    show();
+    await open();
+    // The open one only.
+    expect(screen.getAllByRole('button', { name: 'Marquer faite' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Marquer faite' }));
+    expect(await screen.findByText('Cette suite était déjà marquée faite : la liste est relue.')).toBeTruthy();
+    expect(api.history.post[0]!.url).toBe(`${URL}/e-1/actions/a-1/done`);
+    expect(api.history.post[0]!.data).toBeUndefined();
+  });
+
+  it('closes an accident with no action, with why; a near miss, one with an action or one closed is not offered it', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    api.onPost(`${URL}/e-1/close`).reply(200, event());
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Clore sans suite' }));
+    const confirm = () => fireEvent.click(screen.getAllByRole('button', { name: 'Clore sans suite' }).find((button) => button.getAttribute('type') === 'submit')!);
+    confirm();
+    expect(await screen.findByText('Dites pourquoi.')).toBeTruthy();
+    await settle();
+    expect(api.history.post).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Pourquoi aucune suite'), { target: { value: ' Geste isolé, rien à changer ' } });
+    confirm();
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    expect(posted()[0]).toEqual({ reason: 'Geste isolé, rien à changer' });
+
+    for (const one of [
+      event({ kind: HseEventKind.NEAR_MISS }),
+      event({ actions: [todo] }),
+      event({ closing: { at: '2026-12-10T12:00:00.000Z', byLabel: 'Amel B.', reason: 'Geste isolé' } }),
+    ]) {
+      cleanup();
+      api.onGet(URL).reply(200, [one]);
+      show();
+      await open();
+      expect(screen.queryByRole('button', { name: 'Clore sans suite' })).toBeNull();
+    }
+  });
+
+  it('says a closing — why under hse:read only, as the API sends it', async () => {
+    rights.held = new Set(['hse:read']);
+    api.onGet(URL).reply(200, [event({ closing: { at: '2026-12-10T12:00:00.000Z', byLabel: 'Amel B.', reason: 'Geste isolé' } })]);
+    show();
+    await open();
+    expect(screen.getByText(/Clos sans suite le/)).toBeTruthy();
+    expect(screen.getByText('Geste isolé')).toBeTruthy();
+  });
+
+  it('offers nothing to follow without hse:manage, nor on a cancelled report', async () => {
+    rights.held = new Set(['hse:read']);
+    api.onGet(URL).reply(200, [event({ actions: [todo] })]);
+    show();
+    await open();
+    expect(screen.queryByRole('button', { name: /Ajouter une suite|Marquer faite|Clore sans suite/ })).toBeNull();
+    expect(api.history.get.some((call) => call.url === `${URL}/owners`)).toBe(false);
+    cleanup();
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event({ actions: [todo], cancelled: { at: '2026-12-10T12:00:00.000Z', byLabel: 'Amel B.', reason: 'Doublon' } })]);
+    show();
+    await open();
+    expect(screen.queryByRole('button', { name: /Ajouter une suite|Marquer faite|Clore sans suite/ })).toBeNull();
+  });
+});
