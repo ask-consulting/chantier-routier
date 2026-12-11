@@ -156,7 +156,9 @@ Toutes nomment une ligne de planning, jamais une personne (docs/26).
   pour qui ne voit pas la couleur.
 - **Jalon** : un losange à sa date, plein quand il est fait.
 - **Liens** : des flèches de la fin du prédécesseur au début du successeur, en coude. En arabe,
-  le Gantt est en miroir (déjà le cas) et les flèches aussi.
+  le temps va de gauche à droite comme en français, comme les plannings imprimés du chantier et
+  le Gantt déjà en service : seul l'arbre des lignes passe à droite. Les flèches suivent l'axe du
+  temps, donc vont aussi de gauche à droite. Le texte reste en arabe (la phrase, « +23 ن »).
 - **Critique** : un liseré sur les lignes à marge nulle, et le filtre « Chemin critique ».
 - **Lecteur d'écran** : chaque ligne dit « prévu du … au …, attendu au …, 4 jours de retard,
   après "Compactage" » ; les flèches ne sont pas lues, la phrase suffit.
