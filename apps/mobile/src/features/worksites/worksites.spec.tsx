@@ -343,7 +343,8 @@ describe('a worksite’s quantities, on the API', () => {
     expect(gets(FIGURES_URL)).toEqual([]);
 
     // The activity feed has its tab (docs/26 §6), read only once chosen: nothing on the worksite's opening.
-    expect(screen.getByText('Activité')).toBeTruthy();
+    // The tab waits for the account's rights (worksite:read, #701), which may come after the worksite's name: wait for it.
+    expect(await screen.findByText('Activité')).toBeTruthy();
     expect(api.history.get.filter((call) => call.url?.includes('/activity'))).toEqual([]);
     // Chosen: read, online.
     api.onGet(new RegExp('/worksites/00000000-0000-4000-8000-0000000007a7/activity')).reply(200, { items: [], nextCursor: null, trackedSince: '2026-12-01' });
