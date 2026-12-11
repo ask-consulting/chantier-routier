@@ -2,12 +2,12 @@ import { Locale } from '@chantia/shared';
 import { MY_REIMBURSEMENTS_READY } from '@/features/reimbursements/ready';
 import { useMutation } from '@tanstack/react-query';
 import { router, type Href } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
+import { ChevronRight, TriangleAlert } from 'lucide-react-native';
 import { useState } from 'react';
 import { I18nManager, Pressable, StyleSheet, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { space } from '@/shared/theme/tokens';
+import { radius, space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Avatar, Card, Chip, Screen } from '@/shared/ui/kit';
 import { updateLocale } from '../api';
@@ -76,9 +76,11 @@ export function SettingsScreen() {
             />
           ))}
         </View>
+        {/* A warning, never a success nor an error: nothing is stopped, the language is only not kept on the account — as the web (#703). Worded at rendering. */}
         {failed && (
-          <View accessibilityRole="alert">
-            <AppText variant="small" style={{ color: colors.danger }}>
+          <View accessibilityRole="alert" testID="language-failed" style={[styles.warning, { backgroundColor: colors.signalSubtle, borderColor: colors.signal }]}>
+            <TriangleAlert size={16} color={colors.signalOnSubtle} />
+            <AppText variant="small" style={{ color: colors.signalOnSubtle, flexShrink: 1 }}>
               {t('settings.languageFailed')}
             </AppText>
           </View>
@@ -97,6 +99,7 @@ export function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  warning: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1, borderRadius: radius.control, padding: space.sm },
   me: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44 },
 });

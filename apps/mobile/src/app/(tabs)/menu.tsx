@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { I18nManager, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 import { Permission } from '@chantia/shared';
+import { ACTIVITY_FEED_READY } from '@/features/activity/ready';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -74,7 +75,8 @@ export default function MenuScreen() {
       )}
       <CompanySwitcher />
       <View style={styles.grid}>
-        {SECTIONS.map(({ label, Icon, needs, ...section }) => {
+        {/* The demo's notifications: left out once the real feed is open (docs/26). */}
+        {SECTIONS.filter(({ href }) => !(ACTIVITY_FEED_READY && href === '/notifications')).map(({ label, Icon, needs, ...section }) => {
           const href = offered(needs) ? section.href : undefined;
           return (
           <Pressable

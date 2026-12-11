@@ -2,6 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useCallback, useEffect, useMemo } from 'react';
+import { useLocale } from 'next-intl';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { carriesCompanyPrivilege, Locale, needsWorksite, UserRole, type IAccessProfile } from '@chantia/shared';
@@ -17,7 +18,7 @@ import { useCreateInvitation, useProfiles } from '../api/invitation.queries';
  * would drag wording into a layer meant to hold none — and would make this
  * untestable without a translation provider.
  */
-export type InviteErrorKey = 'emailAlreadyUsed' | 'invalidInput' | 'unknown';
+export type InviteErrorKey = 'emailAlreadyUsed' | 'roleWithoutProfile' | 'invalidInput' | 'unknown';
 
 /**
  * Per-field messages are keys under `form.errors.*` — the same namespace the
@@ -54,6 +55,9 @@ const EMPTY: InviteFormValues = {
  * The accesses sent with it are what decides; the role only names the account.
  */
 export function roleFor(profile: IAccessProfile | undefined): UserRole {
+  // `worker` stays the role of a profile of the company's own: the role grants
+  // nothing (#693), the access sent with it does — and one always goes, the
+  // profile being required to send (`inviteSchema`).
   if (profile?.isAdmin) {
     return UserRole.ADMIN;
   }
@@ -76,18 +80,25 @@ export function roleFor(profile: IAccessProfile | undefined): UserRole {
  * from either.
  */
 /** `open`: the profiles are read once the form is shown, not with the list behind it. */
+/** The screen's language as the account's: the invitation is written in it unless changed — never French by default on an Arabic screen. */
+const accountLocale = (screen: string): Locale => (Object.values(Locale) as string[]).includes(screen) ? (screen as Locale) : Locale.FRENCH;
+
 export function useInviteForm(open = true) {
+  const screenLocale = accountLocale(useLocale());
   const create = useCreateInvitation();
   const fetched = useProfiles(open);
   const administrator = useIsAdministrator();
   // What this account may give: an administrator, every profile; anybody else,
   // none that makes an administrator or changes the company (the project
   // lead's base profile among them). The API refuses the same.
+  // Never the old base « Ouvrier » (`worker`): a worker has no account (PO,
+  // 2026-12-11) — the profile stays in the companies made before, until the
+  // data migration, but is never given again.
   const offered = useMemo(
     () =>
-      administrator
-        ? fetched.data
-        : fetched.data?.filter((profile) => !profile.isAdmin && !carriesCompanyPrivilege(profile.permissions)),
+      fetched.data
+        ?.filter((profile) => profile.baseKey !== UserRole.WORKER)
+        .filter((profile) => administrator || (!profile.isAdmin && !carriesCompanyPrivilege(profile.permissions))),
     [administrator, fetched.data],
   );
   const profiles = { ...fetched, data: offered };
@@ -101,7 +112,7 @@ export function useInviteForm(open = true) {
   } = useForm<InviteFormValues>({
     resolver: zodResolver(inviteSchema),
     mode: 'onChange',
-    defaultValues: EMPTY,
+    defaultValues: { ...EMPTY, locale: screenLocale },
   });
 
   const values = watch();
@@ -117,11 +128,18 @@ export function useInviteForm(open = true) {
 
   // Never the administrator's by default — with only that one, the choice is left to the reader.
   const firstProfile = profiles.data?.find((profile) => !profile.isAdmin)?.id;
+  // A profile chosen and no longer offered — the inviter no longer an
+  // administrator while the form is open, say — goes back to the first offered:
+  // the form never sends what it does not show (the API refuses it anyway).
+  const loaded = profiles.data !== undefined;
+  const stillOffered = profiles.data?.some((profile) => profile.id === values.profileId) ?? true;
+  // Only a real change is written: nothing offered and nothing chosen stays so, never a loop.
+  const target = values.profileId && stillOffered ? values.profileId : (firstProfile ?? '');
   useEffect(() => {
-    if (firstProfile && !values.profileId) {
-      setValue('profileId', firstProfile);
+    if (loaded && target !== values.profileId) {
+      setValue('profileId', target, { shouldValidate: true });
     }
-  }, [firstProfile, values.profileId, setValue]);
+  }, [loaded, target, values.profileId, setValue]);
 
   // The refusal was about what was in the boxes; the moment one changes, it is
   // stale. Leaving it up makes the form look broken while it is being fixed.
@@ -131,9 +149,9 @@ export function useInviteForm(open = true) {
   }, [watch, create]);
 
   const reset = useCallback(() => {
-    resetFields({ ...EMPTY, profileId: firstProfile ?? '' });
+    resetFields({ ...EMPTY, locale: screenLocale, profileId: firstProfile ?? '' });
     create.reset();
-  }, [create, resetFields, firstProfile]);
+  }, [create, resetFields, firstProfile, screenLocale]);
 
   const toggleWorksite = (id: string) =>
     setValue(
@@ -192,6 +210,10 @@ function toErrorKey(caught: unknown): InviteErrorKey {
   // say which. Everything else is either a typo (400) or not their problem.
   if (caught.status === 409) {
     return 'emailAlreadyUsed';
+  }
+  // A role with no base profile and no access (#693): said as such, never « a field is wrong ».
+  if (caught.fields?.some((field) => field.code === 'access.errors.roleWithoutProfile')) {
+    return 'roleWithoutProfile';
   }
   return caught.status === 400 ? 'invalidInput' : 'unknown';
 }

@@ -7,6 +7,7 @@
  */
 
 export { SessionProvider, useSession } from './model/session-provider';
+export { useSaveLocale } from './model/use-save-locale';
 export {
   MY_ACCESS_KEY,
   useAccessGrant,

@@ -28,7 +28,8 @@
     "themeLight": "Thème clair",
     "themeDark": "Thème sombre",
     "themeSystem": "Thème système",
-    "language": "Langue"
+    "language": "Langue",
+    "localeNotSaved": "La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard."
   },
   "common": {
     "create": "Créer",
@@ -396,6 +397,7 @@
     "localeHint": "Langue du mail et de l’interface.",
     "error": {
       "emailAlreadyUsed": "Cette adresse est déjà utilisée par un compte.",
+      "roleWithoutProfile": "Choisissez un profil pour ce compte.",
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
       "unknown": "L’invitation n’a pas pu être créée."
     },
@@ -816,6 +818,10 @@
   },
   "activity": {
     "title": "Activité du chantier",
+    "delivery": {
+      "title": "Livraison reçue (bon {order}) :",
+      "line": "{quantity} {unit} de {subject}"
+    },
     "trackedSince": "Suivie depuis le {date}",
     "refresh": "Actualiser",
     "more": "Voir plus",
@@ -834,8 +840,8 @@
       "task_reopened": "« {task} » rouverte",
       "quantity_recorded": "{quantity} {unit} de « {subject} » sur « {task} »{hasPk, select, both { (PK {pkStart} à {pkEnd})} one { (PK {pkStart})} other {}}",
       "control_checked": "Contrôle de « {task} » : {result}, {photoCount, plural, one {# photo} other {# photos}}",
-      "expense_recorded": "Dépense enregistrée : {type}, sur « {task} »",
-      "expense_cancelled": "Dépense annulée : {type}, sur « {task} »",
+      "expense_recorded": "Dépense enregistrée : {type}{hasTask, select, yes {, sur « {task} »} other {}}",
+      "expense_cancelled": "Dépense annulée : {type}{hasTask, select, yes {, sur « {task} »} other {}}",
       "consumption_recorded": "{quantity} {unit} de {subject} consommés sur « {task} »",
       "equipment_assigned": "{subject} affecté à partir du {from}{hasTo, select, yes { jusqu’au {to}} other {}}",
       "equipment_released": "{subject} libéré le {date}",

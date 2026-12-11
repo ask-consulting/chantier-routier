@@ -1,4 +1,7 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NextIntlClientProvider } from 'next-intl';
+import ar from '../../../../messages/ar.json';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UserRole } from '@chantia/shared';
@@ -37,6 +40,8 @@ let mock: MockAdapter;
 /** Handlers only ever add — the first one registered always wins — so a fresh reply means a fresh mock. */
 const PROFILES = [
   { id: 'admin', name: 'Administrateur', isAdmin: true, baseKey: 'admin', permissions: [], description: null, userCount: 1 },
+  // The old base « Ouvrier », still in a company made before #693: never offered — and first here, so the default would take it.
+  { id: 'ouvrier', name: 'Ouvrier', isAdmin: false, baseKey: 'worker', permissions: ['worksite:read'], description: null, userCount: 3 },
   { id: 'chef', name: 'Chef de chantier', isAdmin: false, baseKey: 'foreman', permissions: ['worksite:read'], description: null, userCount: 2 },
   { id: 'sec', name: 'Secrétaire', isAdmin: false, baseKey: null, permissions: [], description: null, userCount: 0 },
   // The project lead's: changes the company (workers, clients…).
@@ -161,6 +166,64 @@ describe('InviteDrawer', () => {
     const offered = Array.from((screen.getByLabelText('Profil') as HTMLSelectElement).options).map((option) => option.value);
     expect(offered).toEqual(['chef', 'sec']);
     administrator = true;
+  });
+
+  it('the invitation’s language follows the screen’s by default — Arabic on an Arabic screen — and stays changeable', async () => {
+    render(
+      <NextIntlClientProvider locale="ar" messages={ar}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <InviteDrawer open onClose={() => {}} />
+        </QueryClientProvider>
+      </NextIntlClientProvider>,
+    );
+    const language = (await screen.findByLabelText(ar.invitations.locale)) as HTMLSelectElement;
+    expect(language.value).toBe('ar');
+    fireEvent.change(language, { target: { value: 'fr' } });
+    expect(language.value).toBe('fr');
+  });
+
+  it('on a French screen, French', async () => {
+    renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+    expect(((await screen.findByLabelText('Langue')) as HTMLSelectElement).value).toBe('fr');
+  });
+
+  it('a profile chosen and no longer offered — the inviter no longer an administrator — goes back to the first offered', async () => {
+    const view = renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+    await fill();
+    fireEvent.change(screen.getByLabelText('Profil'), { target: { value: 'admin' } });
+    expect((screen.getByLabelText('Profil') as HTMLSelectElement).value).toBe('admin');
+    administrator = false;
+    view.rerender(<InviteDrawer open onClose={() => {}} />);
+    // What is sent, not what the select shows: a select draws its first option for a value it lacks.
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer l’invitation' }));
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]?.data as string)).toMatchObject({ role: UserRole.FOREMAN, accesses: [{ profileId: 'chef' }] });
+    administrator = true;
+  });
+
+  it('never offers the old base « Ouvrier », to an administrator or anybody else', async () => {
+    for (const asAdministrator of [true, false]) {
+      administrator = asAdministrator;
+      renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+      await fill();
+      const offered = Array.from((screen.getByLabelText('Profil') as HTMLSelectElement).options).map((option) => option.value);
+      expect(offered).not.toContain('ouvrier');
+      cleanup();
+    }
+    administrator = true;
+  });
+
+  it('a role with no base profile refused (400 roleWithoutProfile): « choose a profile », never « a field is wrong »', async () => {
+    mockReply(400, {
+      statusCode: 400,
+      message: 'This role has no base profile: give the account a profile',
+      errors: [{ field: 'accesses', code: 'access.errors.roleWithoutProfile', message: 'x' }],
+    });
+    renderWithProviders(<InviteDrawer open onClose={() => {}} />);
+    await fill();
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer l’invitation' }));
+    expect(await screen.findByText('Choisissez un profil pour ce compte.')).toBeTruthy();
+    expect(screen.queryByText('Vérifiez les champs : l’un d’eux n’est pas accepté.')).toBeNull();
   });
 
   it('will not invite somebody to work on worksites without one', async () => {

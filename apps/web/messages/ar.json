@@ -28,7 +28,8 @@
     "themeLight": "المظهر الفاتح",
     "themeDark": "المظهر الداكن",
     "themeSystem": "مظهر النظام",
-    "language": "اللغة"
+    "language": "اللغة",
+    "localeNotSaved": "ما نجّمناش نسجّلو اللغة في الحساب متاعك. عاود جرّب من بعد."
   },
   "common": {
     "create": "إنشاء",
@@ -396,6 +397,7 @@
     "localeHint": "لغة البريد والواجهة.",
     "error": {
       "emailAlreadyUsed": "هذا العنوان مستعمل بالفعل في حساب آخر.",
+      "roleWithoutProfile": "اختار بروفيل للحساب هذا.",
       "invalidInput": "تحقّق من الحقول: أحدها غير مقبول.",
       "unknown": "ما نجّمناش نعملو الدعوة."
     },
@@ -816,6 +818,10 @@
   },
   "activity": {
     "title": "شنوّة صار في الحضيرة",
+    "delivery": {
+      "title": "سلعة وصلت (بون {order}):",
+      "line": "{quantity} {unit} من {subject}"
+    },
     "trackedSince": "متابعة من نهار {date}",
     "refresh": "حدّث",
     "more": "زيد شوف",
@@ -834,8 +840,8 @@
       "task_reopened": "«{task}» تحلّت من جديد",
       "quantity_recorded": "{quantity} {unit} من «{subject}» على «{task}»{hasPk, select, both { (PK {pkStart} لـ {pkEnd})} one { (PK {pkStart})} other {}}",
       "control_checked": "مراقبة «{task}»: {result}، {photoCount, plural, zero {بلا تصاور} one {تصويرة} two {زوز تصاور} few {# تصاور} many {# تصويرة} other {# تصويرة}}",
-      "expense_recorded": "مصروف تسجّل: {type}، على «{task}»",
-      "expense_cancelled": "مصروف تفسخ: {type}، على «{task}»",
+      "expense_recorded": "مصروف تسجّل: {type}{hasTask, select, yes {، على «{task}»} other {}}",
+      "expense_cancelled": "مصروف تفسخ: {type}{hasTask, select, yes {، على «{task}»} other {}}",
       "consumption_recorded": "{quantity} {unit} من {subject} تستهلكو على «{task}»",
       "equipment_assigned": "{subject} تحطّ من نهار {from}{hasTo, select, yes { حتى لنهار {to}} other {}}",
       "equipment_released": "{subject} تسرّح نهار {date}",

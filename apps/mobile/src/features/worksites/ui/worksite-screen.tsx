@@ -68,6 +68,8 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const insets = useSafeAreaInsets();
   const { t, locale } = useI18n();
   const seesCosts = usePermission(Permission.BUDGET_READ, worksite.id);
+  // The feed's route asks worksite:read on this worksite: a worksite kept offline, the right gone since, asks nothing.
+  const readsWorksite = usePermission(Permission.WORKSITE_READ, worksite.id);
   const seesContract = usePermission(Permission.CONTRACT_READ, worksite.id);
   const seesStatements = usePermission(Permission.MEASUREMENT_READ, worksite.id);
   const seesMachines = useSeesSiteMachines(worksite.id);
@@ -81,7 +83,7 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const logsMachines = usePermission(Permission.EQUIPMENT_LOG, worksite.id);
   const [chosen, setChosen] = useState<Tab>('phases');
   // A tab that is not offered is never shown, even if it was chosen.
-  const tabs: Tab[] = [...(ACTIVITY_FEED_READY ? (['activity'] as const) : []), 'phases', 'next', 'figures', ...(seesCosts ? (['costs'] as const) : [])];
+  const tabs: Tab[] = [...(ACTIVITY_FEED_READY && readsWorksite ? (['activity'] as const) : []), 'phases', 'next', 'figures', ...(seesCosts ? (['costs'] as const) : [])];
   const tab: Tab = tabs.includes(chosen) ? chosen : 'phases';
 
   const tone = toneFor(worksite.id);
