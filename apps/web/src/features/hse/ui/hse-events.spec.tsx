@@ -33,6 +33,7 @@ const event = (over: Partial<IHseEvent> = {}): IHseEvent => ({
   reportedByLabel: 'Sami G.',
   reportedAt: '2026-12-10T09:00:00.000Z',
   cancelled: null,
+  closing: null,
   corrections: [{ at: '2026-12-10T11:00:00.000Z', byLabel: 'Amel B.', reason: null }],
   actions: [],
   state: 'open',
