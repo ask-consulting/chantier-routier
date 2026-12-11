@@ -3,7 +3,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRequestId } from '@/shared/lib/request-id';
-import { HSE_LIMITS, HseEventKind, HseSeverity, siteToday, type IHseEvent } from '@chantia/shared';
+import { HseEventKind, HseSeverity, siteToday, type IHseEvent } from '@chantia/shared';
 import { cn } from '@/shared/lib/cn';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { Alert, Button, Checkbox, Field, Select, Skeleton } from '@/shared/ui';
@@ -21,6 +21,7 @@ import {
   type HseDraft,
   type HseFormProblem,
   type HseTeamMember,
+  problemLimit,
 } from '../model/hse-form';
 
 const SEVERITIES = Object.values(HseSeverity);
@@ -119,7 +120,7 @@ export function HseReportForm({
   const problems = local.length > 0 ? local : fromApi;
   const errorOf = (field: HseFormProblem['field']) => {
     const problem = problems.find((one) => one.field === field);
-    return problem ? t(`errors.${problem.key}`, { max: HSE_LIMITS.victimsMax }) : undefined;
+    return problem ? t(`errors.${problem.key}`, problemLimit(problem.key)) : undefined;
   };
   const accident = draft.kind === HseEventKind.ACCIDENT;
 
@@ -207,7 +208,7 @@ export function HseReportForm({
       )}
       {unplaced.map((problem) => (
         <Alert key={`${problem.field}-${problem.key}`} tone="danger">
-          {t(`errors.${problem.key}`, { max: HSE_LIMITS.victimsMax })}
+          {t(`errors.${problem.key}`, problemLimit(problem.key))}
         </Alert>
       ))}
       {sending.isError && fromApi.length === 0 && <Alert tone="danger">{t('failed')}</Alert>}

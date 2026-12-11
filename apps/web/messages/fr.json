@@ -2511,7 +2511,7 @@
         "severityRequired": "Dites la gravité.",
         "occurredInFuture": "Cette heure n’est pas encore passée.",
         "occurredTooLongAgo": "Arrivé il y a plus de 7 jours : trop ancien pour l’application.",
-        "tooManyPhotos": "6 photos au plus.",
+        "tooManyPhotos": "{max} photos au plus.",
         "photoRemoved": "Une photo de la déclaration manque : relisez-la, puis recommencez.",
         "requestIdTaken": "Cette déclaration a déjà été envoyée avec un autre contenu. Fermez le formulaire et recommencez.",
         "reasonRequired": "Dites pourquoi.",
