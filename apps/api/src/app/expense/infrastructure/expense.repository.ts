@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ExpensePaidFrom, ExpenseType, IExpense, IExpenseWorker } from '@chantia/shared';
-import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { ActivityLog } from '@shared/activity/activity-log';
+import { TENANT_PRISMA, TenantPrismaClient, type TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { NewExpense, RecordedExpense, WORKER_REFUSED } from '../domain/expense';
 import { ExpenseClientIdTakenException, ExpenseReceiptTakenException, InvalidExpenseException } from '../domain/expense.exceptions';
 import { ExpenseFacts, ExpensePort } from '../domain/expense.port';
@@ -74,31 +75,61 @@ function missing(error: unknown, constraint: string): boolean {
   );
 }
 
+/**
+ * The feed's line for an expense (docs/26 §2): its type and its task — never
+ * an amount, a label, a supplier or a worker, and never an advance (pay).
+ * Written in the transaction of the expense: one without the other never.
+ */
+async function tellFeed(
+  tx: TenantTransaction,
+  row: Row,
+  kind: 'expense.recorded' | 'expense.cancelled',
+  actorId: string | null,
+  occurredAt: Date,
+): Promise<void> {
+  if (row.type === ExpenseType.ADVANCE) {
+    return;
+  }
+  await ActivityLog.record(tx, row.organizationId, {
+    worksiteId: row.worksiteId,
+    kind,
+    occurredAt,
+    actorId,
+    task: row.taskId && row.task ? { id: row.taskId, label: row.task.label } : null,
+    subject: { id: row.id, label: null },
+    params: { type: row.type as Exclude<ExpenseType, ExpenseType.ADVANCE> },
+  });
+}
+
 @Injectable()
 export class ExpenseRepository implements ExpensePort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
   async record(expense: NewExpense): Promise<IExpense> {
     try {
-      const row = await this.prisma.expense.create({
-        data: {
-          id: expense.id,
-          organizationId: expense.organizationId,
-          worksiteId: expense.worksiteId,
-          type: expense.type,
-          amount: BigInt(expense.amount),
-          date: new Date(`${expense.spentOn}T00:00:00Z`),
-          label: expense.label,
-          supplier: expense.supplier,
-          paidFrom: expense.paidFrom,
-          taskId: expense.taskId,
-          receiptFileId: expense.receiptFileId,
-          workerId: expense.workerId,
-          clientId: expense.clientId,
-          recordedById: expense.recordedById,
-          recordedByLabel: expense.recordedByLabel,
-        },
-        include: WITH_TASK,
+      const row = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.expense.create({
+          data: {
+            id: expense.id,
+            organizationId: expense.organizationId,
+            worksiteId: expense.worksiteId,
+            type: expense.type,
+            amount: BigInt(expense.amount),
+            date: new Date(`${expense.spentOn}T00:00:00Z`),
+            label: expense.label,
+            supplier: expense.supplier,
+            paidFrom: expense.paidFrom,
+            taskId: expense.taskId,
+            receiptFileId: expense.receiptFileId,
+            workerId: expense.workerId,
+            clientId: expense.clientId,
+            recordedById: expense.recordedById,
+            recordedByLabel: expense.recordedByLabel,
+          },
+          include: WITH_TASK,
+        });
+        await tellFeed(tx, created, 'expense.recorded', expense.recordedById, created.createdAt);
+        return created;
       });
       return toExpense(row);
     } catch (error) {
@@ -185,15 +216,22 @@ export class ExpenseRepository implements ExpensePort {
   }
 
   async cancel(expenseId: string, cancelledBy: { id: string; label: string }, reason: string, at: Date): Promise<IExpense | null> {
-    // Only one not cancelled yet: two cancellations at once, one wins.
-    const { count } = await this.prisma.expense.updateMany({
-      where: { id: expenseId, cancelledAt: null },
-      data: { cancelledAt: at, cancelledById: cancelledBy.id, cancelledByLabel: cancelledBy.label, cancelReason: reason },
+    return this.prisma.$transaction(async (tx) => {
+      // Only one not cancelled yet: two cancellations at once, one wins — and
+      // only the winner tells the feed.
+      const { count } = await tx.expense.updateMany({
+        where: { id: expenseId, cancelledAt: null },
+        data: { cancelledAt: at, cancelledById: cancelledBy.id, cancelledByLabel: cancelledBy.label, cancelReason: reason },
+      });
+      if (count === 0) {
+        return null;
+      }
+      const row = await tx.expense.findFirst({ where: { id: expenseId }, include: WITH_TASK });
+      if (!row) {
+        return null;
+      }
+      await tellFeed(tx, row, 'expense.cancelled', cancelledBy.id, at);
+      return toExpense(row);
     });
-    if (count === 0) {
-      return null;
-    }
-    const row = await this.prisma.expense.findFirst({ where: { id: expenseId }, include: WITH_TASK });
-    return row && toExpense(row);
   }
 }
