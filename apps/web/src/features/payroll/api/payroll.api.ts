@@ -1,5 +1,4 @@
-import type { IPayrollMonth, IPayStatement } from '@chantia/shared';
-import type { IValidatePayrollLine } from '../model/validation';
+import type { IPayrollMonth, IPayStatement, IValidatePayrollLine } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
 
 /** PROVISIONAL routes (docs/21): the back names them in its contract. `payroll:read`; closing, `payroll:manage`. */

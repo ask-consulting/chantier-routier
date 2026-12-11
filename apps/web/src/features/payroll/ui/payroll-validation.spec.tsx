@@ -46,6 +46,7 @@ const line = (over: Partial<IPayrollLineToValidate> = {}): IPayrollLineToValidat
   computedAmount: 700_000,
   validation: null,
   untypedAbsences: 0,
+  absencesRemovedByPresence: 0,
   ...over,
 });
 const month = (lines: IPayrollLine[], over: Partial<IPayrollMonth> = {}): IPayrollMonth => ({ month: MONTH, closedAt: null, closedByLabel: null, lines, unassignedAdvances: 0, ...over });

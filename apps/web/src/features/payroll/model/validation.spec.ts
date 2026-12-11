@@ -7,7 +7,7 @@ const base: IPayrollLine = {
   reimbursements: 0, advances: 100_000, carriedOwed: 0, regularization: 0, net: 800_000, owedNext: 0,
   unvalidatedDays: 0, unratedDays: 0, pendingLumpSumTasks: 0,
 };
-const line = (over: Partial<IPayrollLineToValidate>): IPayrollLineToValidate => ({ ...base, status: 'proposed', computedAmount: 800_000, validation: null, untypedAbsences: 0, ...over });
+const line = (over: Partial<IPayrollLineToValidate>): IPayrollLineToValidate => ({ ...base, status: 'proposed', computedAmount: 800_000, validation: null, untypedAbsences: 0, absencesRemovedByPresence: 0, ...over });
 const validation = (computedAmount: number) => ({ computedAmount, retainedAmount: computedAmount, reason: null, by: { id: 'u1', label: 'Amel' }, at: '2026-12-10T09:00:00Z' });
 
 describe('a line validated, then worked out again', () => {

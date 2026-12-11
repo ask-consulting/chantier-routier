@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { parseExpenseAmount } from '@chantia/shared';
+import { PAYROLL_REASON_MAX, parseExpenseAmount } from '@chantia/shared';
 import { Alert, Button, Dialog, Field } from '@/shared/ui';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useValidatePayrollLine } from '../api/payroll.queries';
 import { isolate } from '../model/isolate';
 import { signed } from '../model/signed';
-import { moved, PAYROLL_REASON_MAX, validateFailure, validationBody, validationProblem, type IPayrollLineToValidate } from '../model/validation';
+import { moved, validateFailure, validationBody, validationProblem, type IPayrollLineToValidate } from '../model/validation';
 
 /** « 700.000 »: an amount as the field takes it — millimes written out. */
 const asTyped = (millimes: number) => `${Math.trunc(millimes / 1000)}.${String(millimes % 1000).padStart(3, '0')}`;

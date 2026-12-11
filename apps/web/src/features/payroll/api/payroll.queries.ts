@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IValidatePayrollLine } from '../model/validation';
+import type { IValidatePayrollLine } from '@chantia/shared';
 import { closePayrollMonth, fetchPayrollMonth, fetchPayStatement, validatePayrollLine } from './payroll.api';
 
 export const payrollKeys = {

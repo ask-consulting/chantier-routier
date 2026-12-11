@@ -14,7 +14,7 @@ import { isolate } from '../model/isolate';
 import { signed } from '../model/signed';
 import { formatHours, monthLabel } from '../model/month-label';
 import { PAYROLL_VALIDATION_READY } from '../model/ready';
-import { linesToValidate, moved, PAYROLL_VALIDATE, toValidate } from '../model/validation';
+import { linesToValidate, moved, toValidate } from '../model/validation';
 import { ValidateLineDialog } from './validate-line-dialog';
 
 /** A 403: the right to the pay was taken back since the screen was opened — said as such, not as a failure. */
@@ -64,7 +64,7 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
   // Both company-wide, as the API asks (docs/21): this screen is only reached with `payroll:read`.
   const canClose = managesPay;
   // Its own company privilege (docs/21): whoever closes does not validate by that alone, nor the reverse.
-  const validates = usePermission(PAYROLL_VALIDATE);
+  const validates = usePermission(Permission.PAYROLL_VALIDATE);
   const canValidate = PAYROLL_VALIDATION_READY && validates;
   const [validating, setValidating] = useState<string | null>(null);
   const locale = useLocale() as Locale;
