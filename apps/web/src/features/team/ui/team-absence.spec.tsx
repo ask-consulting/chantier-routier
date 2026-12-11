@@ -89,6 +89,8 @@ describe('why a worker is absent, on the web roll call (docs/21, step B)', () =>
     renderWithProviders(<TeamPage worksiteId={WS} />);
     const group = await kinds('Demi-journée d’absence de Karim Ben Salah');
     expect(pressed(group, 'Aucune')).toBe('true');
+    // The choice already kept sends nothing.
+    fireEvent.click(within(group).getByRole('button', { name: 'Aucune' }));
     fireEvent.click(within(group).getByRole('button', { name: 'Congé sans solde' }));
     await waitFor(() => expect(sent()).toEqual([{ present: true, absence: { kind: 'unpaid_leave', part: 'half' } }]));
     // Never a whole day while present.
