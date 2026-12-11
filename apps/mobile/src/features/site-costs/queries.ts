@@ -1,5 +1,6 @@
 import { Permission } from '@chantia/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { useAllows } from '@/features/session/use-permission';
 import { fetchSiteCosts } from './api';
 import { isWorksiteId } from './model';
@@ -19,6 +20,13 @@ export function useSeesSiteCosts(): (worksiteId: string | null) => boolean {
  * with the account (`sessionEnded`).
  */
 export function useSiteCosts(accountId: string, worksiteId: string, allowed: boolean) {
+  const queries = useQueryClient();
+  // A right taken away while the screen is open: what was read goes at once, not a minute later.
+  useEffect(() => {
+    if (!allowed) {
+      queries.removeQueries({ queryKey: siteCostsKey(accountId, worksiteId) });
+    }
+  }, [allowed, queries, accountId, worksiteId]);
   return useQuery({
     queryKey: siteCostsKey(accountId, worksiteId),
     queryFn: ({ signal }) => fetchSiteCosts(worksiteId, signal),

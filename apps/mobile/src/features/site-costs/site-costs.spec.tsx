@@ -1,13 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Permission, type IWorksiteCosts } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import type { ReactElement } from 'react';
 import MenuScreen from '@/app/(tabs)/menu';
 import SiteCostsRoute from '@/app/site-costs';
 import { sessionEnded } from '@/features/session/session-ends';
 import { SessionProvider } from '@/features/session/session-provider';
+import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { reopen } from '@/shared/offline/device-store';
@@ -127,6 +128,16 @@ describe('what a worksite costs, against its budget — online only', () => {
     expect(JSON.stringify(queries.getQueryData(siteCostsKey(ME.id, WS)))).not.toMatch(/(?<!\d)(?:919191)(?!\d)|margin|worksiteId/);
     expect(await raw()).not.toMatch(AMOUNTS);
     sessionEnded('signed-out', ME.id, () => queries.clear());
+    expect(queries.getQueryData(siteCostsKey(ME.id, WS))).toBeUndefined();
+    await view.unmount();
+  });
+
+  it('budget:read taken away with the screen open: the costs leave the cache at once', async () => {
+    const view = await open();
+    expect(await screen.findByText(dinars('1 234,567 DT'))).toBeTruthy();
+    api.onGet(`${BASE}/me/access`).reply(200, grant([]));
+    await act(() => queries.invalidateQueries({ queryKey: MY_ACCESS_KEY }));
+    expect(await screen.findByText('Vous ne voyez pas les coûts de ce chantier.')).toBeTruthy();
     expect(queries.getQueryData(siteCostsKey(ME.id, WS))).toBeUndefined();
     await view.unmount();
   });
