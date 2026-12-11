@@ -6,7 +6,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { read } from '@/shared/offline/device-store';
+import { keep, read } from '@/shared/offline/device-store';
 import { resetMocks } from '@/test/mocks';
 import { goOnline } from '@/test/network';
 import { readPlan } from './storage';
@@ -126,6 +126,21 @@ describe('the planning, read (docs/24)', () => {
     expect(screen.getAllByText('Remblai')).toHaveLength(1);
     await fireEvent.press(phase);
     expect(screen.getAllByText('Remblai')).toHaveLength(2);
+  });
+
+  it('with its links closed (docs/33), neither keeps nor shows the links nor the actual dates the API may send', async () => {
+    const withLinks = TREE.map((one) => ({ ...one, children: one.children.map((child) => ({ ...child, actualStart: day(-6), actualEnd: null })) }));
+    api.onGet(PLAN).reply(200, { tasks: withLinks, links: [{ id: 'l1', predecessorId: 'Déblai', successorId: 'Remblai', kind: 'finish_start', lagDays: 0 }] });
+    await open();
+    await screen.findByText('En retard');
+    await waitFor(async () => expect(await readPlan('u1', 'rn7')).not.toBeNull());
+    const kept = (await readPlan('u1', 'rn7'))!.value;
+    expect(kept.links).toEqual([]);
+    expect(JSON.stringify(kept.lines)).not.toMatch(/actualStart|actualEnd/);
+    expect(screen.queryByText(/après|décide de la date de fin/)).toBeNull();
+    // Links kept by a version with them open: not read back while closed.
+    await keep('u1', 'planning.rn7', { lines: kept.lines, links: [{ predecessorId: 'deblai', successorId: 'remblai', lagDays: 0 }] });
+    expect((await readPlan('u1', 'rn7'))!.value.links).toEqual([]);
   });
 
   it('keeps only the listed fields — no comment, nobody named — and reads them back without network', async () => {

@@ -1,16 +1,20 @@
-import { ControlResult, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
+import { ControlResult, TASK_LINK_LAG_MAX, TASK_LINK_LAG_MIN, TASK_LINKS_MAX, type ITaskLink, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { forget, keep, read } from '@/shared/offline/device-store';
-import type { PlanLine } from './model/planning';
+import type { Plan, PlanLine, PlanLink } from './model/planning';
+import { PLAN_LINKS_READY } from './links-ready';
 
 /**
  * The planning kept on the phone, by account and worksite, seven days at most
  * (docs/24 §4): labels, dates, progress — and whether it comes from the
  * quantities — and of a control's last check only
- * its result and day — not its comment, not who made it.
+ * its result and day — not its comment, not who made it. With the links open
+ * (docs/33), the actual dates and the links too: ids and days, nothing more.
  */
 const name = (worksiteId: string) => `planning.${worksiteId}`;
 
-const FIELDS = new Set(['id', 'level', 'label', 'isControl', 'plannedStart', 'plannedEnd', 'progress', 'progressFromQuantities', 'progressBy', 'measure', 'completionId', 'doneAt', 'lastCheck', 'children']);
+const FIELDS = new Set(['id', 'level', 'label', 'isControl', 'plannedStart', 'plannedEnd', 'progress', 'progressFromQuantities', 'progressBy', 'measure', 'completionId', 'doneAt', 'lastCheck', 'actualStart', 'actualEnd', 'children']);
+const LINK_FIELDS = new Set(['predecessorId', 'successorId', 'lagDays']);
+const PLAN_FIELDS = new Set(['lines', 'links']);
 const CHECK_FIELDS = new Set(['result', 'checkedAt']);
 const MEASURE_FIELDS = new Set(['planned', 'done', 'unit']);
 const figure = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -56,6 +60,8 @@ export function isKeptLine(value: unknown, depth = 0): value is PlanLine {
     measureOrNull(value.measure) &&
     idOrNull(value.completionId) &&
     instantOrNull(value.doneAt) &&
+    (value.actualStart === undefined || dayOrNull(value.actualStart)) &&
+    (value.actualEnd === undefined || dayOrNull(value.actualEnd)) &&
     (check === undefined ||
       check === null ||
       (isRecord(check) && only(check, CHECK_FIELDS) && typeof check.result === 'string' && RESULTS.has(check.result) && typeof check.checkedAt === 'string')) &&
@@ -79,14 +85,55 @@ export const keptLine = (task: IWorksiteTask | PlanLine): PlanLine => ({
   ...(task.completionId === undefined ? {} : { completionId: task.completionId }),
   ...(task.doneAt === undefined ? {} : { doneAt: task.doneAt }),
   ...(task.lastCheck === undefined ? {} : { lastCheck: task.lastCheck === null ? null : { result: task.lastCheck.result, checkedAt: task.lastCheck.checkedAt } }),
+  ...(PLAN_LINKS_READY && task.actualStart !== undefined ? { actualStart: task.actualStart } : {}),
+  ...(PLAN_LINKS_READY && task.actualEnd !== undefined ? { actualEnd: task.actualEnd } : {}),
   children: task.children.map(keptLine),
 });
 
-export const keepPlan = (accountId: string, worksiteId: string, plan: IWorksitePlan) => keep(accountId, name(worksiteId), plan.tasks.map(keptLine));
+/** A link read back from the phone, as this app writes it: two ids and a lag within the API's bounds. */
+export function isKeptLink(value: unknown): value is PlanLink {
+  return (
+    isRecord(value) &&
+    only(value, LINK_FIELDS) &&
+    typeof value.predecessorId === 'string' &&
+    ID.test(value.predecessorId) &&
+    typeof value.successorId === 'string' &&
+    ID.test(value.successorId) &&
+    Number.isInteger(value.lagDays) &&
+    (value.lagDays as number) >= TASK_LINK_LAG_MIN &&
+    (value.lagDays as number) <= TASK_LINK_LAG_MAX
+  );
+}
 
-export async function readPlan(accountId: string, worksiteId: string): Promise<{ value: PlanLine[]; savedAt: number } | null> {
+const keptLink = (link: ITaskLink | PlanLink): PlanLink => ({ predecessorId: link.predecessorId, successorId: link.successorId, lagDays: link.lagDays });
+
+/** The planning as the screens read it: the links only once open (docs/33), none from an API that does not send them. */
+export const planOf = (plan: IWorksitePlan): Plan => ({
+  lines: plan.tasks.map(keptLine),
+  links: PLAN_LINKS_READY ? (plan.links ?? []).slice(0, TASK_LINKS_MAX).map(keptLink) : [],
+});
+
+export const keepPlan = (accountId: string, worksiteId: string, plan: IWorksitePlan) => keep(accountId, name(worksiteId), planOf(plan));
+
+/**
+ * The planning kept: `{ lines, links }`, or the bare lines an older version
+ * kept (seven days at most), read with no link. Anything else is not shown.
+ */
+export async function readPlan(accountId: string, worksiteId: string): Promise<{ value: Plan; savedAt: number } | null> {
   const stored = await read<unknown>(accountId, name(worksiteId));
-  return stored && Array.isArray(stored.value) && stored.value.every((line) => isKeptLine(line)) ? { savedAt: stored.savedAt, value: stored.value as PlanLine[] } : null;
+  if (!stored) {
+    return null;
+  }
+  const kept = stored.value;
+  const lines = Array.isArray(kept) ? kept : isRecord(kept) && only(kept, PLAN_FIELDS) ? kept.lines : null;
+  const links = isRecord(kept) && !Array.isArray(kept) ? kept.links : [];
+  return Array.isArray(lines) &&
+    lines.every((line) => isKeptLine(line)) &&
+    Array.isArray(links) &&
+    links.length <= TASK_LINKS_MAX &&
+    links.every(isKeptLink)
+    ? { savedAt: stored.savedAt, value: { lines: lines as PlanLine[], links: PLAN_LINKS_READY ? (links as PlanLink[]) : [] } }
+    : null;
 }
 
 /** Taken out of reach (404, 403): what was kept of it goes too — never shown as « hors réseau ». */
