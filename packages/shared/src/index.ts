@@ -39,6 +39,7 @@ export * from './interfaces/client.interface';
 export * from './interfaces/supplier.interface';
 export * from './interfaces/purchase.interface';
 export * from './interfaces/expense.interface';
+export * from './interfaces/subcontract.interface';
 export * from './expenses/expense-rules';
 export * from './interfaces/journal.interface';
 export * from './journal/journal-rules';
