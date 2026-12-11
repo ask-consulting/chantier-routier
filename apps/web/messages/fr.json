@@ -758,6 +758,7 @@
     "end": "C’est tout : le fil commence là.",
     "unnamed": "—",
     "system": "Chantia",
+    "anAccount": "Un compte",
     "kinds": {
       "timesheet_validated": "Pointage du {date} validé : {present, plural, one {# présent} other {# présents}}, {absent, plural, one {# absent} other {# absents}}",
       "timesheet_corrected": "Pointage de {subject} du {date} corrigé",
