@@ -190,7 +190,9 @@ export function actionProblems(draft: HseActionDraft): HseFormProblem[] {
   return text.length > HSE_LIMITS.actionTextMax ? [{ field: 'text', key: 'tooLong' }] : [];
 }
 
-export const actionBody = (draft: HseActionDraft): ICreateHseAction => ({
+/** `requestId`: the form's own, kept while it is open — a resend after a cut is one action. */
+export const actionBody = (draft: HseActionDraft, requestId: string): ICreateHseAction => ({
+  requestId,
   text: draft.text.trim(),
   ownerId: draft.ownerId === '' ? null : draft.ownerId,
   dueOn: draft.dueOn === '' ? null : draft.dueOn,

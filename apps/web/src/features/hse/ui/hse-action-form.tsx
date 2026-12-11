@@ -4,9 +4,10 @@ import { useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { HSE_LIMITS, type IHseEvent } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
+import { useRequestId } from '@/shared/lib/request-id';
 import { Alert, Button, Field, Select } from '@/shared/ui';
 import { useAddHseAction, useHseOwners } from '../api/hse.queries';
-import { actionBody, actionProblems, hseErrorKey, type HseActionDraft, type HseFormProblem } from '../model/hse-form';
+import { actionBody, actionProblems, hseErrorKey, isolate, type HseActionDraft, type HseFormProblem } from '../model/hse-form';
 import { TextArea } from './hse-report-form';
 
 const FIELDS = new Set<HseFormProblem['field']>(['text', 'ownerId', 'dueOn']);
@@ -23,6 +24,8 @@ export function HseActionForm({ worksiteId, event, onDone }: { worksiteId: strin
   const errors = useTranslations('hse.form.errors');
   const owners = useHseOwners(worksiteId, true);
   const add = useAddHseAction(worksiteId, event.id);
+  // Kept after a cut or a 5xx, for as long as the form is open: sent again, it is the same action.
+  const { requestId, afterFailure } = useRequestId();
   const [draft, setDraft] = useState<HseActionDraft>({ text: '', ownerId: '', dueOn: '' });
   const [tried, setTried] = useState(false);
 
@@ -48,9 +51,10 @@ export function HseActionForm({ worksiteId, event, onDone }: { worksiteId: strin
     if (actionProblems(draft).length > 0) {
       return;
     }
-    add.mutate(actionBody(draft), {
+    add.mutate(actionBody(draft, requestId), {
       onSuccess: onDone,
       onError: (error) => {
+        afterFailure(error);
         // Gone from the worksite in between: the choice taken off. The owners are read again with the reports (their key is under the reports').
         if (error instanceof ApiError && error.status === 400 && error.fields?.some((field) => field.field === 'ownerId')) {
           setDraft((current) => ({ ...current, ownerId: '' }));
@@ -69,7 +73,7 @@ export function HseActionForm({ worksiteId, event, onDone }: { worksiteId: strin
           label={t('owner')}
           value={draft.ownerId}
           disabled={owners.isPending}
-          options={[{ value: '', label: t('ownerNone') }, ...(owners.data ?? []).map((owner) => ({ value: owner.id, label: owner.label }))]}
+          options={[{ value: '', label: t('ownerNone') }, ...(owners.data ?? []).map((owner) => ({ value: owner.id, label: isolate(owner.label) }))]}
           onChange={(changed) => setDraft({ ...draft, ownerId: changed.target.value })}
           error={errorOf('ownerId')}
         />

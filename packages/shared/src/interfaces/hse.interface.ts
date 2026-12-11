@@ -84,16 +84,24 @@ export interface IHseAction {
 /**
  * An action decided after a report (docs/36 §2.2), under `hse:manage`:
  * `POST /worksites/:worksiteId/hse-events/:eventId/actions` — 201, the whole
- * `IHseEvent` read again, `actions` and `state` worked out anew. `ownerId` —
+ * report read again as `IHseEventCreated` (`replayed: false`), `actions` and
+ * `state` worked out anew. `ownerId` —
  * an account's id from `IHseOwner` — only names who takes the action: never
  * shown, never kept on the client, never read back; `ownerLabel` is read. An owner outside
  * `GET …/hse-events/owners`: 400 `ownerNotOnWorksite`, field `ownerId`.
+ *
+ * Idempotent by `requestId`, looked up before any other rule: the same key
+ * sent again by the same author on the same report — a resend after an
+ * answer lost — gives 200 and the report as kept, `replayed: true`, never a
+ * second action, even if the report was closed since. Sent by anyone else, or
+ * on another report: 409 `requestIdTaken`, field `requestId`, with no id.
  *
  * Done: `POST …/hse-events/:eventId/actions/:actionId/done`, no body, under
  * `hse:manage` — 200, the `IHseEvent`; already done: 409 `actionAlreadyDone`;
  * an action of another report: 404.
  */
 export interface ICreateHseAction {
+  requestId: string;
   text: string;
   ownerId?: string | null;
   dueOn?: string | null;
@@ -227,7 +235,7 @@ export const HSE_ERRORS = {
   reasonRequired: 'hse.errors.reasonRequired',
   /** 400, field `reason`: longer than allowed — `params.max` says how long. */
   reasonTooLong: 'hse.errors.reasonTooLong',
-  /** 409, field `requestId`: the key is another author's, or another worksite's — never that row's id. */
+  /** 409, field `requestId`: the key is another author's, or another worksite's — for an action, another report's — never that row's id. */
   requestIdTaken: 'hse.errors.requestIdTaken',
   /** 409: changed in between (`updatedAt`). */
   stale: 'form.errors.stale',
