@@ -173,7 +173,7 @@ describe('Subcontracts', () => {
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
-  it('keeps a statement’s request id after a 5xx or a cut, even with the draft changed; renews it after a refusal', async () => {
+  it('keeps a statement’s request id after a 5xx or a cut, even with the draft changed — and after a later refusal too: the first send may be saved', async () => {
     api
       .onPost('/subcontracts/sc-1/statements')
       .replyOnce(500)
@@ -205,10 +205,10 @@ describe('Subcontracts', () => {
     const [first, second, third, fourth] = ids();
     expect(second).toBe(first);
     expect(third).toBe(first);
-    expect(fourth).not.toBe(first);
+    expect(fourth).toBe(first);
   });
 
-  it('keeps a contract’s request id after a 5xx, even with the draft changed; renews it after a refusal', async () => {
+  it('keeps a contract’s request id through a 5xx, a 404 and the send that works: one contract, never two', async () => {
     api
       .onPost('/worksites/ws-1/subcontracts')
       .replyOnce(503)
@@ -237,7 +237,7 @@ describe('Subcontracts', () => {
     await waitFor(() => expect(ids()).toHaveLength(3));
     const [first, second, third] = ids();
     expect(second).toBe(first);
-    expect(third).not.toBe(first);
+    expect(third).toBe(first);
   });
 
   it('puts the API refusal under its own field — `amendmentReason` under the reason', async () => {

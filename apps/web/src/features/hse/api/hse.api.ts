@@ -1,4 +1,4 @@
-import type { ICreateHseEvent, IHseEvent } from '@chantia/shared';
+import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent, IHseEvent } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
 
 /**
@@ -15,4 +15,16 @@ export function fetchHseEvents(worksiteId: string): Promise<IHseEvent[]> {
 /** `hse:report` on this worksite. The same `requestId` sent again gives the same report, never a second one. */
 export function createHseEvent(worksiteId: string, body: ICreateHseEvent): Promise<IHseEvent> {
   return apiFetch<IHseEvent>(eventsPath(worksiteId), { method: 'POST', data: body });
+}
+
+const eventPath = (worksiteId: string, eventId: string) => `${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}`;
+
+/** `hse:manage`: the whole report again, with why and the `updatedAt` read. */
+export function correctHseEvent(worksiteId: string, eventId: string, body: ICorrectHseEvent): Promise<IHseEvent> {
+  return apiFetch<IHseEvent>(eventPath(worksiteId, eventId), { method: 'PUT', data: body });
+}
+
+/** `hse:manage`: never deleted — cancelled, with why, and kept. */
+export function cancelHseEvent(worksiteId: string, eventId: string, body: ICancelHseEvent): Promise<IHseEvent> {
+  return apiFetch<IHseEvent>(`${eventPath(worksiteId, eventId)}/cancel`, { method: 'POST', data: body });
 }

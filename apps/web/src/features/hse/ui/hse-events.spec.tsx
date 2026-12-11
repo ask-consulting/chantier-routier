@@ -199,6 +199,33 @@ describe('reporting from the web (docs/36 §2)', () => {
     expect(third!.requestId).toBe(first!.requestId);
   });
 
+  it('keeps the requestId through a cut, a 400 on the changed draft, and the send that works — a cut makes the key sticky', async () => {
+    api
+      .onPost(URL)
+      .networkErrorOnce()
+      .onPost(URL)
+      .replyOnce(400, { statusCode: 400, message: 'invalid', errors: [{ field: 'description', code: 'form.errors.invalid' }] })
+      .onPost(URL)
+      .replyOnce(201, event({ kind: HseEventKind.NEAR_MISS }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    fireEvent.click(screen.getByLabelText('Presqu’accident'));
+    describeIt('Le godet est passé près du piéton.');
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    await settle();
+    describeIt('Le godet est passé tout près du piéton.');
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(2));
+    await settle();
+    describeIt('Le godet est passé très près du piéton.');
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(3));
+    const [first, second, third] = posted();
+    expect(second!.requestId).toBe(first!.requestId);
+    expect(third!.requestId).toBe(first!.requestId);
+  });
+
   it('takes a new requestId after a refusal (4xx): nothing was kept, the corrected draft is a new report', async () => {
     api.onPost(URL).replyOnce(400, { statusCode: 400, message: 'invalid', errors: [{ field: 'description', code: 'form.errors.invalid' }] }).onPost(URL).replyOnce(201, event({ kind: HseEventKind.NEAR_MISS }));
     show();

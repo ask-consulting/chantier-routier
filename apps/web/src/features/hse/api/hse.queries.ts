@@ -1,8 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ICreateHseEvent } from '@chantia/shared';
-import { createHseEvent, fetchHseEvents } from './hse.api';
+import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent } from '@chantia/shared';
+import { cancelHseEvent, correctHseEvent, createHseEvent, fetchHseEvents } from './hse.api';
 
 export const hseKeys = {
   all: ['hse'] as const,
@@ -19,6 +19,23 @@ export function useCreateHseEvent(worksiteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: ICreateHseEvent) => createHseEvent(worksiteId, body),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: hseKeys.events(worksiteId) }),
+  });
+}
+
+/** Read again whatever the answer: a 409 `stale` means the report changed in between. */
+export function useCorrectHseEvent(worksiteId: string, eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ICorrectHseEvent) => correctHseEvent(worksiteId, eventId, body),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: hseKeys.events(worksiteId) }),
+  });
+}
+
+export function useCancelHseEvent(worksiteId: string, eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ICancelHseEvent) => cancelHseEvent(worksiteId, eventId, body),
     onSettled: () => queryClient.invalidateQueries({ queryKey: hseKeys.events(worksiteId) }),
   });
 }
