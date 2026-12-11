@@ -66,10 +66,13 @@ export interface ICreateHseEvent {
  * `PUT …/hse-events/:eventId`, under `hse:manage`: the whole report again, with why — what it said before stays readable under `hse:read`.
  *
  * `photoIds`: a correction never takes a photo off. It sends every photo
- * already attached, in any order, and new ones after them, within
- * `photosMax`. One attached left out: 400 `photoRemoved`; one sent twice:
- * 400 `form.errors.invalid`; one of another company: 400 `invalid` — all on
- * field `photoIds`.
+ * already attached and any new ones, in any order, within `photosMax`; the
+ * API keeps the attached ones first and puts the new ones after them. All on
+ * field `photoIds`:
+ * - one attached left out: 400 `photoRemoved`;
+ * - `form.errors.invalid` for one sent twice, one the caller did not send,
+ *   one of another worksite or another company, one of another kind than
+ *   `hse_photo`, or one already attached elsewhere.
  */
 export interface ICorrectHseEvent extends Omit<ICreateHseEvent, 'requestId'> {
   reason: string;
