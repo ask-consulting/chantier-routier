@@ -1,4 +1,4 @@
-import type { ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseTeamMember, ISafetyTalk } from '@chantia/shared';
+import type { ICancelHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseTeamMember, ISafetyTalk } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 
 const eventsPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/hse-events`;
@@ -27,4 +27,9 @@ export async function reportHseEvent(worksiteId: string, report: ICreateHseEvent
 /** Under `hse:report`. Nothing is written to the roll call; the same `requestId` again gives the same talk. */
 export async function recordSafetyTalk(worksiteId: string, talk: ICreateSafetyTalk, signal?: AbortSignal): Promise<ISafetyTalk> {
   return (await apiClient.post<ISafetyTalk>(`/worksites/${encodeURIComponent(worksiteId)}/safety-talks`, talk, { signal })).data;
+}
+
+/** Under `hse:manage`: a report is never deleted — cancelled, with why, and kept. Online only: nothing waits on the phone. */
+export async function cancelHseEvent(worksiteId: string, eventId: string, body: ICancelHseEvent): Promise<void> {
+  await apiClient.post(`${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}/cancel`, body);
 }

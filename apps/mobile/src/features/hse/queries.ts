@@ -1,6 +1,6 @@
-import { HseEventKind, type IHseEvent } from '@chantia/shared';
-import { useQuery } from '@tanstack/react-query';
-import { fetchHseEvents } from './api';
+import { HseEventKind, type ICancelHseEvent, type IHseEvent } from '@chantia/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { cancelHseEvent, fetchHseEvents } from './api';
 
 const KINDS: readonly string[] = Object.values(HseEventKind);
 
@@ -12,11 +12,23 @@ export const knownEvents = (events: readonly IHseEvent[]): IHseEvent[] => events
  * gardé »): never through `fromApiOrPhone`, never written to the phone, and
  * gone a minute after the screen is left. Offline, nothing is shown.
  */
+export const hseEventsKey = (accountId: string, worksiteId: string) => ['hse', accountId, worksiteId] as const;
+
 export function useHseEvents(accountId: string, worksiteId: string, enabled: boolean) {
   return useQuery({
-    queryKey: ['hse', accountId, worksiteId],
+    queryKey: hseEventsKey(accountId, worksiteId),
     queryFn: async ({ signal }) => knownEvents(await fetchHseEvents(worksiteId, signal)),
     enabled,
     gcTime: 60_000,
+  });
+}
+
+/** Cancelling a report, online only; the list is read again whatever the answer — another may have cancelled it first. */
+export function useCancelHseEvent(accountId: string, worksiteId: string, eventId: string) {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ICancelHseEvent) => cancelHseEvent(worksiteId, eventId, body),
+    networkMode: 'always',
+    onSettled: () => queries.invalidateQueries({ queryKey: hseEventsKey(accountId, worksiteId) }),
   });
 }

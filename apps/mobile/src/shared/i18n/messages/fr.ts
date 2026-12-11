@@ -1249,6 +1249,17 @@ export const fr = {
     },
   },
   hse: {
+    // The web's words (hse.cancelForm.*) for what the two say alike.
+    cancelForm: {
+      open: 'Annuler la déclaration',
+      explain: 'La déclaration n’est jamais supprimée : elle reste lisible, marquée annulée.',
+      reason: 'Pourquoi l’annuler',
+      reasonRequired: 'Dites pourquoi.',
+      confirm: 'Annuler la déclaration',
+      keep: 'Garder la déclaration',
+      offline: 'Pas de réseau : l’annulation se fait en ligne seulement.',
+      failed: 'L’annulation n’a pas abouti. Réessayez.',
+    },
     form: {
       noWorksite: 'Aucun chantier où vous pouvez déclarer un accident.',
       chooseWorksite: 'Choisissez le chantier.',
