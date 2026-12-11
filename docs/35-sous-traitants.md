@@ -87,8 +87,11 @@ Le poste **sous-traitance** change de source, sans double compte :
 - **la prévision de fin** du poste est le montant du contrat (avenants compris), et non une
   extrapolation au rythme actuel : le prix est fixé.
 
-C'est une PR à part, après l'API, dans `shared/costs` (`postOfExpense` et le calcul du poste),
-avec les tests de non-régression d'un chantier sans contrat.
+C'est une PR à part, après l'API, dans `shared/costs` (`postOfExpense` et le calcul du poste).
+**Le changement est vérifié sur le tableau de bord avec un chantier sans contrat : rien ne doit
+bouger.** Un test de non-régression le prouve : sur le même chantier, avec ses dépenses
+`subcontracting` sans contrat, le poste, le coût à date, l'engagé et la prévision de fin sont les
+mêmes avant et après.
 
 ### 3.6 Alertes (calculées, jamais stockées)
 
@@ -118,10 +121,11 @@ Le modèle est celui des commandes, qui sont aussi de l'argent engagé envers un
   interne (docs/02 §3.17).
 - **Le chef de chantier** voit les contrats et les lignes couvertes s'il a `purchase:read`, et
   jamais un montant sans `budget:read`.
-- **Question pour la sécurité** : docs/20 préfère « une route à part plutôt qu'un champ masqué
-  selon le droit ». Les commandes retiennent déjà leurs prix champ par champ. Je propose de suivre
-  les commandes pour rester cohérent, mais une route `…/subcontracts/:id/amounts` sous
-  `budget:read` est possible si la sécurité la préfère.
+- **Champs retenus ou route à part** : docs/20 préfère « une route à part plutôt qu'un champ
+  masqué selon le droit », mais les commandes retiennent déjà leurs prix champ par champ.
+  **Décision provisoire du tech lead : les champs retenus, comme pour les commandes**, par
+  cohérence avec ce qui existe. La sécurité tranche dans sa relecture ; si elle préfère une route
+  `…/subcontracts/:id/amounts` sous `budget:read`, on suit son avis.
 
 ## 5. Contrat de shared proposé
 
