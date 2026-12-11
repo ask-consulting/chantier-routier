@@ -151,6 +151,8 @@ model User {
   payrollValidations PayrollLineValidation[]
   activityEvents     ActivityEvent[]
 
+  hseEventsReported HseEvent[] @relation("HseEventReportedBy")
+  hseEventsCancelled HseEvent[] @relation("HseEventCancelledBy")
   @@unique([personId, organizationId], map: "uq_app_users_person_id_organization_id")
   @@index([organizationId], map: "ix_app_users_organization_id")
   @@map("app_users")
@@ -367,6 +369,7 @@ model Worksite {
   /// `20260925120000_worksite_soft_delete` — so a deleted worksite frees its
   /// code. Prisma cannot express the predicate; it reads the index back as a
   /// plain unique one, which is why declaring it here causes no drift.
+  hseEvents HseEvent[]
   @@unique([organizationId, code], map: "uq_worksites_organization_id_code")
   /// What a market sheet's key names: its worksite, of the same company.
   @@unique([id, organizationId], map: "uq_worksites_id_organization_id")
@@ -416,6 +419,7 @@ model Worker {
   reimbursements  ExpenseReimbursement[]
   payrollValidations PayrollLineValidation[]
 
+  hseVictimOf HseEventVictim[]
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
   @@unique([id, organizationId], map: "uq_workers_id_organization_id")
@@ -1089,6 +1093,7 @@ model WorksiteTask {
   completions   TaskCompletion[]
 
   /// The targets of the composite keys: a budget or a check is of its task's company, and a check of its worksite.
+  hseEvents HseEvent[]
   @@unique([id, organizationId], map: "uq_worksite_tasks_id_organization_id")
   @@unique([id, organizationId, worksiteId], map: "uq_worksite_tasks_id_organization_id_worksite_id")
   @@index([organizationId], map: "ix_worksite_tasks_organization_id")
@@ -2662,5 +2667,61 @@ model ActivityTracking {
   startedOn DateTime @default(dbgenerated("((now() AT TIME ZONE 'Africa/Tunis'::text))::date")) @map("started_on") @db.Date
 
   @@map("activity_tracking")
+  @@schema("public")
+}
+
+/// A safety report of a worksite (docs/36): an accident or a near miss. Never
+/// deleted — corrected or cancelled, kept. No name in it: accounts by id, read
+/// from the directory, set to null when erased. Frozen once cancelled (trigger).
+model HseEvent {
+  id               String    @id(map: "pk_hse_events") @default(uuid()) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  worksiteId       String    @map("worksite_id") @db.Uuid
+  /// Chosen by the phone: the same author on the same worksite gets the same report back.
+  requestId        String    @map("request_id") @db.Uuid
+  kind             String
+  severity         String?
+  occurredAt       DateTime  @map("occurred_at")
+  taskId           String?   @map("task_id") @db.Uuid
+  place            String?
+  /// Null only once anonymised at the end of its keeping, as `place` and `immediateActions`.
+  description      String?
+  immediateActions String?   @map("immediate_actions")
+  reportedById     String?   @map("reported_by_id") @db.Uuid
+  reportedAt       DateTime  @default(now()) @map("reported_at")
+  cancelledAt      DateTime? @map("cancelled_at")
+  cancelledById    String?   @map("cancelled_by_id") @db.Uuid
+  cancelReason     String?   @map("cancel_reason")
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  worksite    Worksite         @relation(fields: [worksiteId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_hse_events_worksites")
+  task        WorksiteTask?    @relation(fields: [taskId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Restrict, map: "fk_hse_events_worksite_tasks")
+  reportedBy  User?            @relation("HseEventReportedBy", fields: [reportedById], references: [id], onDelete: SetNull, map: "fk_hse_events_reported_by")
+  cancelledBy User?            @relation("HseEventCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull, map: "fk_hse_events_cancelled_by")
+  victims     HseEventVictim[]
+
+  @@unique([organizationId, requestId], map: "uq_hse_events_organization_id_request_id")
+  @@unique([id, organizationId, worksiteId], map: "uq_hse_events_id_organization_id_worksite_id")
+  @@index([worksiteId, occurredAt(sort: Desc)], map: "ix_hse_events_worksite_id_occurred_at")
+  @@index([taskId], map: "ix_hse_events_task_id")
+  @@index([reportedById], map: "ix_hse_events_reported_by_id")
+  @@index([cancelledById], map: "ix_hse_events_cancelled_by_id")
+  @@map("hse_events")
+  @@schema("public")
+}
+
+/// A worker hurt in a report: of its company and worksite by construction, never deleted while kept.
+model HseEventVictim {
+  eventId        String @map("event_id") @db.Uuid
+  workerId       String @map("worker_id") @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  worksiteId     String @map("worksite_id") @db.Uuid
+
+  event  HseEvent @relation(fields: [eventId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_hse_event_victims_hse_events")
+  worker Worker   @relation(fields: [workerId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_hse_event_victims_workers")
+
+  @@id([eventId, workerId], map: "pk_hse_event_victims")
+  @@index([workerId], map: "ix_hse_event_victims_worker_id")
+  @@map("hse_event_victims")
   @@schema("public")
 }
