@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { moneyKeysIn } from '../costs/cost-rules';
 import { ControlResult } from '../enums/control.enums';
 import { ExpenseType } from '../enums/expense.enums';
+import { HseEventKind } from '../enums/hse.enums';
+import { Permission } from '../enums/permission.enums';
 import { SignatureMode } from '../enums/measurement.enums';
 import {
   ACTIVITY_EXPENSE_TYPES,
   ACTIVITY_KINDS,
+  ACTIVITY_OPEN,
   ACTIVITY_OUTSIDE_KINDS,
   ACTIVITY_OUTSIDE_SUBJECTS,
   ACTIVITY_PARAMS,
@@ -36,6 +39,8 @@ const SAMPLE: ActivityParams = {
   'measurement.submitted': { number: 3, periodEnd: '2026-11-30' },
   'measurement.signed': { number: 3, mode: SignatureMode.OFFLINE },
   'measurement.refused': { number: 3 },
+  'hse.reported': { kind: HseEventKind.NEAR_MISS },
+  'safety_talk.held': { topic: 'other' },
 };
 
 const item = <K extends ActivityKind>(kind: K, more: Partial<IActivityItem> = {}): IActivityItem =>
@@ -97,6 +102,31 @@ describe('the activity contract', () => {
     expect([...ACTIVITY_OUTSIDE_KINDS].sort()).toEqual(
       ['control.checked', 'measurement.refused', 'measurement.signed', 'measurement.submitted', 'plan.edited', 'task.done', 'task.reopened'],
     );
+  });
+});
+
+describe('the safety kinds (docs/36 §7.1)', () => {
+  it('a report carries its kind alone — no severity, no victim, no text — and names no subject', () => {
+    expect(Object.keys(ACTIVITY_PARAMS['hse.reported'])).toEqual(['kind']);
+    expect(ACTIVITY_SUBJECT['hse.reported']).toBeNull();
+    expect(activityParamsProblems('hse.reported', { kind: HseEventKind.ACCIDENT, severity: 'serious' })).toEqual(['severity']);
+    expect(activityParamsProblems('hse.reported', { kind: 'fire' })).toEqual(['kind']);
+  });
+
+  it('a talk carries the topic’s code — a free text is `other`, never the text', () => {
+    expect(Object.keys(ACTIVITY_PARAMS['safety_talk.held'])).toEqual(['topic']);
+    expect(ACTIVITY_SUBJECT['safety_talk.held']).toBeNull();
+    expect(activityParamsProblems('safety_talk.held', { topic: 'heat' })).toEqual([]);
+    expect(activityParamsProblems('safety_talk.held', { topic: 'Vent fort' })).toEqual(['topic']);
+    expect(activityParamsProblems('safety_talk.held', { topic: 'heat', participants: 4 })).toEqual(['participants']);
+  });
+
+  it('never to an outside party; their source opens under hse:read only', () => {
+    for (const kind of ['hse.reported', 'safety_talk.held'] as const) {
+      expect(ACTIVITY_OUTSIDE_KINDS).not.toContain(kind);
+      expect(activityForOutside(item(kind), 'u-engineer')).toBeNull();
+      expect(ACTIVITY_OPEN[kind]).toBe(Permission.HSE_READ);
+    }
   });
 });
 

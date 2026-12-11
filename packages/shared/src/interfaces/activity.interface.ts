@@ -1,5 +1,6 @@
 import { ControlResult } from '../enums/control.enums';
 import { ExpenseType } from '../enums/expense.enums';
+import { HseEventKind, SAFETY_TALK_TOPICS, type SafetyTalkTopic } from '../enums/hse.enums';
 import { SignatureMode } from '../enums/measurement.enums';
 import { Permission } from '../enums/permission.enums';
 
@@ -37,12 +38,21 @@ export const ACTIVITY_KINDS = [
   'measurement.submitted',
   'measurement.signed',
   'measurement.refused',
+  'hse.reported',
+  'safety_talk.held',
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
 /** What a plan edit did; the line itself is `task`. */
 export const PLAN_EDIT_ACTIONS = ['added', 'renamed', 'deleted', 'moved'] as const;
 export type PlanEditAction = (typeof PLAN_EDIT_ACTIONS)[number];
+
+/**
+ * A safety talk's topic as the feed names it (docs/36 §7.1): its code, or
+ * `other` for a topic in free text — the text itself never enters the feed.
+ */
+export const ACTIVITY_TALK_TOPICS = [...SAFETY_TALK_TOPICS, 'other'] as const;
+export type ActivityTalkTopic = SafetyTalkTopic | 'other';
 
 /** The expense types the feed names: never an advance (pay, docs/26 §1). */
 export const ACTIVITY_EXPENSE_TYPES: readonly ExpenseType[] = Object.values(ExpenseType).filter((type) => type !== ExpenseType.ADVANCE);
@@ -97,6 +107,14 @@ export const ACTIVITY_PARAMS = {
   'measurement.signed': { number: { shape: 'count' }, mode: { shape: Object.values(SignatureMode) } },
   /** Never why. */
   'measurement.refused': { number: { shape: 'count' } },
+  /**
+   * A safety report (docs/36 §5.3, §7.1): its kind only — never a severity, a
+   * victim, a description or a photo. No subject: `subjectLabel` always null,
+   * a CHECK of the base keeps it so.
+   */
+  'hse.reported': { kind: { shape: Object.values(HseEventKind) } },
+  /** A safety talk held: the topic's code, `other` for a free text — never the participants, never the notes. */
+  'safety_talk.held': { topic: { shape: ACTIVITY_TALK_TOPICS } },
 } as const satisfies Record<ActivityKind, Record<string, ActivityParamRule>>;
 
 type ValueOf<R> = R extends { shape: 'day' | 'unit' | 'reference' } ? string : R extends { shape: 'count' | 'quantity' } ? number : R extends { shape: readonly (infer C)[] } ? C : never;
@@ -126,6 +144,8 @@ export const ACTIVITY_SUBJECT: Readonly<Record<ActivityKind, ActivitySubject | n
   'measurement.submitted': null,
   'measurement.signed': null,
   'measurement.refused': null,
+  'hse.reported': null,
+  'safety_talk.held': null,
 };
 
 /**
@@ -158,6 +178,10 @@ export const ACTIVITY_OUTSIDE_KINDS: readonly ActivityKind[] = [
  * The permission that opens each kind's source on the worksite: `subjectId`
  * is sent only with it. Without it the item shows, with no link — never
  * removed. A check and a consumption are read under `worksite:read`, as their routes.
+ * A safety report and a safety talk show to every reader of the feed
+ * (`worksite:read`, docs/36 §5.3), worded from their params alone; their
+ * source opens only under `hse:read` — the report's route answers 404 to
+ * anyone else but its author.
  */
 export const ACTIVITY_OPEN: Readonly<Record<ActivityKind, Permission>> = {
   'timesheet.validated': Permission.TIMESHEET_READ,
@@ -178,6 +202,8 @@ export const ACTIVITY_OPEN: Readonly<Record<ActivityKind, Permission>> = {
   'measurement.submitted': Permission.MEASUREMENT_READ,
   'measurement.signed': Permission.MEASUREMENT_READ,
   'measurement.refused': Permission.MEASUREMENT_READ,
+  'hse.reported': Permission.HSE_READ,
+  'safety_talk.held': Permission.HSE_READ,
 };
 
 interface ActivityItemBase {

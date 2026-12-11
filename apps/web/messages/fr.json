@@ -851,7 +851,9 @@
       "journal_noted": "Note au journal du {date}",
       "measurement_submitted": "Attachement n° {number} envoyé, arrêté au {periodEnd}",
       "measurement_signed": "Attachement n° {number} visé{mode, select, offline { sur papier} other {}}",
-      "measurement_refused": "Attachement n° {number} refusé"
+      "measurement_refused": "Attachement n° {number} refusé",
+      "hse_reported": "{kind, select, accident {Accident déclaré} other {Presqu’accident déclaré}}",
+      "safety_talk_held": "Causerie sécurité tenue : {topic, select, traffic {circulation et signalisation} machines {engins et machines} trenches {tranchées et fouilles} heat {chaleur} ppe {équipements de protection} lifting {levage} products {produits dangereux} housekeeping {ordre et propreté} other {autre sujet}}"
     }
   },
   "controlCheck": {

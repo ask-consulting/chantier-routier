@@ -52,7 +52,7 @@ describe('the activity events, as kept', () => {
 
   it('holds in the database the kinds shared lists, no more', async () => {
     const [{ definition }] = await h.base.$queryRaw<{ definition: string }[]>`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = 'ck_activity_events_kind'`;
-    const held = [...definition.matchAll(/'([a-z.]+)'::text/g)].map((match) => match[1]).sort();
+    const held = [...definition.matchAll(/'([a-z._]+)'::text/g)].map((match) => match[1]).sort();
     expect(held).toEqual([...ACTIVITY_KINDS].sort());
   });
 

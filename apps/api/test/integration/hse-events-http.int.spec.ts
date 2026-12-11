@@ -1,0 +1,453 @@
+import { randomUUID } from 'node:crypto';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { CqrsModule } from '@nestjs/cqrs';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEMO_ORGANIZATION_ID, HSE_ERRORS, HseEventKind, HseSeverity, Permission, UserRole, type IActivityPage, type IHseEvent, type IHseEventCreated } from '@chantia/shared';
+import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
+import { GetWorksiteActivityHandler } from '../../src/app/activity/application/activity.handlers';
+import { ACTIVITY_PORT } from '../../src/app/activity/domain/activity.port';
+import { ActivityRepository } from '../../src/app/activity/infrastructure/activity.repository';
+import { ActivityController } from '../../src/app/activity/presentation/activity.controller';
+import { DetachWorksiteWorkerHandler } from '../../src/app/planning/application/task-team.handlers';
+import { TASK_TEAM_PORT } from '../../src/app/planning/domain/ports/task-team.port';
+import { TaskTeamRepository } from '../../src/app/planning/infrastructure/repositories/task-team.repository';
+import { TaskTeamController } from '../../src/app/planning/presentation/controllers/task-team.controller';
+import { HSE_HANDLERS } from '../../src/app/hse/application/hse.handlers';
+import { HSE_PORT } from '../../src/app/hse/domain/hse.port';
+import { HseRepository } from '../../src/app/hse/infrastructure/hse.repository';
+import { HseController } from '../../src/app/hse/presentation/hse.controller';
+import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
+import { ACCOUNT_NAMES } from '../../src/app/shared/accounts/account-names.port';
+import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
+import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
+import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
+import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
+import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
+import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
+import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
+import { reset } from '../../src/scripts/seed/demo-seeder';
+import { atOnce, harness } from './harness';
+
+const SECRET = 'test-only-secret-for-the-hse-events-spec-7c31';
+const ISSUER = 'chantia-identity';
+const DAY = 86_400_000;
+
+type Refusal = { errors: { field: string; code: string }[] };
+const fields = (body: unknown) => (body as Refusal).errors.map((error) => `${error.field}:${error.code}`);
+
+/**
+ * The safety reports of a worksite through HTTP (docs/36, HSE-1): the real
+ * guards, the real repository through the tenant filter, the real directory
+ * for the names. Who reads what is the point: the author their own, without
+ * a victim's name; `hse:read` all of them.
+ */
+describe('the safety reports of a worksite, through HTTP', () => {
+  const h = harness();
+  let app: NestFastifyApplication;
+  const jwt = new JwtService();
+  const identity = () => new IdentityPrismaService(h.prisma, h.tenant);
+
+  beforeAll(async () => {
+    @Module({
+      imports: [
+        CqrsModule,
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } })] }),
+        JwtModule.register({}),
+      ],
+      controllers: [HseController, ActivityController, TaskTeamController],
+      providers: [
+        { provide: TenantContext, useValue: h.tenant },
+        { provide: ACCESS_GRANTS, useValue: h.access },
+        { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
+        { provide: HSE_PORT, useValue: new HseRepository(h.prisma) },
+        { provide: ACCOUNT_NAMES, useValue: new PrismaAccountDirectory(identity()) },
+        { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(identity()) },
+        { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: PermissionsGuard },
+        { provide: APP_FILTER, useClass: DomainExceptionFilter },
+        ...HSE_HANDLERS,
+        { provide: ACTIVITY_PORT, useValue: new ActivityRepository(h.prisma) },
+        GetWorksiteActivityHandler,
+        { provide: TASK_TEAM_PORT, useValue: new TaskTeamRepository(h.prisma) },
+        DetachWorksiteWorkerHandler,
+      ],
+    })
+    class HttpModule implements NestModule {
+      configure(consumer: MiddlewareConsumer): void {
+        consumer.apply(TenantContextMiddleware).forRoutes('*');
+      }
+    }
+    const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    app.useGlobalPipes(validationPipe());
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await h.base.$disconnect();
+  });
+
+  /** A company with two worksites; on the first: two foremen (`hse:report`), a safety reader (`hse:read`), a plain reader. */
+  async function aCompany() {
+    const { organizationId, accounts } = await h.company([{ role: UserRole.ADMIN }, { role: UserRole.WORKER }, { role: UserRole.WORKER }, { role: UserRole.WORKER }, { role: UserRole.WORKER }]);
+    const site = (name: string) =>
+      h.base.worksite.create({ data: { organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name, status: 'in_progress', plannedStartDate: new Date('2026-11-01T00:00:00Z') } });
+    const [first, second] = [await site('RN7'), await site('RN8')];
+    const token = (id: string, role = UserRole.WORKER) => jwt.signAsync({ sub: id, org: organizationId, role, email: `${id}@int.test` }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
+    const holding = async (index: number, permissions: Permission[], worksiteIds = [first.id]) => {
+      const account = accounts[index]!;
+      const profile = await h.base.accessProfile.create({ data: { organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, ...permissions] } });
+      await h.base.userAccess.deleteMany({ where: { userId: account.id } });
+      await h.base.userAccess.create({
+        data: { organizationId, userId: account.id, profileId: profile.id, allWorksites: false, worksites: { create: worksiteIds.map((worksiteId) => ({ organizationId, worksiteId })) } },
+      });
+      h.access.changed();
+      return { id: account.id, token: await token(account.id) };
+    };
+    const foreman = await holding(1, [Permission.HSE_REPORT], [first.id, second.id]);
+    const other = await holding(2, [Permission.HSE_REPORT]);
+    const safety = await holding(3, [Permission.HSE_READ]);
+    const reader = await holding(4, []);
+    const manager = await holding(0, [Permission.WORKSITE_MANAGE]);
+    const worker = async (name: string, worksiteId = first.id) => {
+      const one = await h.base.worker.create({ data: { organizationId, name } });
+      await h.base.worksiteWorker.create({ data: { organizationId, worksiteId, workerId: one.id, payMode: 'day', rate: 40_000n } });
+      return one;
+    };
+    const task = (worksiteId = first.id) => h.base.worksiteTask.create({ data: { organizationId, worksiteId, level: 'task', sortOrder: 1, label: `Tranchée ${randomUUID().slice(0, 4)}` } });
+    return { organizationId, accounts, first, second, foreman, other, safety, reader, manager, worker, task, holding, token };
+  }
+
+  const send = (token: string, method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) => app.inject({ method, url, headers: { authorization: `Bearer ${token}` }, ...(payload ? { payload } : {}) });
+  const report = (token: string, worksiteId: string, payload: object) => send(token, 'POST', `/worksites/${worksiteId}/hse-events`, payload);
+  const list = (token: string, worksiteId: string) => send(token, 'GET', `/worksites/${worksiteId}/hse-events`);
+  const one = (token: string, worksiteId: string, eventId: string) => send(token, 'GET', `/worksites/${worksiteId}/hse-events/${eventId}`);
+  const nearMiss = (over: Record<string, unknown> = {}) => ({
+    requestId: randomUUID(),
+    kind: HseEventKind.NEAR_MISS,
+    occurredAt: new Date(Date.now() - 3_600_000).toISOString(),
+    description: 'Une pelle a reculé sans guide, personne derrière',
+    ...over,
+  });
+  const accident = (victims: string[], over: Record<string, unknown> = {}) => nearMiss({ kind: HseEventKind.ACCIDENT, severity: HseSeverity.FIRST_AID, victims, ...over });
+  const count = (organizationId: string) => h.base.hseEvent.count({ where: { organizationId } });
+
+  it('takes an accident, read back by its author without the victim’s name, and by hse:read with it', async () => {
+    const c = await aCompany();
+    const hurt = await c.worker('Sami Ben Ali');
+    const line = await c.task();
+    const sent = accident([hurt.id], { taskId: line.id, place: 'PK 2+300', immediateActions: 'Premiers soins sur place' });
+    const created = await report(c.foreman.token, c.first.id, sent);
+    expect(created.statusCode).toBe(201);
+    const event = created.json() as IHseEventCreated;
+    expect(event).toMatchObject({ kind: HseEventKind.ACCIDENT, severity: HseSeverity.FIRST_AID, taskId: line.id, place: 'PK 2+300', victims: null, photos: null, photoCount: 0, state: 'open', replayed: false });
+    expect(event.reportedByLabel).toEqual(expect.any(String));
+    expect(JSON.stringify(event)).not.toContain('Sami');
+    expect(JSON.stringify(event)).not.toContain(c.foreman.id);
+
+    const mine = await one(c.foreman.token, c.first.id, event.id);
+    expect(mine.statusCode).toBe(200);
+    expect((mine.json() as IHseEvent).victims).toBeNull();
+
+    const full = await one(c.safety.token, c.first.id, event.id);
+    expect(full.statusCode).toBe(200);
+    expect((full.json() as IHseEvent).victims).toEqual([{ workerId: hurt.id, name: 'Sami Ben Ali' }]);
+    expect((full.json() as IHseEvent).photos).toEqual([]);
+  });
+
+  it('tells the feed a report was made — its kind only, opened under hse:read alone', async () => {
+    const c = await aCompany();
+    const hurt = await c.worker('Sami Ben Ali');
+    const line = await c.task();
+    const event = (await report(c.foreman.token, c.first.id, accident([hurt.id], { taskId: line.id, severity: HseSeverity.SERIOUS, place: 'PK 9', immediateActions: 'Évacué' }))).json() as IHseEvent;
+    const feed = async (token: string) => {
+      const reply = await send(token, 'GET', `/worksites/${c.first.id}/activity`);
+      expect(reply.statusCode).toBe(200);
+      return { body: reply.body, items: (reply.json() as IActivityPage).items.filter((item) => item.kind === 'hse.reported') };
+    };
+    // A: worksite:read alone — the line, without the way to it.
+    const plain = await feed(c.reader.token);
+    expect(plain.items).toHaveLength(1);
+    expect(plain.items[0]).toMatchObject({ kind: 'hse.reported', params: { kind: HseEventKind.ACCIDENT }, subjectId: null });
+    // B: hse:read — the same line, with the report's id.
+    const safety = await feed(c.safety.token);
+    expect(safety.items[0]).toMatchObject({ kind: 'hse.reported', subjectId: event.id });
+    for (const said of [plain.body, safety.body]) {
+      expect(said).not.toMatch(/Sami|serious|PK 9|Évacué|Une pelle|Chute/);
+    }
+    const stored = await h.base.activityEvent.findFirstOrThrow({ where: { organizationId: c.organizationId, kind: 'hse.reported' } });
+    expect(stored).toMatchObject({ subjectId: event.id, subjectLabel: null, actorId: c.foreman.id, taskId: line.id, params: { kind: 'accident' } });
+    // Refused, nothing told; given back, told once.
+    await report(c.foreman.token, c.first.id, accident([]));
+    await report(c.foreman.token, c.first.id, { ...nearMiss(), requestId: (await h.base.hseEvent.findUniqueOrThrow({ where: { id: event.id } })).requestId });
+    expect(await h.base.activityEvent.count({ where: { organizationId: c.organizationId, kind: 'hse.reported' } })).toBe(1);
+    // Never a name on it, by the database.
+    // Written past ActivityLog on purpose, as a faulty module would: the database still says no.
+    const insert = (kind: string, label: string) =>
+      h.base.$executeRaw`INSERT INTO "public"."activity_events" ("id", "organization_id", "worksite_id", "kind", "occurred_at", "subject_id", "subject_label", "params")
+        VALUES (gen_random_uuid(), ${c.organizationId}::uuid, ${c.first.id}::uuid, ${kind}, now(), ${event.id}::uuid, ${label}, '{}'::jsonb)`;
+    for (const kind of ['hse.reported', 'safety_talk.held']) {
+      await expect(insert(kind, 'Sami')).rejects.toThrow(/ck_activity_events_hse_unnamed/);
+    }
+    expect(await insert('journal.noted', 'Note')).toBe(1);
+  });
+
+  it('lists all reports under hse:read, the author’s own under hse:report — another’s is unknown to them, and nothing to a plain reader', async () => {
+    const c = await aCompany();
+    const mine = (await report(c.foreman.token, c.first.id, nearMiss())).json() as IHseEvent;
+    const theirs = (await report(c.other.token, c.first.id, nearMiss({ occurredAt: new Date(Date.now() - 7_200_000).toISOString() }))).json() as IHseEvent;
+
+    expect(((await list(c.safety.token, c.first.id)).json() as IHseEvent[]).map((e) => e.id)).toEqual([mine.id, theirs.id]);
+    expect(((await list(c.foreman.token, c.first.id)).json() as IHseEvent[]).map((e) => e.id)).toEqual([mine.id]);
+    expect(((await list(c.other.token, c.first.id)).json() as IHseEvent[]).map((e) => e.id)).toEqual([theirs.id]);
+
+    // Another's report, to an author: as unknown as a made-up id.
+    const another = await one(c.foreman.token, c.first.id, theirs.id);
+    const madeUp = await one(c.foreman.token, c.first.id, randomUUID());
+    expect(another.statusCode).toBe(404);
+    expect(madeUp.statusCode).toBe(404);
+    // Read on the wrong worksite: unknown too.
+    expect((await one(c.safety.token, c.second.id, mine.id)).statusCode).toBe(404);
+
+    expect((await list(c.reader.token, c.first.id)).statusCode).toBe(403);
+    expect((await one(c.reader.token, c.first.id, mine.id)).statusCode).toBe(403);
+    expect((await report(c.reader.token, c.first.id, nearMiss())).statusCode).toBe(403);
+    expect((await report(c.safety.token, c.first.id, nearMiss())).statusCode).toBe(403);
+    expect(await count(c.organizationId)).toBe(2);
+  });
+
+  it('gives the same report back under its key — even twice at once — and 409 for another author or worksite', async () => {
+    const c = await aCompany();
+    const sent = nearMiss();
+    const results = await atOnce([() => report(c.foreman.token, c.first.id, sent), () => report(c.foreman.token, c.first.id, sent)]);
+    const replies = results.map((r) => (r.status === 'fulfilled' ? r.value : null));
+    expect(replies.map((r) => r?.statusCode).sort()).toEqual([200, 201]);
+    const ids = replies.map((r) => (r!.json() as IHseEvent).id);
+    expect(ids[0]).toBe(ids[1]);
+    expect(await count(c.organizationId)).toBe(1);
+
+    // Given back before any rule: the report as kept, whatever is sent with the key.
+    const later = await report(c.foreman.token, c.first.id, { ...sent, occurredAt: new Date(Date.now() - 30 * DAY).toISOString() });
+    expect(later.statusCode).toBe(200);
+    expect((later.json() as IHseEventCreated).replayed).toBe(true);
+
+    const byAnother = await report(c.other.token, c.first.id, sent);
+    expect(byAnother.statusCode).toBe(409);
+    expect(fields(byAnother.json())).toEqual([`requestId:${HSE_ERRORS.requestIdTaken}`]);
+    expect(JSON.stringify(byAnother.json())).not.toContain(ids[0]);
+    const elsewhere = await report(c.foreman.token, c.second.id, sent);
+    expect(elsewhere.statusCode).toBe(409);
+    expect(await count(c.organizationId)).toBe(1);
+  });
+
+  it('answers a resend without the right exactly as a new report without it', async () => {
+    const c = await aCompany();
+    const sent = nearMiss();
+    expect((await report(c.foreman.token, c.first.id, sent)).statusCode).toBe(201);
+    await c.holding(1, [], [c.first.id, c.second.id]);
+
+    const resent = await report(c.foreman.token, c.first.id, sent);
+    const fresh = await report(c.foreman.token, c.first.id, nearMiss());
+    expect(resent.statusCode).toBe(403);
+    expect(resent.statusCode).toBe(fresh.statusCode);
+    expect(resent.json()).toEqual(fresh.json());
+    expect(resent.body).not.toContain(sent.requestId);
+    // Reading went with the right too.
+    expect((await list(c.foreman.token, c.first.id)).statusCode).toBe(403);
+  });
+
+  it('refuses what a report must say, every field at once, and writes nothing', async () => {
+    const c = await aCompany();
+    const cases: [object, string[]][] = [
+      [accident([]), [`victims:${HSE_ERRORS.victimsRequired}`]],
+      [accident([randomUUID()], { severity: undefined }), [`severity:${HSE_ERRORS.severityRequired}`]],
+      [nearMiss({ severity: HseSeverity.MEDICAL, victims: [] }), [`victims:${HSE_ERRORS.invalid}`, `severity:${HSE_ERRORS.invalid}`]],
+      [nearMiss({ occurredAt: new Date(Date.now() - 8 * DAY).toISOString() }), [`occurredAt:${HSE_ERRORS.occurredTooLongAgo}`]],
+      [nearMiss({ occurredAt: new Date(Date.now() + 3_600_000).toISOString() }), [`occurredAt:${HSE_ERRORS.occurredInFuture}`]],
+      [nearMiss({ description: '   ' }), ['description:form.errors.description.matches']],
+      [nearMiss({ photoIds: [randomUUID()] }), [`photoIds:${HSE_ERRORS.invalid}`]],
+      [nearMiss({ taskId: (await c.task(c.second.id)).id }), [`taskId:${HSE_ERRORS.invalid}`]],
+    ];
+    for (const [payload, expected] of cases) {
+      const reply = await report(c.foreman.token, c.first.id, payload);
+      expect(reply.statusCode, JSON.stringify(payload)).toBe(400);
+      expect(fields(reply.json()).sort()).toEqual(expected.sort());
+    }
+    expect(await count(c.organizationId)).toBe(0);
+  });
+
+  it('keeps a time a few minutes ahead as the API’s now, never in the future', async () => {
+    const c = await aCompany();
+    const before = Date.now();
+    const reply = await report(c.foreman.token, c.first.id, nearMiss({ occurredAt: new Date(before + 5 * 60_000).toISOString() }));
+    expect(reply.statusCode).toBe(201);
+    expect(Date.parse((reply.json() as IHseEvent).occurredAt)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('names only workers on this worksite at the writing — not another site’s, another company’s, nor a deleted one', async () => {
+    const c = await aCompany();
+    const b = await aCompany();
+    const there = await c.worker('Ali');
+    const onSecond = await c.worker('Mehdi', c.second.id);
+    const theirs = await b.worker('Karim');
+    const gone = await c.worker('Nizar');
+    await h.base.worker.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+    for (const victim of [onSecond.id, theirs.id, gone.id, randomUUID()]) {
+      const reply = await report(c.foreman.token, c.first.id, accident([there.id, victim]));
+      expect(reply.statusCode).toBe(400);
+      expect(fields(reply.json())).toEqual([`victims:${HSE_ERRORS.victimNotOnWorksite}`]);
+    }
+    expect(await count(c.organizationId)).toBe(0);
+    expect((await report(c.foreman.token, c.first.id, accident([there.id]))).statusCode).toBe(201);
+  });
+
+  it('keeps a report whole when its victim leaves the team after it, through the team’s own route', async () => {
+    const c = await aCompany();
+    const hurt = await c.worker('Sami');
+    const event = (await report(c.foreman.token, c.first.id, accident([hurt.id]))).json() as IHseEvent;
+    const assignment = await h.base.worksiteWorker.findFirstOrThrow({ where: { workerId: hurt.id, worksiteId: c.first.id } });
+    expect((await send(c.manager.token, 'DELETE', `/worksite-workers/${assignment.id}`)).statusCode).toBe(204);
+    const read = (await one(c.safety.token, c.first.id, event.id)).json() as IHseEvent;
+    expect(read).toMatchObject({ id: event.id, kind: HseEventKind.ACCIDENT, victims: [{ workerId: hurt.id, name: 'Sami' }] });
+    // Gone from the team, no more a victim to name in a new report.
+    const again = await report(c.foreman.token, c.first.id, accident([hurt.id]));
+    expect(fields(again.json())).toEqual([`victims:${HSE_ERRORS.victimNotOnWorksite}`]);
+  });
+
+  it('holds the safety rights per worksite: hse:read on one, worksite:read alone on the other', async () => {
+    const c = await aCompany();
+    const theirs = (await report(c.foreman.token, c.second.id, nearMiss())).json() as IHseEvent;
+    const account = c.accounts[3]!;
+    await h.base.userAccess.deleteMany({ where: { userId: account.id } });
+    const profile = (permissions: Permission[]) => h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions } });
+    const onFirst = await profile([Permission.WORKSITE_READ, Permission.HSE_READ, Permission.HSE_REPORT]);
+    const onSecond = await profile([Permission.WORKSITE_READ]);
+    for (const [profileId, worksiteId] of [[onFirst.id, c.first.id], [onSecond.id, c.second.id]] as const) {
+      await h.base.userAccess.create({ data: { organizationId: c.organizationId, userId: account.id, profileId, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId }] } } });
+    }
+    h.access.changed();
+    const token = await c.token(account.id);
+    expect((await list(token, c.first.id)).statusCode).toBe(200);
+    expect((await list(token, c.second.id)).statusCode).toBe(403);
+    expect((await one(token, c.second.id, theirs.id)).statusCode).toBe(403);
+    expect((await report(token, c.second.id, nearMiss())).statusCode).toBe(403);
+    expect((await report(token, c.first.id, nearMiss())).statusCode).toBe(201);
+  });
+
+  it('never reaches another company’s worksite or report: as unknown', async () => {
+    const a = await aCompany();
+    const b = await aCompany();
+    const event = (await report(a.foreman.token, a.first.id, nearMiss())).json() as IHseEvent;
+    expect((await report(b.foreman.token, a.first.id, nearMiss())).statusCode).toBe(404);
+    expect((await list(b.safety.token, a.first.id)).statusCode).toBe(404);
+    expect((await one(b.safety.token, a.first.id, event.id)).statusCode).toBe(404);
+    expect((await one(b.safety.token, b.first.id, event.id)).statusCode).toBe(404);
+    // Its key, in another company: its own, another report.
+    expect((await report(b.foreman.token, b.first.id, nearMiss({ requestId: (await h.base.hseEvent.findUniqueOrThrow({ where: { id: event.id } })).requestId }))).statusCode).toBe(201);
+  });
+
+  it('holds a report in the database: kind and severity together, never deleted, frozen once cancelled but for an account erased or its keeping ended', async () => {
+    const c = await aCompany();
+    const hurt = await c.worker('Sami');
+    const line = await c.task();
+    const event = (await report(c.foreman.token, c.first.id, accident([hurt.id], { taskId: line.id, place: 'Dépôt' }))).json() as IHseEvent;
+    const where = { id: event.id };
+
+    await expect(h.base.hseEvent.update({ where, data: { severity: null } })).rejects.toThrow(/ck_hse_events_severity_kind/);
+    await expect(h.base.hseEvent.update({ where, data: { kind: 'fall' } })).rejects.toThrow(/ck_hse_events_kind/);
+    await expect(h.base.hseEvent.delete({ where })).rejects.toThrow(/never deleted/);
+    // A plan line with a report on it is not deleted, nor a worker named in one.
+    await expect(h.base.worksiteTask.delete({ where: { id: line.id } })).rejects.toThrow(/fk_hse_events_worksite_tasks|Foreign key/);
+    await expect(h.base.worker.delete({ where: { id: hurt.id } })).rejects.toThrow(/fk_hse_event_victims_workers|Foreign key/);
+    // A victim of another company: never, by the composite key.
+    const theirs = await (await aCompany()).worker('Karim');
+    await expect(
+      h.base.hseEventVictim.create({ data: { eventId: event.id, workerId: theirs.id, organizationId: c.organizationId, worksiteId: c.first.id } }),
+    ).rejects.toThrow(/fk_hse_event_victims_workers|Foreign key/);
+
+    await h.base.hseEvent.update({ where, data: { cancelledAt: new Date(), cancelledById: c.safety.id, cancelReason: 'Doublon' } });
+    await expect(h.base.hseEventVictim.create({ data: { eventId: event.id, workerId: (await c.worker('Ali')).id, organizationId: c.organizationId, worksiteId: c.first.id } })).rejects.toThrow(/cancelled hse_event/);
+    await expect(h.base.hseEvent.update({ where, data: { place: 'Ailleurs' } })).rejects.toThrow(/cancelled hse_event is never changed/);
+    await expect(h.base.hseEventVictim.deleteMany({ where: { eventId: event.id } })).rejects.toThrow(/cancelled hse_event/);
+    // Its author erased: the id alone goes, nothing else with it — as the key's SET NULL does it, without touching updated_at.
+    const sql = (set: string) => h.base.$executeRawUnsafe(`UPDATE "public"."hse_events" SET ${set} WHERE "id" = '${event.id}'::uuid`);
+    await expect(sql(`"reported_by_id" = NULL, "place" = 'Ailleurs'`)).rejects.toThrow(/never changed/);
+    await expect(sql(`"reported_by_id" = NULL, "updated_at" = now()`)).rejects.toThrow(/never changed/);
+    await sql(`"reported_by_id" = NULL`);
+    await sql(`"cancelled_by_id" = NULL`);
+
+    // The end of keeping, for this report only: what it says emptied, nothing else.
+    const EMPTIED = `"description" = NULL, "place" = NULL, "immediate_actions" = NULL, "cancel_reason" = NULL`;
+    const anonymise = (id: string, set: string) =>
+      h.base.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('chantia.anonymise_hse_event', ${id}, true)`;
+        await tx.$executeRawUnsafe(`UPDATE "public"."hse_events" SET ${set} WHERE "id" = '${event.id}'::uuid`);
+      });
+    await expect(anonymise(randomUUID(), EMPTIED)).rejects.toThrow(/never changed/);
+    await expect(anonymise(event.id, `${EMPTIED}, "severity" = 'serious'`)).rejects.toThrow(/never changed/);
+    await expect(anonymise(event.id, `"description" = NULL`)).rejects.toThrow(/never changed/);
+    // Each of what it says emptied, or none: the description kept is refused too.
+    await expect(anonymise(event.id, `"place" = NULL, "immediate_actions" = NULL, "cancel_reason" = NULL`)).rejects.toThrow(/never changed/);
+    // Another report, of the same company and of another: untouched by this one's end.
+    const sibling = (await report(c.foreman.token, c.first.id, accident([hurt.id], { place: 'Ici' }))).json() as IHseEvent;
+    const b = await aCompany();
+    const elsewhere = (await report(b.foreman.token, b.first.id, nearMiss({ place: 'Là' }))).json() as IHseEvent;
+    // Frozen, as an open report is not: cancelled both, for the door to have something to hold.
+    await h.base.hseEvent.updateMany({ where: { id: { in: [sibling.id, elsewhere.id] } }, data: { cancelledAt: new Date(), cancelReason: 'Doublon' } });
+    await anonymise(event.id, EMPTIED);
+    // The door of one report opens no other: each attempt refused on its own.
+    for (const other of [sibling.id, elsewhere.id]) {
+      await expect(
+        h.base.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('chantia.anonymise_hse_event', ${event.id}, true)`;
+          await tx.$executeRawUnsafe(`UPDATE "public"."hse_events" SET ${EMPTIED} WHERE "id" = '${other}'::uuid`);
+        }),
+      ).rejects.toThrow(/never changed/);
+    }
+    expect(await h.base.hseEvent.findUniqueOrThrow({ where: { id: sibling.id } })).toMatchObject({ place: 'Ici', description: expect.any(String) });
+    expect(await h.base.hseEvent.findUniqueOrThrow({ where: { id: elsewhere.id } })).toMatchObject({ place: 'Là', description: expect.any(String) });
+    expect(await h.base.hseEventVictim.count({ where: { eventId: sibling.id } })).toBe(1);
+    // Its victims go with what it says, under the same door only.
+    await expect(h.base.hseEventVictim.deleteMany({ where: { eventId: event.id } })).rejects.toThrow(/cancelled hse_event/);
+    await h.base.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('chantia.anonymise_hse_event', ${event.id}, true)`;
+      await tx.hseEventVictim.deleteMany({ where: { eventId: event.id } });
+    });
+    const read = (await one(c.safety.token, c.first.id, event.id)).json() as IHseEvent;
+    expect(read).toMatchObject({ description: null, place: null, victims: [], reportedByLabel: null, cancelled: { byLabel: null, reason: null } });
+  });
+
+  it('goes with the demo when it is reset — its reports, and their victims, before the worksite and the workers', async () => {
+    await h.base.organization.upsert({ where: { id: DEMO_ORGANIZATION_ID }, create: { id: DEMO_ORGANIZATION_ID, name: 'Démo' }, update: {} });
+    const worksite = await h.base.worksite.create({
+      data: { organizationId: DEMO_ORGANIZATION_ID, code: `RN-${randomUUID().slice(0, 6)}`, name: 'Démo', status: 'in_progress', plannedStartDate: new Date('2026-11-01T00:00:00Z') },
+    });
+    const worker = await h.base.worker.create({ data: { organizationId: DEMO_ORGANIZATION_ID, name: 'Démo' } });
+    await h.base.hseEvent.create({
+      data: {
+        organizationId: DEMO_ORGANIZATION_ID,
+        worksiteId: worksite.id,
+        requestId: randomUUID(),
+        kind: 'accident',
+        severity: 'medical',
+        occurredAt: new Date(),
+        description: 'Démo',
+        victims: { create: [{ workerId: worker.id }] },
+      },
+    });
+    // Cancelled, frozen: the purge opens it all the same.
+    await h.base.hseEvent.updateMany({ where: { organizationId: DEMO_ORGANIZATION_ID }, data: { cancelledAt: new Date() } });
+
+    await reset(h.base);
+
+    expect(await h.base.hseEvent.count({ where: { organizationId: DEMO_ORGANIZATION_ID } })).toBe(0);
+    expect(await h.base.hseEventVictim.count({ where: { organizationId: DEMO_ORGANIZATION_ID } })).toBe(0);
+  });
+});
