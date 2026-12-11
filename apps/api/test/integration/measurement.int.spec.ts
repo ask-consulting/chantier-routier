@@ -375,8 +375,8 @@ describe('measurement statements, on a real database', () => {
         organizationId: org,
         month: '2026-10',
         closedAt: new Date(),
-        closedById: demo.writer.id,
-        closedByLabel: 'Demo',
+        // The demo's company has no account: closed by no one, as once its closer is erased.
+        closedById: null,
         lines: { create: [{ organizationId: org, workerId: worker.id, workerName: 'Zied', presentDays: 1, hours: 8, extraHours: 0, gross: 1n, lumpSums: 0n, reimbursements: 0n, advances: 0n, carriedOwed: 0n, regularization: 0n, net: 1n, owedNext: 0n, unvalidatedDays: 0, unratedDays: 0, pendingLumpSumTasks: 0 }] },
         lumpSums: { create: [{ organizationId: org, workerId: worker.id, taskId: task.id, taskLabel: 'Bordures', worksiteName: 'RN7', completedOn: new Date('2026-10-20T00:00:00Z'), amount: 1n }] },
         regularizations: { create: [{ workerId: worker.id, sourceMonth: '2026-09', amount: -1n }] },
