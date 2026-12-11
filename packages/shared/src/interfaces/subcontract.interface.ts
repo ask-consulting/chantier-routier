@@ -83,7 +83,11 @@ export interface ICreateSubcontract {
  * author on the same worksite — and, for a statement, on the same contract
  * (`subcontractId`) — what was kept the first time, given back (200 rather
  * than 201), never a second one. Any other case: 409 `requestIdTaken`, field
- * `requestId`, with no id.
+ * `requestId`, with no id. The key is looked up after authentication and the
+ * route's permission (`purchase:order` on the worksite; for a statement, a
+ * contract of this company — else 404), and before every business rule
+ * (supplier, amounts, percent, `basedOn`). `request_id` is unique per
+ * organization in each table — contracts and statements are namespaces apart.
  */
 export interface ISubcontractCreated {
   id: string;

@@ -2509,6 +2509,7 @@
     "addAction": "Ajouter une suite",
     "closeWithoutAction": "Clore sans suite",
     "closedOn": "Close sans suite le {date}.",
+    "actionReplayed": "Cette suite était déjà enregistrée : la voici dans la liste.",
     "markDone": "Marquer faite",
     "actionForm": {
       "text": "Ce qui doit être fait",

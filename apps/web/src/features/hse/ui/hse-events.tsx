@@ -102,6 +102,8 @@ function HseEventRow({
   const t = useTranslations('hse');
   const locale = useLocale() as Locale;
   const [acting, setActing] = useState<'correct' | 'cancel' | 'action' | 'close' | null>(null);
+  // A resend the API already had: said once, the action being in the list read again.
+  const [replayed, setReplayed] = useState(false);
   const detailId = `hse-${event.id}`;
   return (
     <Card>
@@ -212,7 +214,13 @@ function HseEventRow({
                   {t('correct')}
                 </Button>
               )}
-              <Button variant="secondary" onClick={() => setActing('action')}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setReplayed(false);
+                  setActing('action');
+                }}
+              >
                 {t('addAction')}
               </Button>
               {closable(event) && (
@@ -225,7 +233,17 @@ function HseEventRow({
               </Button>
             </div>
           )}
-          {acting === 'action' && <HseActionForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}
+          {replayed && <Alert tone="info">{t('actionReplayed')}</Alert>}
+          {acting === 'action' && (
+            <HseActionForm
+              worksiteId={worksiteId}
+              event={event}
+              onDone={(again) => {
+                setActing(null);
+                setReplayed(again === true);
+              }}
+            />
+          )}
           {acting === 'close' && <HseCloseForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}
           {acting === 'correct' && <HseReportForm worksiteId={worksiteId} team={team} correcting={event} onDone={() => setActing(null)} />}
           {acting === 'cancel' && <HseCancelForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}

@@ -468,6 +468,37 @@ describe('what follows a report (docs/36 §2.2), under hse:manage', () => {
     expect(posted()[3]!.requestId).not.toBe(keys[0]);
   });
 
+  it('a resend the API already had: « already recorded », the form closed — never a draft kept as new', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    api.onGet(`${URL}/owners`).reply(200, OWNERS);
+    api.onPost(`${URL}/e-1/actions`).reply(200, { ...event(), replayed: true });
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: 'Garde-corps' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
+    expect(await screen.findByText('Cette suite était déjà enregistrée : la voici dans la liste.')).toBeTruthy();
+    expect(screen.queryByLabelText('Ce qui doit être fait')).toBeNull();
+    // A new action: the notice goes.
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    expect(screen.queryByText(/déjà enregistrée/)).toBeNull();
+  });
+
+  it('a first creation says nothing more', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    api.onGet(`${URL}/owners`).reply(200, OWNERS);
+    api.onPost(`${URL}/e-1/actions`).reply(201, { ...event(), replayed: false });
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une suite' }));
+    fireEvent.change(screen.getByLabelText('Ce qui doit être fait'), { target: { value: 'Garde-corps' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter la suite' }));
+    await waitFor(() => expect(screen.queryByLabelText('Ce qui doit être fait')).toBeNull());
+    expect(screen.queryByText(/déjà enregistrée/)).toBeNull();
+  });
+
   it('a refusal alone renews the key — nothing was saved', async () => {
     rights.held = new Set(['hse:read', 'hse:manage']);
     api.onGet(URL).reply(200, [event()]);

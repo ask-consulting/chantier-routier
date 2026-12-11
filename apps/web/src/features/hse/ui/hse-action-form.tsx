@@ -18,7 +18,8 @@ const FIELDS = new Set<HseFormProblem['field']>(['text', 'ownerId', 'dueOn']);
  * dropped with the form — and for when. The owners unread, the action is still
  * added, with nobody yet.
  */
-export function HseActionForm({ worksiteId, event, onDone }: { worksiteId: string; event: IHseEvent; onDone: () => void }) {
+/** `onDone(replayed)`: `true` when the API gave back an action it already had — the screen says so, the list shows it. */
+export function HseActionForm({ worksiteId, event, onDone }: { worksiteId: string; event: IHseEvent; onDone: (replayed?: boolean) => void }) {
   const t = useTranslations('hse.actionForm');
   const form = useTranslations('hse.form');
   const errors = useTranslations('hse.form.errors');
@@ -52,7 +53,7 @@ export function HseActionForm({ worksiteId, event, onDone }: { worksiteId: strin
       return;
     }
     add.mutate(actionBody(draft, requestId), {
-      onSuccess: onDone,
+      onSuccess: (answer) => onDone(answer.replayed === true),
       onError: (error) => {
         afterFailure(error);
         // Gone from the worksite in between: the choice taken off. The owners are read again with the reports (their key is under the reports').
@@ -86,7 +87,7 @@ export function HseActionForm({ worksiteId, event, onDone }: { worksiteId: strin
       ))}
       {add.isError && fromApi.length === 0 && <Alert tone="danger">{form('failed')}</Alert>}
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" onClick={onDone}>
+        <Button variant="secondary" onClick={() => onDone()}>
           {form('cancel')}
         </Button>
         <Button type="submit" variant="primary" loading={add.isPending}>
