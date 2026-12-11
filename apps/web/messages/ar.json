@@ -818,6 +818,10 @@
   },
   "activity": {
     "title": "شنوّة صار في الحضيرة",
+    "delivery": {
+      "title": "سلعة وصلت (بون {order}):",
+      "line": "{quantity} {unit} من {subject}"
+    },
     "trackedSince": "متابعة من نهار {date}",
     "refresh": "حدّث",
     "more": "زيد شوف",
