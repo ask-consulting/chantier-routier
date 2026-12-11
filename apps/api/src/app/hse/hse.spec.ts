@@ -3,11 +3,15 @@ import { join } from 'node:path';
 import { ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
-import { HSE_ERRORS, HseEventKind, HseSeverity, Permission, type IAccessGrant, type ICreateHseEvent } from '@chantia/shared';
+import { HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, Permission, type IAccessGrant, type ICorrectHseEvent, type ICreateHseEvent } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import type { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import type { AccountNames } from '@shared/accounts/account-names.port';
 import {
+  CancelHseEventCommand,
+  CancelHseEventHandler,
+  CorrectHseEventCommand,
+  CorrectHseEventHandler,
   GetHseEventHandler,
   GetHseEventQuery,
   GetHseEventsHandler,
@@ -16,7 +20,7 @@ import {
   ReportHseEventCommand,
   ReportHseEventHandler,
 } from './application/hse.handlers';
-import { HseEventRefusedException, HseRequestIdTakenException, VictimNotOnWorksiteException } from './domain/hse.exceptions';
+import { HseEventRefusedException, HseReasonRefusedException, HseRequestIdTakenException, HseStaleException, VictimNotOnWorksiteException } from './domain/hse.exceptions';
 import type { HseEventRow, HsePort, NewHseEvent } from './domain/hse.port';
 import { HseRepository } from './infrastructure/hse.repository';
 
@@ -45,7 +49,9 @@ function row(over: Partial<HseEventRow> = {}): HseEventRow {
     cancelledById: null,
     cancelReason: null,
     updatedAt: NOW,
+    version: 1,
     victims: [{ workerId: 'w-1', name: 'Sami' }],
+    corrections: [],
     ...over,
   };
 }
@@ -57,6 +63,8 @@ function port(over: Partial<HsePort> = {}): HsePort {
     events: vi.fn(async () => [row()]),
     taskOnWorksite: vi.fn(async () => true),
     create: vi.fn(async (event: NewHseEvent) => row({ requestId: event.requestId, reportedById: event.reportedById })),
+    correct: vi.fn(async () => row({ version: 2, corrections: [{ at: NOW, byId: 'safety', reason: 'Gravité revue' }] })),
+    cancel: vi.fn(async () => row({ cancelledAt: NOW, cancelledById: 'safety', cancelReason: 'Doublon' })),
     ...over,
   };
 }
@@ -191,7 +199,8 @@ describe('the safety reports, stored', () => {
     };
     return { client: { $transaction: vi.fn(async (work: (t: typeof tx) => unknown) => work(tx)) } as unknown as TenantPrismaClient, tx, told };
   }
-  const stored = { ...row(), organizationId: 'org', victims: [{ workerId: 'w-2', worker: { name: 'Zied' } }, { workerId: 'w-1', worker: { name: 'Ali' } }] };
+  const { corrections: _corrections, ...plain } = row();
+  const stored = { ...plain, organizationId: 'org', versions: [], victims: [{ workerId: 'w-2', worker: { name: 'Zied' } }, { workerId: 'w-1', worker: { name: 'Ali' } }] };
   const event: NewHseEvent = {
     organizationId: 'org',
     worksiteId: SITE,
@@ -250,5 +259,114 @@ describe('the end of keeping’s door', () => {
       .filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts'))
       .filter((file) => readFileSync(file, 'utf8').includes('anonymise_hse_event'));
     expect(naming).toEqual([]);
+  });
+});
+
+describe('correcting and cancelling a safety report', () => {
+  const MANAGER = caller('safety', Permission.HSE_MANAGE, Permission.HSE_READ);
+  const MANAGE_ONLY = caller('boss', Permission.HSE_MANAGE);
+  const sent = (over: Partial<ICorrectHseEvent> = {}): ICorrectHseEvent => ({
+    kind: HseEventKind.ACCIDENT,
+    severity: HseSeverity.MEDICAL,
+    occurredAt: '2026-12-11T09:00:00.000Z',
+    description: 'Chute',
+    victims: ['w-1'],
+    reason: 'Gravité revue',
+    updatedAt: NOW.toISOString(),
+    ...over,
+  });
+  const correct = (hse: HsePort, who: HseCaller, data: ICorrectHseEvent) => new CorrectHseEventHandler(hse, names).execute(new CorrectHseEventCommand('org', who, SITE, 'e-1', data));
+  const cancel = (hse: HsePort, who: HseCaller, reason: string) => new CancelHseEventHandler(hse, names).execute(new CancelHseEventCommand('org', who, SITE, 'e-1', { reason }));
+
+  it('corrects the whole report, against its reporting’s clock, and gives why under hse:read only', async () => {
+    const hse = port({ event: vi.fn(async () => row({ reportedAt: new Date('2026-12-01T10:00:00Z') })) });
+    const view = await correct(hse, MANAGER, sent({ occurredAt: '2026-12-01T09:00:00.000Z', place: '  ', immediateActions: 'Évacué' }));
+    expect(hse.correct).toHaveBeenCalledWith(
+      expect.objectContaining({ eventId: 'e-1', byId: 'safety', reason: 'Gravité revue', severity: HseSeverity.MEDICAL, place: null, immediateActions: 'Évacué', victims: ['w-1'], readAt: NOW }),
+    );
+    expect(view.corrections).toEqual([{ at: NOW.toISOString(), byLabel: 'safety', reason: 'Gravité revue' }]);
+    const early = '2026-12-01T09:00:00.000Z';
+    expect((await correct(hse, MANAGE_ONLY, sent({ occurredAt: early }))).corrections[0]?.reason).toBeNull();
+    // After its reporting, by its own clock: refused, even though before now.
+    await expect(correct(hse, MANAGER, sent())).rejects.toBeInstanceOf(HseEventRefusedException);
+    // A near miss keeps no severity and no victim.
+    await correct(hse, MANAGER, sent({ occurredAt: early, kind: HseEventKind.NEAR_MISS, severity: undefined, victims: undefined, taskId: 't-1' }));
+    expect(hse.correct).toHaveBeenLastCalledWith(expect.objectContaining({ severity: null, victims: [], taskId: 't-1' }));
+  });
+
+  it('refuses in order: an outside party, an unknown report, no reason, the rules', async () => {
+    const hse = port();
+    await expect(correct(hse, { ...MANAGER, external: true }, sent())).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(correct(port({ event: vi.fn(async () => null) }), MANAGER, sent({ reason: '' }))).rejects.toBeInstanceOf(ResourceNotFoundException);
+    await expect(correct(hse, MANAGER, sent({ reason: ' ', severity: undefined }))).rejects.toMatchObject({ fieldErrors: [{ field: 'reason', code: HSE_ERRORS.reasonRequired }] });
+    await expect(correct(hse, MANAGER, sent({ reason: 'x'.repeat(HSE_LIMITS.reasonMax + 1) }))).rejects.toMatchObject({
+      fieldErrors: [{ field: 'reason', code: HSE_ERRORS.reasonTooLong, params: { max: HSE_LIMITS.reasonMax } }],
+    });
+    // reasonMax counts characters, not UTF-16 units.
+    await correct(hse, MANAGER, sent({ reason: 'a' + '🦺'.repeat(HSE_LIMITS.reasonMax - 1) }));
+    await expect(correct(hse, MANAGER, sent({ severity: undefined }))).rejects.toBeInstanceOf(HseEventRefusedException);
+    await expect(correct(hse, MANAGER, sent({ photoIds: ['p-1'] }))).rejects.toMatchObject({ fieldErrors: [{ field: 'photoIds', code: HSE_ERRORS.invalid }] });
+    await expect(correct(port({ taskOnWorksite: vi.fn(async () => false) }), MANAGER, sent({ taskId: 't-9' }))).rejects.toMatchObject({ fieldErrors: [{ field: 'taskId' }] });
+    expect(hse.correct).toHaveBeenCalledOnce();
+    // Gone between the read and the lock: 404.
+    await expect(correct(port({ correct: vi.fn(async () => null) }), MANAGER, sent())).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('cancels with why, refusing an outside party, an unknown report, no reason', async () => {
+    const hse = port();
+    const view = await cancel(hse, MANAGER, 'Doublon');
+    expect(hse.cancel).toHaveBeenCalledWith({ organizationId: 'org', worksiteId: SITE, eventId: 'e-1', byId: 'safety', reason: 'Doublon' });
+    expect(view.cancelled).toEqual({ at: NOW.toISOString(), byLabel: 'safety', reason: 'Doublon' });
+    expect((await cancel(hse, MANAGE_ONLY, 'Doublon')).cancelled?.reason).toBeNull();
+    await expect(cancel(hse, { ...MANAGER, external: true }, 'Doublon')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(cancel(port({ event: vi.fn(async () => null) }), MANAGER, 'Doublon')).rejects.toBeInstanceOf(ResourceNotFoundException);
+    await expect(cancel(hse, MANAGER, '')).rejects.toMatchObject({ fieldErrors: [{ field: 'reason', code: HSE_ERRORS.cancelNeedsReason }] });
+    await expect(cancel(port({ cancel: vi.fn(async () => null) }), MANAGER, 'Doublon')).rejects.toBeInstanceOf(ResourceNotFoundException);
+    expect(new HseReasonRefusedException(HSE_ERRORS.reasonRequired).fieldErrors).toEqual([expect.not.objectContaining({ params: expect.anything() })]);
+  });
+});
+
+describe('a safety report changed, stored', () => {
+  const before = { id: 'e-1', organizationId: 'org', worksiteId: SITE, version: 1, kind: 'accident', severity: 'first_aid', occurredAt: NOW, taskId: null, place: 'PK 2', description: 'Chute', immediateActions: null, cancelledAt: null, updatedAt: NOW, victims: [{ workerId: 'w-2' }, { workerId: 'w-1' }] };
+  const { corrections: _c, ...plain } = row();
+  const after = { ...plain, organizationId: 'org', versions: [], victims: [] };
+  function prisma(found: object | null, held: { worker_id: string }[] = [{ worker_id: 'w-1' }, { worker_id: 'w-3' }]) {
+    const tx = {
+      $queryRaw: vi.fn(async (strings: TemplateStringsArray) => (strings.join('').includes('FOR UPDATE') ? (found ? [{ id: 'e-1' }] : []) : held)),
+      hseEvent: { findUniqueOrThrow: vi.fn(async (args: { include: object }) => ('versions' in args.include ? after : found)), update: vi.fn(async () => after) },
+      hseEventVersion: { create: vi.fn(async () => ({})) },
+      hseEventVictim: { deleteMany: vi.fn(async () => ({})), createMany: vi.fn(async () => ({})) },
+    };
+    return { client: { $transaction: vi.fn(async (work: (t: typeof tx) => unknown) => work(tx)) } as unknown as TenantPrismaClient, tx };
+  }
+  const correction = { organizationId: 'org', worksiteId: SITE, eventId: 'e-1', readAt: NOW, byId: 'safety', reason: 'Revu', kind: HseEventKind.ACCIDENT, severity: HseSeverity.MEDICAL, occurredAt: NOW, taskId: null, place: null, description: 'Chute', immediateActions: null, victims: ['w-1', 'w-3'] };
+
+  it('keeps the version first, then the report, then its victims — added and taken away', async () => {
+    const { client, tx } = prisma(before);
+    await new HseRepository(client).correct(correction);
+    expect(tx.hseEventVersion.create).toHaveBeenCalledWith({ data: expect.objectContaining({ version: 1, place: 'PK 2', victimIds: ['w-1', 'w-2'], byId: 'safety', reason: 'Revu' }) });
+    expect(tx.hseEvent.update).toHaveBeenCalledWith({ where: { id: 'e-1' }, data: expect.objectContaining({ version: 2, severity: HseSeverity.MEDICAL }) });
+    expect(tx.hseEventVictim.deleteMany).toHaveBeenCalledWith({ where: { eventId: 'e-1', workerId: { notIn: ['w-1', 'w-3'] } } });
+    expect(tx.hseEventVictim.createMany).toHaveBeenCalledWith({ data: [{ eventId: 'e-1', workerId: 'w-3', organizationId: 'org', worksiteId: SITE }] });
+    expect(tx.hseEventVersion.create.mock.invocationCallOrder[0]).toBeLessThan(tx.hseEvent.update.mock.invocationCallOrder[0]!);
+    // The same victims: none added.
+    const same = prisma(before, [{ worker_id: 'w-1' }, { worker_id: 'w-2' }]);
+    await new HseRepository(same.client).correct({ ...correction, victims: ['w-1', 'w-2'] });
+    expect(same.tx.hseEventVictim.createMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses a report changed since read, cancelled, or a victim not held; null for none', async () => {
+    await expect(new HseRepository(prisma(before).client).correct({ ...correction, readAt: new Date(0) })).rejects.toBeInstanceOf(HseStaleException);
+    const cancelled = prisma({ ...before, cancelledAt: NOW });
+    await expect(new HseRepository(cancelled.client).correct(correction)).rejects.toBeInstanceOf(HseStaleException);
+    await expect(new HseRepository(cancelled.client).cancel({ organizationId: 'org', worksiteId: SITE, eventId: 'e-1', byId: 's', reason: 'r' })).rejects.toBeInstanceOf(HseStaleException);
+    const missing = prisma(before, [{ worker_id: 'w-1' }]);
+    await expect(new HseRepository(missing.client).correct(correction)).rejects.toBeInstanceOf(VictimNotOnWorksiteException);
+    expect(missing.tx.hseEventVersion.create).not.toHaveBeenCalled();
+    expect(await new HseRepository(prisma(null).client).correct(correction)).toBeNull();
+    expect(await new HseRepository(prisma(null).client).cancel({ organizationId: 'org', worksiteId: SITE, eventId: 'e-1', byId: 's', reason: 'r' })).toBeNull();
+    const open = prisma(before);
+    await new HseRepository(open.client).cancel({ organizationId: 'org', worksiteId: SITE, eventId: 'e-1', byId: 's', reason: 'r' });
+    expect(open.tx.hseEvent.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ cancelledById: 's', cancelReason: 'r' }) }));
   });
 });

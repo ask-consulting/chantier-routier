@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -7,7 +8,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEMO_ORGANIZATION_ID, HSE_ERRORS, HseEventKind, HseSeverity, Permission, UserRole, type IActivityPage, type IHseEvent, type IHseEventCreated } from '@chantia/shared';
+import { DEMO_ORGANIZATION_ID, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, Permission, UserRole, type IActivityPage, type IHseEvent, type IHseEventCreated } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetWorksiteActivityHandler } from '../../src/app/activity/application/activity.handlers';
 import { ACTIVITY_PORT } from '../../src/app/activity/domain/activity.port';
@@ -125,7 +126,7 @@ describe('the safety reports of a worksite, through HTTP', () => {
     return { organizationId, accounts, first, second, foreman, other, safety, reader, manager, worker, task, holding, token };
   }
 
-  const send = (token: string, method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) => app.inject({ method, url, headers: { authorization: `Bearer ${token}` }, ...(payload ? { payload } : {}) });
+  const send = (token: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => app.inject({ method, url, headers: { authorization: `Bearer ${token}` }, ...(payload ? { payload } : {}) });
   const report = (token: string, worksiteId: string, payload: object) => send(token, 'POST', `/worksites/${worksiteId}/hse-events`, payload);
   const list = (token: string, worksiteId: string) => send(token, 'GET', `/worksites/${worksiteId}/hse-events`);
   const one = (token: string, worksiteId: string, eventId: string) => send(token, 'GET', `/worksites/${worksiteId}/hse-events/${eventId}`);
@@ -360,17 +361,28 @@ describe('the safety reports of a worksite, through HTTP', () => {
     const event = (await report(c.foreman.token, c.first.id, accident([hurt.id], { taskId: line.id, place: 'Dépôt' }))).json() as IHseEvent;
     const where = { id: event.id };
 
-    await expect(h.base.hseEvent.update({ where, data: { severity: null } })).rejects.toThrow(/ck_hse_events_severity_kind/);
-    await expect(h.base.hseEvent.update({ where, data: { kind: 'fall' } })).rejects.toThrow(/ck_hse_events_kind/);
+    // The CHECKs, on a report written by hand: an update without its version is the trigger's to refuse.
+    const written = (data: object) =>
+      h.base.hseEvent.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, requestId: randomUUID(), kind: 'accident', severity: 'medical', occurredAt: new Date(), description: 'x', ...data } });
+    await expect(written({ severity: null })).rejects.toThrow(/ck_hse_events_severity_kind/);
+    await expect(written({ kind: 'near_miss' })).rejects.toThrow(/ck_hse_events_severity_kind/);
+    await expect(written({ kind: 'fall' })).rejects.toThrow(/ck_hse_events_kind/);
     await expect(h.base.hseEvent.delete({ where })).rejects.toThrow(/never deleted/);
     // A plan line with a report on it is not deleted, nor a worker named in one.
     await expect(h.base.worksiteTask.delete({ where: { id: line.id } })).rejects.toThrow(/fk_hse_events_worksite_tasks|Foreign key/);
     await expect(h.base.worker.delete({ where: { id: hurt.id } })).rejects.toThrow(/fk_hse_event_victims_workers|Foreign key/);
     // A victim of another company: never, by the composite key.
     const theirs = await (await aCompany()).worker('Karim');
+    // Written with its report, in one transaction, for the trigger to let it reach the key.
     await expect(
-      h.base.hseEventVictim.create({ data: { eventId: event.id, workerId: theirs.id, organizationId: c.organizationId, worksiteId: c.first.id } }),
+      h.base.$transaction(async (tx) => {
+        const fresh = await tx.hseEvent.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, requestId: randomUUID(), kind: 'accident', severity: 'medical', occurredAt: new Date(), description: 'x' } });
+        await tx.hseEventVictim.create({ data: { eventId: fresh.id, workerId: theirs.id, organizationId: c.organizationId, worksiteId: c.first.id } });
+      }),
     ).rejects.toThrow(/fk_hse_event_victims_workers|Foreign key/);
+    // Outside the writing of its report, no victim added nor taken away.
+    await expect(h.base.hseEventVictim.create({ data: { eventId: event.id, workerId: (await c.worker('Nour')).id, organizationId: c.organizationId, worksiteId: c.first.id } })).rejects.toThrow(/only with its correction/);
+    await expect(h.base.hseEventVictim.deleteMany({ where: { eventId: event.id } })).rejects.toThrow(/only with its correction/);
 
     await h.base.hseEvent.update({ where, data: { cancelledAt: new Date(), cancelledById: c.safety.id, cancelReason: 'Doublon' } });
     await expect(h.base.hseEventVictim.create({ data: { eventId: event.id, workerId: (await c.worker('Ali')).id, organizationId: c.organizationId, worksiteId: c.first.id } })).rejects.toThrow(/cancelled hse_event/);
@@ -430,7 +442,7 @@ describe('the safety reports of a worksite, through HTTP', () => {
       data: { organizationId: DEMO_ORGANIZATION_ID, code: `RN-${randomUUID().slice(0, 6)}`, name: 'Démo', status: 'in_progress', plannedStartDate: new Date('2026-11-01T00:00:00Z') },
     });
     const worker = await h.base.worker.create({ data: { organizationId: DEMO_ORGANIZATION_ID, name: 'Démo' } });
-    await h.base.hseEvent.create({
+    const demo = await h.base.hseEvent.create({
       data: {
         organizationId: DEMO_ORGANIZATION_ID,
         worksiteId: worksite.id,
@@ -442,6 +454,10 @@ describe('the safety reports of a worksite, through HTTP', () => {
         victims: { create: [{ workerId: worker.id }] },
       },
     });
+    // A version kept, frozen too: it goes with its report.
+    await h.base.hseEventVersion.create({
+      data: { organizationId: DEMO_ORGANIZATION_ID, worksiteId: worksite.id, eventId: demo.id, version: 1, kind: 'accident', severity: 'first_aid', occurredAt: new Date(), description: 'Démo', victimIds: [worker.id], reason: 'Démo' },
+    });
     // Cancelled, frozen: the purge opens it all the same.
     await h.base.hseEvent.updateMany({ where: { organizationId: DEMO_ORGANIZATION_ID }, data: { cancelledAt: new Date() } });
 
@@ -449,5 +465,177 @@ describe('the safety reports of a worksite, through HTTP', () => {
 
     expect(await h.base.hseEvent.count({ where: { organizationId: DEMO_ORGANIZATION_ID } })).toBe(0);
     expect(await h.base.hseEventVictim.count({ where: { organizationId: DEMO_ORGANIZATION_ID } })).toBe(0);
+    expect(await h.base.hseEventVersion.count({ where: { organizationId: DEMO_ORGANIZATION_ID } })).toBe(0);
+  });
+
+  describe('corrected and cancelled (HSE-2)', () => {
+    const correct = (token: string, worksiteId: string, eventId: string, payload: object) => send(token, 'PUT', `/worksites/${worksiteId}/hse-events/${eventId}`, payload);
+    const cancel = (token: string, worksiteId: string, eventId: string, payload: object) => send(token, 'POST', `/worksites/${worksiteId}/hse-events/${eventId}/cancel`, payload);
+    /** The report again, as a correction sends it: the whole of it, why, and the `updatedAt` read. */
+    const again = (event: IHseEvent, over: Record<string, unknown> = {}) => ({
+      kind: event.kind,
+      severity: event.severity ?? undefined,
+      occurredAt: event.occurredAt,
+      description: event.description,
+      victims: event.kind === HseEventKind.ACCIDENT ? (event.victims ?? []).map((victim) => victim.workerId) : undefined,
+      reason: 'Gravité revue après la visite médicale',
+      updatedAt: event.updatedAt,
+      ...over,
+    });
+    async function aReport() {
+      const c = await aCompany();
+      const safety = await c.holding(0, [Permission.HSE_MANAGE, Permission.HSE_READ]);
+      const hurt = await c.worker('Sami');
+      const created = (await report(c.foreman.token, c.first.id, accident([hurt.id], { place: 'PK 2' }))).json() as IHseEvent;
+      const event = (await one(safety.token, c.first.id, created.id)).json() as IHseEvent;
+      return { c, safety, hurt, event };
+    }
+
+    it('keeps what a report said before each correction, readable under hse:read — the reason only there', async () => {
+      const { c, safety, hurt, event } = await aReport();
+      const other = await c.worker('Karim');
+      const corrected = await correct(safety.token, c.first.id, event.id, again(event, { severity: HseSeverity.MEDICAL, place: 'PK 3', victims: [other.id] }));
+      expect(corrected.statusCode).toBe(200);
+      expect(corrected.json()).toMatchObject({ severity: HseSeverity.MEDICAL, place: 'PK 3', victims: [{ workerId: other.id, name: 'Karim' }], corrections: [{ reason: 'Gravité revue après la visite médicale' }] });
+      // Read back over HTTP: the author sees that it changed, never why.
+      const mine = (await one(c.foreman.token, c.first.id, event.id)).json() as IHseEvent;
+      expect(mine.corrections).toEqual([{ at: expect.any(String), byLabel: expect.any(String), reason: null }]);
+      expect(JSON.stringify(mine)).not.toContain('visite médicale');
+      // What it said before, by worker id, never by name.
+      const kept = await h.base.hseEventVersion.findMany({ where: { eventId: event.id } });
+      expect(kept).toEqual([expect.objectContaining({ version: 1, severity: HseSeverity.FIRST_AID, place: 'PK 2', victimIds: [hurt.id], byId: safety.id })]);
+      // Corrected twice: the second keeps the first correction's state.
+      const read = (await one(safety.token, c.first.id, event.id)).json() as IHseEvent;
+      expect((await correct(safety.token, c.first.id, event.id, again(read, { place: 'PK 4', reason: 'Lieu précisé' }))).statusCode).toBe(200);
+      expect((await h.base.hseEventVersion.findMany({ where: { eventId: event.id }, orderBy: { version: 'asc' } })).map((v) => [v.version, v.place])).toEqual([[1, 'PK 2'], [2, 'PK 3']]);
+      expect((await h.base.hseEvent.findUniqueOrThrow({ where: { id: event.id } })).version).toBe(3);
+    });
+
+    it('checks the right, then the report, then why, then what it says, then the version read and the victims', async () => {
+      const { c, safety, event } = await aReport();
+      // hse:report is not hse:manage; nor hse:manage on the other worksite.
+      expect((await correct(c.foreman.token, c.first.id, event.id, again(event))).statusCode).toBe(403);
+      expect((await cancel(c.foreman.token, c.first.id, event.id, { reason: 'Doublon' })).statusCode).toBe(403);
+      const elsewhere = await c.holding(2, [Permission.HSE_MANAGE, Permission.HSE_READ], [c.second.id]);
+      expect((await correct(elsewhere.token, c.first.id, event.id, again(event))).statusCode).toBe(404);
+      // Unknown, of another worksite, of another company: the same 404.
+      expect((await correct(safety.token, c.first.id, randomUUID(), again(event))).statusCode).toBe(404);
+      const both = await c.holding(0, [Permission.HSE_MANAGE, Permission.HSE_READ], [c.first.id, c.second.id]);
+      expect((await correct(both.token, c.second.id, event.id, again(event))).statusCode).toBe(404);
+      const b = await aCompany();
+      const theirs = await b.holding(0, [Permission.HSE_MANAGE, Permission.HSE_READ]);
+      expect((await correct(theirs.token, b.first.id, event.id, again(event))).statusCode).toBe(404);
+      expect((await cancel(theirs.token, b.first.id, event.id, { reason: 'Doublon' })).statusCode).toBe(404);
+      // Why: something, within reasonMax — the contract's own codes.
+      expect(fields((await correct(both.token, c.first.id, event.id, again(event, { reason: '   ' }))).json())).toEqual([`reason:${HSE_ERRORS.reasonRequired}`]);
+      const long = await correct(both.token, c.first.id, event.id, again(event, { reason: 'x'.repeat(HSE_LIMITS.reasonMax + 1) }));
+      expect(long.json()).toMatchObject({ errors: [{ field: 'reason', code: HSE_ERRORS.reasonTooLong, params: { max: HSE_LIMITS.reasonMax } }] });
+      expect(fields((await cancel(both.token, c.first.id, event.id, { reason: '' })).json())).toEqual([`reason:${HSE_ERRORS.cancelNeedsReason}`]);
+      // What it says: the rules of a report.
+      expect(fields((await correct(both.token, c.first.id, event.id, again(event, { severity: undefined }))).json())).toEqual([`severity:${HSE_ERRORS.severityRequired}`]);
+      // A victim not held on the worksite: refused, nothing written.
+      const away = await c.worker('Nour', c.second.id);
+      expect(fields((await correct(both.token, c.first.id, event.id, again(event, { victims: [away.id] }))).json())).toEqual([`victims:${HSE_ERRORS.victimNotOnWorksite}`]);
+      expect(await h.base.hseEventVersion.count({ where: { eventId: event.id } })).toBe(0);
+      // The version read: changed since, 409.
+      expect((await correct(both.token, c.first.id, event.id, again(event))).statusCode).toBe(200);
+      const stale = await correct(both.token, c.first.id, event.id, again(event, { reason: 'Encore' }));
+      expect(stale.statusCode).toBe(409);
+      expect(fields(stale.json())).toEqual([`updatedAt:${HSE_ERRORS.stale}`]);
+      expect(await h.base.hseEventVersion.count({ where: { eventId: event.id } })).toBe(1);
+    });
+
+    it('corrects against the clock of its reporting: a report made ten days ago is not too old to correct', async () => {
+      const { c, safety } = await aReport();
+      const reportedAt = new Date(Date.now() - 10 * 86_400_000);
+      const old = await h.base.hseEvent.create({
+        data: { organizationId: c.organizationId, worksiteId: c.first.id, requestId: randomUUID(), kind: 'near_miss', occurredAt: new Date(reportedAt.getTime() - 3_600_000), reportedAt, description: 'Câble à nu' },
+      });
+      const event = (await one(safety.token, c.first.id, old.id)).json() as IHseEvent;
+      const corrected = await correct(safety.token, c.first.id, old.id, again(event, { description: 'Câble à nu près du coffret' }));
+      expect(corrected.statusCode).toBe(200);
+      expect((await one(safety.token, c.first.id, old.id)).json()).toMatchObject({ description: 'Câble à nu près du coffret', occurredAt: event.occurredAt });
+    });
+
+    it('cancels once, with why: kept, frozen — corrected no more, cancelled no more', async () => {
+      const { c, safety, event } = await aReport();
+      const cancelled = await cancel(safety.token, c.first.id, event.id, { reason: 'Doublon de la déclaration du matin' });
+      expect(cancelled.statusCode).toBe(200);
+      expect(cancelled.json()).toMatchObject({ id: event.id, cancelled: { reason: 'Doublon de la déclaration du matin' } });
+      const mine = (await one(c.foreman.token, c.first.id, event.id)).json() as IHseEvent;
+      expect(mine.cancelled).toEqual({ at: expect.any(String), byLabel: expect.any(String), reason: null });
+      expect((await cancel(safety.token, c.first.id, event.id, { reason: 'Encore' })).statusCode).toBe(409);
+      const read = (await one(safety.token, c.first.id, event.id)).json() as IHseEvent;
+      expect((await correct(safety.token, c.first.id, event.id, again(read))).statusCode).toBe(409);
+      // hse:manage without hse:read reads back the author's view of it.
+      const manager = await c.holding(4, [Permission.HSE_MANAGE]);
+      const { event: second } = { event: (await report(c.foreman.token, c.first.id, nearMiss())).json() as IHseEvent };
+      const done = await cancel(manager.token, c.first.id, second.id, { reason: 'Erreur de saisie' });
+      expect(done.statusCode).toBe(200);
+      expect((done.json() as IHseEvent).cancelled?.reason).toBeNull();
+    });
+
+    it('takes no change of what a report says without its version kept before, in the same transaction', async () => {
+      const { c, hurt, event } = await aReport();
+      const keep = (tx: Prisma.TransactionClient, over: Record<string, unknown> = {}) =>
+        tx.hseEventVersion.create({
+          data: { organizationId: c.organizationId, worksiteId: c.first.id, eventId: event.id, version: 1, kind: 'accident', severity: 'first_aid', occurredAt: new Date(event.occurredAt), place: 'PK 2', description: event.description, victimIds: [hurt.id], reason: 'Essai', ...over },
+        });
+      const bump = (tx: Prisma.TransactionClient, data: Record<string, unknown> = { place: 'PK 9', version: 2 }) => tx.hseEvent.update({ where: { id: event.id }, data });
+      // A direct UPDATE, with no version: refused.
+      await expect(h.base.$executeRawUnsafe(`UPDATE "public"."hse_events" SET "place" = 'PK 9' WHERE "id" = '${event.id}'::uuid`)).rejects.toThrow(/its version kept before/);
+      await expect(h.base.$executeRawUnsafe(`UPDATE "public"."hse_events" SET "version" = 2 WHERE "id" = '${event.id}'::uuid`)).rejects.toThrow(/its version kept before/);
+      // Kept, but the number not the next; or what it keeps not what it said.
+      await expect(h.base.$transaction(async (tx) => { await keep(tx); await bump(tx, { place: 'PK 9' }); })).rejects.toThrow(/its version kept before/);
+      await expect(h.base.$transaction(async (tx) => { await keep(tx, { place: 'Ailleurs' }); await bump(tx); })).rejects.toThrow(/its version kept before/);
+      await expect(h.base.$transaction(async (tx) => { await keep(tx, { victimIds: [] }); await bump(tx); })).rejects.toThrow(/its version kept before/);
+      // Kept in a transaction before, then reused: refused. The version is never taken away, so it stays.
+      await h.base.$transaction(async (tx) => { await keep(tx); });
+      await expect(h.base.$transaction(async (tx) => { await bump(tx); })).rejects.toThrow(/its version kept before/);
+      expect(await h.base.hseEvent.findUniqueOrThrow({ where: { id: event.id } })).toMatchObject({ place: 'PK 2', version: 1 });
+      // Cancelling is no change of what it says: its columns are its trace.
+      await h.base.hseEvent.update({ where: { id: event.id }, data: { cancelledAt: new Date(), cancelReason: 'Doublon' } });
+    });
+
+    it('freezes each version — its author erased aside — and lets it go with its report’s end of keeping or the demo only', async () => {
+      const { c, safety, event } = await aReport();
+      expect((await correct(safety.token, c.first.id, event.id, again(event))).statusCode).toBe(200);
+      const where = { eventId: event.id };
+      await expect(h.base.hseEventVersion.updateMany({ where, data: { reason: 'Autre' } })).rejects.toThrow(/never changed/);
+      await expect(h.base.hseEventVersion.updateMany({ where, data: { byId: null, reason: 'Autre' } })).rejects.toThrow(/never changed/);
+      await expect(h.base.hseEventVersion.deleteMany({ where })).rejects.toThrow(/never deleted/);
+      // The account erased: its name goes, the version stays.
+      await h.base.hseEventVersion.updateMany({ where, data: { byId: null } });
+      expect(await h.base.hseEventVersion.count({ where: { ...where, byId: null } })).toBe(1);
+      // Another report's door opens nothing of this one.
+      const otherEvent = (await report(c.foreman.token, c.first.id, nearMiss())).json() as IHseEvent;
+      await expect(
+        h.base.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('chantia.anonymise_hse_event', ${otherEvent.id}, true)`;
+          await tx.hseEventVersion.deleteMany({ where });
+        }),
+      ).rejects.toThrow(/never deleted/);
+      await h.base.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('chantia.anonymise_hse_event', ${event.id}, true)`;
+        await tx.hseEventVersion.deleteMany({ where });
+      });
+      expect(await h.base.hseEventVersion.count({ where })).toBe(0);
+    });
+
+    it('compares a row’s transaction on the low 32 bits of the full id, past 2^32 too', async () => {
+      const probe = async (xmin: string, full: bigint) => (await h.base.$queryRaw<{ v: boolean }[]>`SELECT "public"."xid_is_transaction"(${xmin}::xid, ${full}::bigint) AS v`)[0]!.v;
+      const epoch = 4_294_967_296n;
+      expect(await probe('5', epoch * 3n + 5n)).toBe(true);
+      expect(await probe('5', epoch * 3n + 6n)).toBe(false);
+      expect(await probe('4294967295', epoch * 2n - 1n)).toBe(true);
+      expect(await probe('0', epoch * 7n)).toBe(true);
+      // The current transaction, as Prisma runs one: what it writes is its own.
+      const own = await h.base.$transaction(async (tx) => {
+        await tx.$executeRaw`CREATE TEMP TABLE IF NOT EXISTS xid_probe (n int) ON COMMIT DROP`;
+        await tx.$executeRaw`INSERT INTO xid_probe VALUES (1)`;
+        return (await tx.$queryRaw<{ v: boolean }[]>`SELECT "public"."written_in_this_transaction"(xmin) AS v FROM xid_probe`)[0]!.v;
+      });
+      expect(own).toBe(true);
+    });
   });
 });
