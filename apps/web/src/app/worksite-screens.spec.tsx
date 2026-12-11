@@ -29,6 +29,7 @@ vi.mock('@/features/contract', () => ({
   ExpectedLatePenalty: () => null,
   TaskQuantities: () => null,
   LinearView: () => <p>la route</p>,
+  useForgetContractWhenDenied: () => undefined,
 }));
 vi.mock('@/features/costs', () => ({
   WorksiteCostDashboard: () => <p>les coûts</p>,
