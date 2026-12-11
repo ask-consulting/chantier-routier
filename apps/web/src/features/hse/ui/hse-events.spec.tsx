@@ -182,7 +182,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
     describeIt('  Chute depuis le marchepied.  ');
-    fireEvent.click(await screen.findByLabelText('Sami Trabelsi'));
+    fireEvent.click(await screen.findByLabelText('\u2068Sami Trabelsi\u2069'));
     fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'medical' } });
     send();
     await waitFor(() => expect(api.history.post).toHaveLength(1));
@@ -200,7 +200,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
     fireEvent.click(screen.getByLabelText('Presqu’accident'));
-    expect(screen.queryByLabelText('Karim Benali')).toBeNull();
+    expect(screen.queryByLabelText('\u2068Karim Benali\u2069')).toBeNull();
     expect(screen.queryByLabelText('Gravité')).toBeNull();
     describeIt('Le godet est passé près du piéton.');
     send();
@@ -278,7 +278,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
     describeIt('Chute');
-    fireEvent.click(await screen.findByLabelText('Karim Benali'));
+    fireEvent.click(await screen.findByLabelText('\u2068Karim Benali\u2069'));
     fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'first_aid' } });
     send();
     const said = await screen.findByText('Une des personnes choisies n’est pas sur ce chantier.');
@@ -292,7 +292,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     api.onPost(URL).reply(201, event({ kind: HseEventKind.NEAR_MISS }));
     show(null);
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
-    expect(await screen.findByText(/L’équipe du jour n’a pas pu être lue/)).toBeTruthy();
+    expect(await screen.findByText(/L’équipe du chantier n’a pas pu être lue/)).toBeTruthy();
     describeIt('Chute');
     send();
     await waitFor(() => expect(screen.getByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy());
@@ -300,6 +300,12 @@ describe('reporting from the web (docs/36 §2)', () => {
     fireEvent.click(screen.getByLabelText('Presqu’accident'));
     send();
     await waitFor(() => expect(api.history.post).toHaveLength(1));
+  });
+
+  it('names each worker isolated — an Arabic name never reorders the label around it', async () => {
+    show([{ workerId: 'w-9', name: 'سامي' }]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    expect(await screen.findByLabelText('\u2068سامي\u2069')).toBeTruthy();
   });
 
   it('while the team is being read: said as loading, never as unreadable — and no accident sent yet', async () => {
@@ -317,7 +323,7 @@ describe('reporting from the web (docs/36 §2)', () => {
     api.onPost(URL).reply(201, event());
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
-    fireEvent.click(await screen.findByLabelText('Karim Benali'));
+    fireEvent.click(await screen.findByLabelText('\u2068Karim Benali\u2069'));
     describeIt('Chute');
     fireEvent.change(screen.getByLabelText('Gravité'), { target: { value: 'first_aid' } });
     send();
@@ -352,7 +358,7 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Corriger la déclaration' }));
     // The report's own victim stays offered, though not on today's roll call.
-    expect((screen.getByLabelText('Hedi Jaziri') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('\u2068Hedi Jaziri\u2069') as HTMLInputElement).checked).toBe(true);
     fireEvent.change(screen.getByLabelText('Ce qui s’est passé'), { target: { value: 'Chute depuis le marchepied, main gauche.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la correction' }));
     expect(await screen.findByText('Dites pourquoi.')).toBeTruthy();

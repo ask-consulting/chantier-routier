@@ -184,10 +184,14 @@ export interface IHseOwner {
  *   no other: no rate, no position, no phone, no presence. The API builds
  *   each item field by field, never by spreading a row. Served with
  *   `Cache-Control: no-store`.
- * - **`date`**: the site's day of the accident, required, and used only to
- *   bound the asking, as a report is bounded (`reportDateInRange`) — it
- *   picks no other team: missing or not a day, 400 `form.errors.invalid`;
+ * - **`date`**: the site's day — in practice today: the date only bounds
+ *   the asking, as a report is bounded (`reportDateInRange`), and picks no
+ *   other team. Today, never the accident's day, so correcting an old
+ *   accident meets no 400. Missing or not a day, 400 `form.errors.invalid`;
  *   out of range, 400 `reportDateOutOfRange` — both on field `date`.
+ * - **A corrector with `hse:manage` only** (PROVISIONAL, tech lead
+ *   2026-12-11): the route stays under `hse:report` alone; such a corrector
+ *   is offered only the victims already on the report.
  *
  * A screen keeping it offline adds it to the phone's rights table under
  * `hse:report` on the worksite, like any shelf kept under a right.
