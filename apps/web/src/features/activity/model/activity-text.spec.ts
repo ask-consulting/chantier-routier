@@ -1,15 +1,24 @@
 import { createTranslator } from 'next-intl';
 import { describe, expect, it } from 'vitest';
-import { ACTIVITY_KINDS, ControlResult, ExpenseType, SignatureMode, type ActivityKind, type ActivityParams, type IActivityItem } from '@chantia/shared';
+import { ControlResult, ExpenseType, SignatureMode, type ActivityKind, type ActivityParams, type IActivityItem } from '@chantia/shared';
 import ar from '../../../../messages/ar.json';
 import fr from '../../../../messages/fr.json';
-import { activityValues, messageKey, momentLabel } from './activity-text';
+import { activityValues, messageKey, momentLabel, WORDED_KINDS, type WordedKind } from './activity-text';
 
 /** The line as read, the isolating marks around names left out: what is said, not how it is laid out. */
 const plain = (text: string) => text.replace(/[\u2068\u2069]/g, '');
 
+/** The values of a worded kind: `null` fails here, never passes as an empty line. */
+const worded = (...args: Parameters<typeof activityValues>) => {
+  const values = activityValues(...args);
+  if (values === null) {
+    throw new Error(`${args[0].kind}: not worded`);
+  }
+  return values;
+};
+
 /** One event of each kind, its params as the contract lists them. */
-const SAMPLE: { [K in ActivityKind]: ActivityParams[K] } = {
+const SAMPLE: { [K in WordedKind]: ActivityParams[K] } = {
   'timesheet.validated': { date: '2026-12-07', present: 12, absent: 2 },
   'timesheet.corrected': { date: '2026-12-05' },
   'task.done': {},
@@ -38,14 +47,22 @@ const item = (kind: ActivityKind): IActivityItem =>
     task: { id: 't1', label: 'Bordures T2' },
     subjectLabel: 'Grave 0/20',
     subjectId: null,
-    params: SAMPLE[kind],
+    params: SAMPLE[kind as WordedKind],
   }) as IActivityItem;
 
 describe('each kind, worded in both languages', () => {
+  it('words the kinds it lists, each with its sample', () => {
+    expect(Object.keys(SAMPLE).sort()).toEqual([...WORDED_KINDS].sort());
+  });
+
+  it('gives no values to a kind it does not word: the feed skips it, never shows a raw key', () => {
+    expect(activityValues({ ...item('task.done'), kind: 'hse.reported', params: { kind: 'accident' } } as unknown as IActivityItem, 'fr', '—')).toBeNull();
+  });
+
   it.each(['fr', 'ar'] as const)('%s: every kind has its message, and every value it is given is used — nothing left in braces', (locale) => {
     const t = createTranslator({ locale, messages: locale === 'fr' ? fr : ar, namespace: 'activity' });
-    for (const kind of ACTIVITY_KINDS) {
-      const text = t(`kinds.${messageKey(kind)}` as never, activityValues(item(kind), locale, '—') as never);
+    for (const kind of WORDED_KINDS) {
+      const text = t(`kinds.${messageKey(kind)}` as never, worded(item(kind), locale, '—') as never);
       expect(text, kind).not.toMatch(/[{}]/);
       expect(text, kind).not.toContain(`kinds.`);
     }
@@ -53,7 +70,7 @@ describe('each kind, worded in both languages', () => {
 
   it('says the day, the quantity with its unit, the PK, the code’s label — never a raw code', () => {
     const t = createTranslator({ locale: 'fr', messages: fr, namespace: 'activity' });
-    const say = (kind: ActivityKind) => plain(t(`kinds.${messageKey(kind)}` as never, activityValues(item(kind), 'fr', '—') as never));
+    const say = (kind: ActivityKind) => plain(t(`kinds.${messageKey(kind)}` as never, worded(item(kind), 'fr', '—') as never));
     expect(say('timesheet.validated')).toBe('Pointage du 7 déc. 2026 validé : 12 présents, 2 absents');
     expect(say('quantity.recorded')).toBe('120,5 ml de « Grave 0/20 » sur « Bordures T2 » (PK 1+200 à 1+320)');
     expect(say('control.checked')).toBe('Contrôle de « Bordures T2 » : Accepté, 3 photos');
@@ -65,13 +82,13 @@ describe('each kind, worded in both languages', () => {
   it('leaves out what is not there: no PK, no end day, no order', () => {
     const t = createTranslator({ locale: 'fr', messages: fr, namespace: 'activity' });
     const without = { ...item('delivery.received'), params: { quantity: 30, unit: 't', order: null } } as IActivityItem;
-    expect(plain(t('kinds.delivery_received' as never, activityValues(without, 'fr', '—') as never))).toBe('Livraison reçue : 30 t de Grave 0/20');
+    expect(plain(t('kinds.delivery_received' as never, worded(without, 'fr', '—') as never))).toBe('Livraison reçue : 30 t de Grave 0/20');
     const startOnly = { ...item('quantity.recorded'), params: { quantity: 8, unit: 'ml', pkStartM: 1200, pkEndM: null } } as IActivityItem;
-    expect(plain(t('kinds.quantity_recorded' as never, activityValues(startOnly, 'fr', '—') as never))).toBe('8 ml de « Grave 0/20 » sur « Bordures T2 » (PK 1+200)');
+    expect(plain(t('kinds.quantity_recorded' as never, worded(startOnly, 'fr', '—') as never))).toBe('8 ml de « Grave 0/20 » sur « Bordures T2 » (PK 1+200)');
     const noPk = { ...item('quantity.recorded'), params: { quantity: 8, unit: 'ml', pkStartM: null, pkEndM: null } } as IActivityItem;
-    expect(plain(t('kinds.quantity_recorded' as never, activityValues(noPk, 'fr', '—') as never))).toBe('8 ml de « Grave 0/20 » sur « Bordures T2 »');
+    expect(plain(t('kinds.quantity_recorded' as never, worded(noPk, 'fr', '—') as never))).toBe('8 ml de « Grave 0/20 » sur « Bordures T2 »');
     const open = { ...item('equipment.assigned'), params: { from: '2026-12-08', to: null } } as IActivityItem;
-    expect(plain(t('kinds.equipment_assigned' as never, activityValues(open, 'fr', '—') as never))).toBe('Grave 0/20 affecté à partir du 8 déc. 2026');
+    expect(plain(t('kinds.equipment_assigned' as never, worded(open, 'fr', '—') as never))).toBe('Grave 0/20 affecté à partir du 8 déc. 2026');
   });
 });
 
@@ -88,8 +105,8 @@ describe('a name inside a line', () => {
   it('is isolated: an Arabic plan line in French, a Latin one in tounsi, keep their place and leave the sentence’s direction alone', () => {
     const t = createTranslator({ locale: 'fr', messages: fr, namespace: 'activity' });
     const arabic = { ...item('task.done'), task: { id: 't1', label: 'طريق' } } as IActivityItem;
-    expect(t('kinds.task_done' as never, activityValues(arabic, 'fr', '—') as never)).toBe('« \u2068طريق\u2069 » marquée faite');
-    const delivery = activityValues(item('delivery.received'), 'ar', '—');
+    expect(t('kinds.task_done' as never, worded(arabic, 'fr', '—') as never)).toBe('« \u2068طريق\u2069 » marquée faite');
+    const delivery = worded(item('delivery.received'), 'ar', '—');
     expect(delivery.subject).toBe('\u2068Grave 0/20\u2069');
     expect(delivery.order).toBe('\u2068BC-0042\u2069');
   });
@@ -101,9 +118,9 @@ describe('a plan line never names a person (docs/26 §1, security review of 11 D
     ({ ...item(kind), actor: { id: 'u1', label: 'Hedi Account' }, subjectLabel: 'Karim Worker', task }) as IActivityItem;
 
   it('fills the plan line’s place with the line’s own label only — a dash without one, never the subject or the account', () => {
-    for (const kind of ACTIVITY_KINDS) {
-      const withLine = activityValues(named(kind, { id: 't1', label: 'Bordures T2' }), 'fr', '—');
-      const without = activityValues(named(kind, null), 'fr', '—');
+    for (const kind of WORDED_KINDS) {
+      const withLine = worded(named(kind, { id: 't1', label: 'Bordures T2' }), 'fr', '—');
+      const without = worded(named(kind, null), 'fr', '—');
       if ('task' in withLine) {
         expect(plain(String(withLine.task)), kind).toBe('Bordures T2');
         expect(plain(String(without.task)), kind).toBe('—');
@@ -113,12 +130,12 @@ describe('a plan line never names a person (docs/26 §1, security review of 11 D
 
   it.each(['fr', 'ar'] as const)('%s: says a worker’s name only on a corrected day, and with no plan line beside it', (locale) => {
     const t = createTranslator({ locale, messages: locale === 'fr' ? fr : ar, namespace: 'activity' });
-    const said = (kind: ActivityKind) => plain(t(`kinds.${messageKey(kind)}` as never, activityValues(named(kind, { id: 't1', label: 'Bordures T2' }), locale, '—') as never));
+    const said = (kind: ActivityKind) => plain(t(`kinds.${messageKey(kind)}` as never, worded(named(kind, { id: 't1', label: 'Bordures T2' }), locale, '—') as never));
     const corrected = said('timesheet.corrected');
     expect(corrected).toContain('Karim Worker');
     expect(corrected).not.toContain('Bordures T2');
     // The account is said beside the line (`actor`), never inside it.
-    for (const kind of ACTIVITY_KINDS) {
+    for (const kind of WORDED_KINDS) {
       expect(said(kind), kind).not.toContain('Hedi Account');
     }
   });
