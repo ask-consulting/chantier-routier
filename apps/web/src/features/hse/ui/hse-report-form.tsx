@@ -89,6 +89,7 @@ export function HseReportForm({
   const { requestId, afterFailure } = useRequestId();
   // The date only bounds the asking: the API answers who is assigned now (docs/36 §5.8).
   const read = useHseTeam(worksiteId, siteToday(new Date()), true);
+  // Still being read (`undefined`): no victim can be picked yet, so an accident is held by the victims' own rule.
   const teamRead: readonly HseTeamMember[] | null | undefined = read.isSuccess ? read.data : read.isError ? null : undefined;
   // A correction offers the report's own victims too, whatever the read.
   const team = correcting ? correctionTeam(teamRead ?? null, correcting) : teamRead;
@@ -127,7 +128,7 @@ export function HseReportForm({
     event.preventDefault();
     setTried(true);
     sending.reset();
-    if (problemsOf(draft).length > 0 || (accident && !team)) {
+    if (problemsOf(draft).length > 0 || (accident && team === null)) {
       return;
     }
     if (correcting) {
