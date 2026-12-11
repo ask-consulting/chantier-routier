@@ -8,8 +8,11 @@ CREATE TABLE "public"."activity_events" (
     "kind" TEXT NOT NULL,
     "occurred_at" TIMESTAMP(3) NOT NULL,
     -- Who did it: the account only, its name read when the feed is read. An account erased leaves the event, without anyone.
+    -- actor_id, task_id and subject_id are resolved when the feed is read, by reads scoped to the company
+    -- (the directory, TENANT_PRISMA), never by a raw join: the ids alone say nothing of whose they are.
     "actor_id" UUID,
     -- The plan line and the thing it is about, named as then: a later renaming rewrites nothing.
+    -- Never a worker's name: frozen here, it could never be erased. It is read by subject_id instead.
     "task_id" UUID,
     "task_label" TEXT,
     "subject_id" UUID,
@@ -23,7 +26,9 @@ CREATE TABLE "public"."activity_events" (
     CONSTRAINT "ck_activity_events_kind" CHECK ("kind" IN ('timesheet.validated', 'timesheet.corrected', 'task.done', 'task.reopened', 'quantity.recorded', 'control.checked', 'expense.recorded', 'expense.cancelled', 'consumption.recorded', 'equipment.assigned', 'equipment.released', 'equipment.logged', 'plan.edited', 'delivery.received', 'journal.noted', 'measurement.submitted', 'measurement.signed', 'measurement.refused')),
     CONSTRAINT "ck_activity_events_params" CHECK (jsonb_typeof("params") = 'object'),
     -- A plan line named with its id, or not at all.
-    CONSTRAINT "ck_activity_events_task" CHECK (("task_id" IS NULL) = ("task_label" IS NULL))
+    CONSTRAINT "ck_activity_events_task" CHECK (("task_id" IS NULL) = ("task_label" IS NULL)),
+    -- The kinds whose subject is a worker (ACTIVITY_SUBJECT, shared) keep no name.
+    CONSTRAINT "ck_activity_events_worker_unnamed" CHECK ("subject_label" IS NULL OR "kind" NOT IN ('timesheet.corrected'))
 );
 
 -- The feed's one read: a worksite's events, newest first, the id breaking a tie.
@@ -63,7 +68,7 @@ CREATE TRIGGER "tg_activity_events_frozen"
 -- The day the feed began: what came before is not in it (« suivie depuis le … »).
 CREATE TABLE "public"."activity_tracking" (
     "id" BOOLEAN NOT NULL DEFAULT TRUE,
-    "started_on" DATE NOT NULL DEFAULT CURRENT_DATE,
+    "started_on" DATE NOT NULL DEFAULT ((now() AT TIME ZONE 'Africa/Tunis')::date),
 
     CONSTRAINT "pk_activity_tracking" PRIMARY KEY ("id"),
     -- One row, ever.

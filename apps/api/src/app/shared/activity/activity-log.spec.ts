@@ -17,6 +17,7 @@ describe('ActivityLog.record', () => {
     ['a key not listed', { ...base, kind: 'task.done', params: { why: 'x' } }, /why/],
     ['a word of money', { ...base, kind: 'journal.noted', params: { date: '2026-12-05', price: 1 } }, /price/],
     ['a name where the kind has none', { ...base, kind: 'task.done', params: {}, subject: { id: 's', label: 'Hedi' } }, /subject.label/],
+    ['a worker\'s name, which could never be erased', { ...base, kind: 'timesheet.corrected', params: { date: '2026-12-05' }, subject: { id: 'w', label: 'Hedi' } }, /subject.label/],
   ])('throws on %s, and writes nothing', async (_case, event, message) => {
     const given = tx();
     await expect(ActivityLog.record(given as never, 'org-1', event as never)).rejects.toThrow(message);

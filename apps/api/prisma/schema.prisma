@@ -2576,7 +2576,7 @@ model ActivityEvent {
 /// The day the feed began, one row: « suivie depuis le … ».
 model ActivityTracking {
   id        Boolean  @id(map: "pk_activity_tracking") @default(true)
-  startedOn DateTime @default(dbgenerated("CURRENT_DATE")) @map("started_on") @db.Date
+  startedOn DateTime @default(dbgenerated("((now() AT TIME ZONE 'Africa/Tunis'::text))::date")) @map("started_on") @db.Date
 
   @@map("activity_tracking")
   @@schema("public")
