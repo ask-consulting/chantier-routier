@@ -2908,7 +2908,42 @@
       "tooLong": "Une période de {max} jours au plus."
     },
     "cancelledOn": "Annulé le {date}",
-    "replacedOn": "Corrigé le {date}"
+    "replacedOn": "Corrigé le {date}",
+    "actions": "Actions",
+    "cancel": {
+      "short": "Annuler",
+      "action": "Annuler la ligne {name}",
+      "title": "Annuler cette ligne ?",
+      "description": "La ligne {name} sort des totaux. Elle reste listée, barrée, avec qui l’a annulée et quand.",
+      "confirm": "Annuler la ligne",
+      "keep": "Garder"
+    },
+    "correct": {
+      "short": "Corriger",
+      "action": "Corriger la ligne {name}",
+      "title": "Corriger : {name}",
+      "hint": "La ligne actuelle est annulée et remplacée par celle-ci. Pour une autre matière, saisissez une nouvelle ligne depuis le téléphone.",
+      "task": "Tâche",
+      "quantity": "Quantité",
+      "usedOn": "Date",
+      "save": "Corriger",
+      "quantityProblem": {
+        "required": "Indiquez la quantité.",
+        "positive": "La quantité doit être un nombre plus grand que zéro.",
+        "tooMany": "Cette quantité est trop grande.",
+        "tooPrecise": "Trois décimales au plus."
+      }
+    },
+    "errors": {
+      "notYours": "Cette ligne n’est plus accessible.",
+      "taskHasChildren": "Cette tâche a maintenant des sous-tâches : choisissez-en une.",
+      "worksiteCompleted": "Le chantier est terminé : ses consommations ne changent plus.",
+      "materialUnknown": "Cette matière n’existe plus ou a été archivée.",
+      "usedOnOutOfRange": "Une ligne se corrige ou s’annule dans les 7 jours, jamais pour un jour à venir.",
+      "alreadyCancelled": "Cette ligne a déjà été annulée ou corrigée.",
+      "clientIdTaken": "Cette correction n’a pas pu être enregistrée. Fermez, puis recommencez.",
+      "failed": "L’opération n’a pas abouti. Réessayez."
+    }
   },
   "daoImports": {
     "title": "Lire un DAO",
