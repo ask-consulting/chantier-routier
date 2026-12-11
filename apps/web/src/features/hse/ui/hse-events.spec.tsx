@@ -410,6 +410,11 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
     expect(screen.getByLabelText('Quand').getAttribute('max')).toBe(
       `${reportedLocal.getFullYear()}-${pad(reportedLocal.getMonth() + 1)}-${pad(reportedLocal.getDate())}T${pad(reportedLocal.getHours())}:${pad(reportedLocal.getMinutes())}`,
     );
+    // The browser draws the field in its own language: the moment is also written below in the app's, and the field says its language.
+    const field = screen.getByLabelText('Quand');
+    expect(field.getAttribute('lang')).toBe('fr');
+    fireEvent.change(field, { target: { value: '2026-11-24T21:05' } });
+    expect(document.getElementById(field.getAttribute('aria-describedby')!.split(' ')[0]!)?.textContent).toBe('24 nov. 2026, 21:05');
     fireEvent.change(screen.getByLabelText('Pourquoi la corriger'), { target: { value: 'Lieu précisé' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la correction' }));
     await waitFor(() => expect(api.history.put).toHaveLength(1));

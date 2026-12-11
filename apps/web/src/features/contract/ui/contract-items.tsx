@@ -216,7 +216,10 @@ function ItemDialog({ worksiteId, item, onClose }: { worksiteId: string; item: I
   const t = useTranslations('contract');
   const tForm = useTranslations('form.errors');
   const save = useSaveContractItem(worksiteId);
-  const seesPrices = usePermission(Permission.BUDGET_READ, worksiteId);
+  // As the table: the role's guess before the account's rights are read is never enough to ask for, nor send, a price.
+  const grantRead = useAccessGrant() !== null;
+  const budgetHeld = usePermission(Permission.BUDGET_READ, worksiteId);
+  const seesPrices = grantRead && budgetHeld;
   const [number, setNumber] = useState(item?.number ?? '');
   const [label, setLabel] = useState(item?.label ?? '');
   const [unit, setUnit] = useState(item?.unit ?? '');

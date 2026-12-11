@@ -6,7 +6,7 @@ import { HseEventKind, HseSeverity, Permission, type IHseAction, type IHseEvent 
 import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { formatDate } from '@/shared/lib/format';
-import type { Locale } from '@/shared/i18n/config';
+import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
 import { useHseEvents, useMarkHseActionDone } from '../api/hse.queries';
 import { closable, correctable, hseRefusals, isolate } from '../model/hse-form';
@@ -18,8 +18,9 @@ import { HseReportForm } from './hse-report-form';
 /** A severity this screen knows: one sent by a newer API is left out, never shown as a raw key. */
 const SEVERITIES: readonly string[] = Object.values(HseSeverity);
 
-const when = (iso: string, locale: Locale) =>
-  new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Tunis' }).format(new Date(iso));
+export const when = (iso: string, locale: Locale) =>
+  // Latin digits and 24 h in Arabic too, as every date of the app (`intlLocale`).
+  new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(iso));
 
 /**
  * A worksite's safety reports (docs/36 §5): under `hse:read`, all of them,
