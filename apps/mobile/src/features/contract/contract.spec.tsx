@@ -193,22 +193,22 @@ describe('the market sheet, read only (docs/28)', () => {
   it('asks nothing without contract:read, and the worksite offers no way in', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, [Permission.WORKSITE_READ]);
-    await waitFor(() => expect(api.history.get.some((call) => call.url?.endsWith('/me/access'))).toBe(true));
-    await act(async () => new Promise((done) => setTimeout(done, 50)));
-    expect(screen.getByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeTruthy();
+    // « Not allowed » once the rights are answered, not merely asked for: they may come late.
+    expect(await screen.findByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeTruthy();
     expect(sheetGets()).toBe(0);
     await screen.unmount();
 
     await open(<WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />, [Permission.WORKSITE_READ]);
     await screen.findByText('RN7 nord');
+    // Once the rights are read — the Activité tab, under worksite:read, says so — never before: a way in absent only because they are late proves nothing.
+    await screen.findByText('Activité');
     expect(screen.queryByLabelText('Fiche du marché')).toBeNull();
     await screen.unmount();
 
     // contract:read on another worksite only: nothing here.
     await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, READER, null, ['villa']);
-    await waitFor(() => expect(api.history.get.some((call) => call.url?.endsWith('/me/access'))).toBe(true));
-    await act(async () => new Promise((done) => setTimeout(done, 50)));
-    expect(screen.getByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeTruthy();
+    // « Not allowed » once the rights are answered, not merely asked for: they may come late.
+    expect(await screen.findByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeTruthy();
     expect(sheetGets()).toBe(0);
   });
 
