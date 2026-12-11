@@ -24,7 +24,7 @@ import {
   useValidateAttendanceDay,
 } from '../api/team.queries';
 import { describeState, nextPresence, placementOf, shiftDay, isCalendarDay } from '../model/team';
-import { absencePayload, ATTENDANCE_ABSENCE_READY } from '../model/absence';
+import { absencePayload, ATTENDANCE_ABSENCE_READY, tapPayload } from '../model/absence';
 import { AbsenceChoice } from './absence-choice';
 import { LikeYesterday } from './like-yesterday';
 
@@ -78,7 +78,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
 
   // On a validated day, a change waits here for its reason.
   const tap = (entry: IAttendanceEntry, taskId?: string | null) =>
-    send(entry, taskId === undefined ? { present: nextPresence(entry) } : { present: true, taskId });
+    send(entry, taskId === undefined ? tapPayload(entry, nextPresence(entry)) : tapPayload(entry, true, taskId));
   const send = (entry: IAttendanceEntry, payload: IRecordAttendance) => {
     if (locked) {
       setCorrecting({ entry, payload });
