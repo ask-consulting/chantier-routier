@@ -1,5 +1,7 @@
 import {
   contractTotals,
+  csvDinars,
+  csvNumber,
   csvTextCell,
   DAO_EXPORT_COLUMNS,
   DAO_EXPORT_CSV,
@@ -15,22 +17,6 @@ import {
   type IDaoSource,
 } from '@chantia/shared';
 import type { DaoImportRecord } from '../domain/dao-import.port';
-
-/**
- * A number as a French spreadsheet reads it: the decimal comma, no thousands
- * separator, never an exponent — `1200.5` is `1200,5`. Numbers come from the
- * proposal, never from a text cell: no formula can start one.
- */
-export function csvNumber(value: number): string {
-  return value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 }).replace('.', DAO_EXPORT_CSV.decimal);
-}
-
-/** Millimes as dinars, three decimals: `1234567` is `1234,567`. */
-export function csvDinars(millimes: number): string {
-  const sign = millimes < 0 ? '-' : '';
-  const whole = Math.abs(millimes);
-  return `${sign}${Math.trunc(whole / 1000)}${DAO_EXPORT_CSV.decimal}${String(whole % 1000).padStart(3, '0')}`;
-}
 
 /**
  * The schedule, line by line (docs/29): the fixed columns, then the unit
