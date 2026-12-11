@@ -711,7 +711,7 @@
       "criticalOnly": "Ce qui décide de la fin",
       "saidPlanned": "prévu du {start} au {end}",
       "saidExpected": "attendu au {end}",
-      "saidSlip": "{days, plural, one {attendue # jour après la date prévue} other {attendue # jours après la date prévue}}",
+      "saidSlip": "{days, plural, one {# jour après la date prévue} other {# jours après la date prévue}}",
       "saidAfter": "après {labels}",
       "saidCritical": "décide de la date de fin",
       "slip": "\u2066+{days} j\u2069",

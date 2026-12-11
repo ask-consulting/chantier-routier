@@ -55,7 +55,7 @@ describe('the planning with its links (docs/33 §3.6)', () => {
   it('says each line to a screen reader: planned, expected, its delay, what it waits for, critical', () => {
     open();
     expect(expectedBar('Compactage').getAttribute('aria-label')).toBe(
-      `Compactage · prévu du ${formatDate('2027-01-09', 'fr')} au ${formatDate('2027-01-12', 'fr')} · attendu au ${formatDate('2027-01-23', 'fr')} · attendue 11 jours après la date prévue · après « \u2068Terrassement\u2069 » · décide de la date de fin`,
+      `Compactage · prévu du ${formatDate('2027-01-09', 'fr')} au ${formatDate('2027-01-12', 'fr')} · attendu au ${formatDate('2027-01-23', 'fr')} · 11 jours après la date prévue · après « \u2068Terrassement\u2069 » · décide de la date de fin`,
     );
     // On time and beside the path: no delay, nothing before it, not critical.
     expect(expectedBar('Bordures').getAttribute('aria-label')).toBe(`Bordures · prévu du ${formatDate('2027-01-16', 'fr')} au ${formatDate('2027-01-20', 'fr')} · attendu au ${formatDate('2027-01-20', 'fr')}`);
@@ -78,7 +78,7 @@ describe('the planning with its links (docs/33 §3.6)', () => {
     open({ locale: 'ar' });
     expect(screen.getAllByTestId('slip').map((each) => each.textContent)).toEqual(['\u2066+11\u2069 نهار', '\u2066+11\u2069 نهار']);
     expect(expectedBar('Compactage').getAttribute('aria-label')).toContain('تكمل 11 نهار بعد الوقت اللي كان مقرّر');
-    expect(expectedBar('Compactage').getAttribute('aria-label')).toContain('هي اللي تقرّر وقتاش يكمل الحضيرة');
+    expect(expectedBar('Compactage').getAttribute('aria-label')).toContain('هي اللي تقرّر وقتاش تكمل الحضيرة');
   });
 
   it('draws an elbow from the predecessor’s expected end to its successor’s start, never read', () => {
