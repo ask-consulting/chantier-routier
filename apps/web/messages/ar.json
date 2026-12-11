@@ -846,8 +846,8 @@
       "measurement_submitted": "المحضر عدد {number} تبعث، موقوف في {periodEnd}",
       "measurement_signed": "المحضر عدد {number} تمضى{mode, select, offline { على الورق} other {}}",
       "measurement_refused": "المحضر عدد {number} ترفض",
-      "hse_reported": "{kind, select, accident {حادث تصرّح بيه} other {حاجة كادت تولّي حادث تصرّح بيها}}",
-      "safety_talk_held": "حديث السلامة تعمل: {topic, select, traffic {الكراهب والإشارات} machines {الماكينات} trenches {الحفر} heat {السخانة} ppe {لباس الحماية} lifting {رفع الحمول} products {المواد الخطيرة} housekeeping {النظافة والترتيب} other {موضوع آخر}}"
+      "hse_reported": "{kind, select, accident {حادث تصرّح بيه} other {«كان باش يصير حادث» تصرّح بيه}}",
+      "safety_talk_held": "حديث السلامة تعمل: {topic, select, traffic {حركة الكراهب والكميونات والإشارات} machines {الماكينات} trenches {الحفر} heat {السخانة} ppe {لباس الحماية} lifting {رفع الحمول} products {المواد الخطيرة} housekeeping {النظافة والترتيب} other {موضوع آخر}}"
     }
   },
   "controlCheck": {
@@ -2525,7 +2525,7 @@
       "more": "الأقدم",
       "topic": "الموضوع",
       "topics": {
-        "traffic": "الكراهب والإشارات",
+        "traffic": "حركة الكراهب والكميونات والإشارات",
         "machines": "الماكينات",
         "trenches": "الحفر",
         "heat": "السخانة",

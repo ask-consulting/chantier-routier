@@ -122,6 +122,19 @@ describe('the safety kinds (docs/36 §5.3)', () => {
   });
 });
 
+describe('the safety events, in tounsi: the PO’s words (2026-12-11)', () => {
+  it('« كان باش يصير حادث » for a near miss, « حركة الكراهب والكميونات والإشارات » for traffic — as the HSE screens say them', () => {
+    const t = createTranslator({ locale: 'ar', messages: ar, namespace: 'activity' });
+    const nearMiss = { ...item('hse.reported'), params: { kind: 'near_miss' } } as IActivityItem;
+    expect(t('kinds.hse_reported' as never, worded(nearMiss, 'ar', '—') as never)).toContain('كان باش يصير حادث');
+    const talk = { ...item('safety_talk.held'), params: { topic: 'traffic' } } as IActivityItem;
+    const said = t('kinds.safety_talk_held' as never, worded(talk, 'ar', '—') as never);
+    expect(said).toContain(ar.hse.talk.topics.traffic);
+    expect(ar.hse.talk.topics.traffic).toBe('حركة الكراهب والكميونات والإشارات');
+    expect(said).toContain(ar.hse.talk.title);
+  });
+});
+
 describe('when it happened', () => {
   it.each(['fr', 'ar'] as const)('%s: on the site’s clock, on 24 hours', (locale) => {
     // 20:08 UTC is 21:08 in Tunis: never 9:08 with a « PM » or « م ».
