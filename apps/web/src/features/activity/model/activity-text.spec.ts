@@ -111,6 +111,14 @@ describe('each kind, worded in both languages', () => {
     expect(plain(t('kinds.quantity_recorded' as never, activityValues(cube, 'fr', '—', label) as never))).toBe('8 m³ de « Grave 0/20 » sur « Bordures T2 »');
   });
 
+  it('ar: a quantity grouped by a narrow space, never by a dot — « 1 200 م³ », never « 1.200 »', () => {
+    const t = createTranslator({ locale: 'ar', messages: ar, namespace: 'activity' });
+    const cube = { ...item('quantity.recorded'), params: { quantity: 1200, unit: 'm3', pkStartM: null, pkEndM: null } } as IActivityItem;
+    const text = t('kinds.quantity_recorded' as never, activityValues(cube, 'ar', '—') as never);
+    expect(text).toContain('1\u202f200');
+    expect(text).not.toContain('1.200');
+  });
+
   it('leaves out what is not there: no PK, no end day, no order', () => {
     const t = createTranslator({ locale: 'fr', messages: fr, namespace: 'activity' });
     const without = { ...item('delivery.received'), params: { quantity: 30, unit: 't', order: null } } as IActivityItem;

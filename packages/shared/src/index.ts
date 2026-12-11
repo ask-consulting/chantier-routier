@@ -78,6 +78,7 @@ export * from './interfaces/rate-change.interface';
 
 // Money: whole numbers of the smallest unit, formatted per currency
 export * from './money/money';
+export * from './numbers/quantity';
 
 // Planning dates: proposed from a period, rolled up the tree
 export * from './planning/schedule';

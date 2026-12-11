@@ -2,11 +2,11 @@
 
 import { useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { CONSUMPTION_PERIOD_MAX_DAYS, Permission, siteToday, type IMaterialConsumption, type IWorksiteTask } from '@chantia/shared';
+import { CONSUMPTION_PERIOD_MAX_DAYS, Permission, siteToday, type IMaterialConsumption, type IWorksiteTask, formatQuantity as sharedQuantity } from '@chantia/shared';
 import { usePermission } from '@/features/auth';
 import { Alert, Badge, EmptyState, Field, Select, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { formatDate } from '@/shared/lib/format';
-import { intlLocale, type Locale } from '@/shared/i18n/config';
+import type { Locale } from '@/shared/i18n/config';
 import { useConsumptions } from '../api/consumptions.queries';
 import { correctable, lastWeek, lowestTasks, materialName, periodRefusal, totals } from '../model/consumptions';
 import { ConsumptionActions } from './consumption-actions';
@@ -19,8 +19,7 @@ function useQuantity() {
   const locale = useLocale() as Locale;
   // Agreed with its number: « 1 sac », « 6 sacs ».
   const tUnits = useTranslations('materials.unitsCounted');
-  const number = new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 3 });
-  return (quantity: number, unit: string) => `\u2066${number.format(quantity)}\u00a0${tUnits(unit, { count: quantity })}\u2069`;
+  return (quantity: number, unit: string) => `\u2066${sharedQuantity(quantity, locale)}\u00a0${tUnits(unit, { count: quantity })}\u2069`;
 }
 
 function Line({ line, taskLabel, actions }: { line: IMaterialConsumption; taskLabel: string | undefined; actions?: ReactNode }) {

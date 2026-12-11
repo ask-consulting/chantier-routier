@@ -1,10 +1,10 @@
-import { ExternalRole, MeasurementStatus, UserKind, UserRole, type IUser } from '@chantia/shared';
+import { ExternalRole, MeasurementStatus, UserKind, UserRole, type IUser, formatQuantity as sharedQuantity } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
-import { intlLocale, type Locale } from '@/shared/i18n/config';
+import type { Locale } from '@/shared/i18n/config';
 
 /** A quantity in the reading language, to the thousandth the API keeps. */
 export function formatQuantity(value: number, locale: Locale): string {
-  return new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 3 }).format(value);
+  return sharedQuantity(value, locale);
 }
 
 /**
