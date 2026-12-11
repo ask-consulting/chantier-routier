@@ -1,31 +1,9 @@
 import { grantAllows, Permission, type IAccessGrant } from '@chantia/shared';
+import { isUuid } from '@/shared/lib/uuid';
 import { forget, keep, keptNames, read } from './device-store';
+import { LISTS, SHELVES } from './shelf-names';
 
-/**
- * Every shelf the phone keeps for one worksite under a right — its name,
- * `<prefix><worksiteId>` or `<prefix><worksiteId>.<more>`. A screen takes its
- * prefix from here: the rule and the name stay together, and nothing here
- * reads a feature. A new shelf kept under a right is added here, or it is
- * never purged.
- */
-export const SHELVES = {
-  clientContacts: 'client-contacts.',
-  siteEquipment: 'site-equipment.',
-  contractFacts: 'contract.facts.',
-  expenseWorkers: 'expenses.workers.',
-  deliveryOrders: 'deliveries.orders.',
-  attendanceDay: 'attendance.day.',
-  equipmentDay: 'equipmentDay.day.',
-  consumptionChoices: 'consumptions.choices.',
-  journalDay: 'journal.day.',
-  plan: 'planning.',
-  worksite: 'worksites.one.',
-  deadline: 'worksites.deadline.',
-  taskItems: 'quantities.items.',
-} as const;
-
-/** Lists of worksites kept whole: each worksite in them, `{ id }`, under `worksite:read` on it. */
-export const LISTS = { worksites: 'worksites.list', attendanceWorksites: 'attendance.worksites' } as const;
+export { LISTS, SHELVES } from './shelf-names';
 
 type Shelf = keyof typeof SHELVES;
 
@@ -75,8 +53,15 @@ export async function purgeByRights(accountId: string, grant: IAccessGrant): Pro
   for (const shelf of Object.keys(SHELVES) as Shelf[]) {
     const prefix = SHELVES[shelf];
     for (const name of await keptNames(accountId, prefix)) {
+      // Task items kept before under the task alone (`<prefix><task>`): never read again, gone whatever the rights — a
+      // task's id would pass for a worksite's under an access to every worksite.
+      if (shelf === 'taskItems' && !name.slice(prefix.length).includes('.')) {
+        await forget(accountId, name);
+        continue;
+      }
       const worksiteId = name.slice(prefix.length).split('.')[0] ?? '';
-      if (!RULES[shelf](grant, worksiteId)) {
+      // A worksite's id after the prefix, or not one of these shelves: left as it is — never a queue purged by mistake.
+      if (isUuid(worksiteId) && !RULES[shelf](grant, worksiteId)) {
         await forget(accountId, name);
       }
     }

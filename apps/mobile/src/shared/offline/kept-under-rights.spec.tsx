@@ -111,9 +111,31 @@ describe('what is kept under a right goes with the right — as the API asks it'
   });
 
   it('task items kept before under the task alone: purged, never read again', async () => {
-    await keep(ME.id, `${SHELVES.taskItems}task-old`, []);
+    // A task's id where the worksite's goes: not one of the account's worksites.
+    const before = `${SHELVES.taskItems}00000000-0000-4000-8000-0000000071a5`;
+    await keep(ME.id, before, []);
     await purgeByRights(ME.id, grant(ALL));
-    expect(await names()).not.toContain(`${SHELVES.taskItems}task-old`);
+    expect(await names()).not.toContain(before);
+  });
+
+  it('task items under the task alone: gone even under an access to every worksite', async () => {
+    const before = `${SHELVES.taskItems}00000000-0000-4000-8000-0000000071a5`;
+    await keep(ME.id, before, []);
+    const company = { accesses: [{ profileId: 'p1', profileName: 'Direction', permissions: ALL, allWorksites: true, worksiteIds: [] }] } as unknown as IAccessGrant;
+    await purgeByRights(ME.id, company);
+    expect(await names()).not.toContain(before);
+    expect(await names()).toEqual(without());
+  });
+
+  it('kept under a name no purge knows of: refused, in the tests as in development', async () => {
+    await expect(keep(ME.id, 'x.y', 1)).rejects.toThrow('Kept under a name no purge knows of: x.y');
+    await expect(keep(ME.id, `${SHELVES.plan}${A}`, 1)).resolves.toBeUndefined();
+  });
+
+  it('a name under a prefix without a worksite’s id after it — a queue, say: never purged', async () => {
+    await keep(ME.id, `${SHELVES.plan}queue`, [{ own: 'entry' }]);
+    await purgeByRights(ME.id, grant([]));
+    expect(await names()).toContain(`${SHELVES.plan}queue`);
   });
 
   it('one worksite left: what was kept for the other goes, its own stays', async () => {
