@@ -12,6 +12,7 @@ import {
   correctionBody,
   correctionProblems,
   correctionTeam,
+  isolate,
   draftOf,
   hseBody,
   hseDraftProblems,
@@ -173,7 +174,7 @@ export function HseReportForm({
               team.map((member) => (
                 <Checkbox
                   key={member.workerId}
-                  label={member.name}
+                  label={isolate(member.name)}
                   checked={draft.victims.includes(member.workerId)}
                   onChange={(event) =>
                     set({ victims: event.target.checked ? [...draft.victims, member.workerId] : draft.victims.filter((id) => id !== member.workerId) })
