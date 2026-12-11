@@ -283,6 +283,34 @@ describe('the rates are the pay’s, through HTTP', () => {
     }
   });
 
+  it('refuses an hourly rate out of bounds with a 400 rateInvalid — never the base\'s refusal', async () => {
+    const c = await aCompany();
+    const zied = await c.worker('Zied', 18_500n);
+    for (const [method, url] of [['PATCH', `/workers/${zied.id}`], ['POST', '/workers']] as const) {
+      const refused = await send(c.pay.token, method, url, { name: 'Zied', hourlyRate: 1_000_000_001 });
+      expect(refused.statusCode).toBe(400);
+      expect((refused.json() as Refusal).errors).toEqual([expect.objectContaining({ field: 'hourlyRate', code: 'payroll.errors.rateInvalid' })]);
+    }
+    expect(Number((await h.base.worker.findUniqueOrThrow({ where: { id: zied.id } })).hourlyRate)).toBe(18_500);
+  });
+
+  it('shows no pay for a file whose old rate is out of bounds, and lets its first change clear it', async () => {
+    const c = await aCompany();
+    const above = await c.worker('Haut', 2_000_000_000n);
+    await h.base.workerRateChange.create({
+      data: { organizationId: c.organizationId, workerId: above.id, scope: 'worker', payMode: 'hour', rate: 2_000_000_000n, effectiveFrom: new Date('2026-01-01T00:00:00Z') },
+    });
+
+    expect(((await get(c.pay.token, '/payroll/rates')).json() as IWorkerRate[]).find((rate) => rate.workerId === above.id)).toEqual({ workerId: above.id, hourlyRate: null, payBasis: null, rate: null });
+    const file = (await get(c.pay.token, `/workers/${above.id}`)).json() as Record<string, unknown>;
+    expect(file).not.toHaveProperty('payBasis');
+    expect(file.rate).toBeNull();
+
+    // Its pay is to set again (docs/21): any change of the file writes the old rate away.
+    expect((await send(c.pay.token, 'PATCH', `/workers/${above.id}`, { qualification: 'Maçon' })).statusCode).toBe(200);
+    expect(await h.base.worker.findUniqueOrThrow({ where: { id: above.id } })).toMatchObject({ hourlyRate: null, payBasis: null, rate: null });
+  });
+
   it('lets payroll:manage set a rate, and refuses the budget everywhere or the pay on a list — 403 rateNeedsPayroll', async () => {
     const c = await aCompany();
     const zied = await c.worker('Zied', 18_500n);

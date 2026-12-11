@@ -10,8 +10,10 @@ import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { typed } from '@/shared/lib/typed';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
-import { useContractItems, useDeleteContractItem, useSaveContractItem } from '../api/contract.queries';
-import { formatQuantity, refusal } from '../model/contract-display';
+import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
+import { contractKeys } from '../api/contract.api';
+import { useContractItems, useContractSections, useDeleteContractItem, useSaveContractItem } from '../api/contract.queries';
+import { bySection, formatQuantity, refusal } from '../model/contract-display';
 import { ContractImportDialog } from './contract-import';
 
 /**
@@ -22,8 +24,15 @@ import { ContractImportDialog } from './contract-import';
 export function ContractItems({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('contract');
   const tForm = useTranslations('form.errors');
+  const tNav = useTranslations('worksiteNav');
   const locale = useLocale() as Locale;
-  const items = useContractItems(worksiteId);
+  // The schedule and its chapters, under contract:read on this worksite only: without it,
+  // never asked — and taken away while open, what was read leaves the cache at once.
+  const readsContract = usePermission(Permission.CONTRACT_READ, worksiteId);
+  const items = useContractItems(worksiteId, readsContract);
+  const sections = useContractSections(worksiteId, readsContract);
+  useForgetWhenDenied(contractKeys.items(worksiteId), readsContract);
+  useForgetWhenDenied(contractKeys.sections(worksiteId), readsContract);
   const canManage = usePermission(Permission.CONTRACT_MANAGE, worksiteId);
   const [editing, setEditing] = useState<IContractItem | 'new' | null>(null);
   const [removing, setRemoving] = useState<IContractItem | null>(null);
@@ -32,6 +41,10 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
   const remove = useDeleteContractItem(worksiteId);
   const priced = items.data?.some((item) => item.unitPrice !== undefined) ?? false;
   const why = refusal(remove.error, (key) => tForm.has(key));
+
+  if (!readsContract) {
+    return <EmptyState title={tNav('noAccess')} description={tNav('noAccessDescription')} />;
+  }
 
   const add = canManage && (
     <div className="flex flex-wrap justify-end gap-2">
@@ -101,7 +114,31 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
             </tr>
           </THead>
           <tbody>
-            {items.data.map((item) => (
+            {bySection(items.data, readsContract ? (sections.data ?? []) : []).map((group) => [
+              // A chapter's heading: its number left to right, its title isolated — an Arabic title keeps its place.
+              (sections.data?.length ?? 0) > 0 && (
+                <tr key={`section:${group.section?.id ?? 'none'}`} className="border-t border-border bg-surface-muted">
+                  <TH scope="colgroup" colSpan={6 + (priced ? 2 : 0) + (canManage ? 1 : 0)} className="text-start text-sm">
+                    {group.section === null ? (
+                      t('noSection')
+                    ) : (
+                      <>
+                        {/* A real space, not a margin: a margin inside the ltr number falls on
+                            the wrong side in Arabic, and the number sticks to the title. */}
+                        {group.section.number !== null && (
+                          <>
+                            <span className="tabular-nums" dir="ltr">
+                              {group.section.number}
+                            </span>{' '}
+                          </>
+                        )}
+                        {`\u2068${group.section.label}\u2069`}
+                      </>
+                    )}
+                  </TH>
+                </tr>
+              ),
+              ...group.items.map((item) => (
               <TRow key={item.id}>
                 <TD className="font-medium tabular-nums" dir="ltr">
                   {item.number}
@@ -116,8 +153,8 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
                   </div>
                 </TD>
                 <TD numeric className="whitespace-nowrap">{formatQuantity(item.done, locale)}</TD>
-                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.unitPrice, locale, 3)}</TD>}
-                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.contractValue, locale, 3)}</TD>}
+                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.unitPrice, locale)}</TD>}
+                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.contractValue, locale)}</TD>}
                 {canManage && (
                   <TD className="whitespace-nowrap text-end">
                     <Button variant="ghost" size="sm" aria-label={t('editItem', { number: item.number })} title={t('edit')} onClick={() => setEditing(item)}>
@@ -136,7 +173,8 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
                   </TD>
                 )}
               </TRow>
-            ))}
+              )),
+            ])}
           </tbody>
         </Table>
       )}

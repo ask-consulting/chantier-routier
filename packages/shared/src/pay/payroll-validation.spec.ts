@@ -99,6 +99,17 @@ describe('the pay on a worker\'s file', () => {
     expect(workerPayProblem({ pay: pay({ reason: 'a'.repeat(PAYROLL_REASON_MAX + 1) }) }, null, today)?.code).toBe(PAYROLL_ERRORS.reasonTooLong);
   });
 
+  it('bounds hourlyRate as a pay: above 0, at most PAYROLL_AMOUNT_MAX — never left to the base', () => {
+    const hour = { payBasis: PayBasis.HOUR };
+    for (const current of [null, hour]) {
+      expect(workerPayProblem({ hourlyRate: PAYROLL_AMOUNT_MAX + 1 }, current, today)).toEqual({ field: 'hourlyRate', code: PAYROLL_ERRORS.rateInvalid, params: { max: PAYROLL_AMOUNT_MAX } });
+      expect(workerPayProblem({ hourlyRate: 0 }, current, today)?.code).toBe(PAYROLL_ERRORS.rateInvalid);
+      expect(workerPayProblem({ hourlyRate: PAYROLL_AMOUNT_MAX }, current, today)).toBeNull();
+    }
+    // `null` stays « no rate sent », refused before by the API.
+    expect(workerPayProblem({ hourlyRate: null }, hour, today)).toBeNull();
+  });
+
   it('never takes hourlyRate with pay, nor on a worker paid by the month', () => {
     expect(workerPayProblem({ pay: pay(), hourlyRate: 5000 }, null, today)).toEqual({ field: 'pay', code: PAYROLL_ERRORS.payAndHourlyRate });
     expect(workerPayProblem({ hourlyRate: 5000 }, month, today)).toEqual({ field: 'hourlyRate', code: PAYROLL_ERRORS.hourlyRateOnMonthly });

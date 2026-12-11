@@ -117,17 +117,14 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
   ],
 
   /**
-   * Ouvrier — records his own hours. Reading is additionally narrowed to his
-   * own rows by the query handlers; a permission grants the verb, not the scope.
+   * `worker`: no account stands for a worker any more (PO, 2026-12-11) — the
+   * role is only what an outside account, or one given a profile of the
+   * company's own, carries. It grants nothing: its accesses do.
    */
-  [UserRole.WORKER]: [
-    Permission.WORKSITE_READ,
-    Permission.TIMESHEET_READ,
-    Permission.TIMESHEET_RECORD,
-  ],
+  [UserRole.WORKER]: [],
 };
 
-/** Every capability a role carries. Never empty for a known role. */
+/** Every capability a role carries; none for `worker`. */
 export function permissionsForRole(role: UserRole): readonly Permission[] {
   return ROLE_PERMISSIONS[role] ?? [];
 }

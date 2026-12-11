@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { IMaterialConsumption, MaterialUnit, WorksiteStatus } from '@chantia/shared';
-import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { IMaterialConsumption, Locale, MaterialUnit, WorksiteStatus } from '@chantia/shared';
+import { ActivityLog } from '@shared/activity/activity-log';
+import { TENANT_PRISMA, TenantPrismaClient, type TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { KeyedConsumption } from '../domain/consumption';
 import { ConsumptionClientIdClash, ConsumptionPort, LineRefusal, NewConsumption, TaskRefusal, UsableMaterial } from '../domain/consumption.port';
 
@@ -37,6 +38,27 @@ const toLine = (row: Stored): IMaterialConsumption => ({
 const keyClash = (error: unknown): boolean =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' && String(error.meta?.target ?? '').includes('client_id');
 
+/**
+ * The feed's line for a consumption recorded (docs/26 §2): how much, in what
+ * unit, of which material, on which task — never a price. The material is
+ * named as the company wrote it, or by the catalog's French word, kept as any
+ * material's name. A correction is a new line, told as such with its own
+ * figures. A cancelling tells nothing: the feed has no kind for it yet.
+ */
+async function tellFeed(tx: Tx, line: NewConsumption, row: Stored): Promise<void> {
+  const task = await tx.worksiteTask.findFirst({ where: { id: line.taskId }, select: { label: true } });
+  const material = row.material?.label ?? row.catalogMaterial?.translations.find((one) => one.locale === Locale.FRENCH)?.label ?? null;
+  await ActivityLog.record(tx as unknown as TenantTransaction, line.organizationId, {
+    worksiteId: line.worksiteId,
+    kind: 'consumption.recorded',
+    occurredAt: row.recordedAt,
+    actorId: line.author.id,
+    task: task ? { id: line.taskId, label: task.label } : null,
+    subject: { id: row.id, label: material },
+    params: { quantity: row.quantity.toNumber(), unit: (row.catalogMaterial?.unit ?? row.material?.unit) as MaterialUnit },
+  });
+}
+
 @Injectable()
 export class ConsumptionRepository implements ConsumptionPort {
   // The tenant-filtered client, by its token: its reads by id and by key count on the filter.
@@ -66,7 +88,12 @@ export class ConsumptionRepository implements ConsumptionPort {
   record(line: NewConsumption): Promise<TaskRefusal | IMaterialConsumption> {
     return this.written(async (tx) => {
       const refusal = await this.lockTask(tx, line);
-      return refusal ?? toLine(await this.create(tx, line));
+      if (refusal) {
+        return refusal;
+      }
+      const created = await this.create(tx, line);
+      await tellFeed(tx, line, created);
+      return toLine(created);
     });
   }
 
@@ -92,6 +119,7 @@ export class ConsumptionRepository implements ConsumptionPort {
         return refusal;
       }
       const created = await this.create(tx, line);
+      await tellFeed(tx, line, created);
       await tx.materialConsumption.update({
         where: { id },
         data: { cancelledAt: created.recordedAt, cancelledById: line.author.id, cancelledByLabel: line.author.label, replacedById: created.id },

@@ -158,7 +158,7 @@ describe('« Envois en attente » (docs/23)', () => {
     expect(order.indexOf('Dépense')).toBeLessThan(order.indexOf('Contrôle'));
     // Its amount stays on the expenses' screen.
     // Any thousands mark — U+202F included, Intl's in French.
-    expect(order).not.toMatch(/12\D?500/);
+    expect(order).not.toMatch(/(?<!\d)(?:12\D?500)(?!\d)/);
     // What is read aloud has no bidi isolates: some readers say them.
     const read = screen.getByLabelText(/^Dépense, Carburant/).props.accessibilityLabel as string;
     expect([...read].filter((c) => c.charCodeAt(0) >= 0x2066 && c.charCodeAt(0) <= 0x2069)).toEqual([]);

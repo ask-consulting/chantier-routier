@@ -76,6 +76,7 @@ beforeEach(async () => {
 afterEach(() => {
   api.restore();
   renewals.restore();
+  jest.restoreAllMocks();
 });
 
 async function open(node: ReactElement = <ClientContactsScreen worksiteId={WS} />) {
@@ -110,6 +111,8 @@ describe('the worksite client’s contacts — whom to call', () => {
   });
 
   it('only the listed fields kept: the raw storage holds them and nothing else', async () => {
+    // A clock whose `savedAt` holds « 3000 »: an amount is matched as a whole number, never inside one.
+    jest.spyOn(Date, 'now').mockReturnValue(1797013000123);
     const view = await open();
     expect(await screen.findByText('\u2068Karim Jaziri\u2069')).toBeTruthy();
     await waitFor(async () => expect(await kept()).toHaveLength(1));
@@ -118,7 +121,7 @@ describe('the worksite client’s contacts — whom to call', () => {
     for (const contact of shelf.value.contacts) {
       expect(Object.keys(contact).sort()).toEqual(['email', 'id', 'isPrimary', 'landlinePhone', 'mobilePhone', 'name', 'position']);
     }
-    expect(await raw()).not.toMatch(/Habib Thameur|3000|impayés|TN59|org-1|billingAddress|legalName|iban|notes/);
+    expect(await raw()).not.toMatch(/(?<!\d)(?:3000)(?!\d)|Habib Thameur|impayés|TN59|org-1|billingAddress|legalName|iban|notes/);
     await view.unmount();
   });
 

@@ -1,4 +1,10 @@
-import { CONSUMPTION_PERIOD_MAX_DAYS, TASK_PATH_SEPARATOR, translated, type IMaterialConsumption, type IWorksiteTask, type MaterialUnit } from '@chantia/shared';
+import {
+  CONSUMPTION_DAYS_BACK,
+  CONSUMPTION_ERRORS,
+  CONSUMPTION_PERIOD_MAX_DAYS,
+  CONSUMPTION_QUANTITY_DECIMALS,
+  CONSUMPTION_QUANTITY_MAX,
+  TASK_PATH_SEPARATOR, translated, type IMaterialConsumption, type IWorksiteTask, type MaterialUnit } from '@chantia/shared';
 
 /**
  * What a site used, read on the web (docs/25): its routes are served since the
@@ -76,3 +82,54 @@ export function totals(lines: readonly IMaterialConsumption[], locale: string): 
     .map(({ thousandths, ...total }) => ({ ...total, quantity: thousandths / 1000 }))
     .sort((a, b) => a.name.localeCompare(b.name, locale));
 }
+
+/**
+ * Whether a line is offered to cancel or correct: not cancelled, and its day
+ * within `CONSUMPTION_DAYS_BACK` days of today in Tunis. The API's own rule —
+ * the screen only stops offering it; its 400 or 409 has the last word.
+ */
+export function correctable(line: Pick<IMaterialConsumption, 'cancelledAt' | 'usedOn'>, today: string): boolean {
+  return line.cancelledAt === null && line.usedOn >= addDays(today, -CONSUMPTION_DAYS_BACK) && line.usedOn <= today;
+}
+
+/**
+ * A quantity as the form shows it: the comma the list writes (« 15,5 »), in
+ * both languages — never the dot of the number it came from, nor a group
+ * separator the field would then refuse.
+ */
+export const quantityText = (quantity: number) => String(quantity).replace('.', ',');
+
+/** The first day a correction may name: `CONSUMPTION_DAYS_BACK` days back. */
+export const firstDayBack = (today: string) => addDays(today, -CONSUMPTION_DAYS_BACK);
+
+export type QuantityProblem = 'required' | 'positive' | 'tooMany' | 'tooPrecise';
+
+/** What the API would refuse in a quantity, said before sending. */
+export function quantityProblem(text: string): QuantityProblem | null {
+  const value = text.trim().replace(',', '.');
+  if (value === '') {
+    return 'required';
+  }
+  const quantity = Number(value);
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return 'positive';
+  }
+  if (quantity > CONSUMPTION_QUANTITY_MAX) {
+    return 'tooMany';
+  }
+  const decimals = value.includes('.') ? value.split('.')[1]!.length : 0;
+  return decimals > CONSUMPTION_QUANTITY_DECIMALS ? 'tooPrecise' : null;
+}
+
+const ERROR_KEYS: Readonly<Record<string, string>> = {
+  [CONSUMPTION_ERRORS.notYours]: 'notYours',
+  [CONSUMPTION_ERRORS.taskHasChildren]: 'taskHasChildren',
+  [CONSUMPTION_ERRORS.worksiteCompleted]: 'worksiteCompleted',
+  [CONSUMPTION_ERRORS.materialUnknown]: 'materialUnknown',
+  [CONSUMPTION_ERRORS.usedOnOutOfRange]: 'usedOnOutOfRange',
+  [CONSUMPTION_ERRORS.alreadyCancelled]: 'alreadyCancelled',
+  [CONSUMPTION_ERRORS.clientIdTaken]: 'clientIdTaken',
+};
+
+/** The message key under `consumptions.errors` of a code the routes answer; `failed` for any other. */
+export const consumptionErrorKey = (code: string | undefined) => (code !== undefined && ERROR_KEYS[code]) || 'failed';

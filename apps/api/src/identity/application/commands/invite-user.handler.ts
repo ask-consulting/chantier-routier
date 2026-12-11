@@ -18,6 +18,7 @@ import {
   EmailAlreadyUsedException,
   PersonGoneException,
   ExternalWithoutAccessException,
+  RoleWithoutProfileException,
   UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
 import { InvitationIssuer } from '../services/invitation-issuer.service';
@@ -82,6 +83,10 @@ export class InviteUserHandler implements ICommandHandler<InviteUserCommand> {
     const external = data.externalRole != null;
     if (external && !data.accesses?.length) {
       throw new ExternalWithoutAccessException();
+    }
+    // `worker`, sent or by default, has no base profile: only with accesses.
+    if (!external && (data.role ?? UserRole.WORKER) === UserRole.WORKER && !data.accesses?.length) {
+      throw new RoleWithoutProfileException('accesses');
     }
     // Making an administrator — by role or by profile — is an administrator's to do;
     // so is naming the engineer, whose role opens the measurements (4b).

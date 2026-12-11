@@ -8,7 +8,7 @@ import {
   PlanNodeLevel,
   RateChangeScope,
 } from '@chantia/shared';
-import { filePayInForce, rateChangeData, today } from '@shared/infrastructure/rate-history/rate-history';
+import { filePayInForce, payInForce, rateChangeData, today } from '@shared/infrastructure/rate-history/rate-history';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { PaidAssignment, RateChange, TaskTeamPort } from '../../domain/ports/task-team.port';
 
@@ -74,12 +74,14 @@ export class TaskTeamRepository implements TaskTeamPort {
     if (!row) {
       return null;
     }
-    // The pay in force today: a salary dated later is not the assignment's yet (docs/21).
-    const inForce = (await filePayInForce(this.prisma, [id])).get(id);
+    // The pay in force today, read as the file reads it: a salary dated later
+    // is not the assignment's yet, a rate out of bounds is none (docs/21).
+    const pay = payInForce(row, (await filePayInForce(this.prisma, [id])).get(id));
     return {
-      hourlyRate: inForce ? (inForce.payBasis === PayBasis.HOUR ? inForce.rate : null) : row.hourlyRate === null ? null : Number(row.hourlyRate),
-      payBasis: inForce?.payBasis ?? (row.payBasis as PayBasis | null),
-      rate: inForce?.rate ?? (row.rate === null ? null : Number(row.rate)),
+      hourlyRate: pay?.payBasis === PayBasis.HOUR ? pay.rate : null,
+      // A way chosen with its amount still to set stays the file's way.
+      payBasis: pay?.payBasis ?? (row.payBasis as PayBasis | null),
+      rate: pay?.rate ?? null,
     };
   }
 

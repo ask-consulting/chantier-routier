@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { dt } from '@/test/money';
 import { ExpensePaidFrom, ExpenseType, parseExpenseAmount, Permission, type IExpense, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
@@ -173,7 +174,7 @@ describe('an expense, online', () => {
   it('reads the amount back before it is sent', async () => {
     await open();
     await fireEvent.changeText(await screen.findByLabelText('Montant'), '12,500');
-    expect(screen.getByText('Montant reconnu : 12,500 DT')).toBeTruthy();
+    expect(screen.getByText(`Montant reconnu : ${dt('12,500 DT')}`)).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('Montant'), '1 234');
     expect(screen.queryByText(/Montant reconnu/)).toBeNull();
   });
@@ -197,7 +198,7 @@ describe('an expense, online', () => {
     await fireEvent.press(screen.getByText('Hier'));
     await fireEvent.press(screen.getByText('Enregistrer la dépense'));
 
-    expect(await screen.findByText('Dépense de 12,500 DT enregistrée : Carburant.')).toBeTruthy();
+    expect(await screen.findByText(`Dépense de ${dt('12,500 DT')} enregistrée : Carburant.`)).toBeTruthy();
     expect(posted()).toEqual([
       { clientId: expect.stringMatching(/^[0-9a-f-]{36}$/), type: 'fuel', amount: 12_500, spentOn: dayOf(new Date(), 1), label: null, supplier: null, paidFrom: 'own_pocket', receiptFileId: null },
     ]);
@@ -220,10 +221,10 @@ describe('an expense, online', () => {
 
     await act(async () => goOnline());
     await waitFor(() => expect(posted()).toHaveLength(1));
-    expect(await screen.findByText('Dépense de 12,500 DT enregistrée : Carburant.')).toBeTruthy();
+    expect(await screen.findByText(`Dépense de ${dt('12,500 DT')} enregistrée : Carburant.`)).toBeTruthy();
     expect(pendingWrites()).toBe(0);
     // Sent: the amount leaves the phone with it.
-    await waitFor(async () => expect(await keptOnPhone()).not.toContain('12500'));
+    await waitFor(async () => expect(await keptOnPhone()).not.toMatch(/(?<!\d)(?:12500)(?!\d)/));
   });
 
   it('sends again under the same key, the receipt once, after a server error', async () => {
@@ -297,7 +298,7 @@ describe('an expense, online', () => {
     await fireEvent.press(screen.getByText('Saisir une autre dépense'));
     await fireEvent.press(screen.getByText('Abandonner'));
     await waitFor(() => expect(screen.queryByText(words)).toBeNull());
-    expect(await keptOnPhone()).not.toContain('40000');
+    expect(await keptOnPhone()).not.toMatch(/(?<!\d)(?:40000)(?!\d)/);
   });
 
   it('gives up what waited past seven days, its receipt with it, and says so until read', async () => {
@@ -541,7 +542,7 @@ describe('an expense, online', () => {
     await act(() => new Promise((done) => setTimeout(done, 50)));
 
     expect(posted()).toHaveLength(0);
-    expect(await keptOnPhone()).not.toContain('40000');
+    expect(await keptOnPhone()).not.toMatch(/(?<!\d)(?:40000)(?!\d)/);
     // Its receipt left the phone with it.
     expect([...files.keys()]).toEqual([]);
   });
@@ -562,7 +563,7 @@ describe('an expense, online', () => {
     api.onGet(`${EXPENSES_URL}/mine`).reply(200, [recorded(), recorded({ id: 'e2', type: ExpenseType.REPAIR, cancelledAt: '2026-12-06T09:00:00Z' })]);
     await open();
     expect(await screen.findByText('Mes dernières dépenses ici')).toBeTruthy();
-    expect(screen.getByText('12,500 DT')).toBeTruthy();
+    expect(screen.getByText(dt('12,500 DT'))).toBeTruthy();
     expect(screen.getByText('Annulée')).toBeTruthy();
   });
 
@@ -595,7 +596,7 @@ describe('an expense, online', () => {
       // The team kept for the road: names only, never what else the API might say of them.
       const onPhone = await keptOnPhone();
       expect(onPhone).toContain('Zied Hammami');
-      expect(onPhone).not.toContain('35000');
+      expect(onPhone).not.toMatch(/(?<!\d)(?:35000)(?!\d)/);
     });
 
     it('sends no worker on any other kind, one chosen first notwithstanding', async () => {

@@ -11,7 +11,8 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Button, Card, Notice, Screen } from '@/shared/ui/kit';
 import { sheetNumber, type MarketFacts } from '../model/facts';
-import { useMarketAmounts, useMarketFacts } from '../queries';
+import { contractKeys, useMarketAmounts, useMarketFacts } from '../queries';
+import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
 import { LinearView } from './linear-view';
 
 /**
@@ -31,6 +32,8 @@ function ContractOf({ accountId, worksiteId }: { accountId: string; worksiteId: 
   const access = useAccessKnown();
   const reads = usePermission(Permission.CONTRACT_READ, worksiteId);
   const facts = useMarketFacts(accountId, worksiteId, reads);
+  // contract:read taken away while open: the sheet, its amounts and the road leave the memory at once — as the web (#706).
+  useForgetWhenDenied(contractKeys.all, reads);
   const client = useWorksite(accountId, worksiteId).data?.value.client ?? null;
 
   if (access.state !== 'known') {
@@ -116,6 +119,8 @@ function Facts({ facts, client }: { facts: MarketFacts; client: string | null })
  */
 function Amounts({ accountId, worksiteId }: { accountId: string; worksiteId: string }) {
   const seesBudget = usePermission(Permission.BUDGET_READ, worksiteId);
+  // budget:read taken away while open: the amounts leave the memory at once, the card with them.
+  useForgetWhenDenied(contractKeys.amounts(accountId, worksiteId), seesBudget);
   return seesBudget ? <AmountsCard accountId={accountId} worksiteId={worksiteId} /> : null;
 }
 
@@ -133,7 +138,7 @@ function AmountsCard({ accountId, worksiteId }: { accountId: string; worksiteId:
       : !amounts.data
         ? t('contract.amounts.loading')
         : null;
-  const money = (value: number | null) => (value === null ? t('contract.amounts.notWorkedOut') : formatAmount(value, 3, locale));
+  const money = (value: number | null) => (value === null ? t('contract.amounts.notWorkedOut') : formatAmount(value, locale));
   return (
     <Card style={styles.card}>
       <AppText variant="title">{t('contract.amounts.title')}</AppText>

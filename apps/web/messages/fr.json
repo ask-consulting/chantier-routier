@@ -28,7 +28,8 @@
     "themeLight": "Thème clair",
     "themeDark": "Thème sombre",
     "themeSystem": "Thème système",
-    "language": "Langue"
+    "language": "Langue",
+    "localeNotSaved": "La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard."
   },
   "common": {
     "create": "Créer",
@@ -53,7 +54,7 @@
     "status": "Statut",
     "budget": "Budget",
     "variance": "Écart",
-    "unratedDays": "{count, plural, one {# jour pointé sans taux : la main-d'œuvre est sous-estimée.} other {# jours pointés sans taux : la main-d'œuvre est sous-estimée.}}",
+    "unratedDays": "{count, plural, one {# jour pointé sans taux : la main-d’œuvre est sous-estimée.} other {# jours pointés sans taux : la main-d’œuvre est sous-estimée.}}",
     "unpricedAssignments": "{count, plural, one {# engin affecté sans prix : le matériel est sous-estimé.} other {# engins affectés sans prix : le matériel est sous-estimé.}}",
     "loadError": "Impossible de charger les chantiers : {reason}",
     "unknownError": "erreur inconnue",
@@ -222,8 +223,8 @@
     "suspended": "Suspendu"
   },
   "clientType": {
-    "individual": "Personne physique",
-    "legal_entity": "Personne morale"
+    "individual": "Particulier",
+    "legal_entity": "Société"
   },
   "userRole": {
     "admin": "Administrateur",
@@ -396,6 +397,7 @@
     "localeHint": "Langue du mail et de l’interface.",
     "error": {
       "emailAlreadyUsed": "Cette adresse est déjà utilisée par un compte.",
+      "roleWithoutProfile": "Choisissez un profil pour ce compte.",
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
       "unknown": "L’invitation n’a pas pu être créée."
     },
@@ -816,6 +818,10 @@
   },
   "activity": {
     "title": "Activité du chantier",
+    "delivery": {
+      "title": "Livraison reçue (bon {order}) :",
+      "line": "{quantity} {unit} de {subject}"
+    },
     "trackedSince": "Suivie depuis le {date}",
     "refresh": "Actualiser",
     "more": "Voir plus",
@@ -834,8 +840,8 @@
       "task_reopened": "« {task} » rouverte",
       "quantity_recorded": "{quantity} {unit} de « {subject} » sur « {task} »{hasPk, select, both { (PK {pkStart} à {pkEnd})} one { (PK {pkStart})} other {}}",
       "control_checked": "Contrôle de « {task} » : {result}, {photoCount, plural, one {# photo} other {# photos}}",
-      "expense_recorded": "Dépense enregistrée : {type}, sur « {task} »",
-      "expense_cancelled": "Dépense annulée : {type}, sur « {task} »",
+      "expense_recorded": "Dépense enregistrée : {type}{hasTask, select, yes {, sur « {task} »} other {}}",
+      "expense_cancelled": "Dépense annulée : {type}{hasTask, select, yes {, sur « {task} »} other {}}",
       "consumption_recorded": "{quantity} {unit} de {subject} consommés sur « {task} »",
       "equipment_assigned": "{subject} affecté à partir du {from}{hasTo, select, yes { jusqu’au {to}} other {}}",
       "equipment_released": "{subject} libéré le {date}",
@@ -1869,6 +1875,7 @@
     "recordTitle": "Quantité du jour",
     "recorded": "Quantité enregistrée.",
     "item": "Article",
+    "noSection": "Hors chapitre",
     "doneOn": "Jour",
     "quantityIn": "Quantité ({unit})",
     "pkStart": "PK début",
@@ -2477,9 +2484,8 @@
       "description": "Ce qui s’est passé",
       "descriptionHint": "Les faits, pas un jugement.",
       "victims": "Qui a été touché",
-      "teamNotAllowed": "L’équipe du jour vient du pointage, que vous ne pouvez pas lire sur ce chantier : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.",
-      "teamUnreadable": "L’équipe du jour n’a pas pu être lue : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.",
-      "teamEmpty": "Personne n’est pointé sur ce chantier aujourd’hui.",
+      "teamUnreadable": "L’équipe du chantier n’a pas pu être lue : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.",
+      "teamEmpty": "Aucun ouvrier n’est affecté à ce chantier.",
       "severity": "Gravité",
       "severityChoose": "Choisir",
       "place": "Où",
@@ -2911,7 +2917,42 @@
       "tooLong": "Une période de {max} jours au plus."
     },
     "cancelledOn": "Annulé le {date}",
-    "replacedOn": "Corrigé le {date}"
+    "replacedOn": "Corrigé le {date}",
+    "actions": "Actions",
+    "cancel": {
+      "short": "Annuler",
+      "action": "Annuler la ligne {name}",
+      "title": "Annuler cette ligne ?",
+      "description": "La ligne {name} sort des totaux. Elle reste listée, barrée, avec qui l’a annulée et quand.",
+      "confirm": "Annuler la ligne",
+      "keep": "Garder"
+    },
+    "correct": {
+      "short": "Corriger",
+      "action": "Corriger la ligne {name}",
+      "title": "Corriger : {name}",
+      "hint": "La ligne actuelle est annulée et remplacée par celle-ci. Pour une autre matière, saisissez une nouvelle ligne depuis le téléphone.",
+      "task": "Tâche",
+      "quantity": "Quantité",
+      "usedOn": "Date",
+      "save": "Corriger",
+      "quantityProblem": {
+        "required": "Indiquez la quantité.",
+        "positive": "La quantité doit être un nombre plus grand que zéro.",
+        "tooMany": "Cette quantité est trop grande.",
+        "tooPrecise": "Trois décimales au plus."
+      }
+    },
+    "errors": {
+      "notYours": "Cette ligne n’est plus accessible.",
+      "taskHasChildren": "Cette tâche a maintenant des sous-tâches : choisissez-en une.",
+      "worksiteCompleted": "Le chantier est terminé : ses consommations ne changent plus.",
+      "materialUnknown": "Cette matière n’existe plus ou a été archivée.",
+      "usedOnOutOfRange": "Une ligne se corrige ou s’annule dans les 7 jours, jamais pour un jour à venir.",
+      "alreadyCancelled": "Cette ligne a déjà été annulée ou corrigée.",
+      "clientIdTaken": "Cette correction n’a pas pu être enregistrée. Fermez, puis recommencez.",
+      "failed": "L’opération n’a pas abouti. Réessayez."
+    }
   },
   "daoImports": {
     "title": "Lire un DAO",

@@ -113,7 +113,7 @@ describe('the machines of the day (docs/30 §6)', () => {
     expect(await screen.findByText('À relever')).toBeTruthy();
     expect(screen.getByText('Relevé : 6 heures de marche')).toBeTruthy();
     await waitFor(async () => expect((await readDay('u1', '00000000-0000-4000-8000-0000000007a7', today))?.value).toHaveLength(2));
-    expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toMatch(/dailyRate|120000|byLabel|Amel B/);
+    expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toMatch(/(?<!\d)(?:120000)(?!\d)|dailyRate|byLabel|Amel B/);
     await screen.unmount();
   });
 

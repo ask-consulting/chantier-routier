@@ -1,4 +1,4 @@
-import type { IAccessGrant, IAccountChoice, IChangePassword, IInvitationPreview, IUser, Permission } from '@chantia/shared';
+import type { IAccessGrant, IAccountChoice, IChangePassword, IInvitationPreview, IUpdatePreferences, IUser, Permission } from '@chantia/shared';
 import { apiFetch, authFetch } from '@/shared/api/http-client';
 import { underSessionLock } from './session-lock';
 
@@ -106,4 +106,9 @@ export function previewInvitation(token: string): Promise<IInvitationPreview> {
 /** What the signed-in account may do, and on which worksites. */
 export function fetchMyAccess(): Promise<IAccessGrant & { permissions: Permission[] }> {
   return apiFetch<IAccessGrant & { permissions: Permission[] }>('/me/access');
+}
+
+/** One's own interface language, kept on the account: notifications and emails are written in it. */
+export function updatePreferences(data: IUpdatePreferences): Promise<IUser> {
+  return apiFetch<IUser>('/auth/preferences', { method: 'PATCH', data });
 }

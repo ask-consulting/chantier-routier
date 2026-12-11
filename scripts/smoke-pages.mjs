@@ -24,8 +24,9 @@
  * fails the run: a page that starts to needs its answer written here, with
  * the contract's shape, rather than an « API unreachable » taken for a defect.
  *
- * Fails on a page answering anything but 200 — a redirection too, unless the
- * page is in `REDIRECTS` with where it goes: a session lost and every page
+ * Fails on a page answering anything but 200 — a 404 too, unless the page is
+ * in `NOT_FOUND`, and a redirection, unless the page is in `REDIRECTS` with
+ * where it goes: a session lost and every page
  * sent to /login would otherwise pass without one page rendered — on an error
  * in the server's log, or on a build that did not swap the readiness module
  * (a bundler that ignores the webpack hook, `--turbopack`, would do it
@@ -49,6 +50,13 @@ const AN_ID = '00000000-0000-4000-8000-000000000000';
  * page that starts to is written here, or the run fails.
  */
 const REDIRECTS = new Map([]);
+/**
+ * The pages that answer 404 by design, every switch open: the demo's, gone
+ * once the real feed is open (docs/26, `ACTIVITY_FEED_READY`). Checked to
+ * answer 404 — never left rendering a demo — and to still be in the build:
+ * a page removed leaves its line here, never a stale one.
+ */
+const NOT_FOUND = new Set(['/feed', '/notifications', `/posts/${AN_ID}`, '/publish']);
 /** What `readiness.smoke.ts` leaves in the build: the proof the swap was done. */
 const SWAPPED = 'chantiaSmokeReadiness';
 /** Lines of the server's log that mean a page failed to render. */
@@ -129,6 +137,10 @@ try {
     throw new Error(`the build did not swap the readiness module (no « ${SWAPPED} » in ${DIST}/server): the switches are not open`);
   }
   const pages = pagesOfBuild();
+  const stale = [...NOT_FOUND].filter((page) => !pages.includes(page));
+  if (stale.length > 0) {
+    failures.push(`in NOT_FOUND but not in the build — take them out: ${stale.join(', ')}`);
+  }
   for (const locale of ['fr', 'ar']) {
     for (const page of pages) {
       const response = await fetch(`http://127.0.0.1:${WEB_PORT}${page}`, {
@@ -141,9 +153,15 @@ try {
       const streamed = /<meta id="__next-page-redirect"[^>]*url=([^"]+)"/.exec(body) ?? /NEXT_REDIRECT;[a-z]+;([^;]+);/.exec(body);
       const to = response.headers.get('location') ?? streamed?.[1] ?? null;
       const expected = REDIRECTS.get(page);
-      const fine = expected === undefined ? response.status === 200 && to === null : to !== null && new URL(to, 'http://x').pathname === expected;
+      const gone = NOT_FOUND.has(page);
+      const fine = gone
+        ? response.status === 404 && to === null
+        : expected === undefined
+          ? response.status === 200 && to === null
+          : to !== null && new URL(to, 'http://x').pathname === expected;
       if (!fine) {
-        failures.push(`${page} (${locale}): ${response.status}${to ? ` → ${to}` : ''}${expected ? `, expected a redirection to ${expected}` : ', expected 200 and a page rendered'}`);
+        const wanted = gone ? ', expected 404 (a demo page, gone once the real feed is open)' : expected ? `, expected a redirection to ${expected}` : ', expected 200 and a page rendered';
+        failures.push(`${page} (${locale}): ${response.status}${to ? ` → ${to}` : ''}${wanted}`);
       }
     }
   }

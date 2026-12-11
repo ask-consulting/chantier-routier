@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { dt } from '@/test/money';
 import type { IMyReimbursements } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react-native';
@@ -77,9 +78,9 @@ describe('my reimbursements', () => {
     api.onGet(`${BASE}/me/reimbursements`).reply(200, MINE);
     const view = await open();
 
-    expect(await screen.findByText('35,500 DT')).toBeTruthy();
+    expect(await screen.findByText(dt('35,500 DT'))).toBeTruthy();
     expect(screen.getByText(/^Depuis le /)).toBeTruthy();
-    expect(screen.getByText('Payé de votre poche : 85,500 DT · remboursé : 50,000 DT')).toBeTruthy();
+    expect(screen.getByText(`Payé de votre poche : ${dt('85,500 DT')} · remboursé : ${dt('50,000 DT')}`)).toBeTruthy();
     expect(screen.getByText(isolated('Gasoil'))).toBeTruthy();
     expect(screen.getByText('Dépense sans libellé')).toBeTruthy();
     expect(screen.getByText(new RegExp(isolated('RR117 Sousse')))).toBeTruthy();
@@ -87,7 +88,7 @@ describe('my reimbursements', () => {
     expect(screen.getByText('En main propre')).toBeTruthy();
     expect(screen.getAllByText('Annulé')).toHaveLength(1);
     expect(screen.getByText('Avances sur la paie du mois')).toBeTruthy();
-    expect(screen.getByText('100,000 DT')).toBeTruthy();
+    expect(screen.getByText(dt('100,000 DT'))).toBeTruthy();
     expect(screen.queryByText(/Seules les dépenses/)).toBeNull();
     await view.unmount();
   });
@@ -122,7 +123,7 @@ describe('my reimbursements', () => {
   it('shows no advances when the month has none', async () => {
     api.onGet(`${BASE}/me/reimbursements`).reply(200, { ...MINE, advances: [] });
     const view = await open();
-    await screen.findByText('35,500\u00a0DT');
+    await screen.findByText(dt('35,500 DT'));
     expect(screen.queryByText('Avances sur la paie du mois')).toBeNull();
     await view.unmount();
   });
@@ -130,7 +131,7 @@ describe('my reimbursements', () => {
   it('says it when more was paid back than spent', async () => {
     api.onGet(`${BASE}/me/reimbursements`).reply(200, { ...MINE, owed: -10_000, since: null });
     const view = await open();
-    expect(await screen.findByText('-10,000 DT')).toBeTruthy();
+    expect(await screen.findByText(dt('-10,000 DT'))).toBeTruthy();
     expect(screen.getByText(/On vous a remboursé plus que vos dépenses/)).toBeTruthy();
     await view.unmount();
   });
@@ -147,7 +148,7 @@ describe('my reimbursements', () => {
   it('forgets the amounts a minute after the screen is left, and never pauses them for later', async () => {
     api.onGet(`${BASE}/me/reimbursements`).reply(200, MINE);
     const view = await open();
-    await screen.findByText('35,500 DT');
+    await screen.findByText(dt('35,500 DT'));
     const query = client.getQueryCache().find({ queryKey: myReimbursementsKey('u1') })!;
     expect(query.options.gcTime).toBe(60_000);
     expect(query.options.networkMode).toBe('online');
@@ -159,7 +160,7 @@ describe('my reimbursements', () => {
     const view = await open();
     expect(await screen.findByText('Vos remboursements n’ont pas pu être lus.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Réessayer'));
-    expect(await screen.findByText('35,500 DT')).toBeTruthy();
+    expect(await screen.findByText(dt('35,500 DT'))).toBeTruthy();
     await view.unmount();
   });
 
@@ -167,7 +168,7 @@ describe('my reimbursements', () => {
     api.onGet(`${BASE}/me/reimbursements`).reply(200, MINE);
     const view = await open(<MyReimbursementsScreen />, 'ar');
     expect(await screen.findByText('الشركة مدينتلك')).toBeTruthy();
-    expect(screen.getByText('35,500 د.ت')).toBeTruthy();
+    expect(screen.getByText(dt('35,500 د.ت'))).toBeTruthy();
     expect(screen.getByText('مع الشهرية')).toBeTruthy();
     await view.unmount();
   });

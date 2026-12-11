@@ -60,7 +60,8 @@ export function ClientContactsScreen({ worksiteId }: { worksiteId: string }) {
   );
 }
 
-function ContactCard({ contact }: { contact: Contact }) {
+/** Shared with the company's client list: one way to call or write, checked once. */
+export function ContactCard({ contact }: { contact: Contact }) {
   const { t } = useI18n();
   const name = isolate(contact.name);
   const phones = [
