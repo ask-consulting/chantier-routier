@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { HSE_ERRORS, HseEventKind, HseSeverity } from '@chantia/shared';
-import { hseBody, hseDraftProblems, hseErrorKey, localInputValue, type HseDraft } from './hse-form';
+import { HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
+import {
+  cancelBody,
+  correctable,
+  correctionBody,
+  correctionProblems,
+  correctionTeam,
+  draftOf,
+  hseBody,
+  hseDraftProblems,
+  hseErrorKey,
+  localInputValue,
+  reasonProblems,
+  type HseDraft,
+} from './hse-form';
 import { hseNotification } from './hse-notification';
 
 const NOW = new Date('2026-12-11T10:00:00');
@@ -84,5 +97,58 @@ describe('the notice of an accident (docs/36 §7.1)', () => {
     // Passed a whole report by mistake, it still takes the name alone.
     const withMore = { name: 'Route RR 117', victims: [{ workerId: 'w-1', name: 'Karim' }], severity: 'serious', description: 'chute' };
     expect(Object.keys(hseNotification(withMore).values)).toEqual(['worksite']);
+  });
+});
+
+describe('correcting a report (docs/36 §2.1)', () => {
+  const read: IHseEvent = {
+    id: 'e-1',
+    worksiteId: 'ws-1',
+    kind: HseEventKind.ACCIDENT,
+    occurredAt: '2026-12-10T08:30:00.000Z',
+    taskId: null,
+    place: null,
+    description: 'Chute',
+    victims: [{ workerId: 'w-7', name: 'Hedi' }],
+    severity: HseSeverity.FIRST_AID,
+    immediateActions: null,
+    photos: [],
+    photoCount: 0,
+    reportedByLabel: null,
+    reportedAt: '2026-12-10T09:00:00.000Z',
+    cancelled: null,
+    corrections: [],
+    actions: [],
+    state: 'open',
+    updatedAt: '2026-12-10T09:00:00.000Z',
+  };
+
+  it('is offered only for a report read whole, and not cancelled', () => {
+    expect(correctable(read)).toBe(true);
+    expect(correctable({ ...read, victims: null })).toBe(false);
+    expect(correctable({ ...read, photos: null })).toBe(false);
+    expect(correctable({ ...read, description: null })).toBe(false);
+    expect(correctable({ ...read, cancelled: { at: read.reportedAt, byLabel: null, reason: null } })).toBe(false);
+  });
+
+  it('offers the team read and the report’s own victims, each once', () => {
+    expect(correctionTeam([{ workerId: 'w-1', name: 'Karim' }], read)).toEqual([{ workerId: 'w-1', name: 'Karim' }, { workerId: 'w-7', name: 'Hedi' }]);
+    expect(correctionTeam([{ workerId: 'w-7', name: 'Hedi' }], read)).toEqual([{ workerId: 'w-7', name: 'Hedi' }]);
+    expect(correctionTeam(null, read)).toEqual([{ workerId: 'w-7', name: 'Hedi' }]);
+  });
+
+  it('needs a reason, as long as the API takes, and judges the date on the reporting’s clock', () => {
+    expect(reasonProblems('  ')).toEqual([{ field: 'reason', key: 'reasonRequired' }]);
+    expect(reasonProblems('x'.repeat(HSE_LIMITS.reasonMax + 1))).toEqual([{ field: 'reason', key: 'tooLong' }]);
+    expect(reasonProblems('Doublon')).toEqual([]);
+    const draft = draftOf(read);
+    expect(correctionProblems(draft, read, 'Heure')).toEqual([]);
+    // Moved after the reporting: in the future for that clock.
+    expect(correctionProblems({ ...draft, occurredAt: localInputValue(new Date('2026-12-10T12:00:00.000Z')) }, read, 'Heure')).toEqual([
+      { field: 'occurredAt', key: 'occurredInFuture' },
+    ]);
+    expect(correctionBody(draft, read, ' Heure ')).toMatchObject({ reason: 'Heure', updatedAt: read.updatedAt, taskId: null, photoIds: [] });
+    expect('requestId' in correctionBody(draft, read, 'x')).toBe(false);
+    expect(cancelBody(' Doublon ')).toEqual({ reason: 'Doublon' });
   });
 });
