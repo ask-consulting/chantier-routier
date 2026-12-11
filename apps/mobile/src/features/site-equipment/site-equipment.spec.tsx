@@ -5,16 +5,24 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import MockAdapter from 'axios-mock-adapter';
 import type { ReactElement } from 'react';
 import MenuScreen from '@/app/(tabs)/menu';
+import SiteEquipmentRoute from '@/app/site-equipment';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { forgetAccount, reopen } from '@/shared/offline/device-store';
+import { forgetAccount, keep, reopen } from '@/shared/offline/device-store';
 import { dayOf } from '@/shared/lib/site-day';
-import { resetMocks, router } from '@/test/mocks';
+import { resetMocks, router, searchParams } from '@/test/mocks';
 import { goOnline } from '@/test/network';
 import { isSiteMachine } from './model';
+import { keepMachines, readMachines } from './storage';
 import { SiteEquipmentScreen } from './ui/site-equipment-screen';
 
+// The route's redirect, seen as a text: the shared setup has no Redirect.
+jest.mock('expo-router', () => {
+  const mocks = jest.requireActual<typeof import('@/test/mocks')>('@/test/mocks');
+  const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
+  return { router: mocks.router, Link: 'Link', useLocalSearchParams: () => mocks.searchParams, Redirect: ({ href }: { href: string }) => <Text>{`redirect ${href}`}</Text> };
+});
 let mockLogReady = false;
 jest.mock('@/features/equipment-day/ready', () => ({
   get EQUIPMENT_DAY_READY() {
@@ -143,6 +151,36 @@ describe('the machines on the worksite (docs/02 §3.9), read only', () => {
     const view = await open();
     expect(await screen.findByText('Pelle Volvo')).toBeTruthy();
     expect(asked().map((request) => (request.params as { page: number }).page)).toEqual([1, 2]);
+    await view.unmount();
+  });
+
+  it('more than five pages: the list read is said to be cut', async () => {
+    api.onGet(LIST).reply((config) => [200, { items: [ITEMS[(config.params as { page: number }).page - 1] ?? ITEMS[0]!].map((one) => ({ ...one, id: `${one.id}-${(config.params as { page: number }).page}` })), total: 501, page: 1, limit: 100 }]);
+    const view = await open();
+    expect(await screen.findByText('Liste coupée : seules les 500 premières affectations sont lues. Le reste est sur le web.')).toBeTruthy();
+    expect(asked()).toHaveLength(5);
+    await view.unmount();
+  });
+
+  it('five pages exactly: not cut', async () => {
+    api.onGet(LIST).reply((config) => [200, { items: [{ ...ITEMS[0]!, id: `p${(config.params as { page: number }).page}` }], total: 500, page: 1, limit: 100 }]);
+    const view = await open();
+    await waitFor(() => expect(asked()).toHaveLength(5));
+    expect(await screen.findAllByText('Niveleuse CAT 140')).toBeTruthy();
+    expect(screen.queryByText(/^Liste coupée/)).toBeNull();
+    await view.unmount();
+  });
+
+  it.each(['../me', 'RN7', `${WS}/x`])('a link with « %s » for a worksite: home, nothing read nor kept', async (bad) => {
+    searchParams.worksite = bad;
+    const view = await open(<SiteEquipmentRoute />);
+    expect(await screen.findByText('redirect /')).toBeTruthy();
+    expect(asked()).toEqual([]);
+    await keepMachines(ME.id, bad, { machines: [], cut: false });
+    expect(await raw()).not.toContain('site-equipment');
+    // Kept under that name some other way: still never read back.
+    await keep(ME.id, `site-equipment.${bad}`, { machines: [], cut: false });
+    expect(await readMachines(ME.id, bad)).toBeNull();
     await view.unmount();
   });
 
