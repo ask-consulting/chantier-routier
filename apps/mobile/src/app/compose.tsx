@@ -7,6 +7,7 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { space, toneColors, type Tone } from '@/shared/theme/tokens';
 import { AppText, Badge } from '@/shared/ui/kit';
+import { ACTIVITY_FEED_READY } from '@/features/activity/ready';
 
 /**
  * The « + » sheet: every way to add something to a worksite.
@@ -36,7 +37,8 @@ export default function AddSheet() {
       <AppText variant="heading" style={{ marginBottom: space.sm }}>
         {t('compose.title')}
       </AppText>
-      {ACTIONS.map(({ key, tone, Icon, ready, ...action }) => {
+      {/* « Photo » publishes to the demo feed: left out once the real feed is open (docs/26). */}
+      {ACTIONS.filter(({ key }) => !(ACTIVITY_FEED_READY && key === 'photo')).map(({ key, tone, Icon, ready, ...action }) => {
         // Read at each showing, not when the module loads.
         const href = !ready || ready() ? action.href : undefined;
         const { bg, fg } = toneColors(colors, tone);

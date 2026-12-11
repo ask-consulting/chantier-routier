@@ -15,7 +15,6 @@ function flags(variable: string | undefined, dev = true) {
   let read: Record<string, boolean> = {};
   jest.isolateModules(() => {
     read = {
-      activity: jest.requireActual<typeof import('@/features/activity/ready')>('@/features/activity/ready').ACTIVITY_FEED_READY,
       absence: jest.requireActual<typeof import('@/features/attendance/absence-ready')>('@/features/attendance/absence-ready').ABSENCE_KIND_READY,
       equipment: jest.requireActual<typeof import('@/features/equipment-day/ready')>('@/features/equipment-day/ready').EQUIPMENT_DAY_READY,
       hse: jest.requireActual<typeof import('@/features/hse/hse-ready')>('@/features/hse/hse-ready').HSE_READY,
@@ -31,7 +30,8 @@ function flags(variable: string | undefined, dev = true) {
   (globalThis as { __DEV__?: boolean }).__DEV__ = before.dev;
   return read;
 }
-const closed = { activity: false, absence: false, equipment: false, hse: false, links: false, position: false };
+// The activity feed is open for good (#610): no longer a switch of ALL_READY.
+const closed = { absence: false, equipment: false, hse: false, links: false, position: false };
 
 describe('ALL_READY: every closed screen at once, on a development bundle only', () => {
   it('without the variable: every flag stays closed', () => expect(flags(undefined)).toEqual(closed));
@@ -39,7 +39,7 @@ describe('ALL_READY: every closed screen at once, on a development bundle only',
   it.each(['0', 'true', 'yes', '', ' 1'])('« %s »: closed — only « 1 » opens', (value) => expect(flags(value)).toEqual(closed));
 
   it('« 1 » on a development bundle: all open — but the position at the roll call, frozen by the PO', () =>
-    expect(flags('1')).toEqual({ activity: true, absence: true, equipment: true, hse: true, links: true, position: false }));
+    expect(flags('1')).toEqual({ absence: true, equipment: true, hse: true, links: true, position: false }));
 
   it('« 1 » on a release build: closed all the same', () => expect(flags('1', false)).toEqual(closed));
 

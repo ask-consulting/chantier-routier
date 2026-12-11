@@ -1544,6 +1544,7 @@ export const ar = {
     until: ' حتى لنهار {day}',
     dates: '، من {start} لـ {end}',
     order: ' (بون {order})',
+    onTask: '، على «{task}»',
     paper: ' على الورق',
     planActions: { added: 'سطر تزاد', renamed: 'سطر تبدّل اسمو', deleted: 'سطر تنحّى', moved: 'سطر تحرّك' },
     kinds: {
@@ -1553,8 +1554,8 @@ export const ar = {
       task_reopened: '«{task}» تحلّت من جديد',
       quantity_recorded: '{quantity} {unit} من «{subject}» على «{task}»{pk}',
       control_checked: 'مراقبة «{task}»: {result}، {photos}',
-      expense_recorded: 'مصروف تسجّل: {type}، على «{task}»',
-      expense_cancelled: 'مصروف تفسخ: {type}، على «{task}»',
+      expense_recorded: 'مصروف تسجّل: {type}{onTask}',
+      expense_cancelled: 'مصروف تفسخ: {type}{onTask}',
       consumption_recorded: '{quantity} {unit} من {subject} تستهلكو على «{task}»',
       equipment_assigned: '{subject} تحطّ من نهار {from}{until}',
       equipment_released: '{subject} تسرّح نهار {date}',

@@ -205,7 +205,8 @@ describe('a worksite, on the API', () => {
     expect(screen.getByText('personnes affectées')).toBeTruthy();
     expect(screen.getByText('Du 2026-10-01 au 2027-03-31')).toBeTruthy();
     expect(screen.getByText('Couche de base')).toBeTruthy();
-    expect(screen.getAllByRole('tab').map((tab) => tab.props.accessibilityState.selected)).toEqual([true, false, false]);
+    // « Activité » first, « Phases » chosen: the worksite opens on its phases.
+    expect(screen.getAllByRole('tab').map((tab) => tab.props.accessibilityState.selected)).toEqual([false, true, false, false]);
     expect(screen.queryByText('Coûts')).toBeNull();
 
     // The next step names the delay's tile, then is listed under « À venir ».
@@ -332,9 +333,14 @@ describe('a worksite’s quantities, on the API', () => {
     await screen.findByText('RN7 nord');
     expect(gets(FIGURES_URL)).toEqual([]);
 
-    // The activity feed waits for its route (docs/26 §6): no tab, nothing read.
-    expect(screen.queryByText('Activité')).toBeNull();
+    // The activity feed has its tab (docs/26 §6), read only once chosen: nothing on the worksite's opening.
+    expect(screen.getByText('Activité')).toBeTruthy();
     expect(api.history.get.filter((call) => call.url?.includes('/activity'))).toEqual([]);
+    // Chosen: read, online.
+    api.onGet(new RegExp('/worksites/00000000-0000-4000-8000-0000000007a7/activity')).reply(200, { items: [], nextCursor: null, trackedSince: '2026-12-01' });
+    await fireEvent.press(screen.getByText('Activité'));
+    expect(await screen.findByText('Rien pour l’instant sur ce chantier.')).toBeTruthy();
+    expect(api.history.get.filter((call) => call.url?.includes('/activity'))).toHaveLength(1);
     await fireEvent.press(screen.getByText('Grandeurs'));
     // Days to validate: dates; days on no task: one per worker (#269).
     expect(await screen.findByText('3 jours à valider')).toBeTruthy();

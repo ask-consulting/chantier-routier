@@ -6,6 +6,7 @@ import { NOTIFICATIONS } from '@/preview';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { unreadCount } from '@/features/notifications/model/notifications';
+import { ACTIVITY_FEED_READY } from '@/features/activity/ready';
 
 /** For the bell's badge, until the API counts them. */
 const unread = unreadCount(NOTIFICATIONS);
@@ -47,7 +48,8 @@ export default function TabsLayout() {
         options={{
           title: t('tabs.home'),
           headerTitle: () => <Text style={[styles.logo, { color: colors.primary }]}>chantia</Text>,
-          headerRight: () => (
+          // Demo notifications, with no API behind them: no bell once the real feed is open (docs/26).
+          headerRight: ACTIVITY_FEED_READY ? undefined : () => (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('tabs.notifications', { count: unread })}
