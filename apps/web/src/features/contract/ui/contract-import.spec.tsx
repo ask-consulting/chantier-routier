@@ -19,6 +19,7 @@ import { ContractItems } from './contract-items';
 let granted = new Set<Permission>(Object.values(Permission));
 vi.mock('@/features/auth', () => ({
   usePermission: (permission: Permission) => granted.has(permission),
+  useAccessGrant: () => ({}),
 }));
 
 const item: IContractItem = {
