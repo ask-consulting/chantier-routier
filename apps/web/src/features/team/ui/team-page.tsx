@@ -173,14 +173,15 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                         disabled={!editable || record.isPending}
                         onClick={() => tap(entry)}
                         className={cn(
-                          'flex min-w-0 flex-1 items-center gap-3 rounded-xl border-2 p-2.5 text-start transition-colors',
+                          // On a phone (375 px) the badge goes under the name: the name and the qualification get the row's width.
+                          'flex min-w-0 flex-1 items-center gap-3 rounded-xl border-2 p-2.5 text-start transition-colors max-sm:flex-col max-sm:items-start max-sm:gap-1.5',
                           'disabled:cursor-not-allowed',
                           here
                             ? 'border-success bg-success-subtle'
                             : 'border-border bg-surface-raised enabled:hover:bg-surface-muted',
                         )}
                       >
-                        {/* On a phone (375 px), the name needs the room: the initials go, the name stays on one line. */}
+                        {/* On a phone (375 px), the name needs the room: the initials go. */}
                         <Avatar
                           name={entry.workerName}
                           tone={toneFor(entry.workerId)}
@@ -188,11 +189,12 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                           decorative
                           className="max-sm:hidden"
                         />
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate font-semibold" title={entry.workerName}>
+                        <span className="flex min-w-0 flex-1 flex-col max-sm:w-full">
+                          {/* `dir="auto"`: a Latin name in Arabic, or an Arabic one in French, is cut at its own end — its first name stays. */}
+                          <span dir="auto" className="truncate font-semibold" title={entry.workerName}>
                             {entry.workerName}
                           </span>
-                          <span className="truncate text-sm text-fg-muted">
+                          <span dir="auto" className="truncate text-sm text-fg-muted">
                             {here && placement.kind === 'task'
                               ? placement.label
                               : here && placement.kind === 'worksite'

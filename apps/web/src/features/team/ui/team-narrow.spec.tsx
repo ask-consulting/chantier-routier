@@ -43,6 +43,19 @@ describe('a roll-call row on a phone', () => {
     const avatar = name.closest('button')!.querySelector('[aria-hidden="true"]')!;
     expect(avatar.className.split(' ')).toContain('max-sm:hidden');
     expect(avatar.className.split(' ')).not.toContain('hidden');
+    // The badge goes under the name below `sm`: the name and the qualification get the row's width (tester, #616).
+    const row = name.closest('button')!.className.split(' ');
+    expect(row).toContain('max-sm:flex-col');
+    expect(name.parentElement!.className.split(' ')).toContain('max-sm:w-full');
+    api.restore();
+  });
+
+  it('cuts a name, and a qualification, at their own end — a Latin name in Arabic keeps its first name', async () => {
+    const api = new MockAdapter(apiClient);
+    api.onGet(`/worksites/${WS}/attendance/${TODAY}`).reply(200, { worksiteId: WS, date: TODAY, validatedAt: null, validatedBy: null, entries: [entry] });
+    renderWithProviders(<TeamPage worksiteId={WS} />);
+    expect((await screen.findByText(NAME)).getAttribute('dir')).toBe('auto');
+    expect(screen.getByText('Chef d’équipe').getAttribute('dir')).toBe('auto');
     api.restore();
   });
 });

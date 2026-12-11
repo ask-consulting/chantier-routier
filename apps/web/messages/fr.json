@@ -1418,7 +1418,8 @@
       "externals": "Intervenants",
       "devices": "Mes appareils",
       "password": "Mot de passe",
-      "direction": "Vue direction"
+      "direction": "Vue direction",
+      "reimbursements": "À rembourser"
     },
     "hint": {
       "worksites": "Tous les chantiers de l'entreprise, les créer et les archiver",
@@ -1436,9 +1437,9 @@
       "externals": "Le maître d'œuvre, le laboratoire… sur les chantiers où vous les invitez",
       "devices": "Où votre compte est connecté, et les déconnecter",
       "password": "Changer votre mot de passe",
-      "direction": "Les chantiers en cours dont vous voyez le budget, côte à côte, les plus à risque d’abord"
-    },
-    "reimbursements": "À rembourser"
+      "direction": "Les chantiers en cours dont vous voyez le budget, côte à côte, les plus à risque d’abord",
+      "reimbursements": "Ce que l’entreprise doit rendre aux ouvriers qui ont avancé de l’argent"
+    }
   },
   "access": {
     "profilesTitle": "Profils et permissions",
