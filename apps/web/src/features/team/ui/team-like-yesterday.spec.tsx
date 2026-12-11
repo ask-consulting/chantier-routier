@@ -122,6 +122,9 @@ describe('« comme hier » on the web roll call (docs/02 §3.4, the phone’s ru
     api.onGet(dayUrl(TODAY)).reply(200, dayOf(TODAY, TODAY_DAY.entries, { validatedAt: '2026-12-11T17:00:00.000Z', validatedBy: 'Amel' }));
     renderWithProviders(<TeamPage worksiteId={WS} />);
     await screen.findByText('Hedi Jaziri');
+    // Let any read settle: none of the days before is asked for, so nothing can be offered.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.history.get.map((call) => call.url)).toEqual([dayUrl(TODAY)]);
     expect(screen.queryByRole('button', { name: /^Comme le / })).toBeNull();
   });
 
