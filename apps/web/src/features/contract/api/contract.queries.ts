@@ -22,6 +22,7 @@ import {
   createContractItem,
   deleteContractItem,
   fetchContractItems,
+  fetchContractSections,
   fetchCorrections,
   fetchLinearView,
   fetchPlan,
@@ -44,6 +45,11 @@ function refresh(queryClient: QueryClient, worksiteId: string) {
     queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
     queryClient.invalidateQueries({ queryKey: ['my-worksites'] }),
   ]);
+}
+
+/** Asked only under `contract:read` on the worksite (`enabled`); an import read again with the rest (`contractKeys.all`). */
+export function useContractSections(worksiteId: string, enabled: boolean) {
+  return useQuery({ queryKey: contractKeys.sections(worksiteId), queryFn: () => fetchContractSections(worksiteId), enabled });
 }
 
 export function useContractItems(worksiteId: string) {

@@ -1867,6 +1867,7 @@
     "recordTitle": "كمية اليوم",
     "recorded": "الكمية تسجّلت.",
     "item": "الفصل",
+    "noSection": "من غير باب",
     "doneOn": "النهار",
     "quantityIn": "الكمية ({unit})",
     "pkStart": "PK البداية",
