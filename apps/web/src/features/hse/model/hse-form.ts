@@ -69,6 +69,7 @@ const SHARED_CODE_KEYS: Record<string, string> = {
   [HSE_ERRORS.occurredInFuture]: 'occurredInFuture',
   [HSE_ERRORS.occurredTooLongAgo]: 'occurredTooLongAgo',
   [HSE_ERRORS.tooManyPhotos]: 'tooManyPhotos',
+  [HSE_ERRORS.photoRemoved]: 'photoRemoved',
   [HSE_ERRORS.requestIdTaken]: 'requestIdTaken',
   [HSE_ERRORS.cancelNeedsReason]: 'reasonRequired',
   [HSE_ERRORS.stale]: 'stale',

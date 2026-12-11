@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { DatedRate, IRateChange, isoDay, PayBasis, PayMode, RateChangeScope, siteToday } from '@chantia/shared';
+import { DatedRate, IRateChange, isoDay, isPayrollAmount, PayBasis, PayMode, RateChangeScope, siteToday } from '@chantia/shared';
 
 /**
  * The worker's rate history, read and written the same way by every module
@@ -103,6 +103,32 @@ export interface FilePay {
   rate: number;
 }
 
+/**
+ * A rate a pay can hold: above 0, at most `PAYROLL_AMOUNT_MAX` — what
+ * `ck_workers_rate` holds. `hourly_rate` never had a bound, and the history
+ * copied it as it was: a rate outside is read as no rate (docs/21).
+ */
+export function isPayRate(rate: number): boolean {
+  return isPayrollAmount(rate, { aboveZero: true });
+}
+
+/**
+ * The file's pay, the same for every module that reads it: the history's due
+ * today (`filePayInForce`), else the file's columns, else an old hourly rate
+ * alone, by the hour — the first a pay can hold (`isPayRate`).
+ */
+export function payInForce(
+  row: { payBasis: string | null; rate: bigint | null; hourlyRate: bigint | null },
+  inForce?: FilePay,
+): FilePay | null {
+  const candidates: (FilePay | null)[] = [
+    inForce ?? null,
+    row.payBasis !== null && row.rate !== null ? { payBasis: row.payBasis as PayBasis, rate: Number(row.rate) } : null,
+    row.hourlyRate === null ? null : { payBasis: PayBasis.HOUR, rate: Number(row.hourlyRate) },
+  ];
+  return candidates.find((pay): pay is FilePay => pay !== null && isPayRate(pay.rate)) ?? null;
+}
+
 /** What the history is read through: a tenant client or a transaction. */
 interface RateChangeReader {
   workerRateChange: { findMany(args: Prisma.WorkerRateChangeFindManyArgs): Promise<unknown> };
@@ -124,5 +150,9 @@ export async function filePayInForce(prisma: RateChangeReader, workerIds: readon
     distinct: ['workerId'],
     select: { workerId: true, payMode: true, rate: true },
   })) as { workerId: string; payMode: PayMode; rate: bigint }[];
-  return new Map(lines.map((line) => [line.workerId, { payBasis: line.payMode as unknown as PayBasis, rate: Number(line.rate) }]));
+  // The last line due decides: one out of bounds is no pay from the history,
+  // never an older line brought back in its place.
+  return new Map(
+    lines.filter((line) => isPayRate(Number(line.rate))).map((line) => [line.workerId, { payBasis: line.payMode as unknown as PayBasis, rate: Number(line.rate) }]),
+  );
 }

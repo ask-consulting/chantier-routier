@@ -203,8 +203,8 @@ async function seedAccesses(prisma: PrismaClient, data: DemoData): Promise<void>
   const profiles = await prisma.accessProfile.findMany({ where: { organizationId: DEMO_ORGANIZATION_ID } });
   for (const account of data.accounts) {
     const base = baseProfileFor(account.role);
-    const profile = profiles.find((candidate) => candidate.baseKey === base.key);
-    if (!profile) {
+    const profile = base && profiles.find((candidate) => candidate.baseKey === base.key);
+    if (!base || !profile) {
       continue;
     }
     await prisma.userAccess.upsert({

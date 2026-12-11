@@ -1,10 +1,11 @@
 import { keep, read, whenExpired } from '@/shared/offline/device-store';
+import { SHELVES } from '@/shared/offline/kept-under-rights';
 import { givenUpList } from '@/shared/offline/given-up';
 import type { DayLog, DayMachine } from '../model/log';
 import { isQueuedLog, splitByAge, type QueuedLog } from './queue';
 
 const QUEUE = 'equipmentDay.queue';
-const dayName = (worksiteId: string, date: string) => `equipmentDay.day.${worksiteId}.${date}`;
+const dayName = (worksiteId: string, date: string) => `${SHELVES.equipmentDay}${worksiteId}.${date}`;
 
 const dropped = givenUpList('equipmentDay.dropped', /^[A-Za-z0-9-]{1,64}$/);
 

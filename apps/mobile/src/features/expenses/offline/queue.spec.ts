@@ -12,7 +12,7 @@ const K = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}
 const NOW = Date.UTC(2026, 11, 6, 9);
 const entry = (more: Partial<QueuedExpense> = {}): QueuedExpense => ({
   key: K(1),
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   worksiteName: 'RN7 nord',
   type: ExpenseType.FUEL,
   amount: 12_500,
@@ -147,10 +147,10 @@ describe('an advance and its worker (docs/21 §3)', () => {
   });
 
   it('keeps the team per account and worksite, names only — anything more is not read back', async () => {
-    await keepWorkers('u1', 'rn7', [{ id: K(7), name: 'Zied Hammami' }]);
-    expect((await readWorkers('u1', 'rn7'))?.value).toEqual([{ id: K(7), name: 'Zied Hammami' }]);
+    await keepWorkers('u1', '00000000-0000-4000-8000-0000000007a7', [{ id: K(7), name: 'Zied Hammami' }]);
+    expect((await readWorkers('u1', '00000000-0000-4000-8000-0000000007a7'))?.value).toEqual([{ id: K(7), name: 'Zied Hammami' }]);
     expect(await readWorkers('u1', 'villa')).toBeNull();
-    expect(await readWorkers('u2', 'rn7')).toBeNull();
+    expect(await readWorkers('u2', '00000000-0000-4000-8000-0000000007a7')).toBeNull();
     expect(isKeptWorker({ id: K(7), name: 'Zied', rate: 35_000 })).toBe(false);
     expect(isKeptWorker({ id: 'w7', name: 'Zied' })).toBe(false);
     expect(isKeptWorker({ id: K(7), name: '' })).toBe(false);

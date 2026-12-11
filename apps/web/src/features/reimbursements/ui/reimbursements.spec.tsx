@@ -62,8 +62,8 @@ describe('« À rembourser » (docs/21, step E)', () => {
     api.onGet('/reimbursements/balances').reply(200, { ...BALANCES, unattributed: 7_000 });
     renderWithProviders(<ReimbursementsScreen />);
     const row = (await screen.findByRole('button', { name: 'Sami T.' })).closest('tr')!;
-    expect(within(row).getByText('35,000 TND')).toBeTruthy();
-    expect(screen.getByText(/^7,000 TND avancés avant qu’on garde l’auteur/)).toBeTruthy();
+    expect(within(row).getByText(/^\W*35,000\W*DT\W*$/)).toBeTruthy();
+    expect(screen.getByText(/^\W*7,000\W*DT\W*avancés avant qu’on garde l’auteur/)).toBeTruthy();
     fireEvent.click(within(row).getByRole('button', { name: 'Sami T.' }));
     expect(state.push).toHaveBeenLastCalledWith(`/settings/reimbursements?person=${SAMI}`);
   });
@@ -72,7 +72,7 @@ describe('« À rembourser » (docs/21, step E)', () => {
     api.onGet('/reimbursements/balances').reply(200, { balances: [{ ...balance, owed: -5_000, since: null }], unattributed: 0 });
     renderWithProviders(<ReimbursementsScreen />);
     const row = (await screen.findByRole('button', { name: 'Sami T.' })).closest('tr')!;
-    expect(within(row).getByText(/−.5,000/).getAttribute('title')).toMatch(/annulée après son remboursement/);
+    expect(within(row).getByText(/−\W*5,000/).getAttribute('title')).toMatch(/annulée après son remboursement/);
   });
 
   it('reads a person, offers no paying back without payroll:manage', async () => {
@@ -81,7 +81,7 @@ describe('« À rembourser » (docs/21, step E)', () => {
     renderWithProviders(<ReimbursementsScreen />);
     expect(await screen.findByRole('heading', { name: 'Sami T.' })).toBeTruthy();
     expect(screen.getByText('RN7 nord')).toBeTruthy();
-    expect(screen.getByText(/15,000 TND, à la main, saisi par .Admin./)).toBeTruthy();
+    expect(screen.getByText(/15,000\W*DT\W*, à la main, saisi par .Admin./)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Rembourser' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Annuler' })).toBeNull();
   });

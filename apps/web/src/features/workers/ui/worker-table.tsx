@@ -49,7 +49,7 @@ function Rate({ rates, workerId, locale, format }: { rates: readonly PayrollRate
   if (pay === undefined) {
     return null;
   }
-  const amount = formatAmount(pay.rate, locale, 3);
+  const amount = formatAmount(pay.rate, locale);
   // The column says « per hour » in its head: another way says its own.
   if (format === 'cell' && pay.payBasis === PayBasis.HOUR) {
     return <>{amount}</>;

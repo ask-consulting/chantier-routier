@@ -9,6 +9,7 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { forgetAccount, keep, reopen } from '@/shared/offline/device-store';
+import { keptRaw } from '@/test/kept-raw';
 import { resetMocks, searchParams } from '@/test/mocks';
 import { goOnline } from '@/test/network';
 import { isClientContacts, mailLink, telLink } from './model';
@@ -75,6 +76,7 @@ beforeEach(async () => {
 afterEach(() => {
   api.restore();
   renewals.restore();
+  jest.restoreAllMocks();
 });
 
 async function open(node: ReactElement = <ClientContactsScreen worksiteId={WS} />) {
@@ -109,6 +111,8 @@ describe('the worksite client’s contacts — whom to call', () => {
   });
 
   it('only the listed fields kept: the raw storage holds them and nothing else', async () => {
+    // A clock whose `savedAt` holds « 3000 »: an amount is matched as a whole number, never inside one.
+    jest.spyOn(Date, 'now').mockReturnValue(1797013000123);
     const view = await open();
     expect(await screen.findByText('\u2068Karim Jaziri\u2069')).toBeTruthy();
     await waitFor(async () => expect(await kept()).toHaveLength(1));
@@ -117,7 +121,7 @@ describe('the worksite client’s contacts — whom to call', () => {
     for (const contact of shelf.value.contacts) {
       expect(Object.keys(contact).sort()).toEqual(['email', 'id', 'isPrimary', 'landlinePhone', 'mobilePhone', 'name', 'position']);
     }
-    expect(await raw()).not.toMatch(/Habib Thameur|3000|impayés|TN59|org-1|billingAddress|legalName|iban|notes/);
+    expect(await raw()).not.toMatch(/(?<!\d)(?:3000)(?!\d)|Habib Thameur|impayés|TN59|org-1|billingAddress|legalName|iban|notes/);
     await view.unmount();
   });
 
@@ -197,7 +201,8 @@ describe('the worksite client’s contacts — whom to call', () => {
     const view = await open(<ClientContactsRoute />);
     expect(await screen.findByText('redirect /')).toBeTruthy();
     expect(asked()).toEqual([]);
-    await keep(ME.id, `client-contacts.${bad}`, { clientName: 'x', contacts: [] });
+    await expect(keep(ME.id, `client-contacts.${bad}`, { clientName: 'x', contacts: [] })).rejects.toThrow('no purge knows of');
+    await keptRaw(ME.id, `client-contacts.${bad}`, { clientName: 'x', contacts: [] });
     expect(await readContacts(ME.id, bad)).toBeNull();
     await view.unmount();
   });

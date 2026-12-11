@@ -122,13 +122,6 @@ export const BASE_PROFILES: readonly IBaseProfile[] = [
     permissions: ROLE_PERMISSIONS[UserRole.FOREMAN],
     allWorksites: false,
   },
-  {
-    key: UserRole.WORKER,
-    name: 'Ouvrier',
-    description: 'Consulter ses chantiers.',
-    permissions: ROLE_PERMISSIONS[UserRole.WORKER],
-    allWorksites: false,
-  },
 ];
 
 /**
@@ -152,16 +145,25 @@ export const PRESET_PROFILES: readonly IPresetProfile[] = [
   },
 ];
 
-export function baseProfileFor(role: UserRole): IBaseProfile {
-  return BASE_PROFILES.find((profile) => profile.key === role) ?? BASE_PROFILES[BASE_PROFILES.length - 1]!;
+/**
+ * The base profile of a role, or none: `worker` has none (PO, 2026-12-11 — a
+ * worker has no account), nor has an unknown role. Never another profile in
+ * its place: an account whose role has none gets no access from it.
+ */
+export function baseProfileFor(role: UserRole): IBaseProfile | null {
+  return BASE_PROFILES.find((profile) => profile.key === role) ?? null;
 }
 
 /** What a role's base profile grants, on every worksite or on these — an account as migrated. */
 export function baseGrant(role: UserRole, worksites: 'all' | readonly string[]): IAccessGrant {
+  const base = baseProfileFor(role);
+  if (!base) {
+    return { accesses: [] };
+  }
   return {
     accesses: [
       {
-        permissions: baseProfileFor(role).permissions,
+        permissions: base.permissions,
         allWorksites: worksites === 'all',
         worksiteIds: worksites === 'all' ? [] : worksites,
       },

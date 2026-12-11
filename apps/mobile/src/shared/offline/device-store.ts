@@ -1,10 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isKnownName } from './shelf-names';
 
 /**
  * What the phone keeps for an account so that it works without network.
  *
  * - Plain storage (not encrypted), so the least that can do the job: the
- *   callers store names and states, never an amount, a wage or a phone number.
+ *   callers store names and states, never an amount nor a wage. One phone
+ *   number kind only: the client's contacts, to call from a site without
+ *   network (tech lead, #663), purged with `client:read`.
  * - Every key carries the account's id: another account on the same phone
  *   never reads it.
  * - Kept seven days at most: older is thrown away at start-up and on read.
@@ -60,7 +63,8 @@ export function reopen(accountId: string): void {
 export function isClosed(accountId: string): boolean {
   return closed.has(accountId);
 }
-const keyOf = (accountId: string, name: string) => `${prefixOf(accountId)}${name}`;
+/** The storage key of a name kept for an account — exported for `test/kept-raw` only, so both write the same key. */
+export const keyOf = (accountId: string, name: string) => `${prefixOf(accountId)}${name}`;
 
 /**
  * Whether a date kept on the phone is a real one, and recent. A date to come
@@ -72,6 +76,10 @@ export function withinAge(at: unknown, now: number): boolean {
 }
 
 export async function keep<T>(accountId: string, name: string, value: T, now: number = Date.now()): Promise<void> {
+  // A shelf no purge knows of: said at once in development and in the tests, never in a release.
+  if (__DEV__ && !isKnownName(name)) {
+    throw new Error(`Kept under a name no purge knows of: ${name} — add it to shared/offline/shelf-names.ts`);
+  }
   if (closed.has(accountId)) {
     return;
   }

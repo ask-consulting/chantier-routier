@@ -1,15 +1,16 @@
 import type { IMyWorksite } from '@chantia/shared';
 import type { Deadline } from './model/deadline';
 import { keep, read } from '@/shared/offline/device-store';
+import { LISTS, SHELVES } from '@/shared/offline/kept-under-rights';
 
 /**
  * What the worksites screens keep on the phone: the worksite as « mes
  * chantiers » gives it — names, dates, progress, the planning's next steps.
  * It carries no amount: the costs are read online only, never kept.
  */
-const LIST = 'worksites.list';
-const oneName = (id: string) => `worksites.one.${id}`;
-const deadlineName = (id: string) => `worksites.deadline.${id}`;
+const LIST = LISTS.worksites;
+const oneName = (id: string) => `${SHELVES.worksite}${id}`;
+const deadlineName = (id: string) => `${SHELVES.deadline}${id}`;
 
 const text = (value: unknown) => typeof value === 'string';
 const textOrNull = (value: unknown) => value === null || typeof value === 'string';
