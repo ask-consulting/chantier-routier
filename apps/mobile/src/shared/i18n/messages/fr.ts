@@ -1423,6 +1423,8 @@ export const fr = {
       housekeeping: 'ordre et propreté',
       other: 'autre sujet',
     },
+    // One delivery, one block (as the web, #709): the pieces of delivery_received.
+    delivery: { title: 'Livraison reçue (bon {order}) :', line: '{quantity} {unit} de {subject}' },
     paper: ' sur papier',
     planActions: { added: 'Ligne ajoutée', renamed: 'Ligne renommée', deleted: 'Ligne supprimée', moved: 'Ligne déplacée' },
     kinds: {

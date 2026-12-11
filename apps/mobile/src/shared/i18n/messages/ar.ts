@@ -1557,6 +1557,7 @@ export const ar = {
       housekeeping: 'النظافة والترتيب',
       other: 'موضوع آخر',
     },
+    delivery: { title: 'سلعة وصلت (بون {order}):', line: '{quantity} {unit} من {subject}' },
     paper: ' على الورق',
     planActions: { added: 'سطر تزاد', renamed: 'سطر تبدّل اسمو', deleted: 'سطر تنحّى', moved: 'سطر تحرّك' },
     kinds: {
