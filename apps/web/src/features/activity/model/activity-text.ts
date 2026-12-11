@@ -45,6 +45,8 @@ export const WORDED_KINDS = [
   'measurement.submitted',
   'measurement.signed',
   'measurement.refused',
+  'hse.reported',
+  'safety_talk.held',
 ] as const satisfies readonly ActivityKind[];
 export type WordedKind = (typeof WORDED_KINDS)[number];
 
@@ -102,6 +104,11 @@ export function activityValues(item: IActivityItem, locale: Locale, unnamed: str
       return { number: item.params.number, mode: item.params.mode };
     case 'measurement.refused':
       return { number: item.params.number };
+    case 'hse.reported':
+      // Its kind alone: never a severity, a victim, a text (docs/36 §5.3).
+      return { kind: item.params.kind };
+    case 'safety_talk.held':
+      return { topic: item.params.topic };
     default:
       // A kind shared knows and this screen does not word yet: `null`, and the feed skips it.
       return null;

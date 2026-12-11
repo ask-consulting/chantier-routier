@@ -1,16 +1,10 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { IActivityItemReceived, IActivityPage } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { ActivityFeed } from './activity-feed';
-
-// Shared, once docs/36's kinds are in, lets `hse.reported` through; this screen has no words for it yet.
-vi.mock('@chantia/shared', async (original) => {
-  const actual = await original<typeof import('@chantia/shared')>();
-  return { ...actual, knownActivity: (item: { kind: string }) => (item.kind === 'hse.reported' ? item : actual.knownActivity(item as never)) };
-});
 
 const WS = '11111111-1111-4111-8111-111111111111';
 const URL = `/worksites/${WS}/activity`;
@@ -57,13 +51,24 @@ describe('the worksite’s activity feed (docs/26)', () => {
     expect(api.history.get[0]!.url).toBe(FIRST);
   });
 
-  it('skips a kind shared knows and this screen does not word yet — no blank row, never a raw key (docs/26, docs/36)', async () => {
-    const unworded = { ...done('h', 'x'), kind: 'hse.reported', task: null, params: { kind: 'accident' } } as IActivityItemReceived;
+  it('skips a kind this screen does not know — no blank row, never a raw key (docs/26)', async () => {
+    const unworded = { ...done('h', 'x'), kind: 'fuel.stolen', task: null, params: { litres: 40 } } as IActivityItemReceived;
     api.onGet(FIRST).reply(200, page([done('a2', 'Bordures T2'), unworded, done('a1', 'Regards')]));
     renderWithProviders(<ActivityFeed worksiteId={WS} />);
     expect(await screen.findByText('« Bordures T2 » marquée faite', BARE)).toBeTruthy();
     expect(rows()).toHaveLength(2);
-    expect(screen.queryByText(/kinds\.|hse/)).toBeNull();
+    expect(screen.queryByText(/kinds\.|fuel/)).toBeNull();
+  });
+
+  it('a safety report: « Accident déclaré » and nothing more — a severity slipped in is not read (docs/36 §5.3)', async () => {
+    const reported = { ...done('h', 'x'), kind: 'hse.reported', task: null, params: { kind: 'accident', severity: 'serious' } } as IActivityItemReceived;
+    const reportedRight = { ...reported, id: 'h2', params: { kind: 'accident' } } as IActivityItemReceived;
+    api.onGet(FIRST).reply(200, page([done('a2', 'Bordures T2'), reported, reportedRight]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    expect(await screen.findAllByText('Accident déclaré', BARE)).toHaveLength(1);
+    // The one off the contract is skipped whole (knownActivity), never shown half.
+    expect(rows()).toHaveLength(2);
+    expect(screen.queryByText(/grave|serious/i)).toBeNull();
   });
 
   it('says « Un compte » for an account named by nothing — never a blank', async () => {
