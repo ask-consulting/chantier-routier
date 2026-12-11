@@ -71,7 +71,7 @@ describe('the contract schedule, on a real database', () => {
     };
     const recorded = await h.as(organizationId, () => repository.recordQuantity(organizationId, ref, entry, accounts[0]!.id));
     const as = <T>(work: () => Promise<T>) => h.as(organizationId, work);
-    return { organizationId, worksite, task, measured, spare, share: ref, recorded, as };
+    return { organizationId, worksite, task, measured, spare, share: ref, recorded, as, author: accounts[0]!.id };
   }
 
   it('lets no company reach another’s item, share or quantity', async () => {
@@ -336,7 +336,7 @@ describe('the contract schedule, on a real database', () => {
     const s = await aSchedule();
     await h.base.worksite.update({ where: { id: s.worksite.id }, data: { status: WorksiteStatus.COMPLETED } });
 
-    await expect(s.as(() => repository.recordQuantity(s.organizationId, s.share, entry, randomUUID()))).rejects.toBeInstanceOf(
+    await expect(s.as(() => repository.recordQuantity(s.organizationId, s.share, entry, s.author))).rejects.toBeInstanceOf(
       WorksiteCompletedException,
     );
     await expect(
@@ -404,7 +404,7 @@ describe('the contract schedule, on a real database', () => {
 
     for (let round = 0; round < 10; round += 1) {
       const results = await Promise.allSettled([
-        s.as(() => repository.recordQuantity(s.organizationId, s.share, entry, randomUUID())),
+        s.as(() => repository.recordQuantity(s.organizationId, s.share, entry, s.author)),
         s.as(() =>
           repository.replaceShares(s.organizationId, s.task.id, [
             { contractItemId: s.measured.id, plannedQuantity: 600 },
@@ -462,7 +462,7 @@ describe('the contract schedule, on a real database', () => {
         return updated;
       });
       await vi.waitFor(async () => expect(await lockWaits()).toBeGreaterThanOrEqual(1));
-      const recorded = s.as(() => repository.recordQuantity(s.organizationId, share, entry, randomUUID())).then(() => {
+      const recorded = s.as(() => repository.recordQuantity(s.organizationId, share, entry, s.author)).then(() => {
         finished.push('entry');
       });
       // The entry goes as far as it may: to its end, or to a lock.

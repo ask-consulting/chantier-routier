@@ -18,6 +18,7 @@ import { StaleEditException } from '../../src/app/shared/domain/exceptions/stale
 import { DEMO_ORGANIZATION_ID } from '@chantia/shared';
 import { reset } from '../../src/scripts/seed/demo-seeder';
 import { atOnce, harness, ROUNDS } from './harness';
+import { User } from '../../src/identity/domain/entities/user.entity';
 
 /**
  * Measurement statements on a real Postgres: periods that follow one another
@@ -41,9 +42,25 @@ describe('measurement statements, on a real database', () => {
   async function aSite(given?: string) {
     // The demo's company has a fixed id: made here, with no account.
     const { organizationId, accounts } = given
-      ? await h.base.organization
-          .create({ data: { id: given, name: 'Démo' } })
-          .then(() => ({ organizationId: given, accounts: [{ id: randomUUID() }] }))
+      ? await h.base.organization.create({ data: { id: given, name: 'Démo' } }).then(async () => {
+          // One account, as the feed's author must be one (fk_activity_events_app_users).
+          const account = await h.as(given, () =>
+            h.users.save(
+              User.create({
+                id: randomUUID(),
+                organizationId: given,
+                email: `${randomUUID().slice(0, 8)}@demo.int.test`,
+                passwordHash: 'scrypt$test',
+                firstName: 'Amel',
+                lastName: 'Ben Salah',
+                role: UserRole.ADMIN,
+                active: true,
+                joinedAt: new Date(),
+              }),
+            ),
+          );
+          return { organizationId: given, accounts: [{ id: account.id }] };
+        })
       : await h.company([{ role: UserRole.ADMIN }]);
     const db = h.base;
     const worksite = await db.worksite.create({
