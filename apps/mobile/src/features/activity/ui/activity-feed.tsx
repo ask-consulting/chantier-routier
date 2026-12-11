@@ -57,7 +57,8 @@ export function ActivityFeed({ accountId, worksiteId }: { accountId: string; wor
       {refreshFailed ? <AppText variant="muted">{t('activity.failed')}</AppText> : null}
       {items.length === 0 && !feed.hasNextPage ? <AppText variant="muted">{t('activity.none')}</AppText> : null}
       {items.map((item) => {
-        const who = item.actor?.label ?? t('activity.system');
+        // « Chantia » for an event nobody signed; « an account » for one named by nothing — never a blank (the web's rule, #597).
+        const who = item.actor === null ? t('activity.system') : item.actor.label.trim() === '' ? t('activity.anAccount') : item.actor.label;
         return (
           <View key={item.id} style={[styles.row, { borderTopColor: colors.border }]}>
             <Avatar name={who} size="sm" decorative />
