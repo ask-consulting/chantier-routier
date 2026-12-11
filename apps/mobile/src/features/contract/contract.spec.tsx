@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { StyleSheet } from 'react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { Permission, type IMyWorksite, type IWorksiteContract, type IWorksiteContractAmounts, type ILinearLayer, type ILinearView } from '@chantia/shared';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
 import { MY_ACCESS_KEY } from '@/features/session/use-permission';
@@ -307,6 +307,58 @@ describe('the market’s amounts (docs/28)', () => {
     api.onGet(`${BASE}/me/access`).reply(200, grantOf([], [WS7]));
     await act(() => queries.invalidateQueries({ queryKey: MY_ACCESS_KEY }));
     await waitFor(() => expect(queries.getQueriesData({ queryKey: contractKeys.all }).filter(([, data]) => data !== undefined)).toEqual([]));
+  });
+
+  describe('back in the app (focus)', () => {
+    const WS7 = '00000000-0000-4000-8000-0000000007a7';
+    const sent: string[] = [];
+    /** From now on: the order the requests leave in — the rights, slowly; the amounts. */
+    const track = (permissions: Permission[]) => {
+      sent.length = 0;
+      api.onGet(`${BASE}/me/access`).reply(async () => {
+        sent.push('access');
+        await new Promise((done) => setTimeout(done, 100));
+        return [200, grantOf(permissions, [WS7])];
+      });
+      api.onGet(AMOUNTS_URL).reply(() => {
+        sent.push('amounts');
+        return [200, AMOUNTS];
+      });
+    };
+    const backInTheApp = async (alsoStale: boolean) =>
+      act(async () => {
+        // The rights stale (a minute gone), then the app back in the foreground.
+        await queries.invalidateQueries({ queryKey: MY_ACCESS_KEY, refetchType: 'none' });
+        if (alsoStale) {
+          await queries.invalidateQueries({ queryKey: contractKeys.amounts('u1', WS7), refetchType: 'none' });
+        }
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+    afterEach(() => focusManager.setFocused(undefined));
+
+    it('budget:read taken away meanwhile: the rights read, the amounts never asked — no 403', async () => {
+      api.onGet(SHEET_URL).reply(200, sheet());
+      api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+      await open(<ContractScreen worksiteId={WS7} />, MANAGER);
+      expect(await screen.findByText(dt('1 469 135,325 DT'))).toBeTruthy();
+      track(READER);
+      await backInTheApp(false);
+      await waitFor(() => expect(screen.queryByText('Montants du marché')).toBeNull());
+      expect(sent).toEqual(['access']);
+    });
+
+    it('budget:read still held: the amounts read again after the rights answered — never alongside', async () => {
+      api.onGet(SHEET_URL).reply(200, sheet());
+      api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+      await open(<ContractScreen worksiteId={WS7} />, MANAGER);
+      expect(await screen.findByText(dt('1 469 135,325 DT'))).toBeTruthy();
+      track(MANAGER);
+      await backInTheApp(true);
+      await waitFor(() => expect(sent).toEqual(['access']));
+      await waitFor(() => expect(sent).toEqual(['access', 'amounts']));
+      expect(screen.getByText(dt('1 469 135,325 DT'))).toBeTruthy();
+    });
   });
 
   it('is not there at all without budget:read on the worksite — on another one only, or none', async () => {

@@ -72,6 +72,19 @@ export function useAccessKnown(): { state: 'reading' | 'known' | 'failed'; retry
   return { state: grant.data !== undefined ? 'known' : grant.isError ? 'failed' : 'reading', retry };
 }
 
+/**
+ * True once the account's rights are known and not being read again — back in
+ * the foreground, `/me/access` is read anew. A request only a right allows (the
+ * amounts under budget:read) waits for this, rather than leaving alongside a
+ * reading that may take the right away and coming back with a 403 (the web's
+ * `useAccessSettled`, #713).
+ */
+export function useAccessSettled(): boolean {
+  const { user } = useSession();
+  const grant = useGrant();
+  return user !== null && grant.data !== undefined && !grant.isFetching;
+}
+
 /** The same check, for several worksites at once (a list to choose from). */
 export function useAllows(): (permission: Permission, worksiteId?: string) => boolean {
   const { user } = useSession();

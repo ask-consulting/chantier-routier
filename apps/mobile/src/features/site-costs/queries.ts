@@ -1,6 +1,6 @@
 import { Permission } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useAllows } from '@/features/session/use-permission';
+import { useAccessSettled, useAllows } from '@/features/session/use-permission';
 import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
 import { fetchSiteCosts } from './api';
 import { isWorksiteId } from './model';
@@ -21,10 +21,14 @@ export function useSeesSiteCosts(): (worksiteId: string | null) => boolean {
  */
 export function useSiteCosts(accountId: string, worksiteId: string, allowed: boolean) {
   useForgetWhenDenied(siteCostsKey(accountId, worksiteId), allowed);
+  const settled = useAccessSettled();
   return useQuery({
     queryKey: siteCostsKey(accountId, worksiteId),
     queryFn: ({ signal }) => fetchSiteCosts(worksiteId, signal),
-    enabled: allowed && Boolean(accountId),
+    // Never read again on coming back to the app alongside the rights (a 403 if budget:read fell meanwhile):
+    // their reading turns `enabled` off, their answer on again — the stale costs read then, once, if still allowed (as the web, #713).
+    enabled: allowed && Boolean(accountId) && settled,
+    refetchOnWindowFocus: false,
     networkMode: 'always',
     gcTime: 60_000,
   });
