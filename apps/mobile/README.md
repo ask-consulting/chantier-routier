@@ -36,6 +36,22 @@ EXPO_PUBLIC_API_URL=https://chantia-api.onrender.com
 Les APK de `eas.json` pointent déjà vers cette adresse. Hors développement,
 une adresse en `http://` arrête l'application au démarrage.
 
+Pour essayer d'un coup les écrans encore fermés (HSE, engins, fil d'activité,
+congés, liens du planning) contre l'API de dev, ajouter dans `.env.local` :
+
+```bash
+EXPO_PUBLIC_ALL_READY=1
+```
+
+Cela ne vaut qu'en développement avec Expo : un build EAS l'ignore, et
+`eas.json` ne le pose jamais (un test le vérifie). La position au pointage
+reste fermée, en attendant l'avis juridique (docs/31).
+
+- Ne **jamais** poser `EXPO_PUBLIC_ALL_READY` dans les variables du projet
+  expo.dev : elles partent dans les builds.
+- Ne **jamais** l'exporter dans le shell où tournent les tests : jest tourne
+  avec `__DEV__` vrai. `jest.setup.js` l'efface, mais on ne compte pas dessus.
+
 Puis scanner le QR code avec **Expo Go** (Android ou iOS). Sous WSL2, lancer
 `npx expo start --tunnel` : le téléphone ne voit pas l'adresse réseau de WSL. `w`
 ouvre la version web dans le navigateur, pratique pour un coup d'œil.

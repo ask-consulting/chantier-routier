@@ -91,7 +91,7 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     expect(screen.getByText('Blessés : \u2068Hedi Jaziri\u2069')).toBeTruthy();
     expect(screen.getByText('2 photos')).toBeTruthy();
     expect(screen.getByText(/Corrigée le .* — motif : \u2068Mauvais PK\u2069/)).toBeTruthy();
-    expect(screen.getByText('Suites : 1 faite sur 1')).toBeTruthy();
+    expect(screen.getByText('Suites faites : 1 sur 1')).toBeTruthy();
     expect(screen.getByText(/Déclarée par \u2068Amel Ben Salah\u2069/)).toBeTruthy();
     await view.unmount();
   });
@@ -138,6 +138,29 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     warned.mockRestore();
     expect(screen.getByText(/motif : \u2068Mauvais PK\u2069/)).toBeTruthy();
     expect(screen.getByText(/motif : \u2068Mauvaise heure\u2069/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('the actions decided, read only: what, who by name, for when, done or not', async () => {
+    const actions = [
+      { id: 'a1', text: 'Gants neufs', dueOn: '2026-12-15', ownerLabel: 'Karim Chef', doneAt: null, doneByLabel: null },
+      { id: 'a2', text: 'Balisage de la fouille', dueOn: null, ownerLabel: null, doneAt: '2026-12-10T11:00:00.000Z', doneByLabel: 'Sami Gharbi' },
+      { id: 'a3', text: null, dueOn: null, ownerLabel: null, doneAt: null, doneByLabel: null },
+    ];
+    api.onGet(URL).reply(200, [{ ...full, actions }]);
+    const view = await open();
+    await unfold();
+    expect(screen.getByText('Suites faites : 1 sur 3')).toBeTruthy();
+    expect(screen.getByText('Gants neufs')).toBeTruthy();
+    expect(screen.getByText('Qui s’en charge : \u2068Karim Chef\u2069')).toBeTruthy();
+    expect(screen.getByText(/^Pour le .*15/)).toBeTruthy();
+    expect(screen.getAllByText('À faire')).toHaveLength(2);
+    expect(screen.getByText('Faite')).toBeTruthy();
+    expect(screen.getByText(/^Faite par \u2068Sami Gharbi\u2069, le /)).toBeTruthy();
+    // Emptied by the anonymisation: said so, never blank.
+    expect(screen.getAllByText('Le détail a été retiré à la fin de la durée de conservation.').length).toBeGreaterThan(0);
+    // No owner: nothing said in its place — one owner line for three actions.
+    expect(screen.getAllByText(/^Qui s’en charge/)).toHaveLength(1);
     await view.unmount();
   });
 

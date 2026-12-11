@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Text } from 'react-native';
 import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
 import { isOnline } from '@/shared/api/online';
-import { forgetAccount, forgetExpired, keep, MAX_AGE_MS, read, reopen, withinAge } from '@/shared/offline/device-store';
+import { forgetAccount, forgetExpired, keep, MAX_AGE_MS, read, reopen, withinAge, holdAccount } from '@/shared/offline/device-store';
 import { pendingWrites, resumeWrites, setPendingWrites, stopWrites } from '@/shared/offline/outbox';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { fetchMyAccess } from '@/features/session/use-permission';
@@ -37,7 +37,8 @@ const uuid = (name: string) => `00000000-0000-4000-8000-${[...name].map((char) =
 const [W1, W2, W8, W9, WB, T1] = ['w1', 'w2', 'w8', 'w9', 'w-of-b', 't1'].map(uuid) as [string, string, string, string, string, string];
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn' };
 const WS1 = { id: uuid('ws-1'), code: 'RN7', name: 'RN7 nord', client: 'Ministère', progress: 40, plannedProgress: 50, delayDays: 3 };
-const FOREMAN = [Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE];
+// The API asks worksite:read on the worksite as well, for every route under it (PermissionsGuard).
+const FOREMAN = [Permission.WORKSITE_READ, Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE];
 const grant = (permissions: Permission[]) => ({
   accesses: [{ profileId: 'p1', profileName: 'Chef de chantier', permissions, allWorksites: false, worksiteIds: [WS1.id] }],
 });
@@ -254,6 +255,7 @@ describe('what the phone keeps', () => {
     expect(keptWorksites([WS1 as never])).toEqual([{ id: WS1.id, code: 'RN7', name: 'RN7 nord' }]);
 
     api.onGet(`${BASE}/me/access`).reply(200, grant(FOREMAN));
+    holdAccount('u1');
     await fetchMyAccess('u1');
     expect(JSON.parse((await AsyncStorage.getItem('chantia.device.u1.access'))!).value).toEqual({
       accesses: [{ permissions: FOREMAN, allWorksites: false, worksiteIds: [WS1.id] }],
