@@ -1,6 +1,7 @@
 import type { ILinearView, IWorksiteContractAmounts } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/shared/api/http-client';
+import { useAccessSettled } from '@/features/session/use-permission';
 import { fetchWorksiteContract } from '@/features/worksites/api';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
 import { factsOf, type MarketFacts } from './model/facts';
@@ -42,12 +43,16 @@ async function fetchAmounts(worksiteId: string): Promise<IWorksiteContractAmount
  * the worksite.
  */
 export function useMarketAmounts(accountId: string, worksiteId: string, enabled: boolean) {
+  const settled = useAccessSettled();
   return useQuery({
     queryKey: contractKeys.amounts(accountId, worksiteId),
     queryFn: () => fetchAmounts(worksiteId),
     networkMode: 'online',
     gcTime: 60_000,
-    enabled,
+    // Never read again on coming back to the app alongside the rights (a 403 if budget:read fell meanwhile):
+    // their reading turns `enabled` off, their answer on again — the stale amounts read then, once, if still allowed (as the web, #713).
+    enabled: enabled && settled,
+    refetchOnWindowFocus: false,
   });
 }
 

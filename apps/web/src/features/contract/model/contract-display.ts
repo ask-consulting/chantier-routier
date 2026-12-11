@@ -1,10 +1,11 @@
+import { formatQuantity as sharedQuantity } from '@chantia/shared';
 import type { IContractSection, IPkStretch, IWorksiteTask } from '@chantia/shared';
-import { intlLocale, type Locale } from '@/shared/i18n/config';
+import type { Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 
 /** A quantity in the reading language, up to the millième the API keeps. */
 export function formatQuantity(value: number, locale: Locale): string {
-  return new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 3 }).format(value);
+  return sharedQuantity(value, locale);
 }
 
 /** The lines quantities are recorded on: the lowest ones, each with where it sits. */
