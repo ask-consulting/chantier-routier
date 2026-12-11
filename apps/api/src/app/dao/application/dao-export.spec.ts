@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DAO_PROPOSAL_WARNINGS, DAO_RESUME_SHOWN_WITHOUT_BUDGET, type IDaoProposal } from '@chantia/shared';
 import type { DaoImportRecord } from '../domain/dao-import.port';
-import { csvDinars, csvNumber } from '@chantia/shared';
-import { bordereauCsv, daoResume } from './dao-export';
+import { bordereauCsv, csvDinars, csvNumber, daoResume } from './dao-export';
 
 const PDF = { id: 'f-pdf', storageKey: 'org/secret/key.pdf', kind: 'pdf' as const, contentType: 'application/pdf', size: 10, originalName: 'CPS.pdf', pages: 40, truncated: false };
 const record = (over: Partial<DaoImportRecord> = {}): DaoImportRecord => ({
