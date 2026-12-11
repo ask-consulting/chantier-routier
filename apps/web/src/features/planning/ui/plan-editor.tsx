@@ -90,6 +90,8 @@ function AddLine({
         label={parent ? t(`edit.new.${kind}Under`, { parent: isolated(parent.label) }) : t('edit.new.phase')}
         value={label}
         maxLength={PLAN_LABEL_MAX}
+        // A line names the work: its name stays in the activity feed, frozen (docs/26 §1).
+        hint={t('nameHint')}
         autoFocus={autoFocus}
         onChange={(event) => setLabel(event.target.value)}
         error={
@@ -157,6 +159,7 @@ function Rename({
       <Field
         className="min-w-0 flex-1"
         label={t('edit.renameLabel', { label: isolated(task.label) })}
+        hint={t('nameHint')}
         value={label}
         maxLength={PLAN_LABEL_MAX}
         autoFocus

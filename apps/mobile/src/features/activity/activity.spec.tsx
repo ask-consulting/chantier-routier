@@ -97,6 +97,31 @@ describe('the worksite’s activity', () => {
     expect(bare(activityLine(two, 'ar', ar))).toContain('زوز حاضرين، حتى حد غايب');
   });
 
+  it.each([Locale.FRENCH, Locale.ARABIC])('%s: a plan line never names a person — the line’s own label, or a dash; a worker only on a corrected day (docs/26 §1)', (locale) => {
+    const t = (key: string, values?: Record<string, string | number>) => translate(locale, key, values);
+    const lang = locale === Locale.FRENCH ? 'fr' : 'ar';
+    // A worker's name as the subject, an account's as the actor.
+    const named = (kind: ActivityKind, task: IActivityItem['task']) =>
+      ({ ...ev('n', kind), actor: { id: 'u1', label: 'Hedi Account' }, subjectLabel: 'Karim Worker', task }) as IActivityItem;
+    const times = (text: string, name: string) => text.split(name).length - 1;
+    // Each kind's departure from the rule, by name: none expected.
+    const off = (Object.keys(SAMPLE) as ActivityKind[]).flatMap((kind) => {
+      const withLine = bare(activityLine(named(kind, { id: 't1', label: 'Bordures T2' }), lang, t));
+      const without = bare(activityLine(named(kind, null), lang, t));
+      return [
+        // The account is said beside the line, never inside it.
+        withLine.includes('Hedi Account') || without.includes('Hedi Account') ? `${kind}: the account` : null,
+        // Without a plan line, its place is a dash — never the subject put there.
+        times(without, 'Karim Worker') !== times(withLine, 'Karim Worker') ? `${kind}: the subject in the line's place` : null,
+        withLine.includes('Bordures T2') && !without.includes('—') ? `${kind}: no dash` : null,
+      ].filter((one) => one !== null);
+    });
+    expect(off).toEqual([]);
+    const corrected = bare(activityLine(named('timesheet.corrected', { id: 't1', label: 'Bordures T2' }), lang, t));
+    expect(corrected).toContain('Karim Worker');
+    expect(corrected).not.toContain('Bordures T2');
+  });
+
   it('shows the events newest first, who and when — a kind it does not know, or params off the contract, skipped', async () => {
     api.onGet(URL).replyOnce(200, page([ev('a2', 'task.done', 'Caniveaux'), { ...ev('x', 'task.done'), kind: 'weather.changed' }, { ...ev('y', 'task.done'), params: { why: 'x' } }, ev('a1', 'task.reopened')]));
     const view = await open();
