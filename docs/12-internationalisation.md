@@ -135,6 +135,8 @@ Ce tableau liste les mots dont le choix revient au PO. En attendant sa décision
 | Mobile, « Mon compte » : l'écran des remboursements (`screens.myReimbursements`) | « المصاريف اللي ترجعلي » (fr : « Ce qu'on me doit ») | « اللي يرجعلي » | C'est plus proche du français : « ce qui me revient » plutôt que « les dépenses qu'on me rend » | Le front, relecture de la #573 (10 décembre 2026) |
 | Mobile, « Confidentialité » : la phrase sur Sentry (`privacy.goes.errors`) | « المتصفّح » (le navigateur), « المعرّفات » (les identifiants) | Des mots plus parlés, à choisir par le PO | Ces deux mots sont littéraires, pas du tounsi de tous les jours | Le front, relecture de la #576 (10 décembre 2026) |
 | Mobile, « Confidentialité » : la conservation (`privacy.kept.body`), « rendues anonymes » | « يولّيو من غير اسم: ما عادش يبان متاع شكون » | « أنونيم », si le mot est compris sur le chantier | Il n'y a pas de mot courant en tounsi : la phrase explique ce que ça veut dire | Le mobile, décision du PO du 11 décembre 2026 |
+| Mobile, pointage : le motif « Absence non justifiée » (`attendance.absence.kind.unjustified`) | « غياب بلا عذر » | — | « غياب بلا سبب » était trop proche du « غياب من غير سبب » du web, qui veut dire « pas encore classée » | Le front, relecture de la #591 (11 décembre 2026) |
+| Mobile, pointage : le refus quand le bureau a changé le jour (`attendance.errors.changedAtOffice`) | « البيرو بدّل النهار هذا قبلك » | — | « في الأثناء » fait littéraire. Le mot reste dans sept autres messages du mobile, à harmoniser si le PO le confirme | Le front, relecture de la #591 (11 décembre 2026) |
 
 ## 9. Reste à faire
 
