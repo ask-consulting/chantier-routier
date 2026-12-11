@@ -183,7 +183,7 @@ function NeedDialog({
         </div>
         {seesMoney && cost !== null && (
           <p className="text-sm text-fg-muted">
-            {t('plannedCost', { amount: formatAmount(cost, locale, 3) })}
+            {t('plannedCost', { amount: formatAmount(cost, locale) })}
           </p>
         )}
         {mutation.isError && <Alert tone="danger">{t(errorKey(mutation.error))}</Alert>}

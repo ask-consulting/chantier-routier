@@ -33,7 +33,7 @@ function Statement({ month, workerId, onBack, owed }: { month: string; workerId:
   const modes = useTranslations('payroll.modes');
   const locale = useLocale() as Locale;
   const statement = usePayStatement(month, workerId);
-  const money = (value: number) => formatAmount(value, locale, 3);
+  const money = (value: number) => formatAmount(value, locale);
 
   if (statement.isPending) {
     return <Skeleton className="h-40" />;

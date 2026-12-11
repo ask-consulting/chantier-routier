@@ -78,7 +78,7 @@ describe('settings, me', () => {
 
     await fireEvent.press(screen.getByText('العربية'));
 
-    expect(await screen.findByText('La langue n’a pas pu être changée. Réessayez.')).toBeTruthy();
+    expect(await screen.findByText('La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard.')).toBeTruthy();
     expect(mockMeChanged).not.toHaveBeenCalled();
     expect(screen.getByText('Français')).toBeTruthy();
   });

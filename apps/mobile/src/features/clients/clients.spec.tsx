@@ -1,18 +1,20 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ClientType, Permission, type IClient } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import type { ReactElement } from 'react';
 import MenuScreen from '@/app/(tabs)/menu';
 import ClientRoute from '@/app/clients/[id]';
 import { SessionProvider } from '@/features/session/session-provider';
+import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { reopen } from '@/shared/offline/device-store';
 import { resetMocks, router, searchParams } from '@/test/mocks';
 import { goOnline } from '@/test/network';
 import { clientsQuery } from './model';
+import { clientsKey } from './queries';
 import { ClientScreen, ClientsScreen } from './ui/clients-screen';
 
 // The route's redirect, seen as a text: the shared setup has no Redirect.
@@ -155,6 +157,20 @@ describe('the company’s clients, read only, online only', () => {
     api.onGet(/\/clients\?/).networkError();
     const view = await open();
     expect(await screen.findByText('Les clients se lisent en ligne seulement.')).toBeTruthy();
+    await view.unmount();
+  });
+
+  it.each([
+    ['the list', () => <ClientsScreen />, name('Client 01')],
+    ['a client opened', () => <ClientScreen clientId={idOf(7)} />, name('Hela Trabelsi')],
+  ])('client:read taken away with %s on screen: the clients leave the cache at once', async (_, node, shown) => {
+    const view = await open(node());
+    expect(await screen.findByText(shown)).toBeTruthy();
+    api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ]));
+    await act(() => queries.invalidateQueries({ queryKey: MY_ACCESS_KEY }));
+    await waitFor(() => expect(screen.queryByText(shown)).toBeNull());
+    // The screen still watches its key: an empty entry may stay, never what was read.
+    expect(queries.getQueriesData({ queryKey: clientsKey(ME.id) }).filter(([, data]) => data !== undefined)).toEqual([]);
     await view.unmount();
   });
 

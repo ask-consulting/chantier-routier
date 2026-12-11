@@ -92,6 +92,13 @@ export function correctable(line: Pick<IMaterialConsumption, 'cancelledAt' | 'us
   return line.cancelledAt === null && line.usedOn >= addDays(today, -CONSUMPTION_DAYS_BACK) && line.usedOn <= today;
 }
 
+/**
+ * A quantity as the form shows it: the comma the list writes (« 15,5 »), in
+ * both languages — never the dot of the number it came from, nor a group
+ * separator the field would then refuse.
+ */
+export const quantityText = (quantity: number) => String(quantity).replace('.', ',');
+
 /** The first day a correction may name: `CONSUMPTION_DAYS_BACK` days back. */
 export const firstDayBack = (today: string) => addDays(today, -CONSUMPTION_DAYS_BACK);
 

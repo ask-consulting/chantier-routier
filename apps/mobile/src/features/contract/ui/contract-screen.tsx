@@ -133,7 +133,7 @@ function AmountsCard({ accountId, worksiteId }: { accountId: string; worksiteId:
       : !amounts.data
         ? t('contract.amounts.loading')
         : null;
-  const money = (value: number | null) => (value === null ? t('contract.amounts.notWorkedOut') : formatAmount(value, 3, locale));
+  const money = (value: number | null) => (value === null ? t('contract.amounts.notWorkedOut') : formatAmount(value, locale));
   return (
     <Card style={styles.card}>
       <AppText variant="title">{t('contract.amounts.title')}</AppText>

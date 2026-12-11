@@ -88,7 +88,7 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
   const [confirming, setConfirming] = useState(false);
   const exporting = useExportPayrollMonth(month);
   const current = monthOf(new Date());
-  const money = (value: number) => formatAmount(value, locale, 3);
+  const money = (value: number) => formatAmount(value, locale);
 
   const moves = (
     <div className="flex flex-wrap items-center gap-2">

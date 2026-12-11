@@ -208,7 +208,7 @@ describe('the market’s amounts (docs/28), under budget:read', () => {
   const amountsSent = () => (mock.history.put ?? []).filter((call) => call.url === AMOUNTS_URL).map((call) => JSON.parse(call.data as string));
   const reads = () => mock.history.get.filter((call) => call.url === AMOUNTS_URL).length;
   /** An amount in millimes as the screen writes it, to the millime. */
-  const money = (millimes: number) => formatAmount(millimes, 'fr', 3);
+  const money = (millimes: number) => formatAmount(millimes, 'fr');
   /** The cells' texts as written, their no-break spaces kept: a text query would fold them. */
   const cells = (root: ParentNode = document) => [...root.querySelectorAll('dd')].map((cell) => cell.textContent);
 

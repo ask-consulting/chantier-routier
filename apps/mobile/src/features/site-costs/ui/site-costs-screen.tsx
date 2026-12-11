@@ -34,7 +34,7 @@ export function SiteCostsScreen({ worksiteId }: { worksiteId: string }) {
       </Screen>
     );
   }
-  const amount = (value: number | null) => (value === null ? '—' : `\u2066${formatAmount(value, 3, locale)}\u2069`);
+  const amount = (value: number | null) => (value === null ? '—' : formatAmount(value, locale));
   const costs = read.data;
   return (
     <Screen>

@@ -54,7 +54,7 @@
     "status": "Statut",
     "budget": "Budget",
     "variance": "Écart",
-    "unratedDays": "{count, plural, one {# jour pointé sans taux : la main-d'œuvre est sous-estimée.} other {# jours pointés sans taux : la main-d'œuvre est sous-estimée.}}",
+    "unratedDays": "{count, plural, one {# jour pointé sans taux : la main-d’œuvre est sous-estimée.} other {# jours pointés sans taux : la main-d’œuvre est sous-estimée.}}",
     "unpricedAssignments": "{count, plural, one {# engin affecté sans prix : le matériel est sous-estimé.} other {# engins affectés sans prix : le matériel est sous-estimé.}}",
     "loadError": "Impossible de charger les chantiers : {reason}",
     "unknownError": "erreur inconnue",
@@ -223,8 +223,8 @@
     "suspended": "Suspendu"
   },
   "clientType": {
-    "individual": "Personne physique",
-    "legal_entity": "Personne morale"
+    "individual": "Particulier",
+    "legal_entity": "Société"
   },
   "userRole": {
     "admin": "Administrateur",
@@ -835,8 +835,8 @@
       "task_reopened": "« {task} » rouverte",
       "quantity_recorded": "{quantity} {unit} de « {subject} » sur « {task} »{hasPk, select, both { (PK {pkStart} à {pkEnd})} one { (PK {pkStart})} other {}}",
       "control_checked": "Contrôle de « {task} » : {result}, {photoCount, plural, one {# photo} other {# photos}}",
-      "expense_recorded": "Dépense enregistrée : {type}, sur « {task} »",
-      "expense_cancelled": "Dépense annulée : {type}, sur « {task} »",
+      "expense_recorded": "Dépense enregistrée : {type}{hasTask, select, yes {, sur « {task} »} other {}}",
+      "expense_cancelled": "Dépense annulée : {type}{hasTask, select, yes {, sur « {task} »} other {}}",
       "consumption_recorded": "{quantity} {unit} de {subject} consommés sur « {task} »",
       "equipment_assigned": "{subject} affecté à partir du {from}{hasTo, select, yes { jusqu’au {to}} other {}}",
       "equipment_released": "{subject} libéré le {date}",
@@ -1868,6 +1868,7 @@
     "recordTitle": "Quantité du jour",
     "recorded": "Quantité enregistrée.",
     "item": "Article",
+    "noSection": "Hors chapitre",
     "doneOn": "Jour",
     "quantityIn": "Quantité ({unit})",
     "pkStart": "PK début",

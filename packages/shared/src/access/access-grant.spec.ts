@@ -80,16 +80,12 @@ describe('profile names', () => {
 });
 
 describe('the base profiles', () => {
-  it('are the four former roles, with the same permissions', () => {
-    for (const role of Object.values(UserRole)) {
-      expect(baseProfileFor(role).permissions).toEqual(ROLE_PERMISSIONS[role]);
+  it('are three former roles, with the same permissions — no Ouvrier (PO, 2026-12-11)', () => {
+    for (const profile of BASE_PROFILES) {
+      expect(profile.permissions).toEqual(ROLE_PERMISSIONS[profile.key]);
     }
-    expect(BASE_PROFILES.map((profile) => profile.name)).toEqual([
-      'Administrateur',
-      'Chef de projet',
-      'Chef de chantier',
-      'Ouvrier',
-    ]);
+    expect(BASE_PROFILES.map((profile) => profile.name)).toEqual(['Administrateur', 'Chef de projet', 'Chef de chantier']);
+    expect(BASE_PROFILES.map((profile) => profile.key)).not.toContain(UserRole.WORKER);
   });
 
   it('keep every worksite in scope for the administrator and the project lead only', () => {
@@ -99,8 +95,14 @@ describe('the base profiles', () => {
     ]);
   });
 
-  it('fall back to the narrowest profile for an unknown role', () => {
-    expect(baseProfileFor('nobody' as UserRole).key).toBe(UserRole.WORKER);
+  it('give no profile for worker nor for an unknown role — never another one in its place', () => {
+    expect(baseProfileFor(UserRole.WORKER)).toBeNull();
+    expect(baseProfileFor('nobody' as UserRole)).toBeNull();
+    expect(baseGrant(UserRole.WORKER, 'all')).toEqual({ accesses: [] });
+    expect(baseGrant(UserRole.WORKER, ['ws'])).toEqual({ accesses: [] });
+    for (const role of [UserRole.ADMIN, UserRole.SITE_MANAGER, UserRole.FOREMAN]) {
+      expect(baseProfileFor(role)?.key).toBe(role);
+    }
   });
 
   it('give an account as migrated: its role’s permissions, on every worksite or a list', () => {

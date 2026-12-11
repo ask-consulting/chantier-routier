@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { UserRole } from '@chantia/shared';
+import { ACCESS_SYNC, AccessSync, Transaction } from '@shared/auth';
 import { Organization } from '../../domain/entities/organization.entity';
 import { User } from '../../domain/entities/user.entity';
 import { OrganizationRepositoryPort } from '../../domain/ports/organization-repository.port';
@@ -10,7 +12,10 @@ import { isUniqueViolationOn } from '../persistence/prisma-error';
 
 @Injectable()
 export class OrganizationRepository implements OrganizationRepositoryPort {
-  constructor(private readonly prisma: IdentityPrismaService) {}
+  constructor(
+    private readonly prisma: IdentityPrismaService,
+    @Inject(ACCESS_SYNC) private readonly access: AccessSync,
+  ) {}
 
   async findById(id: string): Promise<Organization | null> {
     const row = await this.prisma.organization.findUnique({ where: { id } });
@@ -42,6 +47,9 @@ export class OrganizationRepository implements OrganizationRepositoryPort {
           data: { ...UserMapper.toAccount(owner), personId: owner.personId },
           ...WITH_PERSON,
         });
+        // The company's base profiles, and the owner's: the administrator's,
+        // on every worksite — in the same transaction, or no company at all.
+        await this.access.fromRole({ id: ownerRow.id, organizationId: ownerRow.organizationId, role: UserRole.ADMIN }, tx as unknown as Transaction);
 
         return {
           organization: OrganizationMapper.toDomain(organizationRow),

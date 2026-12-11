@@ -636,7 +636,7 @@ export const fr = {
   settings: {
     profileReadOnly: 'Votre nom est changé par un administrateur de l’entreprise.',
     language: 'Langue',
-    languageFailed: 'La langue n’a pas pu être changée. Réessayez.',
+    languageFailed: 'La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard.',
     password: {
       title: 'Changer le mot de passe',
       intro: 'Après le changement, tous vos appareils sont déconnectés, ce téléphone aussi : reconnectez-vous avec le nouveau mot de passe.',
@@ -1249,6 +1249,31 @@ export const fr = {
     },
   },
   hse: {
+    stale: 'La déclaration a changé entre-temps : relisez-la, puis recommencez.',
+    reasonRequired: 'Dites pourquoi.',
+    reasonTooLong: 'Trop long.',
+    photoRemoved: 'Une photo de la déclaration manque : relisez-la, puis recommencez.',
+    // The web's words (hse.correct, hse.form.correction*, hse.form.errors.*) where the two say alike.
+    correctForm: {
+      open: 'Corriger la déclaration',
+      reason: 'Pourquoi la corriger',
+      reasonHint: 'Ce qui était faux : l’ancienne version reste lisible.',
+      severityRequired: 'Choisissez la gravité.',
+      send: 'Enregistrer la correction',
+      close: 'Fermer',
+      offline: 'Pas de réseau : la correction se fait en ligne seulement.',
+      failed: 'La correction n’a pas abouti. Réessayez.',
+    },
+    // The web's words (hse.cancelForm.*) for what the two say alike.
+    cancelForm: {
+      open: 'Annuler la déclaration',
+      explain: 'La déclaration n’est jamais supprimée : elle reste lisible, marquée annulée.',
+      reason: 'Pourquoi l’annuler',
+      confirm: 'Annuler la déclaration',
+      keep: 'Garder la déclaration',
+      offline: 'Pas de réseau : l’annulation se fait en ligne seulement.',
+      failed: 'L’annulation n’a pas abouti. Réessayez.',
+    },
     form: {
       noWorksite: 'Aucun chantier où vous pouvez déclarer un accident.',
       chooseWorksite: 'Choisissez le chantier.',

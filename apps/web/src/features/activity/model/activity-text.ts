@@ -54,7 +54,17 @@ export type WordedKind = (typeof WORDED_KINDS)[number];
  * carries — its plan line, its subject — or a dash when it has none. Never a
  * raw code shown, never an amount (there is none to show).
  */
-export function activityValues(item: IActivityItem, locale: Locale, unnamed: string): Record<string, string | number> | null {
+/**
+ * A unit as kept (`m3`, `t`, `bag`…) as people read it: the material's word
+ * agreed with its number when there is one (« m³ », « 6 sacs »), else the
+ * contract's own unit, its square and cube raised (« m2 » → « m² »).
+ */
+export type UnitLabel = (unit: string, count: number) => string;
+
+/** A contract unit written by hand: « m2 », « m3 », « م3 » raised — anything else as kept. */
+export const raisedUnit = (unit: string) => unit.replace(/^(k?m|م)([23])$/u, (_, base: string, power: string) => `${base}${power === '2' ? '²' : '³'}`);
+
+export function activityValues(item: IActivityItem, locale: Locale, unnamed: string, unitLabel: UnitLabel = raisedUnit): Record<string, string | number> | null {
   const task = isolate(item.task?.label ?? unnamed);
   const subject = isolate(item.subjectLabel ?? unnamed);
   const day = (value: string) => dayLabel(value, locale);
@@ -71,16 +81,17 @@ export function activityValues(item: IActivityItem, locale: Locale, unnamed: str
       // Both ends, one (said alone), or none.
       const ends = [item.params.pkStartM, item.params.pkEndM].filter((metres): metres is number => metres !== null);
       const hasPk = ends.length === 2 ? 'both' : ends.length === 1 ? 'one' : 'no';
-      return { task, subject, quantity: qty(item.params.quantity), unit: item.params.unit, hasPk, pkStart: ends[0] === undefined ? '' : formatPk(ends[0]), pkEnd: ends[1] === undefined ? '' : formatPk(ends[1]) };
+      return { task, subject, quantity: qty(item.params.quantity), unit: unitLabel(item.params.unit, item.params.quantity), hasPk, pkStart: ends[0] === undefined ? '' : formatPk(ends[0]), pkEnd: ends[1] === undefined ? '' : formatPk(ends[1]) };
     }
     case 'control.checked':
       // A check has no name of its own: its plan line says which.
       return { task, result: CONTROL_RESULT_LABELS[item.params.result][locale], photoCount: item.params.photoCount };
     case 'expense.recorded':
     case 'expense.cancelled':
-      return { type: EXPENSE_TYPE_LABELS[item.params.type][locale], task };
+      // An expense of the whole worksite has no plan line: none said, never « on — ».
+      return { type: EXPENSE_TYPE_LABELS[item.params.type][locale], task, hasTask: item.task ? 'yes' : 'no' };
     case 'consumption.recorded':
-      return { subject, task, quantity: qty(item.params.quantity), unit: item.params.unit };
+      return { subject, task, quantity: qty(item.params.quantity), unit: unitLabel(item.params.unit, item.params.quantity) };
     case 'equipment.assigned':
       return { subject, from: day(item.params.from), hasTo: item.params.to === null ? 'no' : 'yes', to: item.params.to === null ? '' : day(item.params.to) };
     case 'equipment.released':
@@ -93,7 +104,7 @@ export function activityValues(item: IActivityItem, locale: Locale, unnamed: str
       return { task, action: item.params.action, hasDates: dates ? 'yes' : 'no', start: dates ? day(start) : '', end: dates ? day(end) : '' };
     }
     case 'delivery.received':
-      return { subject, quantity: qty(item.params.quantity), unit: item.params.unit, hasOrder: item.params.order === null ? 'no' : 'yes', order: item.params.order === null ? '' : isolate(item.params.order) };
+      return { subject, quantity: qty(item.params.quantity), unit: unitLabel(item.params.unit, item.params.quantity), hasOrder: item.params.order === null ? 'no' : 'yes', order: item.params.order === null ? '' : isolate(item.params.order) };
     case 'journal.noted':
       return { date: day(item.params.date) };
     case 'measurement.submitted':

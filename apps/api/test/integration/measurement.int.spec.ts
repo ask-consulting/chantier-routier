@@ -296,7 +296,7 @@ describe('measurement statements, on a real database', () => {
     await h.as(other, () => access['ensureBaseProfiles'](other));
     await h.as(other, () => access['ensureBaseProfiles'](other));
     expect(await h.base.accessProfile.count({ where: { organizationId: other, presetKey: { not: null } } })).toBe(0);
-    expect(await h.base.accessProfile.count({ where: { organizationId: other, baseKey: { not: null } } })).toBe(4);
+    expect(await h.base.accessProfile.count({ where: { organizationId: other, baseKey: { not: null } } })).toBe(3); // no Ouvrier (PO, 2026-12-11)
     const named = await h.base.accessProfile.findMany({ where: { organizationId: other, name: "Maître d'œuvre" } });
     expect(named).toHaveLength(1);
     expect(named[0]).toMatchObject({ presetKey: null, permissions: [Permission.WORKSITE_READ] });
@@ -375,8 +375,8 @@ describe('measurement statements, on a real database', () => {
         organizationId: org,
         month: '2026-10',
         closedAt: new Date(),
-        closedById: demo.writer.id,
-        closedByLabel: 'Demo',
+        // The demo's company has no account: closed by no one, as once its closer is erased.
+        closedById: null,
         lines: { create: [{ organizationId: org, workerId: worker.id, workerName: 'Zied', presentDays: 1, hours: 8, extraHours: 0, gross: 1n, lumpSums: 0n, reimbursements: 0n, advances: 0n, carriedOwed: 0n, regularization: 0n, net: 1n, owedNext: 0n, unvalidatedDays: 0, unratedDays: 0, pendingLumpSumTasks: 0 }] },
         lumpSums: { create: [{ organizationId: org, workerId: worker.id, taskId: task.id, taskLabel: 'Bordures', worksiteName: 'RN7', completedOn: new Date('2026-10-20T00:00:00Z'), amount: 1n }] },
         regularizations: { create: [{ workerId: worker.id, sourceMonth: '2026-09', amount: -1n }] },
