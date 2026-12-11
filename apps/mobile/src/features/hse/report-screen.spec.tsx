@@ -11,6 +11,8 @@ import { dayOf } from '@/shared/lib/site-day';
 import { resumeWrites } from '@/shared/offline/outbox';
 import { resetMocks, router } from '@/test/mocks';
 import { goOnline } from '@/test/network';
+import { keepDay } from '@/features/attendance/offline/storage';
+import { formatDay } from '@/features/journal/model/day';
 import { occurredAtOf, siteClock } from './model/occurred';
 import { HseQueueProvider } from './offline/queue-provider';
 import { ReportScreen } from './ui/report-screen';
@@ -36,6 +38,8 @@ const BASE = 'https://api.test';
 const WS = '00000000-0000-4000-8000-00000000a001';
 const W1 = '00000000-0000-4000-8000-000000007731';
 const W2 = '00000000-0000-4000-8000-000000007732';
+const W3 = '00000000-0000-4000-8000-000000007733';
+const WS2 = '00000000-0000-4000-8000-00000000a002';
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null };
 const URL = `${BASE}/worksites/${WS}/hse-events`;
 const DAY_URL = `${BASE}/worksites/${WS}/attendance/${siteDay()}`;
@@ -100,7 +104,7 @@ async function open() {
   await screen.findByText('Envoyer la déclaration');
   return view;
 }
-const posted = () => api.history.post.filter((request) => request.url?.endsWith(`/worksites/${WS}/hse-events`)).map((request) => JSON.parse(request.data as string) as Record<string, unknown>);
+const posted = () => api.history.post.filter((request) => request.url?.endsWith('/hse-events')).map((request) => JSON.parse(request.data as string) as Record<string, unknown>);
 const describeIt = async (words: string) => fireEvent.changeText(screen.getByLabelText('Ce qui s’est passé'), words);
 
 describe('a safety report from the « + » (docs/36 §4)', () => {
@@ -209,6 +213,66 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     expect(await screen.findByText('Aucun chantier où vous pouvez déclarer un accident.')).toBeTruthy();
     expect(screen.queryByText('Envoyer la déclaration')).toBeNull();
     await view.unmount();
+  });
+});
+
+describe('the team proposed: the chosen worksite’s, on the chosen day — read briefly, never kept', () => {
+  const villa: IMyWorksite = { ...worksite, id: WS2, code: 'VG', name: 'Villa Gammarth' };
+  const yesterday = dayOf(new Date(), 1);
+
+  it('another worksite chosen: the hurt picked on the first are dropped — never sent with the second', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: [Permission.HSE_REPORT, Permission.TIMESHEET_READ], allWorksites: false, worksiteIds: [WS, WS2] }] });
+    api.onGet(`${BASE}/my-worksites`).reply(200, [worksite, villa]);
+    api.onGet(`${BASE}/worksites/${WS2}/attendance/${siteDay()}`).reply(200, { ...day, worksiteId: WS2, entries: [member(W3, 'Nabil Trabelsi')] });
+    const view = await open();
+    await fireEvent.press(screen.getByText('RN7 nord'));
+    await fireEvent.press(await screen.findByText('Sami Gharbi'));
+    await fireEvent.press(screen.getByText('Villa Gammarth'));
+    expect(await screen.findByText('Nabil Trabelsi')).toBeTruthy();
+    await describeIt('Chute dans la fouille.');
+    await fireEvent.press(screen.getByText('Soigné sur le chantier'));
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
+    expect(posted()).toEqual([]);
+    await fireEvent.press(screen.getByText('Nabil Trabelsi'));
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(api.history.post[0]!.url).toContain(WS2);
+    expect(posted()[0]).toMatchObject({ victims: [W3] });
+    await view.unmount();
+  });
+
+  it('another day chosen: that day’s team, the hurt chosen again', async () => {
+    api.onGet(`${BASE}/worksites/${WS}/attendance/${yesterday}`).reply(200, { ...day, date: yesterday, entries: [member(W3, 'Nabil Trabelsi')] });
+    const view = await open();
+    await fireEvent.press(await screen.findByText('Sami Gharbi'));
+    await fireEvent.press(screen.getByText(formatDay(yesterday, 'fr')));
+    expect(await screen.findByText('Nabil Trabelsi')).toBeTruthy();
+    expect(screen.queryByText('Sami Gharbi')).toBeNull();
+    await describeIt('Chute dans la fouille.');
+    await fireEvent.press(screen.getByText('Soigné sur le chantier'));
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
+    expect(posted()).toEqual([]);
+    await view.unmount();
+  });
+
+  it('opening the screen writes nothing of the day on the phone; offline, the day the roll call kept is read, not written', async () => {
+    const view = await open();
+    expect(await screen.findByText('Sami Gharbi')).toBeTruthy();
+    const raw = JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
+    expect(raw).not.toMatch(/Sami|Hedi|attendance/);
+    await view.unmount();
+
+    await keepDay(ME.id, day);
+    const dayKeys = async () => (await AsyncStorage.getAllKeys()).filter((key) => key.includes('attendance'));
+    const before = await AsyncStorage.multiGet(await dayKeys());
+    api.onGet(DAY_URL).networkError();
+    const offline = await open();
+    expect(await screen.findByText('Hedi Jaziri')).toBeTruthy();
+    // The kept day read as it was — not written again, nothing added.
+    expect(await AsyncStorage.multiGet(await dayKeys())).toEqual(before);
+    await offline.unmount();
   });
 });
 

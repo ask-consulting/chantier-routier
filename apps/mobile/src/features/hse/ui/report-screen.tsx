@@ -2,7 +2,7 @@ import { HSE_LIMITS, HseEventKind, HseSeverity, hseEventIsLate, hseEventProblems
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
-import { useAttendanceDay } from '@/features/attendance/queries';
+import { useHseTeam } from '../team';
 import { formatDay } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
@@ -18,7 +18,7 @@ const SEVERITIES = [HseSeverity.FIRST_AID, HseSeverity.MEDICAL, HseSeverity.LOST
 
 /**
  * A safety report from the « + » (docs/36 §4): what happened, then — for an
- * accident — who was hurt, picked from the day's team, never typed, and how
+ * accident — who was hurt, picked from the chosen day's team, never typed, and how
  * serious; a near miss is three fields. It goes to the queue: sent at once
  * with network, kept on the phone without, seven days at most. No photo
  * until the API takes them; nothing read back is kept.
@@ -45,7 +45,7 @@ export function ReportScreen() {
   const [actions, setActions] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
-  const team = useAttendanceDay(accountId, worksiteId ?? '', siteDay());
+  const team = useHseTeam(accountId, worksiteId, day);
   const accident = kind === HseEventKind.ACCIDENT;
   const occurredAt = occurredAtOf(day, time);
   const field = [styles.field, { borderColor: colors.border, color: colors.fg, backgroundColor: colors.surfaceRaised }];
@@ -91,7 +91,16 @@ export function ReportScreen() {
       {worksites.length > 1 && (
         <View style={styles.wrap}>
           {worksites.map((worksite) => (
-            <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksite.name} onPress={() => setChosen(worksite.id)} />
+            <Chip
+              key={worksite.id}
+              on={worksiteId === worksite.id}
+              label={worksite.name}
+              onPress={() => {
+                // Another worksite, another team: none of this one's hurt goes with it.
+                setChosen(worksite.id);
+                setVictims([]);
+              }}
+            />
           ))}
         </View>
       )}
@@ -106,7 +115,16 @@ export function ReportScreen() {
         <AppText variant="muted">{t('hse.form.when')}</AppText>
         <View style={styles.wrap}>
           {offeredDays(new Date()).map((one) => (
-            <Chip key={one} on={day === one} label={formatDay(one, locale)} onPress={() => setDay(one)} />
+            <Chip
+              key={one}
+              on={day === one}
+              label={formatDay(one, locale)}
+              onPress={() => {
+                // The team proposed is that day's: the hurt are chosen again.
+                setDay(one);
+                setVictims([]);
+              }}
+            />
           ))}
         </View>
         <TextInput value={time} onChangeText={setTime} accessibilityLabel={t('hse.form.time')} keyboardType="numbers-and-punctuation" maxLength={5} style={[field, { width: 96 }]} />
@@ -116,11 +134,11 @@ export function ReportScreen() {
         <Card style={styles.card}>
           <AppText variant="muted">{t('hse.form.victims')}</AppText>
           {team.data ? (
-            team.data.value.entries.length === 0 ? (
+            team.data.length === 0 ? (
               <AppText>{t('hse.form.teamEmpty')}</AppText>
             ) : (
               <View style={styles.wrap}>
-                {team.data.value.entries.map((one) => {
+                {team.data.map((one) => {
                   const on = victims.includes(one.workerId);
                   return (
                     <Chip
