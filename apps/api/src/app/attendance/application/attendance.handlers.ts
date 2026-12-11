@@ -5,7 +5,6 @@ import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@n
 import {
   absenceAfter,
   absenceProblem,
-  AbsenceKind,
   ATTENDANCE_AUTO_REASONS,
   canChangeDay,
   IDayAbsence,
@@ -22,6 +21,7 @@ import {
   grantAllows,
   Permission,
   tasksForDay,
+  leaveChangeNeedsVersion,
 } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { againIfStale, StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
@@ -236,12 +236,6 @@ const sameAbsence = (a: IDayAbsence | null, b: IDayAbsence | null): boolean =>
  * version read (security, docs/21). Sent again the same, or left alone, it
  * does not. An `unjustified` day taken off by « Present » needs none.
  */
-// Until shared's own (#636) is on develop: the same rule, then imported in its place.
-export function leaveChangeNeedsVersion(kept: IDayAbsence | null, sent: { present: boolean; absence?: IDayAbsence | null }): boolean {
-  const leave = kept?.kind === AbsenceKind.PAID_LEAVE || kept?.kind === AbsenceKind.UNPAID_LEAVE;
-  return leave && !sameAbsence(kept, absenceAfter(kept, sent).absence);
-}
-
 /**
  * Closes the day. Whoever was not tapped is recorded absent — the roll call
  * is the whole crew, not only the ones somebody remembered — then the day is

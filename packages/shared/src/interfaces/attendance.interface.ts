@@ -209,6 +209,12 @@ const isLeave = (absence: IDayAbsence | null): absence is IDayAbsence =>
  * overwritten by an old copy (409 `form.errors.stale`). The same leave sent
  * again, or a PUT that leaves it as it is, needs nothing. Judged on what the
  * day becomes — the API's own rule (security, step B of the pay).
+ *
+ * The refusal is always on the field `absence`, and only this refusal is:
+ * `409 { errors: [{ field: 'absence', code: 'form.errors.stale' }] }`. A
+ * client words that one « the office set a leave that day » and does not
+ * send it again. A 409 on another field is the day changed meanwhile: read
+ * it again.
  */
 export function leaveChangeNeedsVersion(kept: IDayAbsence | null, sent: { present: boolean; absence?: IDayAbsence | null }): boolean {
   if (!isLeave(kept)) {
