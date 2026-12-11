@@ -6,7 +6,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { keep } from '@/shared/offline/device-store';
+import { keep, read } from '@/shared/offline/device-store';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { leavesOf, scheduleNotes, type PlanLine } from './model/planning';
@@ -169,6 +169,39 @@ describe('the planning’s links, read on the phone (docs/33 §3.6)', () => {
     await fireEvent.press(await screen.findByRole('button', { name: /^Chaussée, / }));
     expect(screen.getAllByText(/après \u2068Compactage\u2069/).length).toBeGreaterThan(0);
     await offline.unmount();
+  });
+
+  it('joins two lines it comes after with the reader’s comma: « , » in French, « ، » in Arabic', async () => {
+    const links = [...LINKS, { id: 'l2', predecessorId: 'bordures', successorId: 'couche', kind: TaskLinkKind.FINISH_START, lagDays: -60 }];
+    api.onGet(PLAN).reply(200, { tasks: TREE, links });
+    const fr = await open();
+    await fireEvent.press(await screen.findByRole('button', { name: /^Chaussée, / }));
+    expect(screen.getAllByText(/après \u2068Compactage\u2069, \u2068Bordures\u2069/).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(/،/)).toEqual([]);
+    await fr.unmount();
+
+    const ar = await open('ar');
+    await fireEvent.press(await screen.findByRole('button', { name: /^Chaussée/ }));
+    expect(screen.getAllByText(/بعد \u2068Compactage\u2069، \u2068Bordures\u2069/).length).toBeGreaterThan(0);
+    await ar.unmount();
+  });
+
+  it('erases what was kept, links and actual dates included, once the worksite is out of reach (404, 403)', async () => {
+    for (const status of [404, 403]) {
+      api.onGet(PLAN).replyOnce(200, { tasks: TREE, links: LINKS });
+      const kept = await open();
+      await screen.findByRole('button', { name: /^Chaussée, / });
+      await waitFor(async () => expect((await readPlan('u1', 'rn7'))?.value.links).toHaveLength(1));
+      expect(JSON.stringify((await read('u1', 'planning.rn7'))?.value)).toMatch(/actualStart/);
+      await kept.unmount();
+
+      api.onGet(PLAN).replyOnce(status, { message: 'x' });
+      const gone = await open();
+      expect(await screen.findByText('Le planning n’a pas pu être lu.')).toBeTruthy();
+      // The raw store, under the very key it was kept by: nothing left.
+      await waitFor(async () => expect(await read('u1', 'planning.rn7')).toBeNull());
+      await gone.unmount();
+    }
   });
 
   it('reads the bare lines an older version kept, with no link; a link off the format is not shown', async () => {
