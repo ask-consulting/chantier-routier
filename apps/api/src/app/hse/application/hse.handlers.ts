@@ -1,0 +1,231 @@
+import { ForbiddenException, Inject } from '@nestjs/common';
+import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
+import {
+  grantAllows,
+  hseEventProblems,
+  hseOccurredAt,
+  HSE_ERRORS,
+  HseEventKind,
+  type IAccessGrant,
+  type ICreateHseEvent,
+  type IHseEvent,
+  type IHseEventCreated,
+  Permission,
+  saysSomething,
+} from '@chantia/shared';
+import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port';
+import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { HseEventRefusedException, HseRequestIdTakenException } from '../domain/hse.exceptions';
+import { HSE_PORT, HsePort, HseEventRow } from '../domain/hse.port';
+
+/** The caller as the safety routes need them: who, and what the guard loaded. */
+export interface HseCaller {
+  id: string;
+  external: boolean;
+  grant: IAccessGrant;
+}
+
+/** What the caller reads of this worksite's reports: everything, their own, or nothing. */
+type Reach = 'all' | 'own';
+
+/**
+ * The reach on a worksite (docs/36 §5): `hse:read` reads every report; the
+ * author, under `hse:report`, their own — a deleted account none, its id gone.
+ * An outside party never sees one in the MVP, whatever its profile says.
+ */
+function reachOf(caller: HseCaller, worksiteId: string): Reach {
+  if (!caller.external && grantAllows(caller.grant, Permission.HSE_READ, worksiteId)) {
+    return 'all';
+  }
+  if (!caller.external && grantAllows(caller.grant, Permission.HSE_REPORT, worksiteId)) {
+    return 'own';
+  }
+  // The guard's own refusal, word for word: nothing tells this route from another.
+  throw new ForbiddenException(`Missing permission: ${Permission.HSE_READ}`);
+}
+
+async function labels(names: AccountNames, ids: readonly (string | null)[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (wanted.length === 0) {
+    return new Map();
+  }
+  const found = await names.names(wanted);
+  return new Map(found.map((account) => [account.id, `${account.firstName} ${account.lastName}`.trim() || UNNAMED_AUTHOR]));
+}
+
+/**
+ * The one way a report goes out. Without `hse:read` — its author — no
+ * victim's name, no photo, no reason of a change: counts and days only.
+ */
+export async function hseEventViews(names: AccountNames, rows: readonly HseEventRow[], reach: Reach): Promise<IHseEvent[]> {
+  const named = await labels(names, rows.flatMap((row) => [row.reportedById, row.cancelledById]));
+  const label = (id: string | null): string | null => (id === null ? null : (named.get(id) ?? null));
+  const full = reach === 'all';
+  return rows.map((row) => ({
+    id: row.id,
+    worksiteId: row.worksiteId,
+    kind: row.kind,
+    occurredAt: row.occurredAt.toISOString(),
+    taskId: row.taskId,
+    place: row.place,
+    description: row.description,
+    victims: full ? row.victims : null,
+    severity: row.severity,
+    immediateActions: row.immediateActions,
+    photos: full ? [] : null,
+    photoCount: 0,
+    reportedByLabel: label(row.reportedById),
+    reportedAt: row.reportedAt.toISOString(),
+    cancelled: row.cancelledAt ? { at: row.cancelledAt.toISOString(), byLabel: label(row.cancelledById), reason: full ? row.cancelReason : null } : null,
+    closing: null,
+    corrections: [],
+    actions: [],
+    // No action is decided before HSE-4: an accident is open, a near miss has nothing waiting.
+    state: row.kind === HseEventKind.ACCIDENT ? 'open' : 'closed',
+    updatedAt: row.updatedAt.toISOString(),
+  }));
+}
+
+const text = (value: string | null | undefined): string | null => (value !== null && value !== undefined && saysSomething(value) ? value : null);
+
+export class ReportHseEventCommand {
+  constructor(
+    public readonly organizationId: string,
+    public readonly caller: HseCaller,
+    public readonly worksiteId: string,
+    public readonly data: ICreateHseEvent,
+    public readonly now: Date = new Date(),
+  ) {}
+}
+
+/**
+ * Takes a report (docs/36 §2), in the order the tech lead set: the right on
+ * this worksite first — the guard, and an outside party refused here; then
+ * the key, before any rule: the same author's report on this worksite is
+ * given back, any other use of it 409; then what the report must say; the
+ * victims last, under the lock of their assignment.
+ */
+@CommandHandler(ReportHseEventCommand)
+export class ReportHseEventHandler implements ICommandHandler<ReportHseEventCommand> {
+  constructor(
+    @Inject(HSE_PORT) private readonly hse: HsePort,
+    @Inject(ACCOUNT_NAMES) private readonly names: AccountNames,
+  ) {}
+
+  async execute({ organizationId, caller, worksiteId, data, now }: ReportHseEventCommand): Promise<IHseEventCreated> {
+    if (caller.external) {
+      throw new ForbiddenException(`Missing permission: ${Permission.HSE_REPORT}`);
+    }
+    const replay = await this.replayOf(data.requestId, caller, worksiteId);
+    if (replay) {
+      return replay;
+    }
+
+    const problems = hseEventProblems(data, now);
+    // The photos are taken with their kind (HSE-3): none until then.
+    if ((data.photoIds?.length ?? 0) > 0 && !problems.some((problem) => problem.field === 'photoIds')) {
+      problems.push({ field: 'photoIds', code: HSE_ERRORS.invalid });
+    }
+    const taskId = data.taskId ?? null;
+    if (taskId !== null && !(await this.hse.taskOnWorksite(taskId, worksiteId))) {
+      problems.push({ field: 'taskId', code: HSE_ERRORS.invalid });
+    }
+    if (problems.length > 0) {
+      throw new HseEventRefusedException(problems);
+    }
+
+    const accident = data.kind === HseEventKind.ACCIDENT;
+    try {
+      const row = await this.hse.create({
+        organizationId,
+        worksiteId,
+        requestId: data.requestId,
+        kind: data.kind,
+        severity: accident ? data.severity! : null,
+        occurredAt: new Date(hseOccurredAt(data.occurredAt, now)),
+        taskId,
+        place: text(data.place),
+        // Said something: the body's rule (`PlainText`, required).
+        description: data.description,
+        immediateActions: text(data.immediateActions),
+        reportedById: caller.id,
+        victims: accident ? data.victims! : [],
+      });
+      const [view] = await hseEventViews(this.names, [row], reachOf(caller, worksiteId));
+      return { ...view!, replayed: false };
+    } catch (error) {
+      // Sent twice at once: the other request took the key first — the same report, given back.
+      if (error instanceof HseRequestIdTakenException) {
+        const raced = await this.replayOf(data.requestId, caller, worksiteId);
+        if (raced) {
+          return raced;
+        }
+      }
+      throw error;
+    }
+  }
+
+  private async replayOf(requestId: string, caller: HseCaller, worksiteId: string): Promise<IHseEventCreated | null> {
+    const found = await this.hse.byRequestId(requestId);
+    if (!found) {
+      return null;
+    }
+    if (found.reportedById !== caller.id || found.worksiteId !== worksiteId) {
+      throw new HseRequestIdTakenException();
+    }
+    const [view] = await hseEventViews(this.names, [found], reachOf(caller, worksiteId));
+    return { ...view!, replayed: true };
+  }
+}
+
+export class GetHseEventsQuery {
+  constructor(
+    public readonly caller: HseCaller,
+    public readonly worksiteId: string,
+  ) {}
+}
+
+/** The worksite's reports, newest first: all of them under `hse:read`, the author's own otherwise. */
+@QueryHandler(GetHseEventsQuery)
+export class GetHseEventsHandler implements IQueryHandler<GetHseEventsQuery> {
+  constructor(
+    @Inject(HSE_PORT) private readonly hse: HsePort,
+    @Inject(ACCOUNT_NAMES) private readonly names: AccountNames,
+  ) {}
+
+  async execute({ caller, worksiteId }: GetHseEventsQuery): Promise<IHseEvent[]> {
+    const reach = reachOf(caller, worksiteId);
+    const rows = await this.hse.events(worksiteId, reach === 'own' ? caller.id : undefined);
+    return hseEventViews(this.names, rows, reach);
+  }
+}
+
+export class GetHseEventQuery {
+  constructor(
+    public readonly caller: HseCaller,
+    public readonly worksiteId: string,
+    public readonly eventId: string,
+  ) {}
+}
+
+/** One report: another's, to its author without `hse:read`, is as unknown — 404, never 403. */
+@QueryHandler(GetHseEventQuery)
+export class GetHseEventHandler implements IQueryHandler<GetHseEventQuery> {
+  constructor(
+    @Inject(HSE_PORT) private readonly hse: HsePort,
+    @Inject(ACCOUNT_NAMES) private readonly names: AccountNames,
+  ) {}
+
+  async execute({ caller, worksiteId, eventId }: GetHseEventQuery): Promise<IHseEvent> {
+    const reach = reachOf(caller, worksiteId);
+    const row = await this.hse.event(worksiteId, eventId);
+    if (!row || (reach === 'own' && row.reportedById !== caller.id)) {
+      throw new ResourceNotFoundException('HseEvent', eventId);
+    }
+    const [view] = await hseEventViews(this.names, [row], reach);
+    return view!;
+  }
+}
+
+export const HSE_HANDLERS = [ReportHseEventHandler, GetHseEventsHandler, GetHseEventHandler];

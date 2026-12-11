@@ -1,0 +1,73 @@
+import { Body, Controller, Get, HttpStatus, Param, Post, Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { type IAccessGrant, type IHseEvent, type IHseEventCreated, Permission } from '@chantia/shared';
+import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { UuidPipe } from '@shared/validation/uuid';
+import { GetHseEventQuery, GetHseEventsQuery, type HseCaller, ReportHseEventCommand } from '../application/hse.handlers';
+import { CreateHseEventDto } from './hse.dto';
+
+/** The safety reports of a worksite (docs/36): accidents and near misses. */
+@ApiTags('HSE')
+@ApiBearerAuth()
+@Controller('worksites/:worksiteId/hse-events')
+export class HseController {
+  constructor(
+    private readonly commandBus: CommandBus,
+    private readonly queryBus: QueryBus,
+  ) {}
+
+  @Post()
+  @RequirePermissions(Permission.HSE_REPORT)
+  @ApiOperation({ summary: 'Report an accident or a near miss — sent again under its `requestId`, the same report' })
+  @ApiResponse({ status: 201, description: 'Reported' })
+  @ApiResponse({ status: 200, description: 'Reported already under this `requestId`, by the caller, on this worksite: that report' })
+  @ApiResponse({ status: 400, description: 'A rule of `hseEventProblems`; `victimNotOnWorksite`; a plan line not of this worksite' })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, another company’s, or out of the caller’s scope' })
+  @ApiResponse({ status: 409, description: '`requestIdTaken`: the key is another author’s, or another worksite’s' })
+  async report(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') id: string,
+    @CurrentUser('external') external: boolean,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Body() dto: CreateHseEventDto,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<IHseEventCreated> {
+    const caller: HseCaller = { id, external, grant };
+    const created = await this.commandBus.execute<ReportHseEventCommand, IHseEventCreated>(new ReportHseEventCommand(organizationId, caller, worksiteId, dto));
+    if (created.replayed) {
+      reply.status(HttpStatus.OK);
+    }
+    return created;
+  }
+
+  @Get()
+  @RequirePermissions(Permission.WORKSITE_READ)
+  @ApiOperation({ summary: 'The worksite’s reports, newest first: all under `hse:read`, the caller’s own under `hse:report`' })
+  @ApiResponse({ status: 403, description: 'Neither `hse:read` nor `hse:report` on this worksite' })
+  list(
+    @CurrentUser('id') id: string,
+    @CurrentUser('external') external: boolean,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+  ): Promise<IHseEvent[]> {
+    return this.queryBus.execute(new GetHseEventsQuery({ id, external, grant }, worksiteId));
+  }
+
+  @Get(':eventId')
+  @RequirePermissions(Permission.WORKSITE_READ)
+  @ApiOperation({ summary: 'One report: another’s, to an author without `hse:read`, is unknown' })
+  @ApiResponse({ status: 403, description: 'Neither `hse:read` nor `hse:report` on this worksite' })
+  @ApiResponse({ status: 404, description: 'Unknown, of another worksite, or another’s without `hse:read`' })
+  find(
+    @CurrentUser('id') id: string,
+    @CurrentUser('external') external: boolean,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Param('eventId', UuidPipe) eventId: string,
+  ): Promise<IHseEvent> {
+    return this.queryBus.execute(new GetHseEventQuery({ id, external, grant }, worksiteId, eventId));
+  }
+}
