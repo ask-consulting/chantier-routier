@@ -69,7 +69,7 @@ export function AmendmentDialog({ subcontract, onClose }: { subcontract: ISubcon
             {t(`errors.${problem.key}`)}
           </Alert>
         ))}
-        <p className="text-sm text-fg-muted">{t('currentAmount', { amount: formatAmount(subcontract.amount, locale, 3) })}</p>
+        <p className="text-sm text-fg-muted">{t('currentAmount', { amount: formatAmount(subcontract.amount, locale) })}</p>
         <Field label={t('newAmount')} required inputMode="decimal" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} error={errorOf('amount')} />
         <TextArea label={t('amendmentReason')} required value={draft.reason} onChange={(reason) => set({ reason })} error={errorOf('reason')} />
       </form>

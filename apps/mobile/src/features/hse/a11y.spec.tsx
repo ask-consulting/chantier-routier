@@ -56,6 +56,9 @@ beforeEach(async () => {
   api.onGet(`${BASE}/my-worksites`).reply(200, [site(WS, 'طريق سبعة')]);
   api.onGet(`${BASE}/worksites/${WS}/attendance/${siteDay()}`).reply(200, day(WS, 'هادي الجزيري'));
   api.onGet(`${BASE}/worksites/${WS2}/attendance/${siteDay()}`).reply(200, day(WS2, 'نبيل الطرابلسي'));
+  // A report's team: its own route (docs/36 §5.8); the talk's stays the roll call.
+  api.onGet(`${BASE}/worksites/${WS}/hse-events/team`).reply(200, day(WS, 'هادي الجزيري').entries.map(({ workerId, workerName }) => ({ workerId, name: workerName })));
+  api.onGet(`${BASE}/worksites/${WS2}/hse-events/team`).reply(200, day(WS2, 'نبيل الطرابلسي').entries.map(({ workerId, workerName }) => ({ workerId, name: workerName })));
   api.onGet(`${BASE}/worksites/${WS}/hse-events`).reply(200, [event]);
 });
 afterEach(() => {
@@ -103,7 +106,7 @@ function namedInArabic({ fieldsExpected = true } = {}) {
 describe('the safety screens in tounsi: every button and field named (docs/36, accessibility)', () => {
   it('the report', async () => {
     const view = await open(<ReportScreen />);
-    expect(await screen.findByText('هادي الجزيري')).toBeTruthy();
+    expect(await screen.findByText('\u2068هادي الجزيري\u2069')).toBeTruthy();
     namedInArabic();
     await view.unmount();
   });
@@ -139,7 +142,7 @@ describe('while the rights or the worksites are read: « reading », never « no
     expect(screen.queryByText(/Aucun chantier/)).toBeNull();
     api.onGet(`${BASE}/me/access`).reply(200, grant([WS]));
     await fireEvent.press(screen.getByText('Réessayer'));
-    expect(await screen.findByText('هادي الجزيري')).toBeTruthy();
+    expect(await screen.findByText('\u2068هادي الجزيري\u2069')).toBeTruthy();
     await view.unmount();
   });
 });

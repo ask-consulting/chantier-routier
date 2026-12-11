@@ -21,7 +21,7 @@ Toutes les sortes se lisent sous `worksite:read` (§1). La colonne « extérieur
 
 | Sorte (`kind`) | Ce qu'on affiche | Extérieurs | Auteur connu aujourd'hui ? |
 | --- | --- | --- | --- |
-| `timesheet.validated` | « Pointage du 7 déc. validé : 12 présents, 2 absents » : **un événement par jour validé**, pas un par ouvrier, jamais le type d'absence | non | oui (`validated_by_id`) |
+| `timesheet.validated` | « Pointage du 7 déc. validé : 12 présents, 2 absents » : **une entrée par jour validé, écrite une fois**, pas une par ouvrier, jamais le type d'absence. Les comptes sont ceux du jour au moment de la validation. Un ouvrier pointé après la validation est une correction du jour validé (avec un motif) : il écrit un `timesheet.corrected`, jamais une seconde validation, car un jour validé ne se valide pas deux fois | non | oui (`validated_by_id`) |
 | `timesheet.corrected` | « Pointage de Ali du 5 déc. corrigé », **sans le motif**, jamais le type d'absence ni le taux | non | oui |
 | `task.done` / `task.reopened` | « Pose des regards marquée faite », « … rouverte » (docs/27 ; le motif reste dans l'historique de la tâche, pas dans le fil) | oui | oui (`task_completions`) |
 | `quantity.recorded` | « 120 ml de bordures T2 sur Bordures », PK de/à | non (§1) | oui (`entered_by_id`) |
@@ -110,6 +110,8 @@ Le client traduit `activity.<kind>` en fr et en ar avec `params`, sur le modèle
 4. Web : la page d'accueil (en-tête et fil), puis le mobile.
 
 **Les drapeaux restent fermés tant que la route n'existe pas** (tech lead, 10 décembre 2026). `ACTIVITY_FEED_READY` côté web, et son pendant côté mobile, ne s'ouvrent pas avant que l'API réponde à `GET /worksites/:id/activity`. On peut écrire et relire les écrans avant, mais pas les montrer.
+
+**Ouverture** (tech lead, 11 décembre 2026) : le web et le mobile ouvrent leur drapeau dans deux PR fusionnées ensemble, **après** le déploiement de l'API sur dev, quand `GET /worksites/:id/activity` y répond. Le testeur passe ensuite sur les deux. Sur le mobile, l'onglet « Activité » est proposé, mais le chantier s'ouvre toujours sur « Phases » : le fil n'est lu qu'une fois son onglet choisi, en ligne seulement.
 
 Une seule migration ouverte à la fois : celle-ci passe après les consommations et le mode de paie, sauf décision contraire du tech lead.
 

@@ -198,6 +198,24 @@ describe('the current worksite', () => {
     expect(document.cookie).not.toContain(lost);
   });
 
+  it('the list refused too (403, worksite:read nowhere): back from the worksite, the empty list — never a dead end', async () => {
+    const lost = '55555555-5555-4555-8555-555555555555';
+    mock.onGet(`/my-worksites/${lost}`).reply(403);
+    mock.onGet('/my-worksites').reply(403);
+    mount(lost);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Revenir à mes chantiers' }));
+    expect(await screen.findByText("Aucun chantier pour l'instant")).toBeTruthy();
+    expect(screen.queryByText('Impossible de charger le chantier.')).toBeNull();
+  });
+
+  it('the list failing otherwise (500): still said as a failure, not as an empty list', async () => {
+    mock.onGet('/my-worksites').reply(500);
+    mount();
+    expect(await screen.findByText('Impossible de charger le chantier.')).toBeTruthy();
+    expect(screen.queryByText("Aucun chantier pour l'instant")).toBeNull();
+  });
+
   it('explains a reader with no worksite, and offers to create one to whoever may', async () => {
     mock.onGet('/my-worksites').reply(200, []);
     granted = new Set([Permission.WORKSITE_MANAGE]);

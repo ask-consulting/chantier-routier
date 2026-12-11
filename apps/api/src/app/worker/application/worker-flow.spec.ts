@@ -41,7 +41,7 @@ function existing(overrides: Partial<Worker> = {}): Worker {
     organizationId: ORG,
     name: 'Karim Benali',
     qualification: 'Maçon',
-    hourlyRate: 18.5,
+    hourlyRate: 18_500,
     active: true,
     ...overrides,
   });
@@ -119,19 +119,19 @@ describe('UpdateWorkerHandler', () => {
 
     expect(saved[0].active).toBe(false);
     expect(saved[0].name).toBe('Karim Benali');
-    expect(saved[0].hourlyRate).toBe(18.5);
+    expect(saved[0].hourlyRate).toBe(18_500);
   });
 
   it('re-rates, and writes the raise in the rate history', async () => {
     const { update, saved, repository } = setup();
 
-    await update.execute(new UpdateWorkerCommand('worker-1', { hourlyRate: 21 }, 'u'));
+    await update.execute(new UpdateWorkerCommand('worker-1', { hourlyRate: 21_000 }, 'u'));
 
     // The new rate is on the worker, the old one in the history. The days
     // already recorded keep the rate frozen on them: a raise does not change
     // what a closed month cost.
-    expect(saved[0].hourlyRate).toBe(21);
-    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toEqual({ pay: { payBasis: PayBasis.HOUR, rate: 21 }, previousRate: 18.5, changedById: 'u', effectiveFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), reason: null });
+    expect(saved[0].hourlyRate).toBe(21_000);
+    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toEqual({ pay: { payBasis: PayBasis.HOUR, rate: 21_000 }, previousRate: 18_500, changedById: 'u', effectiveFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), reason: null });
   });
 
   it('pays by the month from today, with its reason — the old hourly rate left behind', async () => {
@@ -142,7 +142,7 @@ describe('UpdateWorkerHandler', () => {
 
     expect(saved[0].pay).toEqual({ payBasis: PayBasis.MONTH, rate: 1_200_000 });
     expect(saved[0].hourlyRate).toBeNull();
-    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toMatchObject({ pay: { payBasis: PayBasis.MONTH, rate: 1_200_000 }, previousRate: 18.5, reason: 'embauche au mois' });
+    expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toMatchObject({ pay: { payBasis: PayBasis.MONTH, rate: 1_200_000 }, previousRate: 18_500, reason: 'embauche au mois' });
   });
 
   it('keeps the pay in force on the file for a raise dated later: the history only holds it until its day', async () => {
@@ -204,7 +204,7 @@ describe('UpdateWorkerHandler', () => {
   it('writes nothing in the history when the rate does not change', async () => {
     const { update, repository } = setup();
 
-    await update.execute(new UpdateWorkerCommand('worker-1', { name: 'Karim B.', hourlyRate: 18.5 }));
+    await update.execute(new UpdateWorkerCommand('worker-1', { name: 'Karim B.', hourlyRate: 18_500 }));
 
     expect(vi.mocked(repository.save).mock.calls[0]?.[1]).toBeUndefined();
   });
@@ -255,7 +255,7 @@ describe('DeleteWorkerHandler', () => {
     await remove.execute(new DeleteWorkerCommand('worker-1'));
 
     expect(saved[0].name).toBe('Karim Benali');
-    expect(saved[0].hourlyRate).toBe(18.5);
+    expect(saved[0].hourlyRate).toBe(18_500);
     expect(saved[0].qualification).toBe('Maçon');
     expect(saved[0].active).toBe(true);
   });

@@ -5,6 +5,7 @@ import type {
   ICorrectQuantity,
   ICreateContractItem,
   IContractItem,
+  IContractSection,
   ILinearView,
   IQuantityCorrection,
   IQuantityEntry,
@@ -25,6 +26,7 @@ import { apiFetch } from '@/shared/api/http-client';
 export const contractKeys = {
   all: ['contract'] as const,
   items: (worksiteId: string) => [...contractKeys.all, 'items', worksiteId] as const,
+  sections: (worksiteId: string) => [...contractKeys.all, 'sections', worksiteId] as const,
   shares: (taskId: string) => [...contractKeys.all, 'shares', taskId] as const,
   quantities: (worksiteId: string, taskId: string) => [...contractKeys.all, 'quantities', worksiteId, taskId] as const,
   corrections: (entryId: string) => [...contractKeys.all, 'corrections', entryId] as const,
@@ -35,11 +37,16 @@ export const contractKeys = {
 
 /** Prices and amounts are absent without `budget:read` on the worksite: never computed here. */
 export function fetchContractItems(worksiteId: string): Promise<IContractItem[]> {
-  return apiFetch<IContractItem[]>(`/worksites/${worksiteId}/contract-items`);
+  return apiFetch<IContractItem[]>(`/worksites/${encodeURIComponent(worksiteId)}/contract-items`);
+}
+
+/** The schedule's chapters, in the API's order (docs/28) — under `contract:read`. */
+export function fetchContractSections(worksiteId: string): Promise<IContractSection[]> {
+  return apiFetch<IContractSection[]>(`/worksites/${encodeURIComponent(worksiteId)}/contract-sections`);
 }
 
 export function createContractItem(worksiteId: string, data: ICreateContractItem): Promise<IContractItem> {
-  return apiFetch<IContractItem>(`/worksites/${worksiteId}/contract-items`, { method: 'POST', data });
+  return apiFetch<IContractItem>(`/worksites/${encodeURIComponent(worksiteId)}/contract-items`, { method: 'POST', data });
 }
 
 export function updateContractItem(id: string, data: IUpdateContractItem): Promise<IContractItem> {

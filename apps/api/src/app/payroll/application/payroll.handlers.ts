@@ -2,7 +2,8 @@ import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { IPayrollClosable, IPayrollLine, IPayrollMonth, IPayStatement, isMonth, monthBounds, monthOf } from '@chantia/shared';
 import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
-import { namedAuthor } from '@shared/accounts/named-author';
+import { ACCOUNT_NAMES, type AccountNames } from '@shared/accounts/account-names.port';
+import { namedAuthor, UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { carriedFrom, monthAfter, monthBefore, payrollLines, regularizationsDue, sameTotals, statementLines, statementLumpSums } from '../domain/payroll-month';
 import { InvalidPayrollMonthException, NoPayStatementException, PayrollAlreadyClosedException, PayrollNotReadyException } from '../domain/payroll.exceptions';
 import { AdvanceGiven, FrozenMonth, LumpSumDue, LumpSumPaid, PAYROLL_PORT, PayrollDayRow, PayrollPort, RegularizationDue } from '../domain/payroll.port';
@@ -83,7 +84,10 @@ export class GetPayrollMonthQuery {
  */
 @QueryHandler(GetPayrollMonthQuery)
 export class GetPayrollMonthHandler implements IQueryHandler<GetPayrollMonthQuery> {
-  constructor(@Inject(PAYROLL_PORT) private readonly payroll: PayrollPort) {}
+  constructor(
+    @Inject(PAYROLL_PORT) private readonly payroll: PayrollPort,
+    @Inject(ACCOUNT_NAMES) private readonly accounts: AccountNames,
+  ) {}
 
   async execute({ month, now }: GetPayrollMonthQuery): Promise<IPayrollMonth> {
     const { first, last } = boundsOf(month, now);
@@ -95,11 +99,22 @@ export class GetPayrollMonthHandler implements IQueryHandler<GetPayrollMonthQuer
     return {
       month,
       closedAt: frozen?.closedAt.toISOString() ?? null,
-      closedByLabel: frozen?.closedByLabel ?? null,
+      closedByLabel: frozen ? await this.closerOf(frozen) : null,
       lines: frozen ? frozen.lines : lines,
       unassignedAdvances,
       closable: closableOf(month, now, frozen, lastClosed, lines),
     };
+  }
+  /**
+   * Who closed it, named now — disabled since, still named; erased, null: the
+   * month never kept the name (the retention note).
+   */
+  private async closerOf(frozen: FrozenMonth): Promise<string | null> {
+    if (frozen.closedById === null) {
+      return null;
+    }
+    const [account] = await this.accounts.names([frozen.closedById]);
+    return account ? `${account.firstName} ${account.lastName}`.trim() || UNNAMED_AUTHOR : null;
   }
 }
 
@@ -168,6 +183,7 @@ export class ClosePayrollMonthHandler implements ICommandHandler<ClosePayrollMon
   constructor(
     @Inject(PAYROLL_PORT) private readonly payroll: PayrollPort,
     @Inject(ACCOUNT_DIRECTORY) private readonly accounts: AccountDirectory,
+    @Inject(ACCOUNT_NAMES) private readonly names: AccountNames,
   ) {}
 
   async execute({ organizationId, month, userId, now }: ClosePayrollMonthCommand): Promise<IPayrollMonth> {
@@ -194,7 +210,7 @@ export class ClosePayrollMonthHandler implements ICommandHandler<ClosePayrollMon
     if (outcome === 'changed') {
       throw new PayrollNotReadyException(NOT_READY.changed);
     }
-    return new GetPayrollMonthHandler(this.payroll).execute(new GetPayrollMonthQuery(month, now));
+    return new GetPayrollMonthHandler(this.payroll, this.names).execute(new GetPayrollMonthQuery(month, now));
   }
 }
 

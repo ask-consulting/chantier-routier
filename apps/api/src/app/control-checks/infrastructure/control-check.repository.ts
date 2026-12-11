@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ControlResult } from '@chantia/shared';
-import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { ActivityLog } from '@shared/activity/activity-log';
+import { TENANT_PRISMA, TenantPrismaClient, type TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { boundCheckedAt } from '../domain/control-check-rules';
 import { ControlClientIdTakenException, ControlOnParentException, ControlPhotoTakenException } from '../domain/control-check.exceptions';
@@ -78,7 +79,7 @@ export class ControlCheckRepository implements ControlCheckPort {
         // The task read inside: its company and worksite are the row's, never the request's.
         const task = await tx.worksiteTask.findUniqueOrThrow({
           where: { id: check.taskId },
-          select: { organizationId: true, worksiteId: true, _count: { select: { contractItems: true } } },
+          select: { organizationId: true, worksiteId: true, label: true, _count: { select: { contractItems: true } } },
         });
         const created = await tx.controlCheck.create({
           data: {
@@ -103,6 +104,16 @@ export class ControlCheckRepository implements ControlCheckPort {
         if (task._count.contractItems === 0) {
           await tx.worksiteTask.update({ where: { id: check.taskId }, data: { progress: check.result === ControlResult.ACCEPTED ? 100 : 0 } });
         }
+        // The feed says the result and how many photos — never the comment.
+        await ActivityLog.record(tx as unknown as TenantTransaction, task.organizationId, {
+          worksiteId: task.worksiteId,
+          kind: 'control.checked',
+          occurredAt: created.checkedAt,
+          actorId: check.author.id,
+          task: { id: check.taskId, label: task.label },
+          subject: { id: created.id, label: null },
+          params: { result: check.result, photoCount: check.photoFileIds.length },
+        });
         return toRow(created);
       });
     } catch (error) {

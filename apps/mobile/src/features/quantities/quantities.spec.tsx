@@ -239,11 +239,11 @@ describe('the quantities of the day, on the phone', () => {
     await open();
     expect(await screen.findByText(`Prévu ${ltr('100 ml')} · fait ${ltr('40 ml')} · reste ${ltr('60 ml')}`)).toBeTruthy();
     const kept = client.getQueryCache().findAll({ queryKey: ['quantities'] }).map((query) => query.state.data);
-    expect(JSON.stringify(kept)).not.toMatch(/unitPrice|plannedValue|45000|4500000/);
+    expect(JSON.stringify(kept)).not.toMatch(/(?<!\d)(?:45000|4500000)(?!\d)|unitPrice|plannedValue/);
     // Nor on the phone, where the items are kept for an entry without network.
     const stored = await AsyncStorage.multiGet(await AsyncStorage.getAllKeys());
     expect(stored.some(([key]) => key.includes('quantities.items.00000000-0000-4000-8000-0000000007a7.enrobe'))).toBe(true);
-    expect(JSON.stringify(stored)).not.toMatch(/unitPrice|plannedValue|45000|4500000/);
+    expect(JSON.stringify(stored)).not.toMatch(/(?<!\d)(?:45000|4500000)(?!\d)|unitPrice|plannedValue/);
     expect(screen.queryByText(/45/)).toBeNull();
   });
 

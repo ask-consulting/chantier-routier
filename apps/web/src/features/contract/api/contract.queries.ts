@@ -1,5 +1,6 @@
 'use client';
 
+import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   IPutWorksiteContract,
@@ -22,6 +23,7 @@ import {
   createContractItem,
   deleteContractItem,
   fetchContractItems,
+  fetchContractSections,
   fetchCorrections,
   fetchLinearView,
   fetchPlan,
@@ -46,8 +48,26 @@ function refresh(queryClient: QueryClient, worksiteId: string) {
   ]);
 }
 
-export function useContractItems(worksiteId: string) {
-  return useQuery({ queryKey: contractKeys.items(worksiteId), queryFn: () => fetchContractItems(worksiteId) });
+/** Asked only under `contract:read` on the worksite (`enabled`); an import read again with the rest (`contractKeys.all`). */
+export function useContractSections(worksiteId: string, enabled: boolean) {
+  return useQuery({ queryKey: contractKeys.sections(worksiteId), queryFn: () => fetchContractSections(worksiteId), enabled });
+}
+
+/** `enabled` false — `contract:read` not held on the worksite: never asked. */
+export function useContractItems(worksiteId: string, enabled = true) {
+  return useQuery({ queryKey: contractKeys.items(worksiteId), queryFn: () => fetchContractItems(worksiteId), enabled });
+}
+
+/**
+ * `contract:read` held on no worksite any more: everything read under it, on
+ * every worksite, leaves the cache at once — the schedules, their chapters,
+ * the shares, the quantities and their corrections, the linear view, the
+ * market sheet and its amounts. Every route behind `contractKeys.all` asks
+ * that right (security's note on #694). Called by the screens that stay — the
+ * ones under the right are gone with it.
+ */
+export function useForgetContractWhenDenied(allowed: boolean): void {
+  useForgetWhenDenied(contractKeys.all, allowed);
 }
 
 export function usePlanTasks(worksiteId: string) {

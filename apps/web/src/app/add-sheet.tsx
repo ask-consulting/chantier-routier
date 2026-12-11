@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Badge, Dialog } from '@/shared/ui';
 import { AttendanceIcon, DeliveryIcon, ExpenseIcon, PhotoIcon, WarningIcon } from '@/shared/lib/icons';
 import { cn } from '@/shared/lib/cn';
+import { ACTIVITY_FEED_READY } from '@/features/activity';
 
 /**
  * The « + » sheet: every way to add something to a worksite, in one place.
@@ -33,7 +34,11 @@ export function useAddSheet(): AddSheetContextValue {
   return value;
 }
 
-/** The actions with a screen. Each is a link: the sheet closes as the page opens. */
+/**
+ * The actions with a screen. Each is a link: the sheet closes as the page opens.
+ * « Photo » publishes to the demo feed, with no API behind it: left out once the
+ * real feed is open (docs/26), until posts have their own API.
+ */
 const READY = [
   { key: 'attendance', href: '/team', Icon: AttendanceIcon, tone: 'bg-primary-subtle text-primary-on-subtle' },
   { key: 'photo', href: '/publish', Icon: PhotoIcon, tone: 'bg-success-subtle text-success-on-subtle' },
@@ -61,7 +66,7 @@ export function AddSheetProvider({ children }: { children: ReactNode }) {
       {children}
       <Dialog open={isOpen} onClose={close} title={t('title')} closeLabel={t('close')} placement="bottom">
         <ul className="flex flex-col">
-          {READY.map(({ key, href, Icon, tone }) => (
+          {READY.filter(({ key }) => !(ACTIVITY_FEED_READY && key === 'photo')).map(({ key, href, Icon, tone }) => (
             <li key={key}>
               <Link href={href} onClick={close} className={cn(ROW, 'hover:bg-surface-muted')}>
                 <span className={cn(DISC, tone)}>

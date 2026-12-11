@@ -1,19 +1,40 @@
-import type { ICreateHseEvent, ICreateSafetyTalk, IHseEvent, ISafetyTalk } from '@chantia/shared';
+import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseEventCreated, IHseTeamMember, ISafetyTalk } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 
 const eventsPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/hse-events`;
+
+/**
+ * Who may be named hurt in a report of that day (docs/36 §5.8): under
+ * `hse:report`, the workers assigned to the worksite — by name, nothing
+ * else. Taken field by field as it arrives: whatever else the answer held
+ * goes no further.
+ */
+export async function fetchReportTeam(worksiteId: string, date: string, signal?: AbortSignal): Promise<IHseTeamMember[]> {
+  const { data } = await apiClient.get<IHseTeamMember[]>(`${eventsPath(worksiteId)}/team`, { params: { date }, signal });
+  return data.map(({ workerId, name }) => ({ workerId, name }));
+}
 
 /** Under `hse:read`, every report; with `hse:report` alone, the caller's own, as the API cuts them. Never kept on the phone. */
 export async function fetchHseEvents(worksiteId: string, signal?: AbortSignal): Promise<IHseEvent[]> {
   return (await apiClient.get<IHseEvent[]>(eventsPath(worksiteId), { signal })).data;
 }
 
-/** Under `hse:report`. Sent again with the same `requestId` — an answer lost on the way — the same report comes back. */
-export async function reportHseEvent(worksiteId: string, report: ICreateHseEvent, signal?: AbortSignal): Promise<IHseEvent> {
-  return (await apiClient.post<IHseEvent>(eventsPath(worksiteId), report, { signal })).data;
+/** Under `hse:report`. Sent again with the same `requestId` — an answer lost on the way — the same report comes back, `replayed: true`. */
+export async function reportHseEvent(worksiteId: string, report: ICreateHseEvent, signal?: AbortSignal): Promise<IHseEventCreated> {
+  return (await apiClient.post<IHseEventCreated>(eventsPath(worksiteId), report, { signal })).data;
 }
 
 /** Under `hse:report`. Nothing is written to the roll call; the same `requestId` again gives the same talk. */
 export async function recordSafetyTalk(worksiteId: string, talk: ICreateSafetyTalk, signal?: AbortSignal): Promise<ISafetyTalk> {
   return (await apiClient.post<ISafetyTalk>(`/worksites/${encodeURIComponent(worksiteId)}/safety-talks`, talk, { signal })).data;
+}
+
+/** Under `hse:manage`: a report is never deleted — cancelled, with why, and kept. Online only: nothing waits on the phone. */
+export async function cancelHseEvent(worksiteId: string, eventId: string, body: ICancelHseEvent): Promise<void> {
+  await apiClient.post(`${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}/cancel`, body);
+}
+
+/** Under `hse:manage`: the whole report again, with why; what it said before stays readable. Online only. */
+export async function correctHseEvent(worksiteId: string, eventId: string, body: ICorrectHseEvent): Promise<void> {
+  await apiClient.put(`${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}`, body);
 }

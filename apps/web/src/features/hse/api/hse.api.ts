@@ -1,4 +1,4 @@
-import { HSE_LIMITS, type ICancelHseEvent, type ICloseHseEvent, type ICorrectHseEvent, type ICreateHseAction, type ICreateHseEvent, type ICreateSafetyTalk, type IHseEvent, type IHseEventCreated, type IHseOwner, type ISafetyTalkCreated, type ISafetyTalkPage } from '@chantia/shared';
+import { HSE_LIMITS, type ICancelHseEvent, type ICloseHseEvent, type ICorrectHseEvent, type ICreateHseAction, type ICreateHseEvent, type ICreateSafetyTalk, type IHseEvent, type IHseEventCreated, type IHseOwner, type IHseTeamMember, type ISafetyTalkCreated, type ISafetyTalkPage } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
 
 /**
@@ -13,8 +13,8 @@ export function fetchHseEvents(worksiteId: string): Promise<IHseEvent[]> {
 }
 
 /** `hse:report` on this worksite. The same `requestId` sent again gives the same report, never a second one. */
-export function createHseEvent(worksiteId: string, body: ICreateHseEvent): Promise<IHseEvent> {
-  return apiFetch<IHseEvent>(eventsPath(worksiteId), { method: 'POST', data: body });
+export function createHseEvent(worksiteId: string, body: ICreateHseEvent): Promise<IHseEventCreated> {
+  return apiFetch<IHseEventCreated>(eventsPath(worksiteId), { method: 'POST', data: body });
 }
 
 const eventPath = (worksiteId: string, eventId: string) => `${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}`;
@@ -47,6 +47,11 @@ export function closeHseEvent(worksiteId: string, eventId: string, body: ICloseH
 /** `hse:manage`: who may take an action on this worksite — a name, and an id only to name them. */
 export function fetchHseOwners(worksiteId: string): Promise<IHseOwner[]> {
   return apiFetch<IHseOwner[]>(`${eventsPath(worksiteId)}/owners`);
+}
+
+/** Whom an accident may name (`IHseTeamMember`), under `hse:report` alone — never the roll call. `date` only bounds the asking. */
+export function fetchHseTeam(worksiteId: string, date: string): Promise<IHseTeamMember[]> {
+  return apiFetch<IHseTeamMember[]>(`${eventsPath(worksiteId)}/team?date=${encodeURIComponent(date)}`);
 }
 
 const talksPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/safety-talks`;

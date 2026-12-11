@@ -5,10 +5,11 @@ import { useTranslations } from 'next-intl';
 import { Logo } from '@/shared/brand';
 import { NotificationIcon } from '@/shared/lib/icons';
 import { DEMO_UNREAD } from '@/features/notifications';
+import { ACTIVITY_FEED_READY } from '@/features/activity';
 import { cn } from '@/shared/lib/cn';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
-import { useSession } from '@/features/auth';
+import { useSession, useSaveLocale } from '@/features/auth';
 import { WorksiteSwitcher } from '@/features/my-worksites';
 
 /**
@@ -29,6 +30,8 @@ import { WorksiteSwitcher } from '@/features/my-worksites';
  * that used to open from here is gone: it hid every destination behind a button.
  */
 export function AppHeader() {
+  // The language chosen, kept on the account too: notifications and emails follow it.
+  const saveLocale = useSaveLocale();
   const { user } = useSession();
   const t = useTranslations('nav');
 
@@ -51,7 +54,8 @@ export function AppHeader() {
         )}
 
         {/* The bell: the one thing worth a glance before the tab bar. */}
-        {user && (
+        {/* Demo notifications, with no API behind them: no bell once the real feed is open (docs/26). */}
+        {user && !ACTIVITY_FEED_READY && (
           <Link
             href="/notifications"
             aria-label={t('notificationsCount', { count: DEMO_UNREAD })}
@@ -72,7 +76,7 @@ export function AppHeader() {
         {/* Signed out: no menu to hold them, so they stay in the bar. */}
         {!user && (
           <div className="flex items-center gap-2">
-            <LocaleSwitcher />
+            <LocaleSwitcher onChosen={saveLocale} />
             <ThemeToggle />
           </div>
         )}

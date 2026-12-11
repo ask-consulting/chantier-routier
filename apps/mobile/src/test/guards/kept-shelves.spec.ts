@@ -81,7 +81,8 @@ describe('every shelf kept on the phone is purged by a right, or says why not', 
 });
 
 /** Imports `test/kept-raw` — the writer that skips `keep`'s check. */
-export const importsKeptRaw = (source: string) => /from\s+['"](?:@\/test|(?:\.\.?\/)+(?:test\/)?)?\/?kept-raw['"]/.test(source);
+/** A static import, or a dynamic one — `require(`, `jest.requireActual(` or `import(` — of any path ending in `kept-raw`. */
+export const importsKeptRaw = (source: string) => /(?:\bfrom\s*|\b(?:require(?:Actual)?|import)\s*\(\s*)['"`][^'"`]*\/kept-raw(?:\.tsx?)?['"`]/.test(source);
 
 describe('test/kept-raw writes what keep refuses: for the specs only', () => {
   const root = join(__dirname, '..', '..');
@@ -97,11 +98,49 @@ describe('test/kept-raw writes what keep refuses: for the specs only', () => {
     expect(users).toEqual(expect.arrayContaining(['shared/offline/kept-under-rights.spec.tsx']));
   });
 
+  it.each([["import { keep } from './kept-rawness';"], ["// kept-raw"]])('« %s »: not an import of it', (line) => {
+    expect(importsKeptRaw(line)).toBe(false);
+  });
+
   it('imported by no file of the app', () => {
     expect(users.filter((file) => !/\.spec\.tsx?$/.test(file))).toEqual([]);
   });
 
-  it.each([["import { keptRaw } from '@/test/kept-raw';"], ["import { keptRaw } from '../../test/kept-raw';"], ["import { keptRaw } from './kept-raw';"]])('an import « %s »: seen', (line) => {
+  it.each([["import { keptRaw } from '@/test/kept-raw';"], ["import { keptRaw } from '../../test/kept-raw';"], ["import { keptRaw } from './kept-raw';"], ["const { keptRaw } = require('@/test/kept-raw');"], ["await import('../../test/kept-raw')"], ["jest.requireActual('@/test/kept-raw.ts')"]])('an import « %s »: seen', (line) => {
     expect(importsKeptRaw(line)).toBe(true);
+  });
+});
+
+/** Imports AsyncStorage — statically, by `require(` or by `import(`. */
+export const importsAsyncStorage = (source: string) =>
+  /(?:\bfrom\s*|\b(?:require(?:Actual)?|import)\s*\(\s*)['"`]@react-native-async-storage\/async-storage(?:\/[^'"`]*)?['"`]/.test(source);
+
+describe('AsyncStorage is written through device-store only', () => {
+  const root = join(__dirname, '..', '..');
+  function every(dir: string): string[] {
+    return readdirSync(dir).flatMap((name) => {
+      const full = join(dir, name);
+      return statSync(full).isDirectory() ? every(full) : /\.tsx?$/.test(name) ? [full] : [];
+    });
+  }
+  const users = every(root).filter((file) => importsAsyncStorage(readFileSync(file, 'utf8'))).map((file) => relative(root, file));
+
+  it('found where it is allowed — the scan itself works', () => {
+    expect(users).toEqual(expect.arrayContaining(['shared/offline/device-store.ts', 'test/kept-raw.ts']));
+  });
+
+  it('imported by no other file of the app: every shelf goes through keep, its check and its purge', () => {
+    const allowed = ['shared/offline/device-store.ts', 'test/kept-raw.ts'];
+    expect(users.filter((file) => !allowed.includes(file) && !/\.spec\.tsx?$/.test(file))).toEqual([]);
+  });
+
+  it.each([
+    ["import AsyncStorage from '@react-native-async-storage/async-storage';", true],
+    ["const AsyncStorage = require('@react-native-async-storage/async-storage');", true],
+    ["await import('@react-native-async-storage/async-storage')", true],
+    ["import x from '@react-native-async-storage/async-storage/jest/async-storage-mock';", true],
+    ["// @react-native-async-storage/async-storage", false],
+  ])('« %s »: %s', (line, seen) => {
+    expect(importsAsyncStorage(line)).toBe(seen);
   });
 });

@@ -1,4 +1,4 @@
-import { CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, type ActivityKind, type IActivityItem } from '@chantia/shared';
+import { ACTIVITY_TALK_TOPICS, CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, HseEventKind, MaterialUnit, type ActivityKind, type IActivityItem } from '@chantia/shared';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 type Locale = 'fr' | 'ar';
@@ -14,6 +14,13 @@ export const dayLabel = (day: string, locale: Locale) =>
 /** When it happened, on the site's clock, on 24 hours. */
 export const momentLabel = (instant: string, locale: Locale) =>
   new Intl.DateTimeFormat(intl(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(instant));
+
+const MATERIAL_UNITS: readonly string[] = Object.values(MaterialUnit);
+const HSE_KINDS: readonly string[] = Object.values(HseEventKind);
+const TALK_TOPICS: readonly string[] = ACTIVITY_TALK_TOPICS;
+
+/** A contract unit written by hand: « m2 », « m3 », « م3 » raised — anything else as kept (the web's `raisedUnit`, #694). */
+export const raisedUnit = (unit: string) => unit.replace(/^(k?m|م)([23])$/u, (_, base: string, power: string) => `${base}${power === '2' ? '\u00b2' : '\u00b3'}`);
 
 const quantityLabel = (value: number, locale: Locale) => new Intl.NumberFormat(intl(locale), { maximumFractionDigits: 3 }).format(value);
 
@@ -41,6 +48,8 @@ export const WORDED_KINDS = [
   'measurement.submitted',
   'measurement.signed',
   'measurement.refused',
+  'hse.reported',
+  'safety_talk.held',
 ] as const satisfies readonly ActivityKind[];
 export type WordedKind = (typeof WORDED_KINDS)[number];
 
@@ -55,6 +64,8 @@ export function activityLine(item: IActivityItem, locale: Locale, t: Translate):
   const subject = isolate(item.subjectLabel ?? t('activity.unnamed'));
   const day = (value: string) => dayLabel(value, locale);
   const qty = (value: number) => quantityLabel(value, locale);
+  // A material's unit in its own words, agreed with the number (« 6 sacs »); a contract's, raised.
+  const unit = (value: string, count: number) => (MATERIAL_UNITS.includes(value) ? t(`unitsCounted.${value}`, { count }) : raisedUnit(value));
   const say = (values: Record<string, string | number>) => t(`activity.kinds.${item.kind.replace('.', '_')}`, values);
   switch (item.kind) {
     case 'timesheet.validated':
@@ -68,16 +79,16 @@ export function activityLine(item: IActivityItem, locale: Locale, t: Translate):
       // Both ends, one (said alone), or none.
       const ends = [item.params.pkStartM, item.params.pkEndM].filter((metres): metres is number => metres !== null).map(formatPk);
       const pk = ends.length === 2 ? t('activity.pk.both', { start: ends[0]!, end: ends[1]! }) : ends.length === 1 ? t('activity.pk.one', { start: ends[0]! }) : '';
-      return say({ task, subject, quantity: qty(item.params.quantity), unit: item.params.unit, pk });
+      return say({ task, subject, quantity: qty(item.params.quantity), unit: unit(item.params.unit, item.params.quantity), pk });
     }
     case 'control.checked':
       // A check has no name of its own: its plan line says which.
       return say({ task, result: CONTROL_RESULT_LABELS[item.params.result][locale], photos: t('activity.photos', { count: item.params.photoCount }) });
     case 'expense.recorded':
     case 'expense.cancelled':
-      return say({ type: EXPENSE_TYPE_LABELS[item.params.type][locale], task });
+      return say({ type: EXPENSE_TYPE_LABELS[item.params.type][locale], onTask: item.task ? t('activity.onTask', { task }) : '' });
     case 'consumption.recorded':
-      return say({ subject, task, quantity: qty(item.params.quantity), unit: item.params.unit });
+      return say({ subject, task, quantity: qty(item.params.quantity), unit: unit(item.params.unit, item.params.quantity) });
     case 'equipment.assigned':
       return say({ subject, from: day(item.params.from), until: item.params.to === null ? '' : t('activity.until', { day: day(item.params.to) }) });
     case 'equipment.released':
@@ -89,7 +100,7 @@ export function activityLine(item: IActivityItem, locale: Locale, t: Translate):
       return say({ task, action: t(`activity.planActions.${item.params.action}`), dates: start !== null && end !== null ? t('activity.dates', { start: day(start), end: day(end) }) : '' });
     }
     case 'delivery.received':
-      return say({ subject, quantity: qty(item.params.quantity), unit: item.params.unit, order: item.params.order === null ? '' : t('activity.order', { order: isolate(item.params.order) }) });
+      return say({ subject, quantity: qty(item.params.quantity), unit: unit(item.params.unit, item.params.quantity), order: item.params.order === null ? '' : t('activity.order', { order: isolate(item.params.order) }) });
     case 'journal.noted':
       return say({ date: day(item.params.date) });
     case 'measurement.submitted':
@@ -98,8 +109,68 @@ export function activityLine(item: IActivityItem, locale: Locale, t: Translate):
       return say({ number: item.params.number, paper: item.params.mode === 'offline' ? t('activity.paper') : '' });
     case 'measurement.refused':
       return say({ number: item.params.number });
+    case 'hse.reported':
+      // Its kind alone: never a severity, a victim, a text (docs/36 §5.3). A kind this phone does not know: skipped.
+      return HSE_KINDS.includes(item.params.kind) ? t(`activity.kinds.hse_reported.${item.params.kind}`) : null;
+    case 'safety_talk.held':
+      // The topic's code, `other` for a free text — never the text itself, the participants or the notes.
+      return TALK_TOPICS.includes(item.params.topic) ? say({ topic: t(`activity.talkTopics.${item.params.topic}`) }) : null;
     default:
       // A kind shared knows and this phone does not word yet: skipped, never a raw code.
       return null;
   }
+}
+
+/**
+ * A delivery is told one line per material (docs/26, #707): the feed draws it
+ * as one block listing them — the web's rule (#709). Lines go together when
+ * they follow each other and share the kind, the author and the order, within
+ * a second of the block's first line — not the same instant: the API sets each
+ * line a millisecond after the one before. Without an order, nothing says two
+ * lines are one delivery: each stays alone.
+ */
+export type FeedEntry<T> = { kind: 'one'; row: T } | { kind: 'delivery'; rows: T[] };
+
+const SAME_DELIVERY_MS = 1000;
+
+const sameDelivery = (first: IActivityItem, next: IActivityItem) =>
+  first.kind === 'delivery.received' &&
+  next.kind === 'delivery.received' &&
+  first.params.order !== null &&
+  first.params.order === next.params.order &&
+  (first.actor?.id ?? null) === (next.actor?.id ?? null) &&
+  Math.abs(Date.parse(first.occurredAt) - Date.parse(next.occurredAt)) < SAME_DELIVERY_MS;
+
+export function groupDeliveries<T extends { item: IActivityItem }>(rows: readonly T[]): FeedEntry<T>[] {
+  const blocks: T[][] = [];
+  for (const row of rows) {
+    const open = blocks.at(-1);
+    // Measured from the block's first line, so a chain of lines never drifts past a second.
+    if (open && sameDelivery(open[0]!.item, row.item)) {
+      open.push(row);
+    } else {
+      blocks.push([row]);
+    }
+  }
+  // The feed reads newest first; a delivery's materials read in the order's order, the first written first.
+  return blocks.map((block) =>
+    block.length === 1 ? { kind: 'one', row: block[0]! } : { kind: 'delivery', rows: [...block].sort((a, b) => Date.parse(a.item.occurredAt) - Date.parse(b.item.occurredAt)) },
+  );
+}
+
+/** A delivery block's head and its lines: the pieces of the one-line sentence, the order isolated. */
+export function deliveryWords(rows: readonly IActivityItem[], locale: Locale, t: Translate): { title: string; lines: string[] } {
+  const order = rows[0]!.kind === 'delivery.received' ? rows[0]!.params.order : null;
+  return {
+    title: t('activity.delivery.title', { order: isolate(order ?? '') }),
+    lines: rows.map((item) =>
+      item.kind === 'delivery.received'
+        ? t('activity.delivery.line', {
+            subject: isolate(item.subjectLabel ?? t('activity.unnamed')),
+            quantity: quantityLabel(item.params.quantity, locale),
+            unit: MATERIAL_UNITS.includes(item.params.unit) ? t(`unitsCounted.${item.params.unit}`, { count: item.params.quantity }) : raisedUnit(item.params.unit),
+          })
+        : '',
+    ),
+  };
 }

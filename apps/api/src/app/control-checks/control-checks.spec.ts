@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ControlResult, type ICreateControlCheck } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { ActivityLog } from '@shared/activity/activity-log';
 import type { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { GetControlChecksHandler, GetControlChecksQuery, RecordControlCheckCommand, RecordControlCheckHandler } from './application/control-check.handlers';
 import { boundCheckedAt, checkDigest } from './domain/control-check-rules';
@@ -242,9 +243,23 @@ describe('the controls repository', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    tx.worksiteTask.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org-row', worksiteId: 'ws-row', _count: { contractItems: 0 } });
+    tx.worksiteTask.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org-row', worksiteId: 'ws-row', label: 'Couche de base', _count: { contractItems: 0 } });
     tx.controlCheck.create.mockResolvedValue(stored);
     tx.$queryRaw.mockResolvedValue([{ id: 't' }]);
+    vi.spyOn(ActivityLog, 'record').mockResolvedValue();
+  });
+
+  it('tells the feed in the check’s transaction, on the task’s company: the result and how many photos, never the comment', async () => {
+    await repository.create({ ...newCheck, comment: 'Fissure au PK 3' });
+    expect(ActivityLog.record).toHaveBeenCalledWith(tx, 'org-row', {
+      worksiteId: 'ws-row',
+      kind: 'control.checked',
+      occurredAt: stored.checkedAt,
+      actorId: 'me',
+      task: { id: 't', label: 'Couche de base' },
+      subject: { id: 'c1', label: null },
+      params: { result: ControlResult.ACCEPTED, photoCount: 1 },
+    });
   });
 
   it('locks the line first, naming the company, and takes the time once it holds it', async () => {

@@ -7,7 +7,7 @@ import { useColors } from '@/shared/theme/use-colors';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Avatar, Button, Card } from '@/shared/ui/kit';
 import { useActivity, useRefreshActivity } from '../api';
-import { activityLine, dayLabel, momentLabel } from '../model/activity-text';
+import { activityLine, dayLabel, deliveryWords, groupDeliveries, momentLabel } from '../model/activity-text';
 
 /**
  * What happened on the worksite, newest first (docs/26). The API says who
@@ -62,14 +62,26 @@ export function ActivityFeed({ accountId, worksiteId }: { accountId: string; wor
       </Button>
       {refreshFailed ? <AppText variant="muted">{t('activity.failed')}</AppText> : null}
       {items.length === 0 && !feed.hasNextPage ? <AppText variant="muted">{t('activity.none')}</AppText> : null}
-      {items.map(({ item, line }) => {
+      {groupDeliveries(items).map((entry) => {
+        // The newest line of a block keys it, and says who and when: once for the whole delivery.
+        const { item } = entry.kind === 'one' ? entry.row : entry.rows.at(-1)!;
         // « Chantia » for an event nobody signed; « an account » for one named by nothing — never a blank (the web's rule, #597).
         const who = item.actor === null ? t('activity.system') : item.actor.label.trim() === '' ? t('activity.anAccount') : item.actor.label;
+        const block = entry.kind === 'delivery' ? deliveryWords(entry.rows.map((row) => row.item), locale, t) : null;
         return (
           <View key={item.id} style={[styles.row, { borderTopColor: colors.border }]}>
             <Avatar name={who} size="sm" decorative />
             <View style={styles.text}>
-              <AppText>{line}</AppText>
+              {entry.kind === 'one' ? (
+                <AppText>{entry.row.line}</AppText>
+              ) : (
+                <>
+                  <AppText>{block!.title}</AppText>
+                  {block!.lines.map((said, index) => (
+                    <AppText key={entry.rows[index]!.item.id}>{`\u2022 ${said}`}</AppText>
+                  ))}
+                </>
+              )}
               <AppText variant="small">{`\u2068${who}\u2069 · ${momentLabel(item.occurredAt, locale)}`}</AppText>
             </View>
           </View>

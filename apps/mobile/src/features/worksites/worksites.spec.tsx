@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { dt } from '@/test/money';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { I18nManager } from 'react-native';
@@ -204,7 +205,10 @@ describe('a worksite, on the API', () => {
     expect(screen.getByText('personnes affectées')).toBeTruthy();
     expect(screen.getByText('Du 2026-10-01 au 2027-03-31')).toBeTruthy();
     expect(screen.getByText('Couche de base')).toBeTruthy();
-    expect(screen.getAllByRole('tab').map((tab) => tab.props.accessibilityState.selected)).toEqual([true, false, false]);
+    // The tabs wait for the account's rights (#701), which may come after the worksite's name.
+    expect(await screen.findByText('Activité')).toBeTruthy();
+    // « Activité » first, « Phases » chosen: the worksite opens on its phases.
+    expect(screen.getAllByRole('tab').map((tab) => tab.props.accessibilityState.selected)).toEqual([false, true, false, false]);
     expect(screen.queryByText('Coûts')).toBeNull();
 
     // The next step names the delay's tile, then is listed under « À venir ».
@@ -223,16 +227,16 @@ describe('a worksite, on the API', () => {
 
     await fireEvent.press(await screen.findByText('Coûts'));
     // Millimes: 2 000 000 is 2 000 DT.
-    expect(await screen.findByText(/^2\s000 DT$/)).toBeTruthy();
-    expect(screen.getByText(/^sur un budget de 10\s000 DT$/)).toBeTruthy();
+    expect(await screen.findByText(dt('2 000,000 DT'))).toBeTruthy();
+    expect(screen.getByText(`sur un budget de ${dt('10 000,000 DT')}`)).toBeTruthy();
     expect(screen.getByText('2 jours sans taux, comptés 0.')).toBeTruthy();
     expect(gets(COSTS_URL)).toHaveLength(1);
-    expect(await keptText()).not.toMatch(/2000000|1200000|laborCost|actualCost/);
+    expect(await keptText()).not.toMatch(/(?<!\d)(?:2000000|1200000)(?!\d)|laborCost|actualCost/);
 
     goOffline();
     await act(async () => undefined);
     expect(await screen.findByText('Les coûts se lisent en ligne.')).toBeTruthy();
-    expect(screen.queryByText(/^2\s000 DT$/)).toBeNull();
+    expect(screen.queryByText(dt('2 000,000 DT'))).toBeNull();
   });
 
   it('opens the roll call on this worksite for whoever records it, and not for someone who only reads', async () => {
@@ -324,6 +328,15 @@ describe('a worksite’s quantities, on the API', () => {
     },
   };
 
+  it('worksite:read no longer held on this worksite: no « Activité » tab, the feed never asked', async () => {
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    await open(<WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />, FOREMAN.filter((one) => one !== Permission.WORKSITE_READ));
+    await screen.findByText('RN7 nord');
+    expect(screen.queryByText('Activité')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.history.get.filter((call) => call.url?.includes('/activity'))).toEqual([]);
+  });
+
   it('shows what is missing, in numbers, and nothing of a block the API left out — online, never on the phone', async () => {
     api.onGet(`${BASE}${ONE}`).reply(200, RN7);
     api.onGet(`${BASE}${FIGURES_URL}`).reply(200, GAPS_ONLY);
@@ -331,9 +344,15 @@ describe('a worksite’s quantities, on the API', () => {
     await screen.findByText('RN7 nord');
     expect(gets(FIGURES_URL)).toEqual([]);
 
-    // The activity feed waits for its route (docs/26 §6): no tab, nothing read.
-    expect(screen.queryByText('Activité')).toBeNull();
+    // The activity feed has its tab (docs/26 §6), read only once chosen: nothing on the worksite's opening.
+    // The tab waits for the account's rights (worksite:read, #701), which may come after the worksite's name: wait for it.
+    expect(await screen.findByText('Activité')).toBeTruthy();
     expect(api.history.get.filter((call) => call.url?.includes('/activity'))).toEqual([]);
+    // Chosen: read, online.
+    api.onGet(new RegExp('/worksites/00000000-0000-4000-8000-0000000007a7/activity')).reply(200, { items: [], nextCursor: null, trackedSince: '2026-12-01' });
+    await fireEvent.press(screen.getByText('Activité'));
+    expect(await screen.findByText('Rien pour l’instant sur ce chantier.')).toBeTruthy();
+    expect(api.history.get.filter((call) => call.url?.includes('/activity'))).toHaveLength(1);
     await fireEvent.press(screen.getByText('Grandeurs'));
     // Days to validate: dates; days on no task: one per worker (#269).
     expect(await screen.findByText('3 jours à valider')).toBeTruthy();

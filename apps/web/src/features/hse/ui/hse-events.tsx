@@ -9,7 +9,7 @@ import { formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
 import { useHseEvents, useMarkHseActionDone } from '../api/hse.queries';
-import { closable, correctable, hseErrorKey, isolate, type HseTeamMember } from '../model/hse-form';
+import { closable, correctable, hseErrorKey, isolate } from '../model/hse-form';
 import { HseActionForm } from './hse-action-form';
 import { HseCancelForm } from './hse-cancel-form';
 import { HseCloseForm } from './hse-close-form';
@@ -28,7 +28,7 @@ const when = (iso: string, locale: Locale) =>
  * The screen shows what the API sends, nothing guessed: a field it withholds
  * (`null`) is left out, never filled with « 0 » or « nobody ».
  */
-export function HseEvents({ worksiteId, team }: { worksiteId: string; team: readonly HseTeamMember[] | null }) {
+export function HseEvents({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('hse');
   const reports = usePermission(Permission.HSE_REPORT, worksiteId);
   const reads = usePermission(Permission.HSE_READ, worksiteId);
@@ -47,7 +47,7 @@ export function HseEvents({ worksiteId, team }: { worksiteId: string; team: read
         (reporting ? (
           <Card>
             <CardBody>
-              <HseReportForm worksiteId={worksiteId} team={team} onDone={() => setReporting(false)} />
+              <HseReportForm worksiteId={worksiteId} onDone={() => setReporting(false)} />
             </CardBody>
           </Card>
         ) : (
@@ -69,7 +69,6 @@ export function HseEvents({ worksiteId, team }: { worksiteId: string; team: read
             <li key={event.id}>
               <HseEventRow
                 worksiteId={worksiteId}
-                team={team}
                 manages={manages}
                 event={event}
                 open={opened === event.id}
@@ -85,14 +84,12 @@ export function HseEvents({ worksiteId, team }: { worksiteId: string; team: read
 
 function HseEventRow({
   worksiteId,
-  team,
   manages,
   event,
   open,
   onToggle,
 }: {
   worksiteId: string;
-  team: readonly HseTeamMember[] | null;
   /** `hse:manage` on this worksite: correct a report read whole, cancel one. */
   manages: boolean;
   event: IHseEvent;
@@ -253,7 +250,7 @@ function HseEventRow({
             />
           )}
           {acting === 'close' && <HseCloseForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}
-          {acting === 'correct' && <HseReportForm worksiteId={worksiteId} team={team} correcting={event} onDone={() => setActing(null)} />}
+          {acting === 'correct' && <HseReportForm worksiteId={worksiteId} correcting={event} onDone={() => setActing(null)} />}
           {acting === 'cancel' && <HseCancelForm worksiteId={worksiteId} event={event} onDone={() => setActing(null)} />}
         </CardBody>
       )}

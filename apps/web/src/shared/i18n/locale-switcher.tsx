@@ -13,7 +13,14 @@ import { setLocale } from '@/shared/i18n/set-locale';
  * necessarily reading the French word for it. Same reason airline sites never
  * write "Japanese".
  */
-export function LocaleSwitcher({ orientation = 'row' }: { orientation?: 'row' | 'column' }) {
+export function LocaleSwitcher({
+  orientation = 'row',
+  onChosen,
+}: {
+  orientation?: 'row' | 'column';
+  /** Called on a real change only — another language clicked — never on loading: what keeps it on the account. */
+  onChosen?: (locale: Locale) => void;
+}) {
   const current = useLocale() as Locale;
   const t = useTranslations('settings');
   const [pending, startTransition] = useTransition();
@@ -42,7 +49,13 @@ export function LocaleSwitcher({ orientation = 'row' }: { orientation?: 'row' | 
             title={orientation === 'column' ? LOCALE_LABELS[locale] : undefined}
             // A server action, because the locale is read server-side to choose
             // the message bundle: it has to be set before the next render.
-            onClick={() => startTransition(() => setLocale(locale))}
+            onClick={() => {
+              if (active) {
+                return;
+              }
+              onChosen?.(locale);
+              startTransition(() => setLocale(locale));
+            }}
             className={cn(
               'rounded-[0.25rem] px-2 py-1 text-xs font-medium transition-colors',
               'disabled:opacity-60',

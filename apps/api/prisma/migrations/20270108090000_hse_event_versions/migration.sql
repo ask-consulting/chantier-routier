@@ -50,6 +50,25 @@ CREATE FUNCTION "public"."written_in_this_transaction"("row_xmin" XID) RETURNS B
   SELECT "public"."xid_is_transaction"("row_xmin", txid_current())
 $$;
 
+-- The reports inserted by the transaction running, kept local to it: a
+-- report's first victims are written with it, and only then. An UPDATE makes
+-- a row's xmin current too, so xmin alone cannot tell a report made here.
+CREATE FUNCTION "public"."hse_event_inserted"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('chantia.hse_inserted', coalesce(current_setting('chantia.hse_inserted', true), '') || ',' || NEW."id"::text, true);
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER "tg_hse_events_inserted"
+    AFTER INSERT ON "public"."hse_events"
+    FOR EACH ROW EXECUTE FUNCTION "public"."hse_event_inserted"();
+
+-- Whether the report was inserted by the transaction running.
+CREATE FUNCTION "public"."hse_event_inserted_here"("event" UUID) RETURNS BOOLEAN LANGUAGE sql VOLATILE AS $$
+  SELECT strpos(coalesce(current_setting('chantia.hse_inserted', true), '') || ',', ',' || "event"::text || ',') > 0
+$$;
+
 -- The victims of a report, as a version keeps them.
 CREATE FUNCTION "public"."hse_event_victim_ids"("event" UUID) RETURNS UUID[] LANGUAGE sql STABLE AS $$
   SELECT coalesce(array_agg("worker_id" ORDER BY "worker_id"), '{}') FROM "public"."hse_event_victims" WHERE "event_id" = "event"
@@ -80,6 +99,21 @@ BEGIN
   IF OLD."cancelled_at" IS NOT NULL THEN
     RAISE EXCEPTION 'a cancelled hse_event is never changed' USING ERRCODE = 'integrity_constraint_violation';
   END IF;
+  -- Who reported what, where and when is never corrected: a correction never
+  -- moves a report nor changes its author (whose id only ever goes to NULL, above).
+  IF NEW."id" IS DISTINCT FROM OLD."id"
+     OR NEW."organization_id" IS DISTINCT FROM OLD."organization_id"
+     OR NEW."worksite_id" IS DISTINCT FROM OLD."worksite_id"
+     OR NEW."request_id" IS DISTINCT FROM OLD."request_id"
+     OR NEW."reported_at" IS DISTINCT FROM OLD."reported_at"
+     OR (NEW."reported_by_id" IS DISTINCT FROM OLD."reported_by_id" AND NEW."reported_by_id" IS NOT NULL) THEN
+    RAISE EXCEPTION 'the identity of a hse_event never changes' USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  -- updated_at alone is no change of a report: refused, as it would make
+  -- the row's xmin current with nothing kept.
+  IF to_jsonb(NEW) - 'updated_at' = to_jsonb(OLD) - 'updated_at' AND NEW."updated_at" IS DISTINCT FROM OLD."updated_at" THEN
+    RAISE EXCEPTION 'a hse_event never changes its updated_at alone' USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
   IF NEW."version" IS DISTINCT FROM OLD."version"
      OR (to_jsonb(NEW) - ARRAY['cancelled_at', 'cancelled_by_id', 'cancel_reason', 'updated_at'])
         IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['cancelled_at', 'cancelled_by_id', 'cancel_reason', 'updated_at']) THEN
@@ -100,8 +134,8 @@ BEGIN
 END;
 $$;
 
--- The victims change with their report only: written in this transaction —
--- created, or corrected with the version before it kept. Frozen once cancelled.
+-- The victims change with their report only: in the transaction that inserted
+-- it, or corrected with the version before it kept. Frozen once cancelled.
 CREATE OR REPLACE FUNCTION "public"."hse_event_victim_frozen"() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   "row" "public"."hse_event_victims" := CASE WHEN TG_OP = 'INSERT' THEN NEW ELSE OLD END;
@@ -118,6 +152,7 @@ BEGIN
     RAISE EXCEPTION 'the victims of a cancelled hse_event are never changed' USING ERRCODE = 'integrity_constraint_violation';
   END IF;
   IF NOT "public"."written_in_this_transaction"("event"."row_xmin")
+     OR ("event"."version" = 1 AND NOT "public"."hse_event_inserted_here"("row"."event_id"))
      OR ("event"."version" > 1 AND NOT EXISTS (
        SELECT 1 FROM "public"."hse_event_versions" v
        WHERE v."event_id" = "row"."event_id" AND v."version" = "event"."version" - 1 AND "public"."written_in_this_transaction"(v."xmin"))) THEN

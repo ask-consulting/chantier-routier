@@ -6,9 +6,9 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Permission, siteToday, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
-import { Can, usePermission } from '@/features/auth';
+import { Can, useEveryPermission, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
-import { ContractItems, ExpectedLatePenalty, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
+import { ContractItems, ExpectedLatePenalty, useForgetContractWhenDenied, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
 import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
 import { WorksiteEquipment } from '@/features/equipment';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
@@ -234,6 +234,9 @@ function SubcontractsWithPlan({ worksiteId }: { worksiteId: string }) {
 export function ContractScreen() {
   const t = useTranslations('worksiteNav');
   const tc = useTranslations('contract');
+  // The screen stays when the right goes everywhere: what was read under it goes now.
+  // The same answer as the gate below (`Can`, held on some worksite).
+  useForgetContractWhenDenied(useEveryPermission([Permission.CONTRACT_READ]));
   return (
     <Allowed permission={Permission.CONTRACT_READ}>
       <CurrentWorksite>
@@ -354,6 +357,8 @@ export function MeasurementScreen({ id }: { id: string }) {
 /** Along the road: where each layer was planned, and where it is done. */
 export function LinearScreen() {
   const t = useTranslations('worksiteNav');
+  // The screen stays when the right goes everywhere: what was read under it goes now.
+  useForgetContractWhenDenied(useEveryPermission([Permission.CONTRACT_READ]));
   return (
     <Allowed permission={[Permission.WORKSITE_READ, Permission.CONTRACT_READ]}>
       <CurrentWorksite>
@@ -423,11 +428,9 @@ export function WorksiteSettingsScreen() {
  */
 function HseOnSite({ worksiteId }: { worksiteId: string }) {
   const reports = usePermission(Permission.HSE_REPORT, worksiteId);
-  // The roll call is read under timesheet:read only: without it, nothing asked — each form says why.
+  // The report's victims come from its own route (`…/hse-events/team`, hse:report alone): no roll call read for it.
+  // The talk's day: its roll call offers who was there (docs/36 §3) — read under timesheet:read only, while the form is open.
   const readsTeam = usePermission(Permission.TIMESHEET_READ, worksiteId);
-  const day = useAttendanceDay(reports && readsTeam ? worksiteId : null, siteToday(new Date()), { brief: true });
-  const team = day.isSuccess ? day.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName })) : null;
-  // The talk's day: its roll call offers who was there (docs/36 §3) — read only while the form is open, never written.
   const [talkDay, setTalkDay] = useState(() => siteToday(new Date()));
   const [holding, setHolding] = useState(false);
   const talkRead = useAttendanceDay(reports && readsTeam && holding ? worksiteId : null, talkDay, { brief: true });
@@ -440,7 +443,7 @@ function HseOnSite({ worksiteId }: { worksiteId: string }) {
         : undefined;
   return (
     <div className="flex flex-col gap-section">
-      <HseEvents worksiteId={worksiteId} team={team} />
+      <HseEvents worksiteId={worksiteId} />
       <SafetyTalks worksiteId={worksiteId} day={talkDay} onDay={setTalkDay} team={talkTeam} onHolding={setHolding} />
     </div>
   );

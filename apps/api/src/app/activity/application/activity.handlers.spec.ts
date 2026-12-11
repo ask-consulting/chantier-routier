@@ -65,10 +65,22 @@ describe('a page of the feed', () => {
       row('e2', { ...corrected, subjectId: 'w-gone' }),
       row('e3', { kind: 'consumption.recorded', params: { quantity: 1, unit: 't' }, subjectId: 'm-1', subjectLabel: 'Grave' }),
     ]);
-    const page = await run.execute(new GetWorksiteActivityQuery(SITE, staff, undefined, undefined));
+    const timekeeper = { ...staff, grant: grant([Permission.WORKSITE_READ, Permission.TIMESHEET_READ]) };
+    const page = await run.execute(new GetWorksiteActivityQuery(SITE, timekeeper, undefined, undefined));
     expect(port.workerNames).toHaveBeenCalledTimes(1);
     expect(port.workerNames).toHaveBeenCalledWith(['w-1', 'w-gone']);
     expect(page.items.map((item) => item.subjectLabel)).toEqual(['Ouvrier w-1', null, 'Grave']);
+  });
+
+  it('names no worker to whoever does not read the timesheet there — and reads none for them', async () => {
+    const corrected = { kind: 'timesheet.corrected', params: { date: '2026-12-05' }, subjectId: 'w-1' };
+    const elsewhere = { ...staff, grant: { accesses: [{ permissions: [Permission.TIMESHEET_READ], allWorksites: false, worksiteIds: ['other-site'] }, ...grant([Permission.WORKSITE_READ]).accesses] } as IAccessGrant };
+    for (const reader of [staff, elsewhere]) {
+      const { port, run } = handler([row('e1', corrected)]);
+      const page = await run.execute(new GetWorksiteActivityQuery(SITE, reader, undefined, undefined));
+      expect(page.items.map((item) => [item.kind, item.subjectLabel, item.subjectId])).toEqual([['timesheet.corrected', null, null]]);
+      expect(port.workerNames).toHaveBeenCalledWith([]);
+    }
   });
 
   it.each(['0', '51', '1.5', 'x', '020'])('refuses limit %j', async (limit) => {

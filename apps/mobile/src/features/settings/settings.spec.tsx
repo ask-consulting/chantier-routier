@@ -1,4 +1,6 @@
 import { PasswordRule } from '@chantia/shared';
+import { StyleSheet } from 'react-native';
+import { light } from '@/shared/theme/tokens';
 import { ar } from '@/shared/i18n/messages/ar';
 import { fr } from '@/shared/i18n/messages/fr';
 import { Locale, type IUser } from '@chantia/shared';
@@ -78,7 +80,10 @@ describe('settings, me', () => {
 
     await fireEvent.press(screen.getByText('العربية'));
 
-    expect(await screen.findByText('La langue n’a pas pu être changée. Réessayez.')).toBeTruthy();
+    const said = await screen.findByText('La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard.');
+    // A warning's colours, never a success's nor an error's (as the web, #703).
+    expect(StyleSheet.flatten(said.props.style).color).toBe(light.signalOnSubtle);
+    expect(StyleSheet.flatten(screen.getByTestId('language-failed').props.style).backgroundColor).toBe(light.signalSubtle);
     expect(mockMeChanged).not.toHaveBeenCalled();
     expect(screen.getByText('Français')).toBeTruthy();
   });
