@@ -163,6 +163,24 @@ describe('WorkerDrawer, creating', () => {
   });
 });
 
+describe('WorkerDrawer, a worker paid otherwise while the file does not say the way', () => {
+  it('keeps the hourly box closed for a worker paid by the day — the API would refuse it', async () => {
+    mock.reset();
+    mock.onGet('/payroll/rates').reply(200, [{ workerId: 'worker-1', hourlyRate: null, payBasis: 'day', rate: 50_000 }]);
+    mock.onAny().reply(200, { id: 'worker-1' });
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    const box = (await screen.findByLabelText('Taux horaire')) as HTMLInputElement;
+    expect(box.disabled).toBe(true);
+    expect(box.value).toBe('');
+    expect(screen.getByText('Cet ouvrier n’est pas payé à l’heure : son taux ne se change pas encore ici.')).toBeTruthy();
+    // The rest of the file still saves, with no rate.
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Karim B.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(JSON.parse(mock.history.patch[0]!.data as string)).not.toHaveProperty('hourlyRate');
+  });
+});
+
 describe('WorkerDrawer, editing', () => {
   it('prefills every field from the worker, active state included', async () => {
     renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
