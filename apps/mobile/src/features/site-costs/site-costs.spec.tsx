@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dt } from '@/test/money';
 import { Permission, type IWorksiteCosts } from '@chantia/shared';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import type { ReactElement } from 'react';
@@ -102,6 +102,55 @@ const asked = () => api.history.get.filter((request) => request.url?.includes('/
 const raw = async () => JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
 
 describe('what a worksite costs, against its budget — online only', () => {
+  describe('back in the app (focus)', () => {
+    /** The order the requests left in: the rights, the costs. */
+    const sent: string[] = [];
+    const track = (answer: () => [number, unknown]) => {
+      sent.length = 0;
+      api.onGet(`${BASE}/me/access`).reply(async () => {
+        sent.push('access');
+        await new Promise((done) => setTimeout(done, 100));
+        return answer();
+      });
+      api.onGet(COSTS).reply(() => {
+        sent.push('costs');
+        return [200, ANSWER];
+      });
+    };
+    afterEach(() => focusManager.setFocused(undefined));
+
+    it('budget:read taken away meanwhile: the rights read, the costs never asked — no 403', async () => {
+      const view = await open();
+      expect(await screen.findByText(dt('1 234,567 DT'))).toBeTruthy();
+      track(() => [200, grant([])]);
+      await act(async () => {
+        await queries.invalidateQueries({ queryKey: MY_ACCESS_KEY, refetchType: 'none' });
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      expect(await screen.findByText('Vous ne voyez pas les coûts de ce chantier.')).toBeTruthy();
+      expect(sent).toEqual(['access']);
+      await view.unmount();
+    });
+
+    it('budget:read still held: the costs read again after the rights answered — never alongside', async () => {
+      const view = await open();
+      expect(await screen.findByText(dt('1 234,567 DT'))).toBeTruthy();
+      track(() => [200, grant([WS])]);
+      await act(async () => {
+        await queries.invalidateQueries({ queryKey: MY_ACCESS_KEY, refetchType: 'none' });
+        await queries.invalidateQueries({ queryKey: siteCostsKey(ME.id, WS), refetchType: 'none' });
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      await waitFor(() => expect(sent).toEqual(['access']));
+      await waitFor(() => expect(sent).toEqual(['access', 'costs']));
+      // The costs kept on screen meanwhile.
+      expect(screen.getByText(dt('1 234,567 DT'))).toBeTruthy();
+      await view.unmount();
+    });
+  });
+
   it('by source, to the millime: 1 234,567 DT, the total, the budget, the gap, and what is counted 0', async () => {
     const view = await open();
     expect(await screen.findByText(dt('1 234,567 DT'))).toBeTruthy();
