@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { heldAccount } from '@/shared/offline/device-store';
 import MockAdapter from 'axios-mock-adapter';
 import { AppState, Text } from 'react-native';
 import { apiClient, sessionClient , NetworkError } from '@/shared/api/http-client';
@@ -314,6 +315,18 @@ describe('my companies and the switch (PR3)', () => {
     expect(queries.getQueryData(['worksites'])).toBeUndefined();
   });
 
+  it('no account held while the switch is out: an answer then is kept for no one', async () => {
+    const queries = new QueryClient();
+    await signedInWith(queries);
+    await waitFor(() => expect(heldAccount()).toBe(ME.id));
+    let answer: (value: [number, unknown]) => void = () => undefined;
+    renewals.onPost(`${BASE}/auth/switch`).reply(() => new Promise((resolve) => (answer = resolve)));
+    await fireEvent.press(await screen.findByLabelText('Passer à Sfax Travaux'));
+    expect(heldAccount()).toBeNull();
+    await act(async () => answer([200, { ...opened(5), user: { ...ME, id: 'u2', firstName: 'Amel (Sfax)' } }]));
+    await waitFor(() => expect(heldAccount()).toBe('u2'));
+  });
+
   it('shows nothing to choose for a person with one company', async () => {
     const queries = new QueryClient();
     await signedInWith(queries, [ACCOUNTS[0]]);
@@ -525,6 +538,8 @@ describe('my companies and the switch (PR3)', () => {
 
     await waitFor(() => expect(probe()).toBe('signed-out||expired'));
     expect(queries.getQueryData(['worksites'])).toBeUndefined();
+    // No account held once it is over: a late answer is kept for no one.
+    expect(heldAccount()).toBeNull();
   });
 });
 

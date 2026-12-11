@@ -6,7 +6,7 @@ import { HseEventKind, HseSeverity, isSafetyTalkTopic, SAFETY_TALK_TOPICS } from
 import { Permission } from '../enums/permission.enums';
 import { UserRole } from '../enums/user.enums';
 import { fileKindAccepts, isFreeFileKind, isUploadableFileKind, uploadPermissionsOf } from '../files/file-kinds';
-import { HSE_ERRORS, HSE_LIMITS, hseEventIsLate, hseEventProblems, hseOccurredAt, talkDateInRange, type ICreateHseEvent } from './hse.interface';
+import { HSE_ERRORS, HSE_LIMITS, hseEventIsLate, hseEventProblems, hseOccurredAt, reportDateInRange, talkDateInRange, type ICreateHseEvent, type IHseTeamMember } from './hse.interface';
 
 const HSE = [Permission.HSE_REPORT, Permission.HSE_READ, Permission.HSE_MANAGE];
 const NOW = new Date('2026-12-11T10:00:00.000Z');
@@ -134,6 +134,40 @@ describe('the codes', () => {
   it('keeps the four severities and the two kinds the database will bind', () => {
     expect(Object.values(HseSeverity)).toEqual(['first_aid', 'medical', 'lost_time', 'serious']);
     expect(Object.values(HseEventKind)).toEqual(['accident', 'near_miss']);
+  });
+});
+
+describe('a correction’s photos', () => {
+  it('a photo left out has its own code, under hse.errors; a closing’s and a correction’s reason share one', () => {
+    expect(HSE_ERRORS.photoRemoved).toBe('hse.errors.photoRemoved');
+    expect(HSE_ERRORS.reasonRequired).toBe('hse.errors.reasonRequired');
+  });
+});
+
+describe('the day of GET …/hse-events/team: whom an accident may name', () => {
+  it('from occurredDaysMax days back to the site’s today, both included — never ahead', () => {
+    expect(HSE_LIMITS.occurredDaysMax).toBe(7);
+    expect(reportDateInRange('2026-12-11', '2026-12-11')).toBe(true);
+    expect(reportDateInRange('2026-12-04', '2026-12-11')).toBe(true);
+    expect(reportDateInRange('2026-12-03', '2026-12-11')).toBe(false);
+    expect(reportDateInRange('2026-12-12', '2026-12-11')).toBe(false);
+    expect(reportDateInRange('2026-12-28', '2027-01-04')).toBe(true);
+    expect(reportDateInRange('2026-12-27', '2027-01-04')).toBe(false);
+  });
+
+  it('a day that is not one is never in range', () => {
+    for (const date of ['2026-02-30', '2026-12-1', '11/12/2026', '2026-12-11T00:00:00Z', '']) {
+      expect(reportDateInRange(date, '2026-12-11')).toBe(false);
+    }
+  });
+
+  it('names its refusal under hse.errors', () => {
+    expect(HSE_ERRORS.reportDateOutOfRange).toBe('hse.errors.reportDateOutOfRange');
+  });
+
+  it('a member: the worker’s id and name — no other field, ever', () => {
+    const member: Required<IHseTeamMember> = { workerId: 'w-1', name: 'Karim' };
+    expect(Object.keys(member).sort()).toEqual(['name', 'workerId']);
   });
 });
 

@@ -29,7 +29,7 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
-const WS = { id: 'ws-1', code: 'RN7', name: 'RN7 nord' };
+const WS = { id: '00000000-0000-4000-8000-0000000007a1', code: 'RN7', name: 'RN7 nord' };
 const TODAY = siteDay();
 const DAY_URL = `${BASE}/worksites/${WS.id}/attendance/${TODAY}`;
 const day = (validatedAt: string | null): IAttendanceDay => ({

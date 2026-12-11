@@ -52,8 +52,9 @@ export class HseReasonRefusedException extends DomainException {
  */
 export class HsePhotosRefusedException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';
-  constructor() {
-    const message = 'These photos are refused';
-    super(message, [{ field: 'photoIds', code: HSE_ERRORS.invalid, message }]);
+  /** `photoRemoved`: a correction left out a photo already attached — it never takes one off. */
+  constructor(code: typeof HSE_ERRORS.invalid | typeof HSE_ERRORS.photoRemoved = HSE_ERRORS.invalid) {
+    const message = code === HSE_ERRORS.photoRemoved ? 'A correction never takes a photo off' : 'These photos are refused';
+    super(message, [{ field: 'photoIds', code, message }]);
   }
 }

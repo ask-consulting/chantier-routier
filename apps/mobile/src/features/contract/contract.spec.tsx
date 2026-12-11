@@ -28,9 +28,9 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
-const SHEET_URL = `${BASE}/worksites/rn7/contract`;
+const SHEET_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/contract`;
 const RN7: IMyWorksite = {
-  id: 'rn7',
+  id: '00000000-0000-4000-8000-0000000007a7',
   code: 'RN7',
   name: 'RN7 nord',
   client: 'Ministère de l’Équipement',
@@ -45,7 +45,7 @@ const RN7: IMyWorksite = {
   memberCount: 6,
 };
 const sheet = (over: Partial<IWorksiteContract> = {}): IWorksiteContract => ({
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   label: 'Marché RN7',
   tenderNumber: 'AO 03/2027',
   lot: 'Lot 2',
@@ -78,7 +78,7 @@ beforeEach(async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
-  api.onGet(`${BASE}/my-worksites/rn7`).reply(200, RN7);
+  api.onGet(`${BASE}/my-worksites/00000000-0000-4000-8000-0000000007a7`).reply(200, RN7);
 });
 afterEach(() => {
   api.restore();
@@ -92,7 +92,7 @@ async function open(
   ui: React.ReactElement,
   permissions: Permission[] = READER,
   locale: string | null = null,
-  worksiteIds = ['rn7'],
+  worksiteIds = ['00000000-0000-4000-8000-0000000007a7'],
   access: () => Promise<[number, unknown]> = async () => [200, grantOf(permissions, worksiteIds)],
 ) {
   api.onGet(`${BASE}/me/access`).reply(access);
@@ -109,13 +109,13 @@ async function open(
 const sheetGets = () => api.history.get.filter((call) => `${BASE}${call.url}` === SHEET_URL || call.url === SHEET_URL).length;
 const keptText = async () => JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
 /** The sheet's copy alone, as stored. */
-const keptSheet = async () => (await AsyncStorage.getItem('chantia.device.u1.contract.facts.rn7')) ?? '';
+const keptSheet = async () => (await AsyncStorage.getItem('chantia.device.u1.contract.facts.00000000-0000-4000-8000-0000000007a7')) ?? '';
 const fact = (field: string, said: string) => screen.getByText(said, { exact: true }) && screen.getByText(field);
 
 describe('the market sheet, read only (docs/28)', () => {
   it('says its facts as the web does — the last day worked out by shared — and keeps only them', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('Marché RN7')).toBeTruthy();
     expect(await screen.findByText('Ministère de l’Équipement')).toBeTruthy();
     fact('Numéro de l’appel d’offres', 'AO 03/2027');
@@ -140,7 +140,7 @@ describe('the market sheet, read only (docs/28)', () => {
 
   it('says a fact not given, and the order to start not yet given — without a last day', async () => {
     api.onGet(SHEET_URL).reply(200, sheet({ tenderNumber: null, orderToStartDate: null, contractualEndDate: null, priceRevision: null }));
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await screen.findByText('Marché RN7');
     fact('Ordre de service de commencer', 'Pas encore donné');
     expect(screen.getAllByText('Non renseigné')).toHaveLength(3);
@@ -148,30 +148,30 @@ describe('the market sheet, read only (docs/28)', () => {
 
   it('says there is no sheet yet — online, then offline from the copy kept', async () => {
     api.onGet(SHEET_URL).reply(200, null);
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('Pas encore de fiche du marché pour ce chantier.')).toBeTruthy();
     await screen.unmount();
 
     goOffline();
     api.onGet(SHEET_URL).networkError();
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('Pas encore de fiche du marché pour ce chantier.')).toBeTruthy();
     expect(screen.getByText(/^Hors réseau : fiche lue à \d\d:\d\d\.$/)).toBeTruthy();
   });
 
   it('shows the copy kept offline with the day it was read', async () => {
     const yesterday = Date.now() - 86_400_000;
-    await keep('u1', 'contract.facts.rn7', factsOf(sheet()), yesterday);
+    await keep('u1', 'contract.facts.00000000-0000-4000-8000-0000000007a7', factsOf(sheet()), yesterday);
     goOffline();
     api.onGet(SHEET_URL).networkError();
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('Marché RN7')).toBeTruthy();
     expect(screen.getByText(new RegExp(`^Hors réseau : fiche lue le ${formatDay(dayOf(new Date(yesterday), 0), 'fr')} à \\d\\d:\\d\\d\\.$`))).toBeTruthy();
   });
 
   it('is gone from the phone when the account signs out, or moves to another company', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await screen.findByText('Marché RN7');
     expect(await keptSheet()).toContain('AO 03/2027');
     sessionEnded('signed-out', 'u1', () => undefined);
@@ -179,7 +179,7 @@ describe('the market sheet, read only (docs/28)', () => {
 
     // Signed in again: kept again, then gone when the account moves to another company.
     reopen('u1');
-    await keep('u1', 'contract.facts.rn7', factsOf(sheet()));
+    await keep('u1', 'contract.facts.00000000-0000-4000-8000-0000000007a7', factsOf(sheet()));
     expect(await keptSheet()).toContain('AO 03/2027');
     sessionSwitched('u1', () => undefined);
     await waitFor(async () => expect(await keptSheet()).toBe(''));
@@ -188,20 +188,20 @@ describe('the market sheet, read only (docs/28)', () => {
 
   it('asks nothing without contract:read, and the worksite offers no way in', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
-    await open(<ContractScreen worksiteId="rn7" />, [Permission.WORKSITE_READ]);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, [Permission.WORKSITE_READ]);
     await waitFor(() => expect(api.history.get.some((call) => call.url?.endsWith('/me/access'))).toBe(true));
     await act(async () => new Promise((done) => setTimeout(done, 50)));
     expect(screen.getByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeTruthy();
     expect(sheetGets()).toBe(0);
     await screen.unmount();
 
-    await open(<WorksiteScreen id="rn7" />, [Permission.WORKSITE_READ]);
+    await open(<WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />, [Permission.WORKSITE_READ]);
     await screen.findByText('RN7 nord');
     expect(screen.queryByLabelText('Fiche du marché')).toBeNull();
     await screen.unmount();
 
     // contract:read on another worksite only: nothing here.
-    await open(<ContractScreen worksiteId="rn7" />, READER, null, ['villa']);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, READER, null, ['villa']);
     await waitFor(() => expect(api.history.get.some((call) => call.url?.endsWith('/me/access'))).toBe(true));
     await act(async () => new Promise((done) => setTimeout(done, 50)));
     expect(screen.getByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeTruthy();
@@ -211,10 +211,10 @@ describe('the market sheet, read only (docs/28)', () => {
   it('says it is loading, never « not allowed », while the account’s rights are being read', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     let answer: (value: [number, unknown]) => void = () => undefined;
-    await open(<ContractScreen worksiteId="rn7" />, READER, null, ['rn7'], () => new Promise((resolve) => (answer = resolve)));
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, READER, null, ['00000000-0000-4000-8000-0000000007a7'], () => new Promise((resolve) => (answer = resolve)));
     expect(await screen.findByText('Lecture de la fiche du marché…')).toBeTruthy();
     expect(screen.queryByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeNull();
-    await act(async () => answer([200, grantOf(READER, ['rn7'])]));
+    await act(async () => answer([200, grantOf(READER, ['00000000-0000-4000-8000-0000000007a7'])]));
     expect(await screen.findByText('Marché RN7')).toBeTruthy();
     expect(screen.queryByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeNull();
   });
@@ -222,7 +222,7 @@ describe('the market sheet, read only (docs/28)', () => {
   it('says the sheet could not be read, never « not allowed », when the rights could not be — and reads them again on Réessayer', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     let fails = true;
-    await open(<ContractScreen worksiteId="rn7" />, READER, null, ['rn7'], async () => (fails ? [500, {}] : [200, grantOf(READER, ['rn7'])]));
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, READER, null, ['00000000-0000-4000-8000-0000000007a7'], async () => (fails ? [500, {}] : [200, grantOf(READER, ['00000000-0000-4000-8000-0000000007a7'])]));
     expect(await screen.findByText('La fiche du marché n’a pas pu être lue.')).toBeTruthy();
     expect(screen.queryByText('Vous ne pouvez pas lire la fiche du marché de ce chantier.')).toBeNull();
     fails = false;
@@ -232,14 +232,14 @@ describe('the market sheet, read only (docs/28)', () => {
 
   it('is opened from the worksite with contract:read', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
-    await open(<WorksiteScreen id="rn7" />);
+    await open(<WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />);
     await fireEvent.press(await screen.findByLabelText('Fiche du marché'));
-    expect(router.push).toHaveBeenCalledWith({ pathname: '/contract', params: { worksite: 'rn7' } });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/contract', params: { worksite: '00000000-0000-4000-8000-0000000007a7' } });
   });
 
   it('speaks tounsi, the time in its six forms', async () => {
     api.onGet(SHEET_URL).reply(200, sheet({ durationDays: 2 }));
-    await open(<ContractScreen worksiteId="rn7" />, READER, 'ar');
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, READER, 'ar');
     expect(await screen.findByText('بطاقة الصفقة')).toBeTruthy();
     fact('مدّة الإنجاز', 'يومين');
     fact('الأداء على القيمة المضافة', '19٪');
@@ -261,7 +261,7 @@ describe('the market sheet, read only (docs/28)', () => {
 });
 
 describe('the market’s amounts (docs/28)', () => {
-  const AMOUNTS_URL = `${BASE}/worksites/rn7/contract/amounts`;
+  const AMOUNTS_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/contract/amounts`;
   const AMOUNTS: IWorksiteContractAmounts = {
     amountExclTax: 1_234_567_500,
     vat: 234_567_825,
@@ -279,7 +279,7 @@ describe('the market’s amounts (docs/28)', () => {
   it('says them online with budget:read on the worksite, to the millime — and never keeps them', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
-    await open(<ContractScreen worksiteId="rn7" />, MANAGER);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, MANAGER);
     expect(await screen.findByText('Montants du marché')).toBeTruthy();
     expect(await screen.findByText(formatAmount(1_234_567_500, 3, 'fr'))).toBeTruthy();
     expect(screen.getByText('1\u00a0234\u00a0567,500\u00a0DT')).toBeTruthy();
@@ -294,16 +294,16 @@ describe('the market’s amounts (docs/28)', () => {
     api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
     const elsewhere = async (): Promise<[number, unknown]> => [
       200,
-      { accesses: [...grantOf(READER, ['rn7']).accesses, { profileId: 'p2', profileName: 'Budget', permissions: [Permission.BUDGET_READ], allWorksites: false, worksiteIds: ['villa'] }] },
+      { accesses: [...grantOf(READER, ['00000000-0000-4000-8000-0000000007a7']).accesses, { profileId: 'p2', profileName: 'Budget', permissions: [Permission.BUDGET_READ], allWorksites: false, worksiteIds: ['villa'] }] },
     ];
-    await open(<ContractScreen worksiteId="rn7" />, READER, null, ['rn7'], elsewhere);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, READER, null, ['00000000-0000-4000-8000-0000000007a7'], elsewhere);
     await screen.findByText('Marché RN7');
     await act(async () => new Promise((done) => setTimeout(done, 50)));
     expect(screen.queryByText('Montants du marché')).toBeNull();
     expect(amountGets()).toBe(0);
     await screen.unmount();
 
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await screen.findByText('Marché RN7');
     await act(async () => new Promise((done) => setTimeout(done, 50)));
     expect(screen.queryByText('Montants du marché')).toBeNull();
@@ -311,13 +311,13 @@ describe('the market’s amounts (docs/28)', () => {
   });
 
   it('says offline that they are read online, and asks nothing', async () => {
-    await keep('u1', 'contract.facts.rn7', factsOf(sheet()));
+    await keep('u1', 'contract.facts.00000000-0000-4000-8000-0000000007a7', factsOf(sheet()));
     // The rights read before, kept for offline.
-    await keep('u1', 'access', { accesses: grantOf(MANAGER, ['rn7']).accesses.map(({ permissions, allWorksites, worksiteIds }) => ({ permissions, allWorksites, worksiteIds })) });
+    await keep('u1', 'access', { accesses: grantOf(MANAGER, ['00000000-0000-4000-8000-0000000007a7']).accesses.map(({ permissions, allWorksites, worksiteIds }) => ({ permissions, allWorksites, worksiteIds })) });
     goOffline();
     api.onGet(SHEET_URL).networkError();
     api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
-    await open(<ContractScreen worksiteId="rn7" />, MANAGER);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, MANAGER);
     await screen.findByText('Marché RN7');
     expect(await screen.findByText('Les montants se lisent en ligne : ils ne sont jamais gardés sur le téléphone.')).toBeTruthy();
     expect(amountGets()).toBe(0);
@@ -327,8 +327,8 @@ describe('the market’s amounts (docs/28)', () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     api.onGet(AMOUNTS_URL).replyOnce(500, {}).onGet(AMOUNTS_URL).reply(200, AMOUNTS);
     // The road read, so that one Réessayer only is said.
-    api.onGet(`${BASE}/worksites/rn7/linear-view`).reply(200, { worksiteId: 'rn7', extent: null, layers: [], total: 0, page: 1, limit: 50 });
-    await open(<ContractScreen worksiteId="rn7" />, MANAGER);
+    api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/linear-view`).reply(200, { worksiteId: '00000000-0000-4000-8000-0000000007a7', extent: null, layers: [], total: 0, page: 1, limit: 50 });
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, MANAGER);
     expect(await screen.findByText('Les montants du marché n’ont pas pu être lus.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Réessayer'));
     expect(await screen.findByText(formatAmount(1_234_567_500, 3, 'fr'))).toBeTruthy();
@@ -337,7 +337,7 @@ describe('the market’s amounts (docs/28)', () => {
   it('says nothing of them when there is no sheet', async () => {
     api.onGet(SHEET_URL).reply(200, null);
     api.onGet(AMOUNTS_URL).reply(200, null);
-    await open(<ContractScreen worksiteId="rn7" />, MANAGER);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, MANAGER);
     await screen.findByText('Pas encore de fiche du marché pour ce chantier.');
     expect(screen.queryByText('Montants du marché')).toBeNull();
     expect(amountGets()).toBe(0);
@@ -346,7 +346,7 @@ describe('the market’s amounts (docs/28)', () => {
   it('speaks tounsi', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
-    await open(<ContractScreen worksiteId="rn7" />, MANAGER, 'ar');
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, MANAGER, 'ar');
     expect(await screen.findByText('مبالغ الصفقة')).toBeTruthy();
     expect(await screen.findByText(formatAmount(1_234_567_500, 3, 'ar'))).toBeTruthy();
     expect(screen.getByText('موش محسوب')).toBeTruthy();
@@ -354,7 +354,7 @@ describe('the market’s amounts (docs/28)', () => {
 });
 
 describe('the road, layer by layer (linear view)', () => {
-  const LINEAR_URL = `${BASE}/worksites/rn7/linear-view`;
+  const LINEAR_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/linear-view`;
   const layer = (over: Partial<ILinearLayer> = {}): ILinearLayer => ({
     taskContractItemId: 'tci-1',
     taskId: 't1',
@@ -370,14 +370,14 @@ describe('the road, layer by layer (linear view)', () => {
     entriesWithoutPk: 0,
     ...over,
   });
-  const VIEW: ILinearView = { worksiteId: 'rn7', extent: { startM: 0, endM: 4000 }, layers: [layer()], total: 1, page: 1, limit: 50 };
+  const VIEW: ILinearView = { worksiteId: '00000000-0000-4000-8000-0000000007a7', extent: { startM: 0, endM: 4000 }, layers: [layer()], total: 1, page: 1, limit: 50 };
   const slowly = (body: unknown) => async (): Promise<[number, unknown]> => { await new Promise((done) => setTimeout(done, 300)); return [200, body]; };
   const linearGets = () => api.history.get.filter((call) => `${BASE}${call.url}` === LINEAR_URL || call.url === LINEAR_URL);
 
   it('draws the planned stretch and what is done along the whole worksite, says them in words, and never keeps them', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     api.onGet(LINEAR_URL).reply(slowly({ ...VIEW, layers: [layer(), layer({ taskContractItemId: 'tci-2', planned: null, done: [], doneMetres: 40, doneWithinPlannedMetres: null, entriesWithoutPk: 2 })] }));
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     // The title is there at once, the road later (slowly): wait for the road itself, never for the title.
     expect(await screen.findByText('Prévu \u2066PK 1+000 → 2+000\u2069 · \u2066250\u2069 m faits sur \u20661000\u2069 m prévus')).toBeTruthy();
     expect(screen.getByText('Sur la route')).toBeTruthy();
@@ -399,7 +399,7 @@ describe('the road, layer by layer (linear view)', () => {
   it('turns the pages, the extent the whole worksite’s', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     api.onGet(LINEAR_URL).reply((config) => [200, { ...VIEW, total: 120, page: config.params.page, layers: [layer({ label: `Couche page ${config.params.page}` })] }]);
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('Page 1 sur 3')).toBeTruthy();
     await fireEvent.press(screen.getByText('Suivant'));
     expect(await screen.findByText('3.2 · \u2068Couche page 2\u2069')).toBeTruthy();
@@ -410,17 +410,17 @@ describe('the road, layer by layer (linear view)', () => {
   it('says there is nothing on the road yet — with or without a sheet', async () => {
     api.onGet(SHEET_URL).reply(200, null);
     api.onGet(LINEAR_URL).reply(200, { ...VIEW, extent: null, layers: [], total: 0 });
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText(/^Rien à placer sur la route pour l’instant/)).toBeTruthy();
   });
 
   it('says offline that the road is read online, and asks nothing', async () => {
-    await keep('u1', 'contract.facts.rn7', factsOf(sheet()));
-    await keep('u1', 'access', { accesses: grantOf(READER, ['rn7']).accesses.map(({ permissions, allWorksites, worksiteIds }) => ({ permissions, allWorksites, worksiteIds })) });
+    await keep('u1', 'contract.facts.00000000-0000-4000-8000-0000000007a7', factsOf(sheet()));
+    await keep('u1', 'access', { accesses: grantOf(READER, ['00000000-0000-4000-8000-0000000007a7']).accesses.map(({ permissions, allWorksites, worksiteIds }) => ({ permissions, allWorksites, worksiteIds })) });
     goOffline();
     api.onGet(SHEET_URL).networkError();
     api.onGet(LINEAR_URL).reply(200, VIEW);
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await screen.findByText('Marché RN7');
     expect(await screen.findByText('La route se lit en ligne : elle change à chaque saisie.')).toBeTruthy();
     expect(linearGets()).toHaveLength(0);
@@ -429,7 +429,7 @@ describe('the road, layer by layer (linear view)', () => {
   it('says the road could not be read, and reads it again on Réessayer', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     api.onGet(LINEAR_URL).replyOnce(500, {}).onGet(LINEAR_URL).reply(200, VIEW);
-    await open(<ContractScreen worksiteId="rn7" />);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('La route n’a pas pu être lue.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Réessayer'));
     expect(await screen.findByText('3.2 · \u2068Grave bitume\u2069')).toBeTruthy();
@@ -438,7 +438,7 @@ describe('the road, layer by layer (linear view)', () => {
   it('asks nothing without worksite:read, the route’s other right', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     api.onGet(LINEAR_URL).reply(200, VIEW);
-    await open(<ContractScreen worksiteId="rn7" />, [Permission.CONTRACT_READ]);
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, [Permission.CONTRACT_READ]);
     await screen.findByText('Marché RN7');
     await act(async () => new Promise((done) => setTimeout(done, 50)));
     expect(screen.queryByText('Sur la route')).toBeNull();
@@ -448,7 +448,7 @@ describe('the road, layer by layer (linear view)', () => {
   it('speaks tounsi, the count said from three on, the figures left to right', async () => {
     api.onGet(SHEET_URL).reply(200, sheet());
     api.onGet(LINEAR_URL).reply(slowly({ ...VIEW, layers: [layer({ entriesWithoutPk: 3 })] }));
-    await open(<ContractScreen worksiteId="rn7" />, READER, 'ar');
+    await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, READER, 'ar');
     expect(await screen.findByText('مبرمج \u2066PK 1+000 → 2+000\u2069 · \u2066250\u2069 م مكمولين من \u20661000\u2069 م مبرمجين · 3 تسجيلات بلا PK')).toBeTruthy();
     expect(screen.getByText('على الطريق')).toBeTruthy();
   });

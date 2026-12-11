@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { HseEventKind, HseSeverity } from '@chantia/shared';
+import { HSE_ERRORS } from '@chantia/shared';
 import { ActivityLog } from '@shared/activity/activity-log';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { HsePhotosRefusedException, HseRequestIdTakenException, HseStaleException, VictimNotOnWorksiteException } from '../domain/hse.exceptions';
@@ -163,7 +164,7 @@ export class HseRepository implements HsePort {
       // Every photo it has, in any order — none left out — and those added, after them.
       const had = before.photos.map((photo) => photo.fileId);
       if (had.some((fileId) => !correction.photoIds.includes(fileId))) {
-        throw new HsePhotosRefusedException();
+        throw new HsePhotosRefusedException(HSE_ERRORS.photoRemoved);
       }
       const addedPhotos = correction.photoIds.filter((fileId) => !had.includes(fileId));
       await holdPhotos(tx, correction.organizationId, correction.worksiteId, correction.byId, addedPhotos);

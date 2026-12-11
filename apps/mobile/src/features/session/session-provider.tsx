@@ -104,7 +104,6 @@ export function SessionProvider({
     if (user) {
       signedIn.current = user.id;
     }
-    holdAccount(user?.id ?? null);
   }, [user]);
   // Set while the person signs out: whatever ends the session then, it was their choice.
   const leaving = useRef(false);
@@ -113,6 +112,7 @@ export function SessionProvider({
   const refreshMe = useCallback(async () => {
     try {
       const me = await fetchMe();
+      holdAccount(me.id);
       setUser(me);
       await rememberUser(me);
     } catch (error) {
@@ -133,6 +133,7 @@ export function SessionProvider({
         return;
       }
       over.current = true;
+      holdAccount(null);
       const reason: SessionEnd = leaving.current ? 'signed-out' : told;
       setUser(null);
       setStatus('signed-out');
@@ -155,7 +156,10 @@ export function SessionProvider({
         setStatus('signed-out');
         return;
       }
-      setUser(await knownUser());
+      const known = await knownUser();
+      // Held at once, never an effect later (see `opened`).
+      holdAccount(known?.id ?? null);
+      setUser(known);
       setStatus('signed-in');
       if (restored) {
         await refreshMe();
@@ -181,6 +185,8 @@ export function SessionProvider({
   }, [onEnded, refreshMe]);
 
   const opened = useCallback(async (me: KnownUser) => {
+    // At once, not a render later: an answer of the new tokens finds the new account.
+    holdAccount(me.id);
     over.current = false;
     leaving.current = false;
     setEnded(null);
@@ -191,7 +197,13 @@ export function SessionProvider({
     await rememberUser(me);
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string) => opened(await signInWith(email, password)), [opened]);
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      holdAccount(null);
+      return opened(await signInWith(email, password));
+    },
+    [opened],
+  );
   const demo = useCallback(async () => opened(await openDemo()), [opened]);
   const switchAccount = useCallback(
     async (accountId: string) => {
@@ -201,6 +213,8 @@ export function SessionProvider({
         return false;
       }
       onLeaving?.('switch');
+      // No account held while the tokens change: an answer of either is kept for neither.
+      holdAccount(null);
       inSwitch.current = true;
       setSwitching(true);
       let me: KnownUser;
@@ -209,6 +223,7 @@ export function SessionProvider({
       } catch (error) {
         // Still the same account — unless the session ended meanwhile.
         if (!over.current) {
+          holdAccount(signedIn.current);
           onStayed?.();
         }
         inSwitch.current = false;
@@ -232,6 +247,7 @@ export function SessionProvider({
   const signOut = useCallback(async () => {
     onLeaving?.('sign-out');
     leaving.current = true;
+    holdAccount(null);
     await endHere();
   }, [onLeaving]);
 

@@ -9,6 +9,7 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { forgetAccount, keep, reopen } from '@/shared/offline/device-store';
+import { keptRaw } from '@/test/kept-raw';
 import { resetMocks, searchParams } from '@/test/mocks';
 import { goOnline } from '@/test/network';
 import { isClientContacts, mailLink, telLink } from './model';
@@ -197,7 +198,8 @@ describe('the worksite client’s contacts — whom to call', () => {
     const view = await open(<ClientContactsRoute />);
     expect(await screen.findByText('redirect /')).toBeTruthy();
     expect(asked()).toEqual([]);
-    await keep(ME.id, `client-contacts.${bad}`, { clientName: 'x', contacts: [] });
+    await expect(keep(ME.id, `client-contacts.${bad}`, { clientName: 'x', contacts: [] })).rejects.toThrow('no purge knows of');
+    await keptRaw(ME.id, `client-contacts.${bad}`, { clientName: 'x', contacts: [] });
     expect(await readContacts(ME.id, bad)).toBeNull();
     await view.unmount();
   });
