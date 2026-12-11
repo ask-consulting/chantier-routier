@@ -276,14 +276,18 @@ describe('a Word document or a workbook opened in a bounded process (docs/29, PR
     let seed = 7;
     const letter = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), String.fromCharCode(97 + (seed % 26)));
     let open = '';
-    for (let n = 0; n < 30_000; n += 1) {
+    for (let n = 0; n < 120_000; n += 1) {
       const word = Array.from({ length: 6 }, letter).join('');
       open += n % 2 === 0 ? `<w:t ${word}` : `<w:tab ${word}`;
     }
     const hostile = zip({ '[Content_Types].xml': TYPES, 'word/document.xml': `<?xml version="1.0"?><w:document xmlns:w="w"><w:body>${open}<w:p><w:r><w:t>fin</w:t></w:r></w:p></w:body></w:document>` });
     const started = Date.now();
     expect(await reader.documentText(hostile)).toEqual({ truncated: false, parts: ['fin'] });
-    expect(Date.now() - started).toBeLessThan(1000);
+    // The text is taken by one regular expression in the child, where no step
+    // can be counted: a clock, then, but a loose one — on a document long
+    // enough that a quadratic read (some 10^10 steps on these 120 000 tags) takes
+    // ten seconds and more, and a linear one a few milliseconds.
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   it('cleans the text it gives back: no control character but tab and new line, no mark that turns it around, no NUL', async () => {

@@ -184,6 +184,8 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      // Its words as its name, unless one is given: what a reader says is what is shown.
+      accessibilityLabel={typeof children === 'string' ? children : undefined}
       {...props}
       style={({ pressed }) => [
         {
@@ -212,6 +214,7 @@ export function Chip({ on, label, onPress }: { on: boolean; label: string; onPre
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ selected: on }}
       onPress={onPress}
       // 36 drawn, 44 pressed: the target a thumb needs. It grows with a larger text.

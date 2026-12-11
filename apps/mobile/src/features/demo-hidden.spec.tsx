@@ -47,9 +47,14 @@ describe('the real activity feed open: nothing invented is shown (docs/26)', () 
   });
 
   it('offers no « Photo du chantier » to publish to the demo feed — the actions with an API stay', async () => {
-    const sheet = await render(<ComposeSheet />);
+    // Its words are translated since develop (#681): read through the provider.
+    const sheet = await render(
+      <I18nProvider accountLocale="fr" known>
+        <ComposeSheet />
+      </I18nProvider>,
+    );
     expect(screen.queryByText('Photo du chantier')).toBeNull();
-    expect(screen.getByText("Pointer l'équipe")).toBeTruthy();
+    expect(screen.getByText('Pointer l’équipe')).toBeTruthy();
     expect(screen.getByText('Dépense')).toBeTruthy();
     await sheet.unmount();
   });

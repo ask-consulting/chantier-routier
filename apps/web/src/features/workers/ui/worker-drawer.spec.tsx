@@ -122,9 +122,9 @@ describe('WorkerDrawer, creating', () => {
     renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
     fillCreate();
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
-    const said = await screen.findByText(/^Écrivez un montant en dinars, au-dessus de zéro et de .+ au plus\.$/);
-    // The bound in dinars, as the screen writes an amount: a million, never the millimes stored.
-    expect(said.textContent!.replace(/\D/g, '')).toBe(String(PAYROLL_AMOUNT_MAX / 1000));
+    const said = await screen.findByText(/^Écrivez un montant en dinars, au-dessus de zéro, et .+ au plus\.$/);
+    // The bound as the screen writes an amount: a million dinars, its millimes written after the comma.
+    expect(said.textContent!).toMatch(/\u20661\u202f000\u202f000,000\u2069/);
   });
 
   it('sends null rather than an empty string for a blank qualification', async () => {

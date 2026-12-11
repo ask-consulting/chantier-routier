@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MaterialUnit, type IMaterialConsumption, type IWorksiteTask } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
+// Reading only, here: no right to record — cancelling and correcting are `consumption-actions.spec.tsx`'s.
+vi.mock('@/features/auth', () => ({ usePermission: () => false }));
 import { WorksiteConsumptions } from './worksite-consumptions';
 
 const URL = '/worksites/ws-1/material-consumptions';

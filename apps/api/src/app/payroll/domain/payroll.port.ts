@@ -69,7 +69,8 @@ export interface FrozenMonth {
   /** `YYYY-MM`. */
   month: string;
   closedAt: Date;
-  closedByLabel: string;
+  /** Who closed it — named when read, never kept by name; null once the account is erased. */
+  closedById: string | null;
   lines: IPayrollLine[];
   lumpSums: LumpSumPaid[];
   /** What it paid to correct the closed months before it. */
@@ -112,7 +113,7 @@ export interface PayrollPort {
     month: string,
     closing: {
       organizationId: string;
-      by: { id: string; label: string };
+      by: { id: string };
       at: Date;
       seenLast: string | null;
       lines: IPayrollLine[];

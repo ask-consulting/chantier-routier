@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { baseGrant, DEFAULT_WORK_HOURS, IRecordAttendance, PayMode, UserRole } from '@chantia/shared';
+import { baseGrant, DEFAULT_WORK_HOURS, IRecordAttendance, PayMode, Permission, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   AttendanceDayLockedException,
@@ -169,7 +169,9 @@ describe('the roll call of a day', () => {
   });
 
   it('is not taken by whoever may not manage the timesheets there', async () => {
-    await expect(read({ id: 'u', grant: baseGrant(UserRole.WORKER, ['ws']) })).rejects.toThrow(
+    // Reads and records hours, never manages them: what the Ouvrier profile held.
+    const records = { accesses: [{ permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD], allWorksites: false, worksiteIds: ['ws'] }] };
+    await expect(read({ id: 'u', grant: records })).rejects.toThrow(
       RollCallNotForWorkersException,
     );
   });
@@ -222,6 +224,21 @@ describe('tapping a worker', () => {
     await record('karim', { present: true }, { date: '2026-12-01' });
 
     expect(port.record.mock.calls.map((call) => call[0].rate)).toEqual([128_000, 140_000]);
+  });
+
+  it('freezes no rate from a line out of bounds — copied from an old hourly rate: the day is at no rate', async () => {
+    port.findRateHistory.mockResolvedValue([
+      { payMode: PayMode.HOUR, rate: 18_500, effectiveFrom: '2026-01-01' },
+      { payMode: PayMode.HOUR, rate: 2_000_000_000, effectiveFrom: '2026-11-01' },
+    ]);
+    await record('karim', { present: true });
+    await record('karim', { present: true }, { date: '2026-10-31' });
+
+    // Not the older line in its place: no rate, to set again.
+    expect(port.record.mock.calls.map((call) => [call[0].payMode, call[0].rate])).toEqual([
+      [null, null],
+      [PayMode.HOUR, 18_500],
+    ]);
   });
 
   it('freezes no rate on an absence', async () => {

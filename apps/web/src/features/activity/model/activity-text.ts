@@ -1,4 +1,4 @@
-import { CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, type IActivityItem } from '@chantia/shared';
+import { CONTROL_RESULT_LABELS, EXPENSE_TYPE_LABELS, formatPk, type ActivityKind, type IActivityItem } from '@chantia/shared';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 
 /** A message key per kind, under `activity.kinds`: a dot would read as a path. */
@@ -22,12 +22,39 @@ export const isolate = (text: string) => `\u2068${text}\u2069`;
 const quantityLabel = (value: number, locale: Locale) => new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 3 }).format(value);
 
 /**
+ * The kinds this screen words. Shared may know more — docs/36's safety events
+ * come with the API first: the feed skips such a kind until it has its words,
+ * never shows a raw key, and keeps compiling (docs/26, as the phone's #629).
+ */
+export const WORDED_KINDS = [
+  'timesheet.validated',
+  'timesheet.corrected',
+  'task.done',
+  'task.reopened',
+  'quantity.recorded',
+  'control.checked',
+  'expense.recorded',
+  'expense.cancelled',
+  'consumption.recorded',
+  'equipment.assigned',
+  'equipment.released',
+  'equipment.logged',
+  'plan.edited',
+  'delivery.received',
+  'journal.noted',
+  'measurement.submitted',
+  'measurement.signed',
+  'measurement.refused',
+] as const satisfies readonly ActivityKind[];
+export type WordedKind = (typeof WORDED_KINDS)[number];
+
+/**
  * What `activity.kinds.<kind>` is worded with: each param formatted for the
  * reader (a day, a quantity, a code's label, a PK), and the names the item
  * carries — its plan line, its subject — or a dash when it has none. Never a
  * raw code shown, never an amount (there is none to show).
  */
-export function activityValues(item: IActivityItem, locale: Locale, unnamed: string): Record<string, string | number> {
+export function activityValues(item: IActivityItem, locale: Locale, unnamed: string): Record<string, string | number> | null {
   const task = isolate(item.task?.label ?? unnamed);
   const subject = isolate(item.subjectLabel ?? unnamed);
   const day = (value: string) => dayLabel(value, locale);
@@ -75,5 +102,8 @@ export function activityValues(item: IActivityItem, locale: Locale, unnamed: str
       return { number: item.params.number, mode: item.params.mode };
     case 'measurement.refused':
       return { number: item.params.number };
+    default:
+      // A kind shared knows and this screen does not word yet: `null`, and the feed skips it.
+      return null;
   }
 }

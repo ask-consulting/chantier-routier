@@ -146,7 +146,7 @@ describe('EquipmentPlanning, the planning', () => {
     expect(await screen.findByText('RN1 · Réfection RN1')).toBeTruthy();
     expect(screen.getByText('À venir')).toBeTruthy();
     expect(screen.getByText(/10 jours/)).toBeTruthy();
-    expect(screen.getByText(/Coût pour le chantier : 4\s?500,00/)).toBeTruthy();
+    expect(screen.getByText(/Coût pour le chantier : \W*4\s?500,00/)).toBeTruthy();
     expect(screen.getByText('Avec chauffeur')).toBeTruthy();
     expect(String(mock.history.get[0]?.url)).toContain('equipmentId=eq-1');
   });
@@ -180,7 +180,7 @@ describe('EquipmentPlanning, booking', () => {
     change('Du', '2026-05-01');
     change('Au (inclus)', '2026-05-10');
 
-    expect(screen.getByText(/Coût pour le chantier sur la période : 4\s?500,00/)).toBeTruthy();
+    expect(screen.getByText(/Coût pour le chantier sur la période : \W*4\s?500,00/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Affecter' }));
 
     await waitFor(() => {
@@ -294,7 +294,7 @@ describe('EquipmentPlanning, moving and cancelling', () => {
     expect((screen.getByLabelText('Du') as HTMLInputElement).value).toBe('2026-04-01');
     change('Au (inclus)', '2026-04-15');
     // 15 days at the 400 it was booked at — not at the machine's 450 of today.
-    expect(screen.getByText(/Coût pour le chantier sur la période : 6\s?000,00/)).toBeTruthy();
+    expect(screen.getByText(/Coût pour le chantier sur la période : \W*6\s?000,00/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
 
     await waitFor(() => {

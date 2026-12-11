@@ -1,4 +1,4 @@
-import { lateDays, rollUpSchedule, type ControlResult, type ITaskMeasureFigures, type TaskProgressBy } from '@chantia/shared';
+import { expectedSchedule, lateDays, rollUpSchedule, type ControlResult, type ITaskMeasureFigures, type TaskProgressBy } from '@chantia/shared';
 
 /** A line of the planning as this screen reads it: online in full, from the phone only what is kept (docs/24 §4). */
 export interface PlanLine {
@@ -26,7 +26,24 @@ export interface PlanLine {
   doneByLabel?: string | null;
   /** Online, the whole check; from the phone, only its result and day. */
   lastCheck?: { result: ControlResult; checkedAt: string; checkedByLabel?: string; comment?: string | null; photoCount?: number } | null;
+  /** The first day of a fact on the line (docs/33 §3.3); `null`: not started. Absent from an API that does not send it yet. */
+  actualStart?: string | null;
+  /** The day it reached 100 %; `null`: not finished. */
+  actualEnd?: string | null;
   children: PlanLine[];
+}
+
+/** A dependency as the phone reads it (docs/33 §3.1): finish to start, a lag in days. */
+export interface PlanLink {
+  predecessorId: string;
+  successorId: string;
+  lagDays: number;
+}
+
+/** The planning as the screens read it: its lines, and the links between its lowest lines. */
+export interface Plan {
+  lines: PlanLine[];
+  links: PlanLink[];
 }
 
 /** A lowest line, with the labels of the lines above it, outermost first. */
@@ -103,3 +120,31 @@ export const doneOverPlanned = (measure: ITaskMeasureFigures, unit: string) => `
  */
 export const measuredByQuantities = (line: Pick<PlanLine, 'progressBy' | 'progressFromQuantities'>) =>
   line.progressBy !== undefined ? line.progressBy === 'quantities' : line.progressFromQuantities === true;
+
+/** What a lowest line says of its schedule (docs/33 §3.6): its slip, what it comes after, whether it drives the end. */
+export interface ScheduleNote {
+  /** Expected end − planned end, in days; 0 when on time. */
+  slipDays: number;
+  /** The labels of the lines it comes after: the one that pushed it first, then the others in the planning's order. */
+  after: string[];
+  /** Not finished, and no float: it drives the worksite's end. */
+  critical: boolean;
+}
+
+/**
+ * The schedule notes of the lowest lines, by id: `expectedSchedule` of shared,
+ * the one rule of the web and the API. Only lines dated on both ends have one —
+ * none is invented. A link to a line that is not a lowest one is skipped.
+ */
+export function scheduleNotes(lines: readonly PlanLine[], links: readonly PlanLink[], today: string): Map<string, ScheduleNote> {
+  const leaves = leavesOf(lines).map(({ line }) => line);
+  const label = new Map(leaves.map((line) => [line.id, line.label]));
+  const schedule = expectedSchedule(leaves, links, today);
+  const notes = new Map<string, ScheduleNote>();
+  for (const [id, line] of schedule.lines) {
+    const before = links.filter((link) => link.successorId === id && label.has(link.predecessorId)).map((link) => link.predecessorId);
+    const order = line.pushedBy !== null && before.includes(line.pushedBy) ? [line.pushedBy, ...before.filter((one) => one !== line.pushedBy)] : before;
+    notes.set(id, { slipDays: line.slipDays, after: order.map((one) => label.get(one)!), critical: line.critical });
+  }
+  return notes;
+}

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { Permission, type IAttendanceDay, type IAttendanceEntry, type IMyWorksite } from '@chantia/shared';
+import { Permission, type IAttendanceDay, type IAttendanceEntry, type IMyWorksite, daysBefore, likeYesterday } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
@@ -10,7 +10,6 @@ import { reopen } from '@/shared/offline/device-store';
 import { resumeWrites, setPendingWrites } from '@/shared/offline/outbox';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
-import { daysBefore, likeYesterday } from './model/like-yesterday';
 import { AttendanceQueueProvider, useAttendanceQueue } from './offline/queue-provider';
 import { Text } from 'react-native';
 import { keepDay, keepWorksites, keptDay, readQueue } from './offline/storage';
@@ -29,7 +28,8 @@ const uuid = (name: string) => `00000000-0000-4000-8000-${[...name].map((char) =
 const [W1, W2, W3, W4, T1, T2] = ['w1', 'w2', 'w3', 'w4', 't1', 't2'].map(uuid) as [string, string, string, string, string, string];
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn' };
 const WS1 = { id: uuid('ws-1'), code: 'RN7', name: 'RN7 nord', client: 'Ministère', progress: 40, plannedProgress: 50, delayDays: 3 };
-const FOREMAN = [Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE];
+// The API asks worksite:read on the worksite as well, for every route under it (PermissionsGuard).
+const FOREMAN = [Permission.WORKSITE_READ, Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD, Permission.TIMESHEET_MANAGE];
 
 /** Monday 7 December 2026, 9 h in Tunis: yesterday was a Sunday. */
 const MONDAY = '2026-12-07';

@@ -89,7 +89,7 @@ type Figured = Pick<IWorksiteContractAmounts, 'amountExclTax' | 'vat' | 'amountI
 function Figures({ figures }: { figures: Figured }) {
   const t = useTranslations('contract.sheet.amounts');
   const locale = useLocale() as Locale;
-  const money = (value: number | null) => (value === null ? t('notWorkedOut') : formatAmount(value, locale, 3));
+  const money = (value: number | null) => (value === null ? t('notWorkedOut') : formatAmount(value, locale));
   const rows: [string, number | null][] = [
     [t('exclTax'), figures.amountExclTax],
     [t('vat'), figures.vat],

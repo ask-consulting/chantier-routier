@@ -9,13 +9,15 @@ import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
-import { useClosePayrollMonth, usePayrollMonth } from '../api/payroll.queries';
+import { useClosePayrollMonth, useExportPayrollMonth, usePayrollMonth } from '../api/payroll.queries';
+import { formatChargeRate } from '../model/charge-rate';
 import { isolate } from '../model/isolate';
 import { signed } from '../model/signed';
 import { formatHours, monthLabel } from '../model/month-label';
-import { PAYROLL_VALIDATION_READY } from '../model/ready';
+import { PAYROLL_EXPORT_READY, PAYROLL_VALIDATION_READY } from '../model/ready';
 import { linesToValidate, moved, toValidate } from '../model/validation';
 import { ValidateLineDialog } from './validate-line-dialog';
+import { CHARGE_RATE_ANCHOR, ChargeRateSetting } from './charge-rate-setting';
 
 /** A 403: the right to the pay was taken back since the screen was opened — said as such, not as a failure. */
 export const forbidden = (error: unknown) => error instanceof ApiError && error.status === 403;
@@ -38,6 +40,19 @@ function closeRefusal(error: unknown): string {
     return 'errors.alreadyClosed';
   }
   return forbidden(error) ? 'forbidden' : 'closeFailed';
+}
+
+/**
+ * Why an export was refused, by its status alone: asked as a file, the
+ * answer's body is a blob, not a list of codes. 409: the month is not closed
+ * (closed and opened again meanwhile cannot happen; read again, the page says
+ * it is open); 403: the right was taken back.
+ */
+function exportRefusal(error: unknown): string {
+  if (error instanceof ApiError && error.status === 409) {
+    return 'export.notClosed';
+  }
+  return forbidden(error) ? 'forbidden' : 'export.failed';
 }
 
 /** What keeps a line from being right: counted, said, and — while any is there — the month is not closed. */
@@ -71,8 +86,9 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
   const payroll = usePayrollMonth(month);
   const close = useClosePayrollMonth(month);
   const [confirming, setConfirming] = useState(false);
+  const exporting = useExportPayrollMonth(month);
   const current = monthOf(new Date());
-  const money = (value: number) => formatAmount(value, locale, 3);
+  const money = (value: number) => formatAmount(value, locale);
 
   const moves = (
     <div className="flex flex-wrap items-center gap-2">
@@ -104,7 +120,16 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
       </div>
     );
   }
-  const { lines, closedAt, closedByLabel, unassignedAdvances, closable } = payroll.data;
+  const { lines, closedAt, closedByLabel, unassignedAdvances, closable, employerChargeRateBp, lastExport } = payroll.data;
+  const rateBp = typeof employerChargeRateBp === 'number' ? employerChargeRateBp : null;
+  /** A line's charges or cost: « non réglé » while the rate is not — never 0. */
+  const employer = (value: number | null | undefined) => (typeof value === 'number' ? money(value) : <span className="text-fg-muted">{t('chargeRate.notSet')}</span>);
+  const exportMonth = () => {
+    if (!closedAt || exporting.isPending) {
+      return;
+    }
+    exporting.mutate();
+  };
   /** Lines still to validate, refused at closing: each named, isolated, in the API's order. */
   const refusalText = (key: string, error: unknown) => {
     const workers = key === 'errors.linesToValidate' ? linesToValidate(error) : null;
@@ -158,7 +183,51 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
           </>
         )}
         {owed}
+        {PAYROLL_EXPORT_READY && (
+          <Button
+            variant="secondary"
+            // Not `disabled` on an open month: the reason stays reachable from the button.
+            aria-disabled={!closedAt ? true : undefined}
+            className={!closedAt ? 'cursor-not-allowed opacity-50' : undefined}
+            aria-describedby={!closedAt ? 'payroll-export-closed-only' : undefined}
+            loading={exporting.isPending}
+            onClick={exportMonth}
+          >
+            {t('export.button')}
+          </Button>
+        )}
       </div>
+      {PAYROLL_EXPORT_READY && (
+        <div className="flex flex-col gap-1 text-sm">
+          {!closedAt && (
+            <p id="payroll-export-closed-only" className="text-fg-muted">
+              {t('export.closedOnly')}
+            </p>
+          )}
+          {lastExport && (
+            <p className="text-fg-muted">
+              {lastExport.byLabel
+                ? t('export.last', { date: formatDate(lastExport.at, locale), name: isolate(lastExport.byLabel), count: lastExport.lines })
+                : t('export.lastNoAuthor', { date: formatDate(lastExport.at, locale), count: lastExport.lines })}
+            </p>
+          )}
+          {exporting.isError && <Alert tone="danger">{t(exportRefusal(exporting.error))}</Alert>}
+          <p>
+            {rateBp !== null ? (
+              t(closedAt ? 'chargeRate.ofClosedMonth' : 'chargeRate.ofOpenMonth', { rate: formatChargeRate(rateBp, locale) })
+            ) : (
+              <>
+                {t('chargeRate.notSetLong')}{' '}
+                {managesPay && (
+                  <a href={`#${CHARGE_RATE_ANCHOR}`} className="underline underline-offset-2">
+                    {t('chargeRate.setIt')}
+                  </a>
+                )}
+              </>
+            )}
+          </p>
+        </div>
+      )}
       {!closedAt && why !== null && why !== 'alreadyClosed' && (
         <Alert tone="info">
           <span id="payroll-not-closable">{t(`notClosable.${why}`)}</span>
@@ -187,6 +256,8 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
               <TH numeric>{t('gross')}</TH>
               <TH numeric>{t('advances')}</TH>
               <TH numeric>{t('net')}</TH>
+              {PAYROLL_EXPORT_READY && <TH numeric>{t('chargeRate.charges')}</TH>}
+              {PAYROLL_EXPORT_READY && <TH numeric>{t('chargeRate.cost')}</TH>}
               {PAYROLL_VALIDATION_READY && <TH>{t('validation.status')}</TH>}
               <TH />
             </tr>
@@ -227,6 +298,8 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
                     </div>
                   )}
                 </TD>
+                {PAYROLL_EXPORT_READY && <TD className="text-end tabular-nums">{employer(line.employerCharges)}</TD>}
+                {PAYROLL_EXPORT_READY && <TD className="text-end tabular-nums">{employer(line.employerCost)}</TD>}
                 {PAYROLL_VALIDATION_READY && (
                   <TD>
                     {checked && (
@@ -280,6 +353,7 @@ function Month({ month, onMonth, onWorker, owed }: { month: string; onMonth: (mo
           </tbody>
         </Table>
       )}
+      {PAYROLL_EXPORT_READY && <ChargeRateSetting />}
       {openedLine && !closedAt && <ValidateLineDialog month={month} line={openedLine} onClose={() => setValidating(null)} />}
       <ConfirmDialog
         open={confirming}

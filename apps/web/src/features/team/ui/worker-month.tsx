@@ -129,7 +129,7 @@ export function WorkerMonth({ worksiteId, workerId }: { worksiteId: string; work
         {summary.recorded > 0 && <p>{t('validatedOf', { validated: summary.validated, recorded: summary.recorded })}</p>}
         {readsPay && worker.pay && (
           <p className="basis-full">
-            {t('pay')} <span className="font-semibold tabular-nums">{formatAmount(worker.pay.total, locale, 3)}</span>
+            {t('pay')} <span className="font-semibold tabular-nums">{formatAmount(worker.pay.total, locale)}</span>
             {worker.pay.daysByTask > 0 && <span className="block text-xs text-fg-muted">{t('daysByTask', { count: worker.pay.daysByTask })}</span>}
           </p>
         )}

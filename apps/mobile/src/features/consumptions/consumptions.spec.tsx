@@ -24,7 +24,7 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
-const RECORD_URL = `${BASE}/worksites/rn7/material-consumptions`;
+const RECORD_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/material-consumptions`;
 
 // What the API answers, as the contract (#371) says — a price included, as for a `budget:read` caller.
 const need = (more: Partial<ITaskMaterial> = {}): ITaskMaterial => ({
@@ -51,11 +51,11 @@ const CATALOG: IMaterialCategory[] = [
   },
 ];
 const OWN: IOwnMaterial[] = [{ id: 'own-1', categoryId: 'c1', label: 'Tuf de Mornag', unit: MaterialUnit.CUBIC_METRE }];
-const PRICE = /unitPrice|plannedCost|42000|1470000/;
+const PRICE = /(?<!\d)(?:42000|1470000)(?!\d)|unitPrice|plannedCost/;
 
 const fresh = (key: string): NewConsumption => ({
   key,
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   taskId: 'base',
   taskLabel: 'Couche de base',
   materialId: 'grave',
@@ -121,11 +121,11 @@ describe('what the entry will offer', () => {
   });
 
   it('reads the task’s needs, the catalog and the organization’s own — and only the needs without material:read', async () => {
-    api.onGet(`${BASE}/worksites/rn7/task-materials`).reply(200, [need()]);
+    api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/task-materials`).reply(200, [need()]);
     api.onGet(`${BASE}/material-catalog`).replyOnce(200, CATALOG).onGet(`${BASE}/material-catalog`).reply(403, {});
     api.onGet(`${BASE}/materials`).replyOnce(200, OWN).onGet(`${BASE}/materials`).reply(403, {});
-    expect((await fetchChoices('rn7', 'base')).map((choice) => choice.materialId)).toEqual(['grave', 'sable', 'own-1']);
-    expect((await fetchChoices('rn7', 'base')).map((choice) => choice.materialId)).toEqual(['grave']);
+    expect((await fetchChoices('00000000-0000-4000-8000-0000000007a7', 'base')).map((choice) => choice.materialId)).toEqual(['grave', 'sable', 'own-1']);
+    expect((await fetchChoices('00000000-0000-4000-8000-0000000007a7', 'base')).map((choice) => choice.materialId)).toEqual(['grave']);
   });
 
   it('takes a quantity the site’s way, within the contract’s bounds', () => {
@@ -143,8 +143,8 @@ describe('what the entry will offer', () => {
 
 describe('the materials kept on the phone', () => {
   it('keeps names, units and planned quantities — never a price, even read with one', async () => {
-    await keepChoices('u1', 'rn7', 'base', choicesOf('base', [need()], CATALOG, OWN));
-    expect((await readChoices('u1', 'rn7', 'base'))?.value.map((choice) => choice.materialId)).toEqual(['grave', 'sable', 'own-1']);
+    await keepChoices('u1', '00000000-0000-4000-8000-0000000007a7', 'base', choicesOf('base', [need()], CATALOG, OWN));
+    expect((await readChoices('u1', '00000000-0000-4000-8000-0000000007a7', 'base'))?.value.map((choice) => choice.materialId)).toEqual(['grave', 'sable', 'own-1']);
     expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toMatch(PRICE);
   });
 
@@ -153,8 +153,8 @@ describe('the materials kept on the phone', () => {
     expect(isKeptChoice(choice)).toBe(true);
     expect(isKeptChoice({ ...choice, unitPrice: 42_000 })).toBe(false);
     expect(isKeptChoice({ ...choice, unit: 'tonnes' })).toBe(false);
-    await keepChoices('u1', 'rn7', 'base', [choice, { ...choice, materialId: 'sable', unitPrice: 42_000 }] as never);
-    expect(await readChoices('u1', 'rn7', 'base')).toBeNull();
+    await keepChoices('u1', '00000000-0000-4000-8000-0000000007a7', 'base', [choice, { ...choice, materialId: 'sable', unitPrice: 42_000 }] as never);
+    expect(await readChoices('u1', '00000000-0000-4000-8000-0000000007a7', 'base')).toBeNull();
   });
 });
 

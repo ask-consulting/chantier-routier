@@ -92,7 +92,7 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
       </Screen>
     );
   }
-  const lines = progressLines(plan.data.value);
+  const lines = progressLines(plan.data.value.lines);
   const keptAt = plan.data.keptAt;
   const readAgain = async () => (await refetch()).data?.keptAt === null;
   const settled = (key: string) => {

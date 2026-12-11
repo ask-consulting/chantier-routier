@@ -1,5 +1,6 @@
 import { JOURNAL_TEXT_MAX, JournalEntryKind, saysSomething, type IJournalDay, type IJournalEntry, type IJournalFacts } from '@chantia/shared';
 import { forget, keep, read } from '@/shared/offline/device-store';
+import { SHELVES } from '@/shared/offline/kept-under-rights';
 
 /**
  * A day's page as the phone keeps it for the person offline (docs/19): the
@@ -120,7 +121,7 @@ export function isKeptDay(value: unknown): value is KeptDay {
   );
 }
 
-const nameOf = (worksiteId: string) => `journal.day.${worksiteId}`;
+const nameOf = (worksiteId: string) => `${SHELVES.journalDay}${worksiteId}`;
 
 /** The page just read online, kept for this worksite — over the one before. */
 export async function keepDay(accountId: string, worksiteId: string, day: IJournalDay): Promise<void> {

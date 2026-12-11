@@ -64,6 +64,10 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     Permission.JOURNAL_CLOSE,
     Permission.BUDGET_READ,
     Permission.BUDGET_MANAGE,
+    // Safety (docs/36): reads the reports with the victims' names, follows them up.
+    Permission.HSE_REPORT,
+    Permission.HSE_READ,
+    Permission.HSE_MANAGE,
     Permission.FILE_UPLOAD,
   ],
 
@@ -107,21 +111,20 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     // The day's page: he writes it; closing it is the site manager's.
     Permission.JOURNAL_READ,
     Permission.JOURNAL_WRITE,
+    // Reports an accident when it happens, holds the safety talk; reads back his own reports only (docs/36 §5).
+    Permission.HSE_REPORT,
     Permission.FILE_UPLOAD,
   ],
 
   /**
-   * Ouvrier — records his own hours. Reading is additionally narrowed to his
-   * own rows by the query handlers; a permission grants the verb, not the scope.
+   * `worker`: no account stands for a worker any more (PO, 2026-12-11) — the
+   * role is only what an outside account, or one given a profile of the
+   * company's own, carries. It grants nothing: its accesses do.
    */
-  [UserRole.WORKER]: [
-    Permission.WORKSITE_READ,
-    Permission.TIMESHEET_READ,
-    Permission.TIMESHEET_RECORD,
-  ],
+  [UserRole.WORKER]: [],
 };
 
-/** Every capability a role carries. Never empty for a known role. */
+/** Every capability a role carries; none for `worker`. */
 export function permissionsForRole(role: UserRole): readonly Permission[] {
   return ROLE_PERMISSIONS[role] ?? [];
 }

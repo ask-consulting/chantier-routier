@@ -33,6 +33,8 @@ export interface IExpense {
   taskId: string | null;
   /** That task's label, as it reads now; null with taskId null. */
   taskLabel: string | null;
+  /** The subcontract it pays (docs/35); absent from an API that does not send it yet. */
+  subcontractId?: string | null;
   /** A photo of the receipt, read through `GET /expenses/:id/receipt`. */
   hasReceipt: boolean;
   /** Who entered it; null for the rows from before it was recorded. */
@@ -92,6 +94,14 @@ export interface ICreateExpense {
    * (`unassignedAdvances`).
    */
   workerId?: string | null;
+  /**
+   * On a `subcontracting` payment only: the contract it pays (docs/35 §3.4),
+   * of this worksite. On another type: 400 `expenseSubcontractMismatch`,
+   * refused before writing. Unknown, another company's or worksite's: 404,
+   * as an unknown id. Paid against a contract, it counts at the contract's
+   * certified amount in the cost, not as paid.
+   */
+  subcontractId?: string | null;
 }
 
 export interface ICancelExpense {

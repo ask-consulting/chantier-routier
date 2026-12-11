@@ -353,6 +353,14 @@ L'API arrive en quatre PR, dans l'ordre **A → D → B → C**, une migration �
 - **La fiche ne porte que la paie en vigueur** (décision du tech lead, 2026-12-11). Un changement daté plus tard va seulement dans l'historique. La fiche, `GET /payroll/rates` et les affectations le lisent à sa date (`filePayInForce` : la dernière ligne de la fiche arrivée à échéance, sinon les colonnes), sans tâche planifiée. Une affectation créée avant cette date prend donc le salaire en vigueur, jamais le futur.
 - **Une autre base commence aujourd'hui** : une base différente datée plus tard donne 400 `basisChangeFromToday`, champ `pay.effectiveFrom`. Seul le montant peut être daté plus tard. Sinon, les affectations faites dans l'intervalle dans l'ancien mode contrediraient la fiche à cette date.
 - **`hourlyRate: null` est refusé** (400, champ `hourlyRate`) : il ne retire jamais la paie d'une fiche. Dans le domaine, un `hourlyRate` nul veut dire « inchangé ».
+- **Reprise des fiches existantes** : une fiche qui avait un `hourly_rate` passe à l'heure avec ce taux, s'il est entre 1 et `PAYROLL_AMOUNT_MAX`. `hourly_rate` n'a jamais été borné. Une fiche dont le taux sort de ces bornes reste donc sans base, et sa paie est à ressaisir. La migration lève un `RAISE NOTICE` avec leur nombre, mais Prisma ne l'affiche pas. Après le déploiement, on le lit par `select count(*) from workers where hourly_rate is not null and pay_basis is null`. Pour la paie, un taux hors bornes vaut un taux absent, partout où on le lit, et l'historique, qui avait recopié ce taux tel quel, ne fait pas exception :
+  - la fiche et `GET /payroll/rates` ne montrent aucune paie ;
+  - une affectation n'en recopie pas le taux ;
+  - le pointage compte le jour « sans taux », comme un jour sans tarif (décision du tech lead, 2026-12-11).
+  
+  Si la dernière ligne due de l'historique est hors bornes, la fiche n'a aucune paie : on ne reprend jamais une ligne plus ancienne à sa place.
+- **À la première modification d'une fiche sans base**, quel que soit le champ, `hourly_rate` passe à NULL. C'est voulu : la paie est à ressaisir, et l'ancien taux hors bornes ne revient plus.
+- **`hourlyRate` borné comme `pay.rate`** : au-dessus de 0, au plus `PAYROLL_AMOUNT_MAX`. Sinon, 400 `rateInvalid` sur le champ `hourlyRate`, au lieu du refus de `ck_workers_rate` par la base.
 - **L'ancien chemin `hourlyRate`** (un nombre) sur un ouvrier à l'heure, sans motif, est toléré pour les anciens clients (**décision provisoire**). Il prend fin avec la migration qui supprime `hourly_rate`.
 - **Le motif d'une validation**, en base : jamais vide, 500 caractères au plus (`ck_payroll_line_validations_reason_text`), et obligatoire si le montant retenu diffère du calcul.
 - **Le nom du validateur** (`validated_by_id`) se lira dans l'annuaire filtré par entreprise (C).
@@ -420,7 +428,7 @@ Le front a relu la note. Validée provisoirement par le tech lead le 2026-12-10,
      - Un jour ajouté à un mois clos et pas encore validé ne compte pas : il sera reporté une fois validé.
      - Coût : les jours et les avances de tous les mois clos sont relus à chaque lecture du premier mois ouvert. Plus tard, on pourra se limiter aux mois touchés depuis leur clôture.
 5. **Le coefficient de charges** : un seul par entreprise, **sans valeur par défaut**. L'écran du coût dit « non réglé » plutôt que d'inventer un chiffre. Le détail légal (part patronale CNSS, accident du travail selon l'activité, formation professionnelle, logement social…) le remplacera quand l'expert l'aura confirmé.
-6. **L'ouvrier voit-il son relevé ?** Pas dans cette étape. Plus tard, peut-être sur le mobile, en lecture, pour son propre compte seulement.
+6. **L'ouvrier voit-il son relevé ?** Pas dans cette étape. Plus tard, peut-être sur le mobile, en lecture, pour son propre compte seulement. **Après le MVP (PO, 2026-12-11)** : aucun écran pour un compte `worker` avant.
 7. **L'export comptable** : CSV, une ligne par ouvrier et par mois, avec les colonnes à fixer avec l'expert. Pas de format de logiciel comptable avant qu'un client en demande un.
 8. **Une avance plus grande que le net** : reste dû par l'ouvrier, reporté sur le mois suivant et affiché. Jamais un net négatif payé.
 9. **Rembourser l'argent avancé par la paie** : seulement si la personne est un ouvrier lié à son compte. Sinon, par la caisse.

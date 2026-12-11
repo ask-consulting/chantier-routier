@@ -84,7 +84,6 @@ const ALLOWED: { file: string; why: string }[] = [
   { file: 'features/feed/ui/post-screen.tsx', why: 'Mockup of the feed, before its API.' },
   { file: 'features/feed/ui/publish-screen.tsx', why: 'Mockup of the feed, before its API.' },
   { file: 'features/notifications/ui/notifications-screen.tsx', why: 'Mockup of the notifications, before their API.' },
-  { file: 'app/compose.tsx', why: 'Mockup of what can be published, before the feed’s API.' },
 ];
 
 function sources(dir: string): string[] {

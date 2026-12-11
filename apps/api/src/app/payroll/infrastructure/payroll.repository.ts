@@ -155,7 +155,7 @@ export class PayrollRepository implements PayrollPort {
       select: {
         month: true,
         closedAt: true,
-        closedByLabel: true,
+        closedById: true,
         lines: { where: ofWorker, orderBy: [{ workerName: 'asc' }, { workerId: 'asc' }] },
         lumpSums: { where: ofWorker, orderBy: [{ completedOn: 'asc' }, { taskId: 'asc' }] },
         regularizations: { where: ofWorker, orderBy: [{ sourceMonth: 'asc' }, { workerId: 'asc' }] },
@@ -168,7 +168,7 @@ export class PayrollRepository implements PayrollPort {
   private frozen(row: {
     month: string;
     closedAt: Date;
-    closedByLabel: string;
+    closedById: string | null;
     lines: Prisma.PayrollMonthLineGetPayload<object>[];
     lumpSums: Prisma.PayrollMonthLumpSumGetPayload<object>[];
     regularizations: Prisma.PayrollMonthRegularizationGetPayload<object>[];
@@ -178,7 +178,7 @@ export class PayrollRepository implements PayrollPort {
     return {
       month: row.month,
       closedAt: row.closedAt,
-      closedByLabel: row.closedByLabel,
+      closedById: row.closedById,
       lines: row.lines.map(
         (line): IPayrollLine => ({
           workerId: line.workerId,
@@ -228,7 +228,7 @@ export class PayrollRepository implements PayrollPort {
       regularizations,
     }: {
       organizationId: string;
-      by: { id: string; label: string };
+      by: { id: string };
       at: Date;
       seenLast: string | null;
       lines: IPayrollLine[];
@@ -258,7 +258,6 @@ export class PayrollRepository implements PayrollPort {
             month,
             closedAt: at,
             closedById: by.id,
-            closedByLabel: by.label,
             lines: {
               create: lines.map((line) => ({
                 organizationId,

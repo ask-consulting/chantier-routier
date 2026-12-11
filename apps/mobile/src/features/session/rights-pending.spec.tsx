@@ -28,7 +28,7 @@ jest.mock('expo-secure-store', () => ({
 
 const BASE = 'https://api.test';
 const RN7: IMyWorksite = {
-  id: 'rn7',
+  id: '00000000-0000-4000-8000-0000000007a7',
   code: 'RN7',
   name: 'RN7 nord',
   client: null,
@@ -45,9 +45,9 @@ const RN7: IMyWorksite = {
 
 /** Each screen that says « not allowed », with the words it says while the rights are read, and when they cannot be. */
 const SCREENS = [
-  { name: 'progress', ui: <ProgressScreen worksiteId="rn7" />, permissions: [Permission.PROGRESS_RECORD], loading: 'Lecture du planning…', failed: 'Le planning n’a pas pu être lu.', notAllowed: /Vous ne saisissez pas l’avancement/ },
-  { name: 'quantities', ui: <QuantityScreen worksiteId="rn7" taskId="enrobe" taskLabel="Enrobés" />, permissions: [Permission.QUANTITY_RECORD], loading: 'Lecture des articles…', failed: 'Les articles de cette tâche n’ont pas pu être lus.', notAllowed: /Vous ne saisissez pas/ },
-  { name: 'consumptions', ui: <ConsumptionScreen worksiteId="rn7" taskId="enrobe" taskLabel="Enrobés" />, permissions: [Permission.CONSUMPTION_RECORD], loading: 'Lecture des matières…', failed: 'Les matières n’ont pas pu être lues.', notAllowed: /Vous ne pouvez pas saisir/ },
+  { name: 'progress', ui: <ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, permissions: [Permission.PROGRESS_RECORD], loading: 'Lecture du planning…', failed: 'Le planning n’a pas pu être lu.', notAllowed: /Vous ne saisissez pas l’avancement/ },
+  { name: 'quantities', ui: <QuantityScreen worksiteId="00000000-0000-4000-8000-0000000007a7" taskId="enrobe" taskLabel="Enrobés" />, permissions: [Permission.QUANTITY_RECORD], loading: 'Lecture des articles…', failed: 'Les articles de cette tâche n’ont pas pu être lus.', notAllowed: /Vous ne saisissez pas/ },
+  { name: 'consumptions', ui: <ConsumptionScreen worksiteId="00000000-0000-4000-8000-0000000007a7" taskId="enrobe" taskLabel="Enrobés" />, permissions: [Permission.CONSUMPTION_RECORD], loading: 'Lecture des matières…', failed: 'Les matières n’ont pas pu être lues.', notAllowed: /Vous ne pouvez pas saisir/ },
   { name: 'deliveries', ui: <DeliveryScreen />, permissions: [Permission.DELIVERY_RECORD, Permission.PURCHASE_READ], loading: 'Lecture des commandes…', failed: 'Les commandes n’ont pas pu être lues.', notAllowed: /Vous ne pouvez pas lire les commandes/ },
 ];
 
@@ -66,7 +66,7 @@ beforeEach(async () => {
   api.onGet(`${BASE}/my-worksites`).reply(200, [RN7]);
   // Whatever the screen reads once allowed: never answered, so the screen stays on its own « loading ».
   api.onGet(/\/(worksites|worksite-tasks|purchase-orders|tasks)\//).reply(() => new Promise(() => undefined));
-  searchParams.worksite = 'rn7';
+  searchParams.worksite = '00000000-0000-4000-8000-0000000007a7';
 });
 afterEach(() => {
   api.restore();
@@ -94,7 +94,7 @@ async function open(ui: React.ReactElement, access: () => Promise<[number, unkno
   );
 }
 const accessReads = () => api.history.get.filter((call) => call.url?.endsWith('/me/access')).length;
-const grant = (permissions: Permission[]) => ({ accesses: [{ profileId: 'p1', profileName: 'Profil', permissions, allWorksites: false, worksiteIds: ['rn7'] }] });
+const grant = (permissions: Permission[]) => ({ accesses: [{ profileId: 'p1', profileName: 'Profil', permissions, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
 
 describe.each(SCREENS)('the $name screen, before the account’s rights are known', ({ ui, permissions, loading, failed, notAllowed }) => {
   it('says it is loading while they are read — never « not allowed »', async () => {

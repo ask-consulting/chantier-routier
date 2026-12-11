@@ -1,10 +1,10 @@
 'use client';
 
 import { ACTIVITY_FEED_READY, ActivityFeed } from '@/features/activity';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Permission, taskOptions, WorksiteStatus } from '@chantia/shared';
+import { Permission, siteToday, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
 import { Can, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
@@ -23,7 +23,9 @@ import {
 import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
 import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
-import { TeamPage, WorkerMonth } from '@/features/team';
+import { Subcontracts } from '@/features/subcontracts';
+import { TeamPage, useAttendanceDay, WorkerMonth } from '@/features/team';
+import { HseEvents, SafetyTalks } from '@/features/hse';
 import { useWorksite, WorksitePage } from '@/features/worksites';
 import { TaskBudgets, WorksiteCostDashboard } from '@/features/costs';
 
@@ -201,6 +203,31 @@ export function PurchasesScreen() {
       )}
     </CurrentWorksite>
   );
+}
+
+/**
+ * The worksite's subcontracts (docs/35): under `purchase:read` on this
+ * worksite, like its orders. The planning's lines come from the planning
+ * feature, for the lines a contract covers and their progress.
+ */
+export function SubcontractsScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Allowed permission={Permission.PURCHASE_READ} worksiteId={worksite.id}>
+          <Section title={t('subcontracts')} name={worksite.name}>
+            <SubcontractsWithPlan worksiteId={worksite.id} />
+          </Section>
+        </Allowed>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+function SubcontractsWithPlan({ worksiteId }: { worksiteId: string }) {
+  const plan = useWorksitePlan(worksiteId);
+  return <Subcontracts worksiteId={worksiteId} tasks={plan.data?.tasks ?? []} />;
 }
 
 /** The market sheet, the schedule of items, then the quantities done task by task. */
@@ -382,6 +409,50 @@ export function WorksiteSettingsScreen() {
           ClientContacts={ClientContacts}
           Members={WorksiteMembers}
         />
+      )}
+    </CurrentWorksite>
+  );
+}
+
+/**
+ * The worksite's safety reports (docs/36), behind `HSE_READY`. The victims of
+ * a report are picked from the day's roll call — who is on the worksite today
+ * (PROVISIONAL: the contract names no team route; the API checks again that
+ * each one is on the worksite). Read only for whoever may report: unread, or
+ * refused (no `timesheet:read`), an accident cannot be reported from here.
+ */
+function HseOnSite({ worksiteId }: { worksiteId: string }) {
+  const reports = usePermission(Permission.HSE_REPORT, worksiteId);
+  // The report's victims come from its own route (`…/hse-events/team`, hse:report alone): no roll call read for it.
+  // The talk's day: its roll call offers who was there (docs/36 §3) — read under timesheet:read only, while the form is open.
+  const readsTeam = usePermission(Permission.TIMESHEET_READ, worksiteId);
+  const [talkDay, setTalkDay] = useState(() => siteToday(new Date()));
+  const [holding, setHolding] = useState(false);
+  const talkRead = useAttendanceDay(reports && readsTeam && holding ? worksiteId : null, talkDay, { brief: true });
+  const talkTeam = !readsTeam
+    ? null
+    : talkRead.isSuccess
+      ? talkRead.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName, present: entry.present }))
+      : talkRead.isError
+        ? null
+        : undefined;
+  return (
+    <div className="flex flex-col gap-section">
+      <HseEvents worksiteId={worksiteId} />
+      <SafetyTalks worksiteId={worksiteId} day={talkDay} onDay={setTalkDay} team={talkTeam} onHolding={setHolding} />
+    </div>
+  );
+}
+
+/** The page itself answers 404 while `HSE_READY` is closed (`app/hse/page.tsx`). */
+export function HseScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Section title={t('hse')} name={worksite.name}>
+          <HseOnSite worksiteId={worksite.id} />
+        </Section>
       )}
     </CurrentWorksite>
   );

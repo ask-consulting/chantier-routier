@@ -48,6 +48,10 @@ export interface IWorkerRate {
 
 export const PAYROLL_ERRORS = {
   invalidMonth: 'payroll.errors.invalidMonth',
+  /** 409: the export of a month still open — only a closed month's figures leave the application (docs/34 §3.3). */
+  notClosed: 'payroll.errors.notClosed',
+  /** 400: an employer charge rate outside 0..`EMPLOYER_CHARGE_RATE_MAX_BP`: field `employerChargeRateBp`, `params: { max }`. */
+  chargeRateRange: 'payroll.errors.chargeRateRange',
   notReady: 'payroll.errors.notReady',
   alreadyClosed: 'payroll.errors.alreadyClosed',
   /**
@@ -67,7 +71,7 @@ export const PAYROLL_ERRORS = {
   monthClosed: 'payroll.errors.monthClosed',
   /** A month closed with lines still proposed: field `month`, `params: { workers: { workerId, workerName }[] }`, by name. */
   linesToValidate: 'payroll.errors.linesToValidate',
-  /** An amount kept that is not whole millimes from 0 to `PAYROLL_AMOUNT_MAX`: field `retainedAmount`, `params: { max }`. */
+  /** An amount kept that is not whole millimes from −`PAYROLL_AMOUNT_MAX` to `PAYROLL_AMOUNT_MAX`: field `retainedAmount`, `params: { max }`. */
   retainedAmountInvalid: 'payroll.errors.retainedAmountInvalid',
   /** 403: the caller's account is the worker of the line — nobody validates their own pay. Field `workerId`. */
   ownLine: 'payroll.errors.ownLine',
@@ -77,7 +81,7 @@ export const PAYROLL_ERRORS = {
   hourlyRateOnMonthly: 'payroll.errors.hourlyRateOnMonthly',
   /** `hourlyRate` sent for a worker paid by the day — an old client: it never makes them paid by the hour: field `hourlyRate`. */
   hourlyRateOnDaily: 'payroll.errors.hourlyRateOnDaily',
-  /** A rate that is not whole millimes above 0, at most `PAYROLL_AMOUNT_MAX`: field `pay.rate`, `params: { max }`. */
+  /** A rate that is not whole millimes above 0, at most `PAYROLL_AMOUNT_MAX`: field `pay.rate`, or `hourlyRate` on the old path; `params: { max }`. */
   rateInvalid: 'payroll.errors.rateInvalid',
   /** A new pay from a day before the site's today (`siteToday`): field `pay.effectiveFrom`. */
   effectiveFromPast: 'payroll.errors.effectiveFromPast',
@@ -117,8 +121,10 @@ export interface IPayrollLineValidation {
  * `POST /payroll/:month/lines/:workerId/validate` (`payroll:validate`), 200
  * `IPayrollLine`. Refused, in this order:
  * - by `payrollValidationProblem`, the same on the screen: `retainedAmount`
- *   not whole millimes from 0 to `PAYROLL_AMOUNT_MAX` (400
- *   `retainedAmountInvalid`), a reason too long or missing (400);
+ *   not whole millimes from −`PAYROLL_AMOUNT_MAX` to `PAYROLL_AMOUNT_MAX` (400
+ *   `retainedAmountInvalid`) — below 0 when the advances pass what was
+ *   earned: the net stays at 0, the rest owed next month (`owedNext`) —
+ *   a reason too long or missing (400);
  * - the caller's account linked to the line's worker: 403 `ownLine`
  *   (provisional decision of the tech lead, 2026-12-11);
  * - a worker of no line of the month: 404; a closed month: 409 `monthClosed`;
@@ -137,10 +143,39 @@ export interface IValidatePayrollLine {
   reason?: string;
 }
 
-/** `GET /payroll/settings` (`payroll:read`), `PUT` (`payroll:manage`): 200 `IPayrollSettings`. */
+/**
+ * `GET /payroll/settings` (`payroll:read`), `PUT` (`payroll:manage` on every
+ * worksite): 200 `IPayrollSettings`. In the `PUT`, `salaryChangeRule` is
+ * required; `employerChargeRateBp` left out keeps the rate, `null` clears
+ * it, otherwise a whole number from 0 to `EMPLOYER_CHARGE_RATE_MAX_BP` — else
+ * 400 `chargeRateRange`, `params.max`. A closed month keeps the rate of its
+ * closing: changing it later touches neither its amounts nor its export.
+ */
 export interface IPayrollSettings {
   /** A salary changed within a month (docs/21): frozen with the month at its closing. */
   salaryChangeRule: SalaryChangeRule;
+  /**
+   * The employer charge rate in basis points (2575 = 25,75 %), entered by the
+   * company from what its accountant says; `null`: not set. Never a default,
+   * never a suggestion (docs/34 §4.2). Optional until the API sends it: made
+   * required once C8 is live, not before — the API of develop does not send
+   * it yet, nor the lines' `employerCharges`/`employerCost`, nor `lastExport`.
+   */
+  employerChargeRateBp?: number | null;
+}
+
+/** The highest employer charge rate: 100 %, in basis points. */
+export const EMPLOYER_CHARGE_RATE_MAX_BP = 10_000;
+
+/** An employer charge rate the API keeps: whole basis points, 0 to `EMPLOYER_CHARGE_RATE_MAX_BP` — the DTO and the form read the same bound. */
+export const isEmployerChargeRate = (bp: unknown): bp is number => Number.isInteger(bp) && (bp as number) >= 0 && (bp as number) <= EMPLOYER_CHARGE_RATE_MAX_BP;
+
+/** The last export of a month (docs/34 §5): when, by whom — read from the directory — and how many lines. */
+export interface IPayrollLastExport {
+  at: string;
+  /** `null`: the author's account was erased — said « exporté le … », with no name. No account id, ever. */
+  byLabel: string | null;
+  lines: number;
 }
 
 /** A line of the month's pay: one worker, all worksites. `payroll:read`. */
@@ -162,6 +197,9 @@ export interface IPayrollLine {
   unvalidatedDays: number;
   unratedDays: number;
   pendingLumpSumTasks: number;
+  /** The employer charges and cost of the line (docs/34 §4, `employerCostOf`); `null`: rate not set. Optional until the API sends them. */
+  employerCharges?: number | null;
+  employerCost?: number | null;
   /**
    * The month's pay validated line by line (docs/21, « Mode de paie »):
    * optional until the API sends them.
@@ -188,10 +226,15 @@ export interface IPayrollMonth {
   /** `YYYY-MM`. */
   month: string;
   closedAt: string | null;
+  /** Who closed it, named when read: `null` while open, or once their account is erased. */
   closedByLabel: string | null;
   lines: IPayrollLine[];
   /** Advances of the month entered with no worker — the old ones (docs/21): out of the pay, said, and led to the expenses. */
   unassignedAdvances: number;
+  /** The month's employer charge rate: frozen once closed, the current one before; `null`: not set. Optional until the API sends it. */
+  employerChargeRateBp?: number | null;
+  /** The month's last export; `null`: never exported. Optional until the API sends it. */
+  lastExport?: IPayrollLastExport | null;
   /**
    * Whether it may be closed now, and why not — for the screen to say so on
    * its button. Worked out on reading: the closing's 409 stays the guard.

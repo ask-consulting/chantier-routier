@@ -6,7 +6,9 @@ import { PLAN_LABEL_MAX, PlanNodeLevel, type IWorksiteTask } from '@chantia/shar
 import { Alert, Button, ConfirmDialog, Field } from '@/shared/ui';
 import { CalendarIcon, CreateIcon, DeleteIcon, EditIcon } from '@/shared/lib/icons';
 import { useAddWorksiteTask, useDeleteWorksiteTask, useUpdateWorksiteTask, useWorksitePlan } from '../api/planning.queries';
+import { PLAN_LINKS_READY } from '../model/links';
 import { editErrorKey, linesBelow } from '../model/plan-edit';
+import { LinkDialog } from './link-dialog';
 
 /** A name inside a sentence: isolated, so a Latin label keeps its place in an Arabic one. */
 const isolated = (label: string) => `\u2068${label}\u2069`;
@@ -90,6 +92,8 @@ function AddLine({
         label={parent ? t(`edit.new.${kind}Under`, { parent: isolated(parent.label) }) : t('edit.new.phase')}
         value={label}
         maxLength={PLAN_LABEL_MAX}
+        // A line names the work: its name stays in the activity feed, frozen (docs/26 §1).
+        hint={t('nameHint')}
         autoFocus={autoFocus}
         onChange={(event) => setLabel(event.target.value)}
         error={
@@ -157,6 +161,7 @@ function Rename({
       <Field
         className="min-w-0 flex-1"
         label={t('edit.renameLabel', { label: isolated(task.label) })}
+        hint={t('nameHint')}
         value={label}
         maxLength={PLAN_LABEL_MAX}
         autoFocus
@@ -194,6 +199,7 @@ function Line({
   onDelete,
   onCompleted,
   onGone,
+  onAfter,
 }: {
   worksiteId: string;
   task: IWorksiteTask;
@@ -207,6 +213,8 @@ function Line({
   onDelete: (task: IWorksiteTask) => void;
   onCompleted: () => void;
   onGone: () => void;
+  /** « Après… » on a lowest line (docs/33); absent behind PLAN_LINKS_READY. */
+  onAfter?: (task: IWorksiteTask) => void;
 }) {
   const t = useTranslations('planning');
   const child = CHILD_OF[task.level];
@@ -248,6 +256,11 @@ function Line({
           <Button size="sm" variant="ghost" aria-label={t('edit.delete', { label: task.label })} onClick={() => onDelete(task)}>
             <DeleteIcon className="size-4" aria-hidden />
           </Button>
+          {onAfter && task.children.length === 0 && (
+            <Button size="sm" variant="ghost" aria-label={t('links.afterOf', { label: isolated(task.label) })} onClick={() => onAfter(task)}>
+              {t('links.afterButton')}
+            </Button>
+          )}
         </div>
       )}
       {(task.children.length > 0 || adding === task.id) && (
@@ -267,6 +280,7 @@ function Line({
               onDelete={onDelete}
               onCompleted={onCompleted}
               onGone={onGone}
+              onAfter={onAfter}
             />
           ))}
           {adding === task.id && child && (
@@ -314,6 +328,7 @@ export function PlanEditor({
   const [renaming, setRenaming] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [removing, setRemoving] = useState<IWorksiteTask | null>(null);
+  const [after, setAfter] = useState<IWorksiteTask | null>(null);
   const [gone, setGone] = useState(false);
   const sayGone = () => setGone(true);
   const goneSaid = useRef<HTMLDivElement>(null);
@@ -384,10 +399,12 @@ export function PlanEditor({
                 setRemoving(task);
               }}
               onCompleted={onCompleted}
+              onAfter={PLAN_LINKS_READY ? setAfter : undefined}
             />
           ))}
         </ul>
       )}
+      {after && <LinkDialog worksiteId={worksiteId} task={after} tasks={tasks} links={plan.data?.links ?? []} onClose={() => setAfter(null)} />}
       {/* Keyed by what opened it: « add beside » a task in use focuses it again, each time. */}
       <AddLine key={adding === ROOT ? 'beside' : 'end'} worksiteId={worksiteId} parent={null} kind="phase" autoFocus={startEmpty || adding === ROOT} onCompleted={onCompleted} onGone={sayGone} />
       <ConfirmDialog
