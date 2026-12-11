@@ -152,6 +152,7 @@ model User {
   @@index([organizationId], map: "ix_app_users_organization_id")
   @@map("app_users")
   @@schema("identity")
+  activityEvents    ActivityEvent[]
 }
 
 /// A person, apart from the companies they work for: what they sign in with
@@ -371,6 +372,7 @@ model Worksite {
   @@index([clientId], map: "ix_worksites_client_id")
   @@map("worksites")
   @@schema("public")
+  activityEvents       ActivityEvent[]
 }
 
 model Worker {
@@ -2539,5 +2541,43 @@ model AiUsageDay {
 
   @@id([organizationId, day], map: "pk_ai_usage_days")
   @@map("ai_usage_days")
+  @@schema("public")
+}
+
+/// The worksite's activity feed (docs/26): one row per thing done, written in
+/// the same transaction as it, never changed (a trigger), read newest first.
+/// Only the `ActivityLog` adapter writes it.
+model ActivityEvent {
+  id             String   @id(map: "pk_activity_events") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  /// One of `ACTIVITY_KINDS` (shared), held by a CHECK.
+  kind           String
+  occurredAt     DateTime @map("occurred_at")
+  /// The account only: its name is read with the feed. Null once it is erased.
+  actorId        String?  @map("actor_id") @db.Uuid
+  taskId         String?  @map("task_id") @db.Uuid
+  taskLabel      String?  @map("task_label")
+  subjectId      String?  @map("subject_id") @db.Uuid
+  subjectLabel   String?  @map("subject_label")
+  /// `ACTIVITY_PARAMS[kind]`: never an amount, never a free text.
+  params         Json
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  worksite Worksite @relation(fields: [worksiteId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_activity_events_worksites")
+  actor    User?    @relation(fields: [actorId], references: [id], onDelete: SetNull, map: "fk_activity_events_app_users")
+
+  @@index([worksiteId, occurredAt(sort: Desc), id(sort: Desc)], map: "ix_activity_events_worksite_id_occurred_at_id")
+  @@index([actorId], map: "ix_activity_events_actor_id")
+  @@map("activity_events")
+  @@schema("public")
+}
+
+/// The day the feed began, one row: « suivie depuis le … ».
+model ActivityTracking {
+  id        Boolean  @id(map: "pk_activity_tracking") @default(true)
+  startedOn DateTime @default(dbgenerated("((now() AT TIME ZONE 'Africa/Tunis'::text))::date")) @map("started_on") @db.Date
+
+  @@map("activity_tracking")
   @@schema("public")
 }
