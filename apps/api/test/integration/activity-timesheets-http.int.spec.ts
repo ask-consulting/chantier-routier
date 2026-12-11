@@ -170,6 +170,22 @@ describe('timesheets in the activity feed, through HTTP', () => {
     expect((await timesheetsIn(c, c.keeper.token)).find((item) => item.kind === 'timesheet.corrected')).toMatchObject({ subjectLabel: c.workers[0]!.name });
   });
 
+  it('tells a day validated once, even with a worker tallied after and the day validated again — the counts are the day’s at its validation', async () => {
+    const c = await aCompany(2);
+    await c.tally(true, c.workers[0]!.id);
+    expect((await c.validate()).statusCode).toBe(200);
+    // A worker added to the worksite and tallied after the validation: a correction of the
+    // validated day (a reason asked), on a line of its own.
+    const late = await h.base.worker.create({ data: { organizationId: c.worksite.organizationId, name: `Tardif ${randomUUID().slice(0, 4)}` } });
+    await h.base.worksiteWorker.create({ data: { organizationId: c.worksite.organizationId, worksiteId: c.worksite.id, workerId: late.id, payMode: 'day', rate: 40_000n } });
+    expect((await c.tally(true, late.id, 'Arrivé à midi')).statusCode).toBe(200);
+    expect((await c.validate()).statusCode).toBe(200);
+    expect((await timesheetsIn(c)).map((item) => [item.kind, item.params])).toEqual([
+      ['timesheet.corrected', { date: DAY }],
+      ['timesheet.validated', { date: DAY, present: 1, absent: 1 }],
+    ]);
+  });
+
   it('tells a day validated twice at once only once', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {
       const c = await aCompany(2);

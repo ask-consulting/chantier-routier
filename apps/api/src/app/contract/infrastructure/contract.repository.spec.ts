@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ActivityLog } from '@shared/activity/activity-log';
 import { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { PLAN_EDIT_ERRORS } from '@chantia/shared';
@@ -251,6 +252,8 @@ describe('ContractRepository', () => {
       { id: 's-1', plannedQuantity: decimal(1000), contractItem: { unitPrice: 0n } },
     ]);
     tx.quantityEntry.groupBy.mockResolvedValueOnce([{ taskContractItemId: 's-1', _sum: { quantity: decimal(230) } }]);
+    tx.taskContractItem.findUniqueOrThrow.mockResolvedValueOnce({ task: { label: 'Bordures' }, contractItem: { label: 'Bordures T2', unit: 'ml' } });
+    const told = vi.spyOn(ActivityLog, 'record').mockResolvedValue();
     const entry = await repository.recordQuantity(
       'org-1',
       { id: 's-1', taskId: 't-1', contractItemId: 'ci-1', worksiteId: 'ws-1', worksiteCompleted: false, worksiteStartsOn: null },
@@ -263,6 +266,16 @@ describe('ContractRepository', () => {
     expect(lockedRows().slice(0, 3)).toEqual(['worksites:ws-1:share', 'worksite_tasks:t-1:update', 'contract_items:ci-1:share']);
     expect(tx.quantityEntry.create.mock.calls[0]?.[0].data).toMatchObject({ worksiteId: 'ws-1', taskContractItemId: 's-1' });
     expect(tx.worksiteTask.updateMany).toHaveBeenCalledWith({ where: { id: 't-1' }, data: { progress: 23 } });
+    // The feed, in that transaction: how much of which line, where — never a price.
+    expect(told).toHaveBeenCalledWith(tx, 'org-1', {
+      worksiteId: 'ws-1',
+      kind: 'quantity.recorded',
+      occurredAt: new Date('2026-12-04T09:00:00Z'),
+      actorId: 'u-1',
+      task: { id: 't-1', label: 'Bordures' },
+      subject: { id: 'ci-1', label: 'Bordures T2' },
+      params: { quantity: 230, unit: 'ml', pkStartM: 1200, pkEndM: 1650 },
+    });
   });
 
   it('leaves a progress with nothing to weigh as it was entered', async () => {

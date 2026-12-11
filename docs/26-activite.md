@@ -21,7 +21,7 @@ Toutes les sortes se lisent sous `worksite:read` (§1). La colonne « extérieur
 
 | Sorte (`kind`) | Ce qu'on affiche | Extérieurs | Auteur connu aujourd'hui ? |
 | --- | --- | --- | --- |
-| `timesheet.validated` | « Pointage du 7 déc. validé : 12 présents, 2 absents » : **un événement par jour validé**, pas un par ouvrier, jamais le type d'absence | non | oui (`validated_by_id`) |
+| `timesheet.validated` | « Pointage du 7 déc. validé : 12 présents, 2 absents » : **une entrée par jour validé, écrite une fois**, pas une par ouvrier, jamais le type d'absence. Les comptes sont ceux du jour au moment de la validation. Un ouvrier pointé après la validation est une correction du jour validé (avec un motif) : il écrit un `timesheet.corrected`, jamais une seconde validation, car un jour validé ne se valide pas deux fois | non | oui (`validated_by_id`) |
 | `timesheet.corrected` | « Pointage de Ali du 5 déc. corrigé », **sans le motif**, jamais le type d'absence ni le taux | non | oui |
 | `task.done` / `task.reopened` | « Pose des regards marquée faite », « … rouverte » (docs/27 ; le motif reste dans l'historique de la tâche, pas dans le fil) | oui | oui (`task_completions`) |
 | `quantity.recorded` | « 120 ml de bordures T2 sur Bordures », PK de/à | non (§1) | oui (`entered_by_id`) |
