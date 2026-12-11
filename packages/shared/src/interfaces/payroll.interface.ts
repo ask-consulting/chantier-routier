@@ -81,7 +81,7 @@ export const PAYROLL_ERRORS = {
   hourlyRateOnMonthly: 'payroll.errors.hourlyRateOnMonthly',
   /** `hourlyRate` sent for a worker paid by the day — an old client: it never makes them paid by the hour: field `hourlyRate`. */
   hourlyRateOnDaily: 'payroll.errors.hourlyRateOnDaily',
-  /** A rate that is not whole millimes above 0, at most `PAYROLL_AMOUNT_MAX`: field `pay.rate`, `params: { max }`. */
+  /** A rate that is not whole millimes above 0, at most `PAYROLL_AMOUNT_MAX`: field `pay.rate`, or `hourlyRate` on the old path; `params: { max }`. */
   rateInvalid: 'payroll.errors.rateInvalid',
   /** A new pay from a day before the site's today (`siteToday`): field `pay.effectiveFrom`. */
   effectiveFromPast: 'payroll.errors.effectiveFromPast',
