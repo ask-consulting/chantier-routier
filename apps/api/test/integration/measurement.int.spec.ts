@@ -296,7 +296,7 @@ describe('measurement statements, on a real database', () => {
     await h.as(other, () => access['ensureBaseProfiles'](other));
     await h.as(other, () => access['ensureBaseProfiles'](other));
     expect(await h.base.accessProfile.count({ where: { organizationId: other, presetKey: { not: null } } })).toBe(0);
-    expect(await h.base.accessProfile.count({ where: { organizationId: other, baseKey: { not: null } } })).toBe(4);
+    expect(await h.base.accessProfile.count({ where: { organizationId: other, baseKey: { not: null } } })).toBe(3); // no Ouvrier (PO, 2026-12-11)
     const named = await h.base.accessProfile.findMany({ where: { organizationId: other, name: "Maître d'œuvre" } });
     expect(named).toHaveLength(1);
     expect(named[0]).toMatchObject({ presetKey: null, permissions: [Permission.WORKSITE_READ] });

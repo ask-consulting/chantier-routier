@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { baseGrant, DEFAULT_WORK_HOURS, IRecordAttendance, PayMode, UserRole } from '@chantia/shared';
+import { baseGrant, DEFAULT_WORK_HOURS, IRecordAttendance, PayMode, Permission, UserRole } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   AttendanceDayLockedException,
@@ -169,7 +169,9 @@ describe('the roll call of a day', () => {
   });
 
   it('is not taken by whoever may not manage the timesheets there', async () => {
-    await expect(read({ id: 'u', grant: baseGrant(UserRole.WORKER, ['ws']) })).rejects.toThrow(
+    // Reads and records hours, never manages them: what the Ouvrier profile held.
+    const records = { accesses: [{ permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD], allWorksites: false, worksiteIds: ['ws'] }] };
+    await expect(read({ id: 'u', grant: records })).rejects.toThrow(
       RollCallNotForWorkersException,
     );
   });
