@@ -85,6 +85,8 @@ describe('editing the planning (docs/22)', () => {
 
     const field = screen.getByLabelText('Nouvelle phase') as HTMLInputElement;
     expect(document.activeElement).toBe(field);
+    // A line names the work, never a person: the name stays in the activity feed (docs/26 §1).
+    expect(document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Nommez le travail, jamais une personne : ce nom reste dans l’activité du chantier.');
     fireEvent.change(field, { target: { value: '  Chaussée ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
 
@@ -141,6 +143,7 @@ describe('editing the planning (docs/22)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Renommer Déblai' }));
     let field = screen.getByLabelText(/Nouveau nom de/) as HTMLInputElement;
+    expect(document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Nommez le travail, jamais une personne : ce nom reste dans l’activité du chantier.');
     fireEvent.change(field, { target: { value: 'Autre' } });
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(screen.queryByLabelText(/Nouveau nom de/)).toBeNull();

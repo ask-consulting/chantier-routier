@@ -78,6 +78,8 @@ describe('the planning proposed from the schedule', () => {
     mock.onPost(CREATE_URL).reply(201, { tasks: [] });
     renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
     const roadway = await open();
+    // Said once for the whole proposal, not under each of its lines (docs/26 §1).
+    expect(screen.getAllByText('Nommez le travail, jamais une personne : ce nom reste dans l’activité du chantier.')).toHaveLength(1);
     // Read only, with why.
     expect(screen.getByRole('region', { name: 'Articles sans tâche' }).textContent).toContain('quantité nulle');
     fireEvent.change(within(roadway).getByLabelText('Article 1.2'), { target: { value: '  Enrobé BB  ' } });
