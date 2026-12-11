@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { useHseTeam } from '../team';
+import { useNotKnown } from './not-known';
 import { formatDay } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
@@ -30,7 +31,8 @@ export function ReportScreen() {
   const accountId = user?.id ?? '';
   const allows = useAllows();
   const queue = useHseQueue();
-  const worksites = (useWorksites(accountId).data?.value ?? []).filter((worksite) => allows(Permission.HSE_REPORT, worksite.id));
+  const list = useWorksites(accountId);
+  const worksites = (list.data?.value ?? []).filter((worksite) => allows(Permission.HSE_REPORT, worksite.id));
   const [chosen, setChosen] = useState<string | null>(null);
   const worksiteId = chosen ?? (worksites.length === 1 ? worksites[0]!.id : null);
   const [kind, setKind] = useState(HseEventKind.ACCIDENT);
@@ -51,6 +53,10 @@ export function ReportScreen() {
   const occurredAt = occurredAtOf(day, time);
   const field = [styles.field, { borderColor: colors.border, color: colors.fg, backgroundColor: colors.surfaceRaised }];
 
+  const notKnown = useNotKnown(list);
+  if (notKnown) {
+    return notKnown;
+  }
   if (worksites.length === 0) {
     return (
       <Screen>
@@ -132,7 +138,7 @@ export function ReportScreen() {
             />
           ))}
         </View>
-        <TextInput value={time} onChangeText={setTime} accessibilityLabel={t('hse.form.time')} keyboardType="numbers-and-punctuation" maxLength={5} style={[field, { width: 96 }]} />
+        <TextInput value={time} onChangeText={setTime} accessibilityLabel={t('hse.form.time')} keyboardType="numbers-and-punctuation" maxLength={5} style={[field, { minWidth: 96, alignSelf: 'flex-start' }]} />
         {occurredAt && hseEventIsLate(occurredAt, new Date()) && <AppText style={{ color: colors.dangerOnSubtle }}>{t('hse.form.late')}</AppText>}
       </Card>
       {accident && (

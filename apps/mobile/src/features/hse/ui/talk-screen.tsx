@@ -12,6 +12,7 @@ import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { offeredDays } from '../model/occurred';
 import { useHseQueue } from '../offline/queue-provider';
 import { useHseTeam } from '../team';
+import { useNotKnown } from './not-known';
 
 /**
  * From the « + », no worksite given: the talk on the worksite chosen among
@@ -21,11 +22,18 @@ export function TalkFromPlus() {
   const { t } = useI18n();
   const { user } = useSession();
   const allows = useAllows();
-  const worksites = (useWorksites(user?.id ?? '').data?.value ?? []).filter((worksite) => allows(Permission.HSE_REPORT, worksite.id));
+  const list = useWorksites(user?.id ?? '');
+  const worksites = (list.data?.value ?? []).filter((worksite) => allows(Permission.HSE_REPORT, worksite.id));
   const [chosen, setChosen] = useState<string | null>(null);
+  const notKnown = useNotKnown(list);
+  if (notKnown) {
+    return notKnown;
+  }
   const worksiteId = chosen ?? (worksites.length === 1 ? worksites[0]!.id : null);
   if (worksiteId) {
-    return <TalkScreen key={worksiteId} worksiteId={worksiteId} />;
+    // Several to choose from: another one, without going back.
+    const others = worksites.length > 1 ? worksites : [];
+    return <TalkScreen key={worksiteId} worksiteId={worksiteId} worksites={others} onWorksite={setChosen} />;
   }
   return (
     <Screen>
@@ -45,7 +53,16 @@ export function TalkFromPlus() {
  * a worker of the worksite not marked may be added. The roll call is only
  * read — briefly, nothing written — and the queue keeps the ids alone.
  */
-export function TalkScreen({ worksiteId }: { worksiteId: string }) {
+export function TalkScreen({
+  worksiteId,
+  worksites = [],
+  onWorksite,
+}: {
+  worksiteId: string;
+  /** From the « + », with several: the worksites to switch to — the screen starts again on the one chosen. */
+  worksites?: readonly { id: string; name: string }[];
+  onWorksite?: (id: string) => void;
+}) {
   const { t, locale } = useI18n();
   const colors = useColors();
   const { user } = useSession();
@@ -64,7 +81,11 @@ export function TalkScreen({ worksiteId }: { worksiteId: string }) {
   // Without hse:report — a deep link — nothing is asked of the API.
   const team = useHseTeam(user?.id ?? '', worksiteId, day, reports);
   const pending = queue.talks.filter((talk) => talk.worksiteId === worksiteId);
+  const notKnown = useNotKnown();
 
+  if (notKnown) {
+    return notKnown;
+  }
   if (!reports) {
     return (
       <Screen>
@@ -100,6 +121,13 @@ export function TalkScreen({ worksiteId }: { worksiteId: string }) {
   return (
     <Screen>
       <AppText variant="title">{t('hse.talk.title')}</AppText>
+      {worksites.length > 0 && (
+        <View style={styles.chips}>
+          {worksites.map((worksite) => (
+            <Chip key={worksite.id} on={worksite.id === worksiteId} label={worksite.name} onPress={() => worksite.id !== worksiteId && onWorksite?.(worksite.id)} />
+          ))}
+        </View>
+      )}
       <View style={styles.chips}>
         {days.map((one) => (
           <Chip
@@ -123,7 +151,7 @@ export function TalkScreen({ worksiteId }: { worksiteId: string }) {
         ))}
         <Chip on={topic === 'other'} label={t('hse.talk.otherTopic')} onPress={() => setTopic('other')} />
       </View>
-      {topic === 'other' && <TextInput accessibilityLabel={t('hse.talk.otherTopic')} value={own} onChangeText={setOwn} maxLength={HSE_LIMITS.talkTopicTextMax} style={field} />}
+      {topic === 'other' && <TextInput accessibilityLabel={t('hse.talk.ownTopic')} placeholder={t('hse.talk.ownTopic')} placeholderTextColor={colors.fgSubtle} value={own} onChangeText={setOwn} maxLength={HSE_LIMITS.talkTopicTextMax} style={field} />}
       <AppText style={styles.label}>{t('hse.talk.who', { count: participants.length })}</AppText>
       {team.data ? (
         team.data.length === 0 ? (
@@ -138,7 +166,7 @@ export function TalkScreen({ worksiteId }: { worksiteId: string }) {
       ) : (
         <AppText variant="muted">{t(team.isError ? 'hse.talk.teamUnreadable' : 'hse.talk.teamLoading')}</AppText>
       )}
-      <TextInput accessibilityLabel={t('hse.talk.notes')} placeholder={t('hse.talk.notes')} value={notes} onChangeText={setNotes} maxLength={HSE_LIMITS.talkNotesMax} multiline style={field} />
+      <TextInput accessibilityLabel={t('hse.talk.notes')} placeholder={t('hse.talk.notes')} placeholderTextColor={colors.fgSubtle} value={notes} onChangeText={setNotes} maxLength={HSE_LIMITS.talkNotesMax} multiline style={field} />
       {problem && <AppText style={{ color: colors.dangerOnSubtle }}>{t(problem)}</AppText>}
       <Button variant="primary" onPress={() => void save()}>
         {t('hse.talk.save')}

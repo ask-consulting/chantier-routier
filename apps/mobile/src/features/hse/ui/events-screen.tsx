@@ -8,6 +8,7 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { useHseEvents } from '../queries';
+import { useNotKnown } from './not-known';
 
 const SEVERITIES: readonly string[] = Object.values(HseSeverity);
 
@@ -26,7 +27,11 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
   const may = allows(Permission.HSE_READ, worksiteId) || allows(Permission.HSE_REPORT, worksiteId);
   const events = useHseEvents(user?.id ?? '', worksiteId, may);
   const [opened, setOpened] = useState<string | null>(null);
+  const notKnown = useNotKnown();
 
+  if (notKnown) {
+    return notKnown;
+  }
   if (!may) {
     return (
       <Screen>
@@ -57,15 +62,17 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
 
 function EventRow({ event, open, onToggle }: { event: IHseEvent; open: boolean; onToggle(): void }) {
   const { t, locale } = useI18n();
+  const kind = t(`pending.detail.hse.${event.kind}`);
+  const state = t(event.cancelled ? 'hse.read.cancelled' : `hse.read.state.${event.state}`);
   const reason = (change: IHseChange) => (change.reason === null ? t('hse.read.reserved') : isolate(change.reason));
   return (
     <Card style={styles.card}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onToggle} style={styles.head}>
+      <Pressable accessibilityRole="button" accessibilityLabel={[kind, momentLabel(event.occurredAt, locale), state].join(t('hse.read.separator'))} accessibilityState={{ expanded: open }} onPress={onToggle} style={styles.head}>
         <Badge tone={event.kind === HseEventKind.ACCIDENT ? 'danger' : 'signal'}>{t(`pending.detail.hse.${event.kind}`)}</Badge>
         <AppText style={{ fontWeight: '700' }}>{momentLabel(event.occurredAt, locale)}</AppText>
         {/* A severity this phone does not know yet: no badge, never a raw code. */}
         {event.severity && SEVERITIES.includes(event.severity) && <Badge>{t(`hse.severity.${event.severity}`)}</Badge>}
-        <Badge tone={event.cancelled ? 'neutral' : event.state === 'open' ? 'info' : 'success'}>{t(event.cancelled ? 'hse.read.cancelled' : `hse.read.state.${event.state}`)}</Badge>
+        <Badge tone={event.cancelled ? 'neutral' : event.state === 'open' ? 'info' : 'success'}>{state}</Badge>
       </Pressable>
       {open && (
         <View style={{ gap: space.xs }}>
