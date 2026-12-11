@@ -6,7 +6,7 @@ import { knownActivity, type IActivityItem } from '@chantia/shared';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Avatar, Button, Card, CardBody, CardHeader, CardTitle } from '@/shared/ui';
 import { useActivity, useRefreshActivity } from '../api/activity.queries';
-import { activityValues, dayLabel, messageKey, momentLabel, raisedUnit, type UnitLabel, groupDeliveries } from '../model/activity-text';
+import { activityValues, dayLabel, messageKey, momentLabel, groupDeliveries, unitWords } from '../model/activity-text';
 
 /**
  * What happened on the worksite, newest first (docs/26): the home page's feed.
@@ -31,7 +31,7 @@ export function ActivityFeed({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('activity');
   const tUnits = useTranslations('materials.unitsCounted');
   // A material's unit in its own words, agreed with the number; a contract's, raised.
-  const unitLabel: UnitLabel = (unit, count) => (tUnits.has(unit) ? tUnits(unit, { count }) : raisedUnit(unit));
+  const unitLabel = unitWords(tUnits as unknown as Parameters<typeof unitWords>[0]);
   const locale = useLocale() as Locale;
   const feed = useActivity(worksiteId);
   const refresh = useRefreshActivity(worksiteId);

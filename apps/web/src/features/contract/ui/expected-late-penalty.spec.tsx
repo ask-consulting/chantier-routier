@@ -17,8 +17,8 @@ import { ExpectedLatePenalty } from './expected-late-penalty';
  * estimate, every figure shared's.
  */
 
-const held = vi.hoisted(() => ({ granted: new Set<string>() }));
-vi.mock('@/features/auth', () => ({ usePermission: (permission: string) => held.granted.has(permission) }));
+const held = vi.hoisted(() => ({ granted: new Set<string>(), settled: true }));
+vi.mock('@/features/auth', () => ({ usePermission: (permission: string) => held.granted.has(permission), useAccessSettled: () => held.settled }));
 
 const SHEET_URL = '/worksites/ws-1/contract';
 const AMOUNTS_URL = '/worksites/ws-1/contract/amounts';
@@ -60,6 +60,7 @@ const DAYS_12 = 'Fin prévue 12 jours après la fin contractuelle';
 let mock: MockAdapter;
 beforeEach(() => {
   held.granted = new Set([Permission.CONTRACT_READ]);
+  held.settled = true;
   mock = new MockAdapter(apiClient);
   mock.onGet(SHEET_URL).reply(200, SHEET);
   mock.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
@@ -102,6 +103,19 @@ describe('ExpectedLatePenalty', () => {
     expect(screen.queryByText(/Pénalités/)).toBeNull();
     expect(cache.getQueryData(contractKeys.amounts('ws-1'))).toBeUndefined();
     expect(cache.getQueryData(contractKeys.sheet('ws-1'))).toEqual(SHEET);
+  });
+
+  it('the rights being read again (a focus back on the window): the amounts wait — never asked alongside, so never a 403 for a right just taken away', async () => {
+    held.granted.add(Permission.BUDGET_READ);
+    held.settled = false;
+    const view = renderWithProviders(<ExpectedLatePenalty worksiteId="ws-1" forecastEnd="2027-02-11" />);
+    expect(await screen.findByText(DAYS_12)).toBeTruthy();
+    await settle();
+    expect(asked(AMOUNTS_URL)).toBe(0);
+    held.settled = true;
+    view.rerender(<ExpectedLatePenalty worksiteId="ws-1" forecastEnd="2027-02-11" />);
+    expect(await screen.findByText(plain(`Pénalités de retard prévues : ${formatAmount(12_000_000, 'fr')}`))).toBeTruthy();
+    expect(asked(AMOUNTS_URL)).toBe(1);
   });
 
   it('stops at the cap, and says so', async () => {
