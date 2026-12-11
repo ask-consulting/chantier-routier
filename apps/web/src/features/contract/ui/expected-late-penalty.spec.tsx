@@ -8,6 +8,7 @@ import { apiClient } from '@/shared/api/http-client';
 import { formatAmount } from '@/shared/lib/format';
 import { renderWithProviders } from '@/test/render';
 import ar from '../../../../messages/ar.json';
+import { contractKeys } from '../api/contract.api';
 import { ExpectedLatePenalty } from './expected-late-penalty';
 
 /**
@@ -88,6 +89,19 @@ describe('ExpectedLatePenalty', () => {
     expect(screen.getByText(/ce n’est pas un montant dû/)).toBeTruthy();
     // Never worked out again from the sheet's rates: a divisor that disagrees changes nothing.
     expect(screen.queryByText(/14 280/)).toBeNull();
+  });
+
+  it('budget:read taken away while open: the amounts leave the cache at once — the sheet stays (as the phone, #708)', async () => {
+    held.granted.add(Permission.BUDGET_READ);
+    const view = renderWithProviders(<ExpectedLatePenalty worksiteId="ws-1" forecastEnd="2027-02-11" />);
+    expect(await screen.findByText(plain(`Pénalités de retard prévues : ${formatAmount(12_000_000, 'fr')}`))).toBeTruthy();
+    const cache = view.queryClient;
+    expect(cache.getQueryData(contractKeys.amounts('ws-1'))).toEqual(AMOUNTS);
+    held.granted.delete(Permission.BUDGET_READ);
+    view.rerender(<ExpectedLatePenalty worksiteId="ws-1" forecastEnd="2027-02-11" />);
+    expect(screen.queryByText(/Pénalités/)).toBeNull();
+    expect(cache.getQueryData(contractKeys.amounts('ws-1'))).toBeUndefined();
+    expect(cache.getQueryData(contractKeys.sheet('ws-1'))).toEqual(SHEET);
   });
 
   it('stops at the cap, and says so', async () => {

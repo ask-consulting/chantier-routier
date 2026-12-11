@@ -818,6 +818,10 @@
   },
   "activity": {
     "title": "Activité du chantier",
+    "delivery": {
+      "title": "Livraison reçue (bon {order}) :",
+      "line": "{quantity} {unit} de {subject}"
+    },
     "trackedSince": "Suivie depuis le {date}",
     "refresh": "Actualiser",
     "more": "Voir plus",
