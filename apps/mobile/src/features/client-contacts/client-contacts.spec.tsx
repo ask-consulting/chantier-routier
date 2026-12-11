@@ -128,7 +128,7 @@ describe('the worksite client’s contacts — whom to call', () => {
     await fireEvent.press(screen.getByLabelText('Appeler \u2068Hela Trabelsi\u2069 sur son fixe'));
     expect(mockOpenURL).toHaveBeenLastCalledWith('tel:74400100');
     await fireEvent.press(screen.getByLabelText('Écrire à \u2068Hela Trabelsi\u2069'));
-    expect(mockOpenURL).toHaveBeenLastCalledWith('mailto:hela%40sfax.tn');
+    expect(mockOpenURL).toHaveBeenLastCalledWith('mailto:hela@sfax.tn');
     await view.unmount();
   });
 
@@ -176,6 +176,14 @@ describe('the worksite client’s contacts — whom to call', () => {
     await view.unmount();
   });
 
+  it('a client id that is not one: never put in a path, said not read', async () => {
+    api.onGet(`${BASE}/worksites/${WS}`).reply(200, { id: WS, clientId: '../me', client: { id: '../me', displayName: 'x' } });
+    const view = await open();
+    expect(await screen.findByText('Les contacts n’ont pas pu être lus.')).toBeTruthy();
+    expect(api.history.get.filter((request) => request.url?.includes('/clients'))).toEqual([]);
+    await view.unmount();
+  });
+
   it('a worksite without a client: said, the clients never asked', async () => {
     api.onGet(`${BASE}/worksites/${WS}`).reply(200, { id: WS, clientId: null, client: null });
     const view = await open();
@@ -204,16 +212,24 @@ describe('the links, built — never a field opened as it is', () => {
     ['tel:123456', null],
     ['12 34 56#', null],
     ['+', null],
-    ['(74) 400 100', null],
+    ['(74) 400 100', 'tel:74400100'],
+    ['74.400.100', 'tel:74400100'],
+    ['74 400 100 poste 12', null],
   ])('tel « %s » → %s', (phone, link) => expect(telLink(phone)).toBe(link));
   it.each([
-    ['hela@sfax.tn', 'mailto:hela%40sfax.tn'],
-    ['  hela@sfax.tn ', 'mailto:hela%40sfax.tn'],
+    ['hela@sfax.tn', 'mailto:hela@sfax.tn'],
+    ['  hela@sfax.tn ', 'mailto:hela@sfax.tn'],
+    ['h.b+chantier@sfax.tn', 'mailto:h.b%2Bchantier@sfax.tn'],
     ['karim@sfax.tn?bcc=x@y.tn', null],
     ['a@b.tn,c@d.tn', null],
     ['javascript:alert(1)//@x.tn', null],
     ['pas une adresse', null],
   ])('mailto « %s » → %s', (email, link) => expect(mailLink(email)).toBe(link));
+  it('the « @ » kept as it is — one and only one, between the encoded local part and the domain', () => {
+    const link = mailLink('hela@sfax.tn')!;
+    expect(link).toContain('@');
+    expect(link.split('@')).toEqual(['mailto:hela', 'sfax.tn']);
+  });
 });
 
 describe('contacts read back from the phone', () => {

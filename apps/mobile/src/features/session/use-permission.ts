@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { apiClient, NetworkError } from '@/shared/api/http-client';
 import { keep, read } from '@/shared/offline/device-store';
+import { purgeByRights } from './purge-by-rights';
 import { useSession } from './session-provider';
 
 export const MY_ACCESS_KEY = ['me', 'access'] as const;
@@ -22,6 +23,7 @@ export async function fetchMyAccess(accountId: string): Promise<IAccessGrant> {
   try {
     const grant = (await apiClient.get<IAccessGrant>('/me/access')).data;
     await keep(accountId, 'access', kept(grant));
+    await purgeByRights(accountId, grant);
     return grant;
   } catch (error) {
     const stored = error instanceof NetworkError ? await read<KeptGrant>(accountId, 'access') : null;

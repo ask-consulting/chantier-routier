@@ -2,7 +2,8 @@ import { keep, read } from '@/shared/offline/device-store';
 import { isSiteMachine, isWorksiteId, type SiteMachines } from './model';
 
 /** Per account and worksite, seven days at most, gone with the account (`forgetAccount`). */
-const shelf = (worksiteId: string) => `site-equipment.${worksiteId}`;
+export const SITE_EQUIPMENT_SHELF = 'site-equipment.';
+const shelf = (worksiteId: string) => `${SITE_EQUIPMENT_SHELF}${worksiteId}`;
 
 export async function keepMachines(accountId: string, worksiteId: string, read: SiteMachines): Promise<void> {
   if (isWorksiteId(worksiteId)) {

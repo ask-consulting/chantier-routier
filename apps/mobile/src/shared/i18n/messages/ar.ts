@@ -1252,7 +1252,7 @@ export const ar = {
     mobile: 'البورتابل: {number}',
     landline: 'الفيكس: {number}',
     call: { label: 'عيّط', mobile: 'عيّط ل{name} على البورتابل', landline: 'عيّط ل{name} على الفيكس' },
-    write: { label: 'إبعث مايل', a11y: 'إبعث مايل ل{name}' },
+    write: { label: 'ابعث إيمايل', a11y: 'ابعث إيمايل ل{name}' },
     keptAt: 'من غير شبكة: الأسامي تقراو {time}.',
     keptOn: 'من غير شبكة: الأسامي تقراو {day} على {time}.',
   },
