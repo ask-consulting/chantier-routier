@@ -2459,6 +2459,14 @@
     "actionOwner": "par {name}",
     "actionDue": "pour le {date}",
     "notification": "Accident déclaré sur {worksite}",
+    "correct": "Corriger la déclaration",
+    "cancelReport": "Annuler la déclaration",
+    "cancelForm": {
+      "explain": "La déclaration n’est jamais supprimée : elle reste lisible, marquée annulée.",
+      "reason": "Pourquoi l’annuler",
+      "keep": "Garder la déclaration",
+      "confirm": "Annuler la déclaration"
+    },
     "form": {
       "kind": "Ce qui est arrivé",
       "occurredAt": "Quand",
@@ -2466,7 +2474,7 @@
       "descriptionHint": "Les faits, pas un jugement.",
       "victims": "Qui a été touché",
       "teamUnreadable": "L’équipe du jour n’a pas pu être lue : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.",
-      "teamEmpty": "Personne n’est prévu sur ce chantier aujourd’hui.",
+      "teamEmpty": "Personne n’est pointé sur ce chantier aujourd’hui.",
       "severity": "Gravité",
       "severityChoose": "Choisir",
       "place": "Où",
@@ -2476,6 +2484,9 @@
       "failed": "La déclaration n’a pas été envoyée. Réessayez.",
       "cancel": "Annuler",
       "send": "Envoyer la déclaration",
+      "correctionReason": "Pourquoi la corriger",
+      "correctionReasonHint": "Ce qui était faux : l’ancienne version reste lisible.",
+      "correctSend": "Enregistrer la correction",
       "errors": {
         "descriptionRequired": "Dites ce qui s’est passé.",
         "tooLong": "Trop long.",
@@ -2486,7 +2497,9 @@
         "occurredInFuture": "Cette heure n’est pas encore passée.",
         "occurredTooLongAgo": "Arrivé il y a plus de 7 jours : trop ancien pour l’application.",
         "tooManyPhotos": "6 photos au plus.",
-        "requestIdTaken": "Cette déclaration a déjà été envoyée avec un autre contenu. Fermez le formulaire et recommencez."
+        "requestIdTaken": "Cette déclaration a déjà été envoyée avec un autre contenu. Fermez le formulaire et recommencez.",
+        "reasonRequired": "Dites pourquoi.",
+        "stale": "La déclaration a changé entre-temps : relisez-la, puis recommencez."
       }
     }
   },

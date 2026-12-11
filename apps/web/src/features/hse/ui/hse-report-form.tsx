@@ -3,17 +3,29 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRequestId } from '@/shared/lib/request-id';
-import { HSE_LIMITS, HseEventKind, HseSeverity } from '@chantia/shared';
+import { HSE_LIMITS, HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import { cn } from '@/shared/lib/cn';
 import { Alert, Button, Checkbox, Field, Select } from '@/shared/ui';
-import { useCreateHseEvent } from '../api/hse.queries';
-import { hseBody, hseDraftProblems, hseErrorKey, localInputValue, type HseDraft, type HseFormProblem, type HseTeamMember } from '../model/hse-form';
+import { useCorrectHseEvent, useCreateHseEvent } from '../api/hse.queries';
+import {
+  correctionBody,
+  correctionProblems,
+  correctionTeam,
+  draftOf,
+  hseBody,
+  hseDraftProblems,
+  hseErrorKey,
+  localInputValue,
+  type HseDraft,
+  type HseFormProblem,
+  type HseTeamMember,
+} from '../model/hse-form';
 
 const SEVERITIES = Object.values(HseSeverity);
 
 /** A labelled text area, wired as `Field` wires an input: the hint and the error announced. */
-function TextArea({ label, hint, error, value, onChange, rows = 3 }: { label: string; hint?: ReactNode; error?: ReactNode; value: string; onChange: (value: string) => void; rows?: number }) {
+export function TextArea({ label, hint, error, value, onChange, rows = 3 }: { label: string; hint?: ReactNode; error?: ReactNode; value: string; onChange: (value: string) => void; rows?: number }) {
   const id = useId();
   const described = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   return (
@@ -54,14 +66,30 @@ function TextArea({ label, hint, error, value, onChange, rows = 3 }: { label: st
  *
  * `team`: the workers the report may name; `null` when it could not be read —
  * an accident cannot be reported then, a near miss still can.
+ *
+ * `correcting`: a report read whole (`correctable`), corrected under
+ * `hse:manage` — the whole report again, with why, on the clock of its
+ * reporting; its own victims stay offered, even off today's roll call.
  */
-export function HseReportForm({ worksiteId, team, onDone }: { worksiteId: string; team: readonly HseTeamMember[] | null; onDone: () => void }) {
+export function HseReportForm({
+  worksiteId,
+  team: teamRead,
+  onDone,
+  correcting,
+}: {
+  worksiteId: string;
+  team: readonly HseTeamMember[] | null;
+  onDone: () => void;
+  correcting?: IHseEvent;
+}) {
   const t = useTranslations('hse.form');
   const kinds = useTranslations('hse.kind');
   const severities = useTranslations('hse.severity');
   // Kept after a cut or a 5xx — sent again, it is the same report; renewed after a refusal.
   const { requestId, afterFailure } = useRequestId();
-  const [draft, setDraft] = useState<HseDraft>(() => ({
+  const team = correcting ? correctionTeam(teamRead, correcting) : teamRead;
+  const [reason, setReason] = useState('');
+  const [draft, setDraft] = useState<HseDraft>(() => correcting ? draftOf(correcting) : ({
     kind: HseEventKind.ACCIDENT,
     occurredAt: localInputValue(new Date()),
     place: '',
@@ -72,12 +100,17 @@ export function HseReportForm({ worksiteId, team, onDone }: { worksiteId: string
   }));
   const [tried, setTried] = useState(false);
   const create = useCreateHseEvent(worksiteId);
+  const correct = useCorrectHseEvent(worksiteId, correcting?.id ?? '');
+  const sending = correcting ? correct : create;
+  const problemsOf = (current: HseDraft) => (correcting ? correctionProblems(current, correcting, reason) : hseDraftProblems(current, new Date()));
+  // A correction keeps the clock of the reporting: never after it (docs/36 §7).
+  const latest = localInputValue(correcting ? new Date(correcting.reportedAt) : new Date());
   const set = (patch: Partial<HseDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
-  const local = tried ? hseDraftProblems(draft, new Date()) : [];
+  const local = tried ? problemsOf(draft) : [];
   const fromApi: HseFormProblem[] =
-    create.error instanceof ApiError
-      ? (create.error.fields ?? []).map((field) => ({ field: (field.field ?? 'form') as HseFormProblem['field'], key: hseErrorKey(field.code) }))
+    sending.error instanceof ApiError
+      ? (sending.error.fields ?? []).map((field) => ({ field: (field.field ?? 'form') as HseFormProblem['field'], key: hseErrorKey(field.code) }))
       : [];
   const problems = local.length > 0 ? local : fromApi;
   const errorOf = (field: HseFormProblem['field']) => {
@@ -89,14 +122,18 @@ export function HseReportForm({ worksiteId, team, onDone }: { worksiteId: string
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
-    create.reset();
-    if (hseDraftProblems(draft, new Date()).length > 0 || (accident && team === null)) {
+    sending.reset();
+    if (problemsOf(draft).length > 0 || (accident && team === null)) {
+      return;
+    }
+    if (correcting) {
+      correct.mutate(correctionBody(draft, correcting, reason), { onSuccess: onDone });
       return;
     }
     create.mutate(hseBody(draft, requestId), { onSuccess: onDone, onError: afterFailure });
   };
 
-  const unplaced = problems.filter((problem) => !['occurredAt', 'place', 'description', 'victims', 'severity', 'immediateActions'].includes(problem.field));
+  const unplaced = problems.filter((problem) => !['occurredAt', 'place', 'description', 'victims', 'severity', 'immediateActions', 'reason'].includes(problem.field));
   return (
     <form method="post" onSubmit={submit} className="flex flex-col gap-4" noValidate>
       <fieldset className="flex flex-wrap gap-4">
@@ -112,7 +149,7 @@ export function HseReportForm({ worksiteId, team, onDone }: { worksiteId: string
         label={t('occurredAt')}
         type="datetime-local"
         value={draft.occurredAt}
-        max={localInputValue(new Date())}
+        max={latest}
         onChange={(event) => set({ occurredAt: event.target.value })}
         error={errorOf('occurredAt')}
       />
@@ -154,19 +191,23 @@ export function HseReportForm({ worksiteId, team, onDone }: { worksiteId: string
       )}
       <Field label={t('place')} hint={t('placeHint')} value={draft.place} dir="auto" autoComplete="off" onChange={(event) => set({ place: event.target.value })} error={errorOf('place')} />
       <TextArea label={t('immediateActions')} value={draft.immediateActions} onChange={(immediateActions) => set({ immediateActions })} error={errorOf('immediateActions')} />
-      <p className="text-xs text-fg-muted">{t('photosOnPhone')}</p>
+      {correcting ? (
+        <TextArea label={t('correctionReason')} hint={t('correctionReasonHint')} value={reason} onChange={setReason} error={errorOf('reason')} />
+      ) : (
+        <p className="text-xs text-fg-muted">{t('photosOnPhone')}</p>
+      )}
       {unplaced.map((problem) => (
         <Alert key={`${problem.field}-${problem.key}`} tone="danger">
           {t(`errors.${problem.key}`, { max: HSE_LIMITS.victimsMax })}
         </Alert>
       ))}
-      {create.isError && fromApi.length === 0 && <Alert tone="danger">{t('failed')}</Alert>}
+      {sending.isError && fromApi.length === 0 && <Alert tone="danger">{t('failed')}</Alert>}
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onDone}>
           {t('cancel')}
         </Button>
-        <Button type="submit" variant="primary" loading={create.isPending}>
-          {t('send')}
+        <Button type="submit" variant="primary" loading={sending.isPending}>
+          {t(correcting ? 'correctSend' : 'send')}
         </Button>
       </div>
     </form>

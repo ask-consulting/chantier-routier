@@ -200,6 +200,33 @@ describe('reporting from the web (docs/36 §2)', () => {
     expect(third!.requestId).toBe(first!.requestId);
   });
 
+  it('keeps the requestId through a cut, a 400 on the changed draft, and the send that works — a cut makes the key sticky', async () => {
+    api
+      .onPost(URL)
+      .networkErrorOnce()
+      .onPost(URL)
+      .replyOnce(400, { statusCode: 400, message: 'invalid', errors: [{ field: 'description', code: 'form.errors.invalid' }] })
+      .onPost(URL)
+      .replyOnce(201, event({ kind: HseEventKind.NEAR_MISS }));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    fireEvent.click(screen.getByLabelText('Presqu’accident'));
+    describeIt('Le godet est passé près du piéton.');
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    await settle();
+    describeIt('Le godet est passé tout près du piéton.');
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(2));
+    await settle();
+    describeIt('Le godet est passé très près du piéton.');
+    send();
+    await waitFor(() => expect(api.history.post).toHaveLength(3));
+    const [first, second, third] = posted();
+    expect(second!.requestId).toBe(first!.requestId);
+    expect(third!.requestId).toBe(first!.requestId);
+  });
+
   it('takes a new requestId after a refusal (4xx): nothing was kept, the corrected draft is a new report', async () => {
     api.onPost(URL).replyOnce(400, { statusCode: 400, message: 'invalid', errors: [{ field: 'description', code: 'form.errors.invalid' }] }).onPost(URL).replyOnce(201, event({ kind: HseEventKind.NEAR_MISS }));
     show();
@@ -243,5 +270,115 @@ describe('reporting from the web (docs/36 §2)', () => {
     fireEvent.click(screen.getByLabelText('Presqu’accident'));
     send();
     await waitFor(() => expect(api.history.post).toHaveLength(1));
+  });
+});
+
+describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage', () => {
+  const whole = (over: Partial<IHseEvent> = {}) =>
+    event({
+      taskId: 't-9',
+      victims: [{ workerId: 'w-7', name: 'Hedi Jaziri' }],
+      severity: HseSeverity.FIRST_AID,
+      photos: [{ id: 'f-1' }, { id: 'f-2' }],
+      photoCount: 2,
+      corrections: [],
+      ...over,
+    });
+  const puts = () => api.history.put.map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('corrects a report read whole: the whole report again, its task and photos kept, why, and the version read', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [whole()]);
+    api.onPut(`${URL}/e-1`).reply(200, whole());
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Corriger la déclaration' }));
+    // The report's own victim stays offered, though not on today's roll call.
+    expect((screen.getByLabelText('Hedi Jaziri') as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('Ce qui s’est passé'), { target: { value: 'Chute depuis le marchepied, main gauche.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la correction' }));
+    expect(await screen.findByText('Dites pourquoi.')).toBeTruthy();
+    await settle();
+    expect(api.history.put).toHaveLength(0);
+
+    fireEvent.change(screen.getByLabelText('Pourquoi la corriger'), { target: { value: ' Main précisée ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la correction' }));
+    await waitFor(() => expect(api.history.put).toHaveLength(1));
+    expect(puts()[0]).toEqual({
+      kind: 'accident',
+      occurredAt: '2026-12-10T08:30:00.000Z',
+      place: 'PK 2+300',
+      description: 'Chute depuis le marchepied, main gauche.',
+      immediateActions: null,
+      victims: ['w-7'],
+      severity: 'first_aid',
+      taskId: 't-9',
+      photoIds: ['f-1', 'f-2'],
+      reason: 'Main précisée',
+      updatedAt: '2026-12-10T11:00:00.000Z',
+    });
+  });
+
+  it('judges a correction on the clock of the reporting — ten days on, a report of then is not too old', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    const old = whole({ occurredAt: '2026-11-25T08:00:00.000Z', reportedAt: '2026-11-25T09:00:00.000Z' });
+    api.onGet(URL).reply(200, [old]);
+    api.onPut(`${URL}/e-1`).reply(200, old);
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Corriger la déclaration' }));
+    // The picker stops at the reporting, not at now.
+    const reportedLocal = new Date('2026-11-25T09:00:00.000Z');
+    const pad = (value: number) => String(value).padStart(2, '0');
+    expect(screen.getByLabelText('Quand').getAttribute('max')).toBe(
+      `${reportedLocal.getFullYear()}-${pad(reportedLocal.getMonth() + 1)}-${pad(reportedLocal.getDate())}T${pad(reportedLocal.getHours())}:${pad(reportedLocal.getMinutes())}`,
+    );
+    fireEvent.change(screen.getByLabelText('Pourquoi la corriger'), { target: { value: 'Lieu précisé' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la correction' }));
+    await waitFor(() => expect(api.history.put).toHaveLength(1));
+  });
+
+  it('offers no correction of a report read in part — it would take off what was withheld — but cancelling, yes', async () => {
+    rights.held = new Set(['hse:report', 'hse:manage']);
+    api.onGet(URL).reply(200, [event()]);
+    show();
+    await open();
+    expect(screen.queryByRole('button', { name: 'Corriger la déclaration' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Annuler la déclaration' })).toBeTruthy();
+  });
+
+  it('offers nothing without hse:manage, nor on a cancelled report', async () => {
+    rights.held = new Set(['hse:read']);
+    api.onGet(URL).reply(200, [whole()]);
+    show();
+    await open();
+    expect(screen.queryByRole('button', { name: /Corriger|Annuler la déclaration/ })).toBeNull();
+    cleanup();
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [whole({ cancelled: { at: '2026-12-10T12:00:00.000Z', byLabel: 'Amel B.', reason: 'Doublon' } })]);
+    show();
+    await open();
+    expect(screen.queryByRole('button', { name: /Corriger|Annuler la déclaration/ })).toBeNull();
+  });
+
+  it('cancels with why — never without — and says a change in between', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [whole()]);
+    api.onPost(`${URL}/e-1/cancel`).replyOnce(409, { statusCode: 409, message: 'stale', errors: [{ field: 'updatedAt', code: 'form.errors.stale' }] });
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler la déclaration' }));
+    const confirm = () =>
+      fireEvent.click(screen.getAllByRole('button', { name: 'Annuler la déclaration' }).find((button) => button.getAttribute('type') === 'submit')!);
+    confirm();
+    expect(await screen.findByText('Dites pourquoi.')).toBeTruthy();
+    await settle();
+    expect(api.history.post).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Pourquoi l’annuler'), { target: { value: ' Déclarée deux fois ' } });
+    confirm();
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    expect(JSON.parse(api.history.post[0]!.data as string)).toEqual({ reason: 'Déclarée deux fois' });
+    expect(await screen.findByText('La déclaration a changé entre-temps : relisez-la, puis recommencez.')).toBeTruthy();
   });
 });
