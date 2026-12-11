@@ -1,4 +1,16 @@
-import { HSE_ERRORS, HSE_LIMITS, HseEventKind, hseEventProblems, type HseSeverity, type ICancelHseEvent, type ICorrectHseEvent, type ICreateHseEvent, type IHseEvent } from '@chantia/shared';
+import {
+  HSE_ERRORS,
+  HSE_LIMITS,
+  HseEventKind,
+  hseEventProblems,
+  type HseSeverity,
+  type ICancelHseEvent,
+  type ICloseHseEvent,
+  type ICorrectHseEvent,
+  type ICreateHseAction,
+  type ICreateHseEvent,
+  type IHseEvent,
+} from '@chantia/shared';
 
 /** A worker the report may name: one of the worksite's team, never a free text (docs/36 §5). */
 export interface HseTeamMember {
@@ -19,7 +31,10 @@ export interface HseDraft {
 }
 
 /** The field a problem goes under, and its message key under `hse.form.errors`. */
-export type HseFormProblem = { field: 'occurredAt' | 'place' | 'description' | 'victims' | 'severity' | 'immediateActions' | 'photoIds' | 'reason' | 'form'; key: string };
+export type HseFormProblem = {
+  field: 'occurredAt' | 'place' | 'description' | 'victims' | 'severity' | 'immediateActions' | 'photoIds' | 'reason' | 'text' | 'ownerId' | 'dueOn' | 'form';
+  key: string;
+};
 
 const blank = (text: string) => (text.trim() === '' ? null : text.trim());
 
@@ -57,6 +72,11 @@ const SHARED_CODE_KEYS: Record<string, string> = {
   [HSE_ERRORS.requestIdTaken]: 'requestIdTaken',
   [HSE_ERRORS.cancelNeedsReason]: 'reasonRequired',
   [HSE_ERRORS.stale]: 'stale',
+  [HSE_ERRORS.reasonRequired]: 'reasonRequired',
+  [HSE_ERRORS.reasonTooLong]: 'tooLong',
+  [HSE_ERRORS.actionAlreadyDone]: 'actionAlreadyDone',
+  [HSE_ERRORS.notClosable]: 'notClosable',
+  [HSE_ERRORS.ownerNotOnWorksite]: 'ownerNotOnWorksite',
 };
 
 /** A refusal's code as a message key; one this screen does not know says the form is wrong, never the raw code. */
@@ -151,3 +171,42 @@ export const correctionProblems = (draft: HseDraft, event: IHseEvent, reason: st
 ];
 
 export const cancelBody = (reason: string): ICancelHseEvent => ({ reason: reason.trim() });
+
+/** An action decided after a report, as typed: the owner's id only while the form is open, never kept (`IHseOwner`). */
+export interface HseActionDraft {
+  text: string;
+  /** `''`: nobody yet. */
+  ownerId: string;
+  /** `YYYY-MM-DD`, or `''`: no date. */
+  dueOn: string;
+}
+
+/** What would be refused: the text, required and bounded as the API bounds it. */
+export function actionProblems(draft: HseActionDraft): HseFormProblem[] {
+  const text = draft.text.trim();
+  if (text === '') {
+    return [{ field: 'text', key: 'actionTextRequired' }];
+  }
+  return text.length > HSE_LIMITS.actionTextMax ? [{ field: 'text', key: 'tooLong' }] : [];
+}
+
+export const actionBody = (draft: HseActionDraft): ICreateHseAction => ({
+  text: draft.text.trim(),
+  ownerId: draft.ownerId === '' ? null : draft.ownerId,
+  dueOn: draft.dueOn === '' ? null : draft.dueOn,
+});
+
+/** Whether a report can be closed with no action (docs/36 §2.2): an accident, not cancelled, no action, not closed yet. */
+export const closable = (event: IHseEvent): boolean =>
+  event.kind === HseEventKind.ACCIDENT && event.cancelled === null && event.actions.length === 0 && event.closing === null;
+
+/** The closing's reason: required, `actionTextMax` at most. */
+export function closeReasonProblems(reason: string): HseFormProblem[] {
+  const trimmed = reason.trim();
+  if (trimmed === '') {
+    return [{ field: 'reason', key: 'reasonRequired' }];
+  }
+  return trimmed.length > HSE_LIMITS.actionTextMax ? [{ field: 'reason', key: 'tooLong' }] : [];
+}
+
+export const closeBody = (reason: string): ICloseHseEvent => ({ reason: reason.trim() });
