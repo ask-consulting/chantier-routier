@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { dt } from '@/test/money';
 import { fireEvent, render, screen, waitFor, act } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import type { IWorkerAttendanceMonth } from '@chantia/shared';
@@ -114,7 +115,7 @@ describe('a worker’s month', () => {
     api.onGet(`${BASE}${PATH}`).reply(200, monthOf('2026-12', { pay: { total: 90_000, daysByTask: 1 } }));
     await open();
 
-    expect(await screen.findByText('90 DT')).toBeTruthy();
+    expect(await screen.findByText(dt('90,000 DT'))).toBeTruthy();
     expect(screen.getByText('aux taux de chaque jour')).toBeTruthy();
     expect(screen.getByText('1 jour payé à la tâche, hors de ce montant.')).toBeTruthy();
   });
@@ -155,14 +156,14 @@ describe('a worker’s month', () => {
   it('is read online only, and keeps nothing on the phone', async () => {
     api.onGet(`${BASE}${PATH}`).reply(200, monthOf('2026-12', { pay: { total: 90_000, daysByTask: 0 } }));
     await open();
-    await screen.findByText('90 DT');
+    await screen.findByText(dt('90,000 DT'));
     expect(await AsyncStorage.getAllKeys()).toEqual([]);
     expect([...mockStore.keys()].filter((key) => !key.startsWith('chantia.session'))).toEqual([]);
 
     await act(async () => goOffline());
     expect(screen.getByText(/La fiche se lit en ligne\./)).toBeTruthy();
     expect(screen.queryByText('Hedi Jaziri')).toBeNull();
-    expect(screen.queryByText('90 DT')).toBeNull();
+    expect(screen.queryByText(dt('90,000 DT'))).toBeNull();
   });
 
   it('asks nothing before the session is known', async () => {
@@ -201,7 +202,7 @@ describe('a worker’s month', () => {
     // 3: « few »; 2: « two »; 11: « many » — the forms Arabic counts by.
     expect(screen.getByText('3 أيام')).toBeTruthy();
     expect(screen.getByText('حضور، منهم يومين مازالو ما تصادقش عليهم')).toBeTruthy();
-    expect(screen.getByText('90 د.ت')).toBeTruthy();
+    expect(screen.getByText(dt('90,000 د.ت'))).toBeTruthy();
     expect(screen.getByText('11 نهار تخلّصو بالمهمة، برّا المبلغ هذا.')).toBeTruthy();
     expect(screen.getByText('حاضر')).toBeTruthy();
     expect(screen.getByLabelText('1 ديسمبر 2026: حاضر، مازال ما تصادقش عليه')).toBeTruthy();

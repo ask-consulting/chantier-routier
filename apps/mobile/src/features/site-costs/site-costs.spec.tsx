@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { dt } from '@/test/money';
 import { Permission, type IWorksiteCosts } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
@@ -61,7 +62,6 @@ const grant = (budgetOn: string[]) => ({
     ...(budgetOn.length ? [{ profileId: 'p2', profileName: 'Conducteur', permissions: [Permission.BUDGET_READ], allWorksites: false, worksiteIds: budgetOn }] : []),
   ],
 });
-const dinars = (text: string) => `\u2066${text.replace(/ /g, '\u00a0')}\u2069`;
 
 let api: MockAdapter;
 let renewals: MockAdapter;
@@ -104,11 +104,11 @@ const raw = async () => JSON.stringify(await AsyncStorage.multiGet(await AsyncSt
 describe('what a worksite costs, against its budget — online only', () => {
   it('by source, to the millime: 1 234,567 DT, the total, the budget, the gap, and what is counted 0', async () => {
     const view = await open();
-    expect(await screen.findByText(dinars('1 234,567 DT'))).toBeTruthy();
-    expect(screen.getByText(dinars('77,777 DT'))).toBeTruthy();
-    expect(screen.getByText(dinars('2 542,844 DT'))).toBeTruthy();
-    expect(screen.getByText(dinars('3 000,000 DT'))).toBeTruthy();
-    expect(screen.getByText(dinars('457,156 DT'))).toBeTruthy();
+    expect(await screen.findByText(dt('1 234,567 DT'))).toBeTruthy();
+    expect(screen.getByText(dt('77,777 DT'))).toBeTruthy();
+    expect(screen.getByText(dt('2 542,844 DT'))).toBeTruthy();
+    expect(screen.getByText(dt('3 000,000 DT'))).toBeTruthy();
+    expect(screen.getByText(dt('457,156 DT'))).toBeTruthy();
     expect(screen.getByText('3 jours pointés sans taux : la main-d’œuvre est sous-estimée.')).toBeTruthy();
     expect(screen.getByText('1 engin affecté sans prix : le matériel est sous-estimé.')).toBeTruthy();
     await view.unmount();
@@ -124,7 +124,7 @@ describe('what a worksite costs, against its budget — online only', () => {
 
   it('nothing kept: not on the phone, not in the cache past the account — and a field added by the API never in it', async () => {
     const view = await open();
-    expect(await screen.findByText(dinars('1 234,567 DT'))).toBeTruthy();
+    expect(await screen.findByText(dt('1 234,567 DT'))).toBeTruthy();
     expect(JSON.stringify(queries.getQueryData(siteCostsKey(ME.id, WS)))).not.toMatch(/(?<!\d)(?:919191)(?!\d)|margin|worksiteId/);
     expect(await raw()).not.toMatch(AMOUNTS);
     sessionEnded('signed-out', ME.id, () => queries.clear());
@@ -134,7 +134,7 @@ describe('what a worksite costs, against its budget — online only', () => {
 
   it('budget:read taken away with the screen open: the costs leave the cache at once', async () => {
     const view = await open();
-    expect(await screen.findByText(dinars('1 234,567 DT'))).toBeTruthy();
+    expect(await screen.findByText(dt('1 234,567 DT'))).toBeTruthy();
     api.onGet(`${BASE}/me/access`).reply(200, grant([]));
     await act(() => queries.invalidateQueries({ queryKey: MY_ACCESS_KEY }));
     expect(await screen.findByText('Vous ne voyez pas les coûts de ce chantier.')).toBeTruthy();
@@ -144,7 +144,7 @@ describe('what a worksite costs, against its budget — online only', () => {
 
   it('no amount passes into the activity feed or a notification: none asked, none in their cache', async () => {
     const view = await open();
-    expect(await screen.findByText(dinars('1 234,567 DT'))).toBeTruthy();
+    expect(await screen.findByText(dt('1 234,567 DT'))).toBeTruthy();
     const others = queries
       .getQueryCache()
       .getAll()
@@ -200,7 +200,7 @@ describe('what a worksite costs, against its budget — online only', () => {
     expect(router.push).toHaveBeenLastCalledWith('/site-costs');
     await view.unmount();
     const picker = await open(<SiteCostsRoute />);
-    expect(await screen.findByText(dinars('1 234,567 DT'))).toBeTruthy();
+    expect(await screen.findByText(dt('1 234,567 DT'))).toBeTruthy();
     expect(screen.queryByText('\u2068Villa Gammarth\u2069')).toBeNull();
     await picker.unmount();
   });

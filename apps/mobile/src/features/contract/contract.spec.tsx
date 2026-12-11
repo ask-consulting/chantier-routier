@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { dt } from '@/test/money';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import MockAdapter from 'axios-mock-adapter';
@@ -11,7 +12,6 @@ import { formatDay } from '@/features/journal/model/day';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { keep, reopen } from '@/shared/offline/device-store';
 import { dayOf } from '@/shared/lib/site-day';
-import { formatAmount } from '@/shared/lib/format';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { WorksiteScreen } from '@/features/worksites/ui/worksite-screen';
@@ -281,9 +281,9 @@ describe('the market’s amounts (docs/28)', () => {
     api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
     await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, MANAGER);
     expect(await screen.findByText('Montants du marché')).toBeTruthy();
-    expect(await screen.findByText(formatAmount(1_234_567_500, 3, 'fr'))).toBeTruthy();
-    expect(screen.getByText('1\u00a0234\u00a0567,500\u00a0DT')).toBeTruthy();
-    expect(screen.getByText(formatAmount(1_469_135_325, 3, 'fr'))).toBeTruthy();
+    expect(await screen.findByText(dt('1 234 567,500 DT'))).toBeTruthy();
+    expect(screen.getByText(dt('1 234 567,500 DT'))).toBeTruthy();
+    expect(screen.getByText(dt('1 469 135,325 DT'))).toBeTruthy();
     // Not worked out: said in a word, never 0.
     expect(screen.getByText('Non calculé')).toBeTruthy();
     expect(await keptText()).not.toMatch(/(?<!\d)(?:1234567500|1469135325|617284)(?!\d)|amountExclTax|amounts/);
@@ -331,7 +331,7 @@ describe('the market’s amounts (docs/28)', () => {
     await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, MANAGER);
     expect(await screen.findByText('Les montants du marché n’ont pas pu être lus.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Réessayer'));
-    expect(await screen.findByText(formatAmount(1_234_567_500, 3, 'fr'))).toBeTruthy();
+    expect(await screen.findByText(dt('1 234 567,500 DT'))).toBeTruthy();
   });
 
   it('says nothing of them when there is no sheet', async () => {
@@ -348,7 +348,7 @@ describe('the market’s amounts (docs/28)', () => {
     api.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
     await open(<ContractScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, MANAGER, 'ar');
     expect(await screen.findByText('مبالغ الصفقة')).toBeTruthy();
-    expect(await screen.findByText(formatAmount(1_234_567_500, 3, 'ar'))).toBeTruthy();
+    expect(await screen.findByText(dt('1 234 567,500 د.ت'))).toBeTruthy();
     expect(screen.getByText('موش محسوب')).toBeTruthy();
   });
 });
