@@ -1,8 +1,10 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { PayBasis, Permission, PAYROLL_REASON_MAX, type IWorker } from '@chantia/shared';
+import { PayBasis, Permission, PAYROLL_AMOUNT_MAX, PAYROLL_REASON_MAX, type IWorker } from '@chantia/shared';
 import { Alert, Button, Checkbox, Drawer, Field, Select, Skeleton } from '@/shared/ui';
+import { formatAmount } from '@/shared/lib/format';
+import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { usePayrollRates } from '@/shared/api/payroll-rates';
 import { useWorkerForm } from '../model/use-worker-form';
@@ -73,7 +75,7 @@ function WorkerForm({
   const locale = useLocale();
   const form = useWorkerForm(worker, current);
   const payErrorOn = (field: (typeof PAY_FIELD)[PayProblemKey]): string | undefined =>
-    form.payError !== null && PAY_FIELD[form.payError] === field ? t(`payErrors.${form.payError}`, { max: PAYROLL_REASON_MAX }) : undefined;
+    form.payError !== null && PAY_FIELD[form.payError] === field ? t(`payErrors.${form.payError}`, { max: PAYROLL_REASON_MAX, amountMax: formatAmount(PAYROLL_AMOUNT_MAX, locale as Locale) }) : undefined;
 
   const close = (): void => {
     onClose();
