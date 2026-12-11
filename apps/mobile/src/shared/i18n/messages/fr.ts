@@ -955,6 +955,7 @@ export const fr = {
     },
     errors: {
       reasonRequired: 'Indiquez le motif de la correction.',
+      changedAtOffice: 'Le bureau a changé ce jour entre-temps : son congé est gardé. Relisez la ligne, puis choisissez de nouveau.',
       reasonTooLong: 'Le motif tient en {max} caractères au plus.',
       inFuture: 'Ce jour n’est pas encore arrivé : on ne pointe pas à l’avance.',
       taskNotForWorker: 'Cette tâche n’est plus celle de l’ouvrier ce jour-là.',

@@ -20,6 +20,8 @@ export type KeptDay = Pick<IAttendanceDay, 'worksiteId' | 'date' | 'validatedAt'
     tasks: { id: string; label: string }[];
     /** Left out until the API sends it, and in a day kept before it did. */
     absence?: IDayAbsence | null;
+    /** The day's last change, as read: sent back to replace a leave. */
+    updatedAt?: string | null;
   }[];
 };
 
@@ -50,7 +52,7 @@ export const keptDay = (day: IAttendanceDay): KeptDay => ({
   worksiteId: day.worksiteId,
   date: day.date,
   validatedAt: day.validatedAt,
-  entries: day.entries.map(({ workerId, workerName, qualification, present, taskId, tasks, absence }) => ({
+  entries: day.entries.map(({ workerId, workerName, qualification, present, taskId, tasks, absence, updatedAt }) => ({
     workerId,
     workerName,
     qualification,
@@ -58,6 +60,7 @@ export const keptDay = (day: IAttendanceDay): KeptDay => ({
     taskId,
     tasks: tasks.map(({ id, label }) => ({ id, label })),
     ...(absence ? { absence: { kind: absence.kind, part: absence.part } } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
   })),
 });
 

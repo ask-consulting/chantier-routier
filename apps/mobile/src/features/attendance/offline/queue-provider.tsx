@@ -13,7 +13,7 @@ import { useShowDay } from '../queries';
 import { merged, nextDue, outcomeOf, retryDelay, sameTap, type QueuedTap } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readDay, readQueue } from './storage';
 
-type NewTap = Pick<QueuedTap, 'worksiteId' | 'date' | 'workerId' | 'present'> & Partial<Pick<QueuedTap, 'taskId' | 'absence'>>;
+type NewTap = Pick<QueuedTap, 'worksiteId' | 'date' | 'workerId' | 'present'> & Partial<Pick<QueuedTap, 'taskId' | 'absence' | 'expectedUpdatedAt'>>;
 
 interface QueueValue {
   /** The account's taps not yet taken by the API — waiting, or refused. */
@@ -38,6 +38,7 @@ const bodyOf = (tap: QueuedTap): IRecordAttendance => ({
   present: tap.present,
   ...(tap.taskId === undefined ? {} : { taskId: tap.taskId }),
   ...(tap.absence === undefined ? {} : { absence: tap.absence }),
+  ...(tap.expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt: tap.expectedUpdatedAt }),
 });
 
 /**

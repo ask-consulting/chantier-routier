@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { AbsenceKind, AbsencePart, Permission, type IDayAbsence, type IRecordAttendance } from '@chantia/shared';
+import { absenceOverwriteNeedsVersion, AbsenceKind, AbsencePart, Permission, type IDayAbsence, type IRecordAttendance } from '@chantia/shared';
 import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
 import { keptSaid } from '@/features/journal/model/day';
@@ -225,8 +225,12 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   };
 
   // Under « Absent »: the same reason again takes it off; a part keeps the reason.
-  const setAbsence = (entry: Entry, absence: IDayAbsence | null) =>
-    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: false, absence });
+  // A leave the API holds, replaced: with the day's version as read, so that
+  // a leave set at the office since is never overwritten.
+  const setAbsence = (entry: Entry, absence: IDayAbsence | null) => {
+    const version = absenceOverwriteNeedsVersion(entry.absence ?? null, absence) && entry.updatedAt ? { expectedUpdatedAt: entry.updatedAt } : {};
+    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: false, absence, ...version });
+  };
 
   const everybody = () => {
     for (const entry of roll.entries.filter((candidate) => shown(candidate) !== true)) {

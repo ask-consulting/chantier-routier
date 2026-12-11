@@ -160,6 +160,49 @@ describe('why a worker is absent', () => {
     await view.unmount();
   });
 
+  it('a leave the office set, replaced: with the day’s version as read — never otherwise', async () => {
+    const leave = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL };
+    roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: leave, updatedAt: '2026-12-11T08:00:00.000Z' }), roster[1]!];
+    const view = await launch();
+    // Another leave, or half of it: no version asked.
+    await fireEvent.press(screen.getByText('Demi-journée'));
+    expect(await sent(1)).toEqual({ present: false, absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.HALF } });
+    await view.unmount();
+
+    bodies = [];
+    roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: leave, updatedAt: '2026-12-11T08:00:00.000Z' }), roster[1]!];
+    const again = await launch();
+    await fireEvent.press(screen.getByText('Absence non justifiée'));
+    expect(await sent(1)).toEqual({ present: false, absence: { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL }, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' });
+    await again.unmount();
+  });
+
+  it('the office changed the day since: refused, said on the row, never sent again — the leave stays', async () => {
+    const leave = { kind: AbsenceKind.UNPAID_LEAVE, part: AbsencePart.FULL };
+    roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: leave, updatedAt: '2026-12-11T08:00:00.000Z' }), roster[1]!];
+    api.onPut(/\/workers\//).reply((config) => {
+      bodies.push(JSON.parse(config.data as string) as Record<string, unknown>);
+      return [409, { statusCode: 409, message: 'Stale', errors: [{ field: 'expectedUpdatedAt', code: 'form.errors.stale', message: 'Stale' }] }];
+    });
+    const view = await launch();
+    await fireEvent.press(screen.getByText('Congé sans solde'));
+    expect(await screen.findByText(/Le bureau a changé ce jour entre-temps/)).toBeTruthy();
+    // Shown as the API keeps it, the leave chosen.
+    expect(screen.getByText('Congé sans solde').parent?.props.accessibilityState).toEqual({ selected: true });
+    expect((await readQueue(ME.id)).queue.map((one) => one.refused)).toEqual(['attendance.errors.changedAtOffice']);
+    // Everything that sends again — past the longest wait, the network back, the app back — sends nothing.
+    const later = Date.now() + 10 * 60_000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(later);
+    await act(async () => goOffline());
+    await act(async () => goOnline());
+    resumeWrites();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitFor(() => expect(pendingWrites()).toBe(0));
+    expect(bodies).toHaveLength(1);
+    clock.mockRestore();
+    await view.unmount();
+  });
+
   it('closed: nothing shown, and a tap is sent exactly as before', async () => {
     mockReady = false;
     roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL } }), roster[1]!];
@@ -177,12 +220,15 @@ describe('a queued tap read from the phone', () => {
     expect(isQueuedTap(tap)).toBe(true);
     expect(isQueuedTap({ ...tap, absence: null })).toBe(true);
     expect(isQueuedTap({ ...tap, absence: { kind: 'paid_leave', part: 'half' } })).toBe(true);
+    expect(isQueuedTap({ ...tap, absence: null, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' })).toBe(true);
   });
   it('an absence the app does not write: left out, never sent', () => {
     expect(isQueuedTap({ ...tap, absence: { kind: 'holiday', part: 'full' } })).toBe(false);
     expect(isQueuedTap({ ...tap, absence: { kind: 'paid_leave', part: 'quarter' } })).toBe(false);
     expect(isQueuedTap({ ...tap, absence: { kind: 'paid_leave', part: 'full', amount: 30 } })).toBe(false);
     expect(isQueuedTap({ ...tap, absence: 'paid_leave' })).toBe(false);
+    // A version goes with an absence only.
+    expect(isQueuedTap({ ...tap, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' })).toBe(false);
     // Under « Absent » only.
     expect(isQueuedTap({ ...tap, present: true, absence: { kind: 'paid_leave', part: 'full' } })).toBe(false);
   });
