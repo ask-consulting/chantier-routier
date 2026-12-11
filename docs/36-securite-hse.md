@@ -139,6 +139,11 @@ Les règles qui comptent :
    `worksite:read`, et la gravité est peut-être une donnée de santé (§8) : elle reste sous
    `hse:read`. Même règle que pour une
    ligne de planning : rien qui nomme une personne n'y est figé.
+   **L'entrée du fil garde la sorte d'origine** : elle est écrite à la déclaration et n'est
+   jamais réécrite. Un presqu'accident corrigé ensuite en accident reste « Presqu'accident
+   déclaré » dans le fil ; la fiche, sous `hse:read`, dit la sorte corrigée et garde la
+   version d'avant. Une correction n'écrit rien au fil (pas de sorte prévue). À trancher par
+   le PO s'il veut qu'une correction de la sorte soit dite au fil.
 4. **Un ouvrier** (`WORKER`) ne voit rien de la HSE dans le MVP. Qu'une victime puisse lire sa
    propre déclaration est une question au PO (§8).
 5. **Un intervenant extérieur** (§3.17) ne voit jamais un événement HSE dans le MVP. Si un
@@ -315,6 +320,9 @@ Quatre règles en plus (tech lead, 11 décembre 2026) :
      `immediate_actions` mis à NULL, et la suppression de ses versions, de ses photos et de
      ses victimes (et, pour une causerie, `anonymising_safety_talk(<talk_id>)` : `notes` et
      `topic_text` à NULL, la photo de la feuille signée et les participants supprimés).
+     **Le job d'anonymisation est écrit en SQL**, jamais par Prisma : `@updatedAt`
+     changerait `updated_at`, que le déclencheur compare aussi. La colonne reste dans la
+     comparaison : une anonymisation ne dit pas qu'une déclaration a été modifiée.
      **Le déclencheur vérifie** que `to_jsonb(NEW)` moins les colonnes prévues est égal à
      `to_jsonb(OLD)` moins ces mêmes colonnes, **et** que ces colonnes sont NULL dans NEW. Il
      compare un uuid typé : une valeur vide ou mal formée donne faux, jamais vrai. **Seule la

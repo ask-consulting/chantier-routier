@@ -18,7 +18,10 @@ export interface HseEventRow {
   cancelledById: string | null;
   cancelReason: string | null;
   updatedAt: Date;
+  version: number;
   victims: { workerId: string; name: string }[];
+  /** Each correction, oldest first: when, by whom, why — what it said before stays in the database. */
+  corrections: { at: Date; byId: string | null; reason: string }[];
 }
 
 export interface NewHseEvent {
@@ -53,6 +56,41 @@ export interface HsePort {
    * `HseRequestIdTakenException` on the key's unique index.
    */
   create(event: NewHseEvent): Promise<HseEventRow>;
+  /**
+   * Corrects a report, in one transaction under its row's lock: what it said
+   * kept as a version first, then the report, then its victims — held on the
+   * worksite under `FOR KEY SHARE`. Throws `HseStaleException` for one changed
+   * since `readAt` or cancelled, `VictimNotOnWorksiteException`; null: unknown.
+   */
+  correct(correction: HseCorrection): Promise<HseEventRow | null>;
+  /** Cancels a report under its lock. Throws `HseStaleException` for one cancelled already; null: unknown. */
+  cancel(cancelling: HseCancelling): Promise<HseEventRow | null>;
+}
+
+/** A correction: the whole report again, why, and the `updatedAt` it was read at. */
+export interface HseCorrection {
+  organizationId: string;
+  worksiteId: string;
+  eventId: string;
+  readAt: Date;
+  byId: string;
+  reason: string;
+  kind: HseEventKind;
+  severity: HseSeverity | null;
+  occurredAt: Date;
+  taskId: string | null;
+  place: string | null;
+  description: string;
+  immediateActions: string | null;
+  victims: string[];
+}
+
+export interface HseCancelling {
+  organizationId: string;
+  worksiteId: string;
+  eventId: string;
+  byId: string;
+  reason: string;
 }
 
 export const HSE_PORT = Symbol('HsePort');

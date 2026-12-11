@@ -26,3 +26,21 @@ export class HseRequestIdTakenException extends DomainException {
     super(message, [{ field: 'requestId', code: HSE_ERRORS.requestIdTaken, message }]);
   }
 }
+
+/** 409, `form.errors.stale`: changed since it was read, or cancelled meanwhile — read again. */
+export class HseStaleException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+  constructor() {
+    const message = 'This report changed since it was read';
+    super(message, [{ field: 'updatedAt', code: HSE_ERRORS.stale, message }]);
+  }
+}
+
+/** 400, field `reason`: a correction or a cancelling says why (`reasonRequired`, `cancelNeedsReason`), within `params.max` (`reasonTooLong`). */
+export class HseReasonRefusedException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+  constructor(code: string, params?: { max: number }) {
+    const message = 'This reason is refused';
+    super(message, [{ field: 'reason', code, message, ...(params ? { params } : {}) }]);
+  }
+}

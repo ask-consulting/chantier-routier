@@ -1,12 +1,12 @@
-import { Body, Controller, Get, HttpStatus, Param, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { type IAccessGrant, type IHseEvent, type IHseEventCreated, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
-import { GetHseEventQuery, GetHseEventsQuery, type HseCaller, ReportHseEventCommand } from '../application/hse.handlers';
-import { CreateHseEventDto } from './hse.dto';
+import { CancelHseEventCommand, CorrectHseEventCommand, GetHseEventQuery, GetHseEventsQuery, type HseCaller, ReportHseEventCommand } from '../application/hse.handlers';
+import { CancelHseEventDto, CorrectHseEventDto, CreateHseEventDto } from './hse.dto';
 
 /** The safety reports of a worksite (docs/36): accidents and near misses. */
 @ApiTags('HSE')
@@ -69,5 +69,42 @@ export class HseController {
     @Param('eventId', UuidPipe) eventId: string,
   ): Promise<IHseEvent> {
     return this.queryBus.execute(new GetHseEventQuery({ id, external, grant }, worksiteId, eventId));
+  }
+
+  @Put(':eventId')
+  @RequirePermissions(Permission.HSE_MANAGE)
+  @ApiOperation({ summary: 'Correct a report: the whole of it again, with why — what it said before is kept' })
+  @ApiResponse({ status: 400, description: '`reasonRequired`, `reasonTooLong`; a rule of `hseEventProblems` against its reporting’s clock; `victimNotOnWorksite`' })
+  @ApiResponse({ status: 404, description: 'Unknown, of another worksite or company' })
+  @ApiResponse({ status: 409, description: '`form.errors.stale`: changed since `updatedAt`, or cancelled' })
+  correct(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') id: string,
+    @CurrentUser('external') external: boolean,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Param('eventId', UuidPipe) eventId: string,
+    @Body() dto: CorrectHseEventDto,
+  ): Promise<IHseEvent> {
+    return this.commandBus.execute(new CorrectHseEventCommand(organizationId, { id, external, grant }, worksiteId, eventId, dto));
+  }
+
+  @Post(':eventId/cancel')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.HSE_MANAGE)
+  @ApiOperation({ summary: 'Cancel a report made by mistake, with why: kept, and frozen' })
+  @ApiResponse({ status: 400, description: '`cancelNeedsReason`, `reasonTooLong`' })
+  @ApiResponse({ status: 404, description: 'Unknown, of another worksite or company' })
+  @ApiResponse({ status: 409, description: '`form.errors.stale`: cancelled already' })
+  cancel(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') id: string,
+    @CurrentUser('external') external: boolean,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Param('eventId', UuidPipe) eventId: string,
+    @Body() dto: CancelHseEventDto,
+  ): Promise<IHseEvent> {
+    return this.commandBus.execute(new CancelHseEventCommand(organizationId, { id, external, grant }, worksiteId, eventId, dto));
   }
 }
