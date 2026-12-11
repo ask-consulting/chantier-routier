@@ -109,8 +109,10 @@ describe('a safety report, sent from the phone (docs/36 §4)', () => {
     const view = await mount();
     await act(() => view.result.current.report(accident));
     await waitFor(() => expect(api.history.post.length).toBeGreaterThanOrEqual(1));
+    // Past the longest wait, from the real clock: the retry's wait was set on it.
+    const start = Date.now();
     const clock = jest.spyOn(Date, 'now');
-    for (const later of [NOW + 10 * 60_000, NOW + 20 * 60_000]) {
+    for (const later of [start + 10 * 60_000, start + 20 * 60_000]) {
       clock.mockReturnValue(later);
       await act(async () => goOffline());
       await act(async () => goOnline());
