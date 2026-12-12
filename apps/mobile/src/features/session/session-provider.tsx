@@ -2,14 +2,7 @@ import { ApiError } from '@chantia/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { NetworkError } from '@/shared/api/http-client';
-import {
-  hasStoredSession,
-  onSessionEnded,
-  renewOnForeground,
-  restoreSession,
-  signOut as endHere,
-  type SessionEnd,
-} from '@/shared/api/session';
+import { hasStoredSession, onSessionEnded, renewOnForeground, restoreSession, signOut as endHere, sessionHolder, type SessionEnd } from '@/shared/api/session';
 import { fetchMe, openDemo, signIn as signInWith, switchAccount as switchTo } from './api';
 import { forgetUser, knownUser, rememberUser, type KnownUser } from './known-user';
 import { holdAccount } from '@/shared/offline/device-store';
@@ -110,8 +103,13 @@ export function SessionProvider({
 
   /** Who is signed in, asked of the API; no answer, the last known stays. */
   const refreshMe = useCallback(async () => {
+    const asked = sessionHolder();
     try {
       const me = await fetchMe();
+      // Answered once the account was left, or while it is being left: it says nothing of the one that follows.
+      if (asked !== sessionHolder() || inSwitch.current || leaving.current) {
+        return;
+      }
       holdAccount(me.id);
       setUser(me);
       await rememberUser(me);
@@ -234,7 +232,8 @@ export function SessionProvider({
         // Nothing of the company left behind: the cache, the name kept for
         // offline starts, then the screens.
         onSwitched?.(signedIn.current);
-        await forgetUser();
+        // Not waited for: the screens change in the same instant, and the new name is kept after it.
+        void forgetUser();
         await opened(me);
         return true;
       } finally {
