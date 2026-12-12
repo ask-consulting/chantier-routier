@@ -158,13 +158,10 @@ describe('plurals and formats', () => {
     }
   });
 
-  it('says the unread notifications with the right plural, in both languages', () => {
-    expect(translate(Locale.FRENCH, 'tabs.notifications', { count: 1 })).toBe('Notifications, 1 nouvelle');
-    expect(translate(Locale.FRENCH, 'tabs.notifications', { count: 3 })).toBe('Notifications, 3 nouvelles');
-    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 2 })).toBe('الإشعارات، زوز إشعارات جدد');
-    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 5 })).toBe('الإشعارات، 5 إشعارات جدد');
-    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 11 })).toBe('الإشعارات، 11 إشعار جديد');
-    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 100 })).toBe('الإشعارات، 100 إشعار جديد');
+  it('says the entries waiting with the right plural, in both languages', () => {
+    const said = (locale: Locale, counts: number[]) => counts.map((count) => translate(locale, 'menu.pending', { count }).split(': ')[1]);
+    expect(said(Locale.FRENCH, [0, 1, 3])).toEqual(['0 saisie', '1 saisie', '3 saisies']);
+    expect(said(Locale.ARABIC, [0, 1, 2, 5, 11, 100])).toEqual(['حتى شي', 'إدخال واحد', 'زوز إدخالات', '5 إدخالات', '11 إدخال', '100 إدخال']);
   });
 
   it('formats amounts and times in the language — Latin digits in both', () => {

@@ -1,9 +1,8 @@
-import { Bell, BrickWall, ChevronRight, Handshake, Truck, Wallet } from 'lucide-react-native';
+import { BrickWall, ChevronRight, Handshake, Truck, Wallet } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { I18nManager, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 import { Permission } from '@chantia/shared';
-import { ACTIVITY_FEED_READY } from '@/features/activity/ready';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -21,8 +20,7 @@ import { AppText, Avatar, Badge, Button, Card, Screen } from '@/shared/ui/kit';
  * Every tile has its screen here; without its right, it stays closed, marked
  * « Bientôt ». Inviting people is done on the web (tech lead, 2026-12-12).
  */
-const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' | '/site-equipment' | '/site-materials' | '/site-costs' | '/clients'; needs?: Permission }[] = [
-  { label: 'menu.notifications', Icon: Bell, href: '/notifications' },
+const SECTIONS: { label: string; Icon: typeof Truck; href: '/site-equipment' | '/site-materials' | '/site-costs' | '/clients'; needs: Permission }[] = [
   // The company's clients and whom to call there, read only, online only — client:read.
   { label: 'menu.clients', Icon: Handshake, href: '/clients', needs: Permission.CLIENT_READ },
   // The machines on a worksite, read only — with the fleet's right (docs/02 §3.9).
@@ -46,8 +44,7 @@ export default function MenuScreen() {
   const seesWorksites = usePermission(Permission.WORKSITE_READ);
   const seesBudgets = usePermission(Permission.BUDGET_READ);
   const seesClients = usePermission(Permission.CLIENT_READ);
-  const offered = (needs?: Permission) =>
-    needs === undefined ||
+  const offered = (needs: Permission) =>
     (needs === Permission.EQUIPMENT_READ && seesFleet) ||
     (needs === Permission.WORKSITE_READ && seesWorksites) ||
     (needs === Permission.BUDGET_READ && seesBudgets) ||
@@ -74,8 +71,7 @@ export default function MenuScreen() {
       )}
       <CompanySwitcher />
       <View style={styles.grid}>
-        {/* The demo's notifications: left out once the real feed is open (docs/26). */}
-        {SECTIONS.filter(({ href }) => !(ACTIVITY_FEED_READY && href === '/notifications')).map(({ label, Icon, needs, ...section }) => {
+        {SECTIONS.map(({ label, Icon, needs, ...section }) => {
           const href = offered(needs) ? section.href : undefined;
           return (
           <Pressable

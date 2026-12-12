@@ -9,7 +9,6 @@ export const ar = {
     add: 'زيد',
     team: 'الفريق',
     menu: 'القائمة',
-    notifications: { zero: 'الإشعارات، حتى جديد', one: 'الإشعارات، إشعار جديد', two: 'الإشعارات، زوز إشعارات جدد', few: 'الإشعارات، {count} إشعارات جدد', many: 'الإشعارات، {count} إشعار جديد', other: 'الإشعارات، {count} إشعار جديد' },
   },
   screens: {
     myReimbursements: 'المصاريف اللي ترجعلي',
@@ -23,13 +22,10 @@ export const ar = {
     privacy: 'الخصوصية',
     settings: 'حسابي',
     password: 'كلمة السر',
-    publish: 'منشور جديد',
     pending: 'اللي يستنّى يتبعث',
     planning: 'التخطيط',
     expense: 'مصروف جديد',
     delivery: 'استلام',
-    comments: 'التعليقات',
-    notifications: 'الإشعارات',
     member: 'بطاقة العامل',
     invitation: 'دعوة',
     back: 'ارجع',
@@ -126,7 +122,6 @@ export const ar = {
   menu: {
     pending: { zero: 'اللي يستنّى يتبعث: حتى شي', one: 'اللي يستنّى يتبعث: إدخال واحد', two: 'اللي يستنّى يتبعث: زوز إدخالات', few: 'اللي يستنّى يتبعث: {count} إدخالات', many: 'اللي يستنّى يتبعث: {count} إدخال', other: 'اللي يستنّى يتبعث: {count} إدخال' },
     settingsMe: 'حسابي',
-    notifications: 'الإشعارات',
     clients: 'الحرفاء',
     equipment: 'الماكينات',
     materials: 'المواد',
@@ -1238,7 +1233,6 @@ export const ar = {
   compose: {
     title: 'زيد',
     attendance: { label: 'سجّل الحضور', hint: 'شكون موجود الصباح' },
-    photo: { label: 'تصويرة للحضيرة', hint: 'ورّي وين وصلت الخدمة' },
     expense: { label: 'مصروف', hint: 'حاجة شريتها، فاتورة' },
     delivery: { label: 'وصول السلعة', hint: 'شنوّة وصل للحضيرة' },
     journal: { label: 'دفتر الحضيرة', hint: 'خدمة تعملت، حادث، زيارة' },

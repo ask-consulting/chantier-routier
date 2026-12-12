@@ -161,7 +161,6 @@ function Screens() {
           <Stack.Protected guard={signedIn}>
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="worksites/[id]" options={{ headerShown: false }} />
-            <Stack.Screen name="publish" options={{ title: t('screens.publish'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="expense" options={{ title: t('screens.expense'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="delivery" options={{ title: t('screens.delivery'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="journal" options={{ title: t('screens.journal'), headerBackTitle: t('screens.back') }} />
@@ -170,8 +169,6 @@ function Screens() {
             <Stack.Screen name="quantities" options={{ title: t('screens.quantities'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="consumption" options={{ title: t('screens.consumption'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="equipment-day" options={{ title: t('screens.equipmentDay'), headerBackTitle: t('screens.back') }} />
-            <Stack.Screen name="posts/[id]" options={{ title: t('screens.comments'), headerBackTitle: t('screens.back') }} />
-            <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="my-reimbursements" options={{ title: t('screens.myReimbursements'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="pending" options={{ title: t('screens.pending'), headerBackTitle: t('screens.back') }} />

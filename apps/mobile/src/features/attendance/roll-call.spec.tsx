@@ -112,7 +112,7 @@ const puts = () =>
   api.history.put.map((call) => ({ url: call.url, body: JSON.parse(call.data as string) as Record<string, unknown> }));
 
 describe('the roll call, on the API', () => {
-  it('shows the day of the only worksite, with no banner of made-up data, and records a tap', async () => {
+  it('shows the day of the only worksite, and records a tap', async () => {
     api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri'), entry('w2', 'Sami Gharbi')]));
     api
       .onPut(`${BASE}${DAY_URL}/workers/w1`)
@@ -124,7 +124,6 @@ describe('the roll call, on the API', () => {
     await open();
 
     expect(await screen.findByText('0 / 2')).toBeTruthy();
-    expect(screen.queryByTestId('preview-banner')).toBeNull();
     expect(screen.getByText(new RegExp(dayLabel(TODAY)))).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('Hedi Jaziri, pas encore pointé'));
