@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Skeleton } from '@/shared/ui';
 import { useSession } from '../model/session-provider';
+import { SlowAnswer } from './slow-answer';
 import { ServerSilent } from './server-silent';
 
 /**
@@ -16,13 +17,13 @@ import { ServerSilent } from './server-silent';
  * cross.
  */
 export function DemoEntry() {
-  const { user, loading, unreachable, enterDemo } = useSession();
+  const { user, loading, silence, enterDemo } = useSession();
   const router = useRouter();
   const asked = useRef(false);
 
   useEffect(() => {
     // No answer yet: someone may be signed in here, and their session must not be crossed.
-    if (loading || unreachable || asked.current) {
+    if (loading || silence !== null || asked.current) {
       return;
     }
     asked.current = true;
@@ -31,9 +32,9 @@ export function DemoEntry() {
       return;
     }
     enterDemo().catch(() => router.replace('/login'));
-  }, [loading, unreachable, user, enterDemo, router]);
+  }, [loading, silence, user, enterDemo, router]);
 
-  if (!loading && unreachable) {
+  if (!loading && silence !== null) {
     return (
       <div className="p-8">
         <ServerSilent />
@@ -41,5 +42,10 @@ export function DemoEntry() {
     );
   }
 
-  return <Skeleton className="m-8 h-40" aria-busy />;
+  return (
+    <div className="flex flex-col gap-4 p-8">
+      <SlowAnswer pending={!loading && user === null} />
+      <Skeleton className="h-40" aria-busy />
+    </div>
+  );
 }

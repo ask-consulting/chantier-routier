@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { refuseCrossSite } from '@/shared/api/same-origin';
-import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
-import { endSession } from '@/shared/api/end-session';
-import { readRefreshToken, setRefreshToken } from '@/shared/api/session-cookie';
+import { ApiCallError, callApi, type AuthSession } from '@/shared/api/api-server';
+import { putInPlace } from '@/shared/api/open-session';
 import { WORKSITE_COOKIE } from '@/features/my-worksites';
 
 /**
@@ -11,6 +10,7 @@ import { WORKSITE_COOKIE } from '@/features/my-worksites';
  * language stays the person's own: their account elsewhere already set it.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  const startedAt = Date.now();
   // Another site's form must not sign this browser in to an account of its choosing.
   const refused = refuseCrossSite(request);
   if (refused) {
@@ -23,10 +23,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    // One session per browser: the new one takes the place of the one before.
-    const replaced = await readRefreshToken();
-    await setRefreshToken(session.refreshToken, REFRESH_MAX_AGE);
-    await endSession(replaced);
+    const tooLate = await putInPlace(request, startedAt, session);
+    if (tooLate) {
+      return tooLate;
+    }
     const response = NextResponse.json({
       accessToken: session.accessToken,
       expiresIn: session.expiresIn,

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { refuseCrossSite } from '@/shared/api/same-origin';
-import { endSession } from '@/shared/api/end-session';
+import { SIGN_OUT_TIMEOUT_MS, endSession } from '@/shared/api/end-session';
 import { clearRefreshToken, readRefreshToken } from '@/shared/api/session-cookie';
 
 /**
@@ -21,7 +21,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (refused) {
     return refused;
   }
-  await endSession(await readRefreshToken());
+  await endSession(await readRefreshToken(), SIGN_OUT_TIMEOUT_MS);
   await clearRefreshToken();
   return new NextResponse(null, { status: 204 });
 }

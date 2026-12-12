@@ -19,17 +19,17 @@ import { ServerSilent } from './server-silent';
  * empty screen and a burst of 401s.
  */
 export function RequireSession({ children }: { children: React.ReactNode }) {
-  const { user, loading, unreachable } = useSession();
+  const { user, loading, silence } = useSession();
   const router = useRouter();
 
   useEffect(() => {
-    // Nobody could say whose session this is: the page waits, at its own address.
-    if (!loading && !user && !unreachable) {
+    // Nobody has said whose session this is: the page waits, at its own address.
+    if (!loading && !user && silence === null) {
       router.replace('/login');
     }
-  }, [loading, user, unreachable, router]);
+  }, [loading, user, silence, router]);
 
-  if (!loading && unreachable) {
+  if (!loading && silence !== null) {
     return <ServerSilent />;
   }
 

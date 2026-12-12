@@ -20,7 +20,7 @@ let loading = false;
 let unreachable = false;
 let granted = new Set<Permission>();
 vi.mock('@/features/auth', () => ({
-  useSession: () => ({ user: signedIn ? { id: 'me' } : null, loading, unreachable }),
+  useSession: () => ({ user: signedIn ? { id: 'me' } : null, loading, silence: unreachable ? 'failed' : null }),
   // Granted means granted on every worksite, here.
   usePermissionEverywhere: (permission: Permission) => granted.has(permission),
 }));

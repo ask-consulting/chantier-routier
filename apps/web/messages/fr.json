@@ -354,6 +354,7 @@
     "nameRequired": "Indiquez votre prénom et votre nom."
   },
   "session": {
+    "slow": "Le serveur met du temps à répondre. Attendez un moment, sans fermer la page.",
     "unreachable": "Le serveur ne répond pas. On réessaie : cette page s’ouvrira dès qu’il répondra.",
     "retry": "Réessayer",
     "signOut": "Se déconnecter",

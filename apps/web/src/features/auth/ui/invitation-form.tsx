@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { Alert, Button, Card, CardBody, Field, Skeleton } from '@/shared/ui';
 import { BrandIllustration, Logo } from '@/shared/brand';
 import { DEFAULT_MIN_PASSWORD_LENGTH } from '@chantia/shared';
+import { SlowAnswer } from './slow-answer';
 import { useInvitationForm, type InvitationError } from '../model/use-invitation-form';
 
 /**
@@ -85,6 +86,7 @@ export function InvitationForm({ token }: { token: string }) {
           )}
 
           {errors.length > 0 && <ErrorList errors={errors} />}
+          <SlowAnswer pending={pending || !preview} />
 
           {/* The code sent to the invited address (#126): the link alone accepts nothing. */}
           <div className="flex flex-col gap-3 rounded-lg border border-border p-3">

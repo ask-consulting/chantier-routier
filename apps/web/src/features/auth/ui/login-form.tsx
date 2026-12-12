@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { BrandIllustration, Logo } from '@/shared/brand';
 import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
 import { useLoginForm } from '../model/use-login-form';
+import { SlowAnswer } from './slow-answer';
 import { SIGN_OUT_NOTICES, type SignOutNotice } from '../model/session-provider';
 
 /**
@@ -36,6 +37,7 @@ export function LoginForm() {
 
             {notice && !error && <Alert tone="success">{t(`notice.${notice}`)}</Alert>}
             {error && <Alert tone="danger">{t(error)}</Alert>}
+            <SlowAnswer pending={pending} />
 
             <Field
               label={t('email')}

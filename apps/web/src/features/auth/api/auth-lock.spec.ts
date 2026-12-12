@@ -6,7 +6,7 @@ vi.mock('@/shared/api/http-client', () => ({
 }));
 
 import { authFetch } from '@/shared/api/http-client';
-import { acceptInvitation, acceptInvitationWithExistingAccount, refreshSession, signIn, signOut, switchAccount } from './auth.api';
+import { acceptInvitation, acceptInvitationWithExistingAccount, enterDemo, refreshSession, signIn, signOut, switchAccount } from './auth.api';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -72,11 +72,12 @@ describe('the calls that present the refresh cookie', () => {
     vi.stubGlobal('navigator', { locks: { request } });
 
     await signIn('a@b.test', 'x');
+    await enterDemo();
     await acceptInvitation('t', '123456', 'x', { firstName: 'A', lastName: 'B' });
     await acceptInvitationWithExistingAccount('t', '123456', 'a@b.test', 'x');
 
-    expect(request).toHaveBeenCalledTimes(3);
-    expect(authFetch).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(authFetch).toHaveBeenCalledTimes(4);
   });
 
   it('lets two tabs renew one after the other: the second presents the token the first was given', async () => {

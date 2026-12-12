@@ -31,7 +31,7 @@ export function signIn(email: string, password: string): Promise<SessionResponse
 
 /** « Essayer la démo »: the demonstration's session, for a browser that has none. */
 export function enterDemo(): Promise<SessionResponse> {
-  return authFetch<SessionResponse>('demo', {});
+  return underSessionLock((signal) => authFetch<SessionResponse>('demo', {}, { signal }));
 }
 
 /** With the name the new person confirmed or corrected (#132): theirs from then on. */
