@@ -144,9 +144,10 @@ La feuille de partage se vérifie avec le rapport du jour, quand il sera ouvert 
 | Remettez le réseau, changez d'entreprise et coupez le réseau aussitôt. | « Pas de réponse : on réessaie ». Si l'autre entreprise s'ouvre avant, recommencez plus vite. |
 | Remettez le réseau et attendez. | Vous êtes dans l'autre entreprise, ou dans la même avec un bandeau qui le dit. |
 | Recommencez, puis touchez « Continuer sans réseau » et pointez un ouvrier. | La même entreprise, et le pointage en attente. |
-| Remettez le réseau. | Le pointage part. Ou l'écran de connexion s'ouvre : reconnectez-vous dans la même entreprise, le pointage est toujours là. |
-| Recommencez, puis fermez l'application pendant l'attente et rouvrez-la. | Même chose : la même entreprise, ou l'écran de connexion. Rien n'est perdu. |
-| Recommencez, puis verrouillez le téléphone une minute pendant l'attente. | Au déverrouillage, l'application reprend seule. Elle ne vous a pas déconnecté. |
+| Remettez le réseau. Faites-le deux fois : en coupant avant que le changement parte, puis juste après. | Le pointage part. Ou l'écran de connexion s'ouvre : reconnectez-vous dans la même entreprise, le pointage est toujours là. |
+| Recommencez, puis fermez l'application pendant l'attente et rouvrez-la. | La même entreprise, ou l'écran de connexion : les deux sont normaux. Rien n'est perdu. |
+| Recommencez, puis verrouillez le téléphone une minute pendant l'attente. À faire surtout sur **un iPhone**, verrouillé plus de 10 secondes. | Au déverrouillage, l'application reprend seule. Elle ne vous a pas déconnecté. |
+| Recommencez, verrouillez le téléphone, attendez que le système ferme l'application (ou fermez-la depuis les applications récentes), puis rouvrez-la. | La même entreprise, ou l'écran de connexion. Rien n'est perdu. |
 | Recommencez avec un pointage en attente, puis touchez « Se déconnecter ». | Une question avant d'effacer ce pointage. Ensuite, l'écran de connexion, même sans réseau. |
 
 ## Pour un développeur, à part
