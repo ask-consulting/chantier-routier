@@ -263,10 +263,13 @@ describe('the safety reports of a worksite, through HTTP', () => {
     expect(ids[0]).toBe(ids[1]);
     expect(await count(c.organizationId)).toBe(1);
 
-    // Given back before any rule: the report as kept, whatever is sent with the key.
-    const later = await report(c.foreman.token, c.first.id, { ...sent, occurredAt: new Date(Date.now() - 30 * DAY).toISOString() });
-    expect(later.statusCode).toBe(200);
-    expect((later.json() as IHseEventCreated).replayed).toBe(true);
+    // Another report under the key: refused, never said kept, and the one kept stays as it was.
+    for (const other of [{ description: 'Autre chose' }, { place: 'PK 9' }, { occurredAt: new Date(Date.now() - 30 * DAY).toISOString() }]) {
+      const changed = await report(c.foreman.token, c.first.id, { ...sent, ...other });
+      expect([changed.statusCode, fields(changed.json())]).toEqual([409, [`requestId:${HSE_ERRORS.requestIdTaken}`]]);
+      expect(changed.body).not.toContain(ids[0]);
+    }
+    expect((await one(c.foreman.token, c.first.id, ids[0]!)).json()).toMatchObject({ description: sent.description, place: null, occurredAt: sent.occurredAt });
 
     const byAnother = await report(c.other.token, c.first.id, sent);
     expect(byAnother.statusCode).toBe(409);
@@ -573,6 +576,31 @@ describe('the safety reports of a worksite, through HTTP', () => {
       expect((await correct(safety.token, c.first.id, event.id, again(read, { place: 'PK 4', reason: 'Lieu précisé' }))).statusCode).toBe(200);
       expect((await h.base.hseEventVersion.findMany({ where: { eventId: event.id }, orderBy: { version: 'asc' } })).map((v) => [v.version, v.place])).toEqual([[1, 'PK 2'], [2, 'PK 3']]);
       expect((await h.base.hseEvent.findUniqueOrThrow({ where: { id: event.id } })).version).toBe(3);
+    });
+
+    it('gives back a report corrected since, sent again as it was first — another victim’s order or a clock ahead changes nothing — and refuses its correction’s words', async () => {
+      const c = await aCompany();
+      const safety = await c.holding(0, [Permission.HSE_MANAGE, Permission.HSE_READ]);
+      const [sami, karim, ali] = [await c.worker('Sami'), await c.worker('Karim'), await c.worker('Ali')];
+      const named = [sami.id, karim.id, ali.id];
+      const sent = accident(named, { place: 'PK 2', occurredAt: new Date(Date.now() + 5 * 60_000).toISOString() });
+      const { id } = (await report(c.foreman.token, c.first.id, sent)).json() as IHseEvent;
+      const resend = (over: Record<string, unknown> = {}) => report(c.foreman.token, c.first.id, { ...sent, ...over });
+      for (const victims of [named, [...named].reverse()]) {
+        const reply = await resend({ victims });
+        expect([reply.statusCode, reply.json().id, reply.json().replayed]).toEqual([200, id, true]);
+      }
+      // Corrected twice: what it first said is the older of the two versions kept.
+      for (const place of ['PK 2+500', 'PK 3']) {
+        const read = (await one(safety.token, c.first.id, id)).json() as IHseEvent;
+        expect((await correct(safety.token, c.first.id, id, again(read, { place, victims: [ali.id] }))).statusCode).toBe(200);
+      }
+      // The phone never had its answer: what it sends is still what it said.
+      const late = await resend();
+      expect([late.statusCode, late.json().id, late.json().place]).toEqual([200, id, 'PK 3']);
+      const corrected = await resend({ place: 'PK 3', victims: [ali.id] });
+      expect([corrected.statusCode, fields(corrected.json())]).toEqual([409, [`requestId:${HSE_ERRORS.requestIdTaken}`]]);
+      expect(await count(c.organizationId)).toBe(1);
     });
 
     it('takes a reason as plain text, over lines: a control or a text-direction character is a 400, the report unchanged', async () => {

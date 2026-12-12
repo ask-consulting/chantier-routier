@@ -26,6 +26,7 @@ import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port
 import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { HseEventRefusedException, HseReasonRefusedException, HseRequestIdTakenException, HseTeamDateRefusedException } from '../domain/hse.exceptions';
+import { contentOf, sameContent, text } from '../domain/report-content';
 import { HSE_PORT, HsePort, HseEventRow } from '../domain/hse.port';
 
 /** The caller as the safety routes need them: who, and what the guard loaded. */
@@ -102,8 +103,6 @@ export async function hseEventViews(names: AccountNames, rows: readonly HseEvent
 /** Whether a list names one id twice. */
 const repeated = (ids: readonly string[] | undefined): boolean => (ids ?? []).length !== new Set(ids ?? []).size;
 
-const text = (value: string | null | undefined): string | null => (value !== null && value !== undefined && saysSomething(value) ? value : null);
-
 export class ReportHseEventCommand {
   constructor(
     public readonly organizationId: string,
@@ -117,8 +116,8 @@ export class ReportHseEventCommand {
 /**
  * Takes a report (docs/36 §2), in the order the tech lead set: the right on
  * this worksite first — the guard, and an outside party refused here; then
- * the key, before any rule: the same author's report on this worksite is
- * given back, any other use of it 409; then what the report must say; the
+ * the key, before any rule: the same author's report on this worksite, sent
+ * again as it was, is given back — any other use of it 409; then what the report must say; the
  * victims last, under the lock of their assignment.
  */
 @CommandHandler(ReportHseEventCommand)
@@ -132,7 +131,7 @@ export class ReportHseEventHandler implements ICommandHandler<ReportHseEventComm
     if (caller.external) {
       throw new ForbiddenException(`Missing permission: ${Permission.HSE_REPORT}`);
     }
-    const replay = await this.replayOf(data.requestId, caller, worksiteId);
+    const replay = await this.replayOf(data, caller, worksiteId);
     if (replay) {
       return replay;
     }
@@ -150,30 +149,14 @@ export class ReportHseEventHandler implements ICommandHandler<ReportHseEventComm
       throw new HseEventRefusedException(problems);
     }
 
-    const accident = data.kind === HseEventKind.ACCIDENT;
     try {
-      const row = await this.hse.create({
-        organizationId,
-        worksiteId,
-        requestId: data.requestId,
-        kind: data.kind,
-        severity: accident ? data.severity! : null,
-        occurredAt: new Date(hseOccurredAt(data.occurredAt, now)),
-        taskId,
-        place: text(data.place),
-        // Said something: the body's rule (`PlainText`, required).
-        description: data.description,
-        immediateActions: text(data.immediateActions),
-        reportedById: caller.id,
-        victims: accident ? data.victims! : [],
-        photoIds: data.photoIds ?? [],
-      });
+      const row = await this.hse.create({ organizationId, worksiteId, requestId: data.requestId, reportedById: caller.id, reportedAt: now, ...contentOf(data, now) });
       const [view] = await hseEventViews(this.names, [row], reachOf(caller, worksiteId));
       return { ...view!, replayed: false };
     } catch (error) {
       // Sent twice at once: the other request took the key first — the same report, given back.
       if (error instanceof HseRequestIdTakenException) {
-        const raced = await this.replayOf(data.requestId, caller, worksiteId);
+        const raced = await this.replayOf(data, caller, worksiteId);
         if (raced) {
           return raced;
         }
@@ -182,12 +165,17 @@ export class ReportHseEventHandler implements ICommandHandler<ReportHseEventComm
     }
   }
 
-  private async replayOf(requestId: string, caller: HseCaller, worksiteId: string): Promise<IHseEventCreated | null> {
-    const found = await this.hse.byRequestId(requestId);
+  private async replayOf(data: ICreateHseEvent, caller: HseCaller, worksiteId: string): Promise<IHseEventCreated | null> {
+    const found = await this.hse.byRequestId(data.requestId);
     if (!found) {
       return null;
     }
     if (found.reportedById !== caller.id || found.worksiteId !== worksiteId) {
+      throw new HseRequestIdTakenException();
+    }
+    // Against what it said when made, a correction since or not — never « kept » said of words that were not.
+    const reported = found.version === 1 ? { ...found, victims: found.victims.map((victim) => victim.workerId) } : await this.hse.asReported(found.id);
+    if (!sameContent(contentOf(data, found.reportedAt), reported)) {
       throw new HseRequestIdTakenException();
     }
     const [view] = await hseEventViews(this.names, [found], reachOf(caller, worksiteId));

@@ -1,4 +1,5 @@
 import type { HseEventKind, HseSeverity } from '@chantia/shared';
+import type { HseReportContent } from './report-content';
 
 /** A report as stored: accounts by id, victims by worker — named when read. */
 export interface HseEventRow {
@@ -26,27 +27,22 @@ export interface HseEventRow {
   corrections: { at: Date; byId: string | null; reason: string }[];
 }
 
-export interface NewHseEvent {
+/** Its photos: files of kind `hse_photo` sent by `reportedById` to this worksite, attached nowhere yet. */
+export interface NewHseEvent extends HseReportContent {
   organizationId: string;
   worksiteId: string;
   requestId: string;
-  kind: HseEventKind;
-  severity: HseSeverity | null;
-  occurredAt: Date;
-  taskId: string | null;
-  place: string | null;
-  description: string;
-  immediateActions: string | null;
   reportedById: string;
-  victims: string[];
-  /** Files of kind `hse_photo` sent by `reportedById` to this worksite, attached nowhere yet. */
-  photoIds: string[];
+  /** The instant it was taken at: a time ahead of it was kept as it (`contentOf`). */
+  reportedAt: Date;
 }
 
 /** The safety reports of the caller's company, scoped by the tenant filter. */
 export interface HsePort {
   /** The report kept under this key, of any worksite of the company. */
   byRequestId(requestId: string): Promise<HseEventRow | null>;
+  /** What a report corrected since first said: its version 1. */
+  asReported(eventId: string): Promise<HseReportContent>;
   /** A report of this worksite, or null — another's, unknown, or of another company alike. */
   event(worksiteId: string, eventId: string): Promise<HseEventRow | null>;
   /** The worksite's reports, newest first — only those by `reportedById` when named. */

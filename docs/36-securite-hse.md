@@ -298,10 +298,13 @@ et trouve `null`, la déclaration entière gardée.
 
 - `hse_events` : les champs du §2, `organization_id`, `worksite_id`, `request_id` unique par
   organisation, `cancelled_*`.
-  - **Le rejeu** : pour **le même auteur et le même chantier**, `ON CONFLICT` rend la même
-    ligne. Un `request_id` déjà pris par un autre auteur ou sur un autre chantier donne 409
-    `requestIdTaken`, et jamais l'identifiant de l'autre ligne (condition 5 de la #615).
-    Même règle pour `safety_talks`.
+  - **Le rejeu** : pour **le même auteur, le même chantier et le même contenu**, la même ligne
+    est rendue. Un `request_id` déjà pris par un autre auteur, sur un autre chantier ou avec un
+    autre contenu donne 409 `requestIdTaken`, et jamais l'identifiant de l'autre ligne
+    (condition 5 de la #615). Même règle pour `safety_talks`.
+  - **Le contenu d'un rejeu** est comparé à ce qui est déjà gardé, sans empreinte en plus : la
+    ligne, ou sa version 1 si elle a été corrigée depuis. Une empreinte survivrait à la fin de
+    la conservation, où les textes sont effacés (§8).
   - **Une clé unique `(id, organization_id, worksite_id)`**, sur `hse_events` comme sur
     `safety_talks`, pour porter les clés composées des lignes filles.
   - **`task_id`** : une clé étrangère composée `(task_id, organization_id, worksite_id)` en
