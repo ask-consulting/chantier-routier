@@ -589,7 +589,9 @@ describe('the subcontracts of a worksite, through HTTP', () => {
       const otherContract = await created(c);
       const sent = statement();
       const kept = (await state(c.buyer.token, id, sent)).json() as ISubcontractCreated;
-      const again = await state(c.buyer.token, id, { ...sent, percent: 500 });
+      // Overtaken by another since: the one that request wrote is given back all the same.
+      expect((await state(c.buyer.token, id, statement({ basedOn: kept.id, percent: sent.percent + 1 }))).statusCode).toBe(201);
+      const again = await state(c.buyer.token, id, sent);
       expect(again.statusCode).toBe(200);
       expect(again.json()).toEqual({ id: kept.id, replayed: true });
       for (const reply of [await state(c.orderer.token, id, sent), await state(c.buyer.token, otherContract, sent)]) {
@@ -604,6 +606,34 @@ describe('the subcontracts of a worksite, through HTTP', () => {
       expect(replayed.json()).toEqual(fresh.json());
       // A contract keyed alike: another namespace, no conflict.
       expect((await create(c.buyer.token, c.first.id, await contract(c, { requestId: sent.requestId }))).statusCode).toBe(201);
+    });
+
+    it('refuses the key sent again with another percent, day or reason — 409 with no id, the statement as first kept', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const sent = statement({ percent: 40 });
+      const kept = (await state(c.buyer.token, id, sent)).json() as ISubcontractCreated;
+      const before = (await statementsOf(c.buyer.token, id)).json();
+      for (const over of [{ percent: 45 }, { percent: 500 }, { on: '2026-12-01' }, { reason: 'Reprise' }]) {
+        const corrected = await state(c.buyer.token, id, { ...sent, ...over });
+        expect(corrected.statusCode).toBe(409);
+        expect(fields(corrected.json())).toEqual([`requestId:${SUBCONTRACT_ERRORS.requestIdTaken}`]);
+        expect(corrected.body).not.toContain(kept.id);
+      }
+      expect((await statementsOf(c.buyer.token, id)).json()).toEqual(before);
+    });
+
+    it('keeps one statement when two percents are sent at once under one key: the other is refused', async () => {
+      const c = await aCompany();
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const id = await created(c);
+        const sent = statement();
+        const percents = [40, 45];
+        const replies = await atOnce(percents.map((percent) => () => state(c.buyer.token, id, { ...sent, percent })));
+        const codes = replies.map((reply) => (reply.status === 'fulfilled' ? reply.value.statusCode : 0));
+        expect([...codes].sort()).toEqual([201, 409]);
+        expect(await h.base.subcontractStatement.findMany({ where: { subcontractId: id }, select: { percent: true } })).toEqual([{ percent: percents[codes.indexOf(201)]! }]);
+      }
     });
 
     it('takes one of two statements based on the same last one, sent at once; and one of the same sent twice', async () => {

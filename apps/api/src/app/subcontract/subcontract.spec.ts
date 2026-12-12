@@ -22,7 +22,7 @@ import {
 } from './application/subcontract.handlers';
 import { contractDigest } from './domain/subcontract-digest';
 import { SubcontractRefusedException } from './domain/subcontract.exceptions';
-import type { SubcontractKey, SubcontractPort, SubcontractRow } from './domain/subcontract.port';
+import type { SubcontractKey, SubcontractPort, SubcontractRow, SubcontractStatementKey } from './domain/subcontract.port';
 
 const SITE = 'ws-1';
 const grant = (permissions: Permission[], worksiteIds = [SITE]): IAccessGrant => ({ accesses: [{ permissions, allWorksites: false, worksiteIds }] }) as unknown as IAccessGrant;
@@ -206,15 +206,22 @@ describe('a statement', () => {
   const state = (contracts: SubcontractPort, caller = BUYER, over: Record<string, unknown> = {}) =>
     new CreateSubcontractStatementHandler(contracts).execute(new CreateSubcontractStatementCommand('org', caller, 'sc-1', sent(over) as never, NOW));
 
-  it('gives the same author’s back on this worksite and contract before any rule; any other use 409', async () => {
-    const kept = port({ statementByRequestId: vi.fn(async () => ({ id: 'st-1', worksiteId: SITE, subcontractId: 'sc-1', byId: BUYER.id })) });
-    expect(await state(kept, BUYER, { percent: 500, on: 'x' })).toEqual({ id: 'st-1', replayed: true });
-    expect(kept.state).not.toHaveBeenCalled();
+  /** The statement kept under the key, as `sent()` asked for it. */
+  const kept = (over: Partial<SubcontractStatementKey> = {}): SubcontractStatementKey => ({ id: 'st-1', worksiteId: SITE, subcontractId: 'sc-1', byId: BUYER.id, percent: 40, statedOn: '2026-12-11', reason: null, ...over });
+
+  it('gives the same one back to its author on this worksite and contract, before any rule; any other use 409', async () => {
+    // Kept under rules since changed: none is asked again.
+    const known = port({ statementByRequestId: vi.fn(async () => kept({ percent: 500, reason: 'Reprise' })) });
+    expect(await state(known, BUYER, { percent: 500, reason: ' Reprise ' })).toEqual({ id: 'st-1', replayed: true });
+    expect(known.state).not.toHaveBeenCalled();
     for (const found of [
-      { id: 'st-1', worksiteId: SITE, subcontractId: 'sc-2', byId: BUYER.id },
-      { id: 'st-1', worksiteId: 'ws-2', subcontractId: 'sc-1', byId: BUYER.id },
-      { id: 'st-1', worksiteId: SITE, subcontractId: 'sc-1', byId: 'u-9' },
-      { id: 'st-1', worksiteId: SITE, subcontractId: 'sc-1', byId: null },
+      kept({ subcontractId: 'sc-2' }),
+      kept({ worksiteId: 'ws-2' }),
+      kept({ byId: 'u-9' }),
+      kept({ byId: null }),
+      kept({ percent: 41 }),
+      kept({ statedOn: '2026-12-10' }),
+      kept({ reason: 'Reprise' }),
     ]) {
       expect(codes(await state(port({ statementByRequestId: vi.fn(async () => found) })).catch((caught: unknown) => caught))).toEqual([`requestId:${SUBCONTRACT_ERRORS.requestIdTaken}`]);
     }
@@ -234,7 +241,7 @@ describe('a statement', () => {
   });
 
   it('gives back the one kept by a request sent at once; 404 when the contract is gone', async () => {
-    const statementByRequestId = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'st-1', worksiteId: SITE, subcontractId: 'sc-1', byId: BUYER.id });
+    const statementByRequestId = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(kept());
     const taken = new SubcontractRefusedException('requestId', SUBCONTRACT_ERRORS.requestIdTaken);
     expect(await state(port({ statementByRequestId, state: vi.fn(async () => Promise.reject(taken)) }))).toEqual({ id: 'st-1', replayed: true });
     await expect(state(port({ state: vi.fn(async () => Promise.reject(taken)) }))).rejects.toBe(taken);

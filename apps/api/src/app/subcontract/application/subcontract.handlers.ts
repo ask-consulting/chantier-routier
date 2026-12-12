@@ -28,7 +28,7 @@ import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SubcontractProblemsException, SubcontractRefusedException } from '../domain/subcontract.exceptions';
 import { contractDigest } from '../domain/subcontract-digest';
-import { SUBCONTRACT_PORT, SubcontractPort, SubcontractRow } from '../domain/subcontract.port';
+import { SUBCONTRACT_PORT, SubcontractPort, SubcontractRow, SubcontractStatementKey } from '../domain/subcontract.port';
 
 /** The caller as these routes need them: who, and what the guard loaded. */
 export interface SubcontractCaller {
@@ -297,8 +297,9 @@ export class CreateSubcontractStatementCommand {
 
 /**
  * A statement, in the order of a contract's creation: the right on the
- * contract's worksite (the guard), then the key — the same author's on this
- * worksite and this contract given back, any other use 409 — then the rules,
+ * contract's worksite (the guard), then the key — the same statement, by the
+ * same author on this worksite and this contract, given back; any other use,
+ * a percent, a day or a reason changed among them, 409 — then the rules,
  * and `basedOn` under the contract's lock. Its answer has no amount: written
  * without `budget:read`, it says nothing of the money either.
  */
@@ -308,7 +309,9 @@ export class CreateSubcontractStatementHandler implements ICommandHandler<Create
 
   async execute({ organizationId, caller, id, data, now }: CreateSubcontractStatementCommand): Promise<ISubcontractCreated> {
     const worksiteId = await worksiteOf(this.contracts, id);
-    const replay = await this.replayOf(data.requestId, caller, worksiteId, id);
+    const reason = data.reason === null || data.reason === undefined ? null : data.reason.trim();
+    const asked = { percent: data.percent, statedOn: data.on, reason };
+    const replay = await this.replayOf(data.requestId, caller, worksiteId, id, asked);
     if (replay) {
       return replay;
     }
@@ -320,7 +323,6 @@ export class CreateSubcontractStatementHandler implements ICommandHandler<Create
     if (!isDay(data.on) || data.on > siteToday(now)) {
       problems.push({ field: 'on', code: SUBCONTRACT_ERRORS.invalid });
     }
-    const reason = data.reason === null || data.reason === undefined ? null : data.reason.trim();
     if (reason !== null && (!saysSomething(reason) || reason.length > SUBCONTRACT_REASON_MAX)) {
       problems.push({ field: 'reason', code: SUBCONTRACT_ERRORS.invalid });
     }
@@ -336,7 +338,7 @@ export class CreateSubcontractStatementHandler implements ICommandHandler<Create
     } catch (error) {
       // Sent twice at once: the other request took the key first — the same statement, given back.
       if (error instanceof SubcontractRefusedException && error.fieldErrors?.[0]?.code === SUBCONTRACT_ERRORS.requestIdTaken) {
-        const raced = await this.replayOf(data.requestId, caller, worksiteId, id);
+        const raced = await this.replayOf(data.requestId, caller, worksiteId, id, asked);
         if (raced) {
           return raced;
         }
@@ -345,12 +347,19 @@ export class CreateSubcontractStatementHandler implements ICommandHandler<Create
     }
   }
 
-  private async replayOf(requestId: string, caller: SubcontractCaller, worksiteId: string, id: string): Promise<ISubcontractCreated | null> {
+  private async replayOf(
+    requestId: string,
+    caller: SubcontractCaller,
+    worksiteId: string,
+    id: string,
+    asked: Pick<SubcontractStatementKey, 'percent' | 'statedOn' | 'reason'>,
+  ): Promise<ISubcontractCreated | null> {
     const found = await this.contracts.statementByRequestId(requestId);
     if (!found) {
       return null;
     }
-    if (found.byId !== caller.id || found.worksiteId !== worksiteId || found.subcontractId !== id) {
+    const same = found.percent === asked.percent && found.statedOn === asked.statedOn && found.reason === asked.reason;
+    if (!same || found.byId !== caller.id || found.worksiteId !== worksiteId || found.subcontractId !== id) {
       throw new SubcontractRefusedException('requestId', SUBCONTRACT_ERRORS.requestIdTaken);
     }
     return { id: found.id, replayed: true };

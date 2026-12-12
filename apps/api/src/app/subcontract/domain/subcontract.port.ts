@@ -72,11 +72,15 @@ export interface SubcontractStatementRow {
   amount: number;
 }
 
+/** A statement by its key, with what it says: never changed once written, a request sent again is compared to it as it is. */
 export interface SubcontractStatementKey {
   id: string;
   worksiteId: string;
   subcontractId: string;
   byId: string | null;
+  percent: number;
+  statedOn: string;
+  reason: string | null;
 }
 
 export interface SubcontractKey {

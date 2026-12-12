@@ -225,7 +225,8 @@ Tests : inconnu, A/B et X/Y, dont un PATCH avec des `taskIds` d'un autre chantie
    avec **le même contenu**, reçoit 200 et la ligne gardée, `replayed: true` ; sinon 409
    `requestIdTaken`, sans id. Un montant corrigé puis renvoyé sous la même clé est donc refusé,
    jamais annoncé comme enregistré. Un contrat change ensuite (avenant, intitulé, lignes) :
-   c'est l'empreinte de la demande (`request_digest`) qui est comparée, pas le contrat ;
+   c'est l'empreinte de la demande (`request_digest`) qui est comparée, pas le contrat. Un
+   constat ne change jamais : il est comparé à lui-même (pourcentage, jour, motif) ;
 3. les règles du métier.
 
 **Les courses, sous le verrou du contrat.** Un constat (`basedOn`), un avenant (`version`,

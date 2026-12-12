@@ -235,7 +235,11 @@ export class SubcontractRepository implements SubcontractPort {
   }
 
   async statementByRequestId(requestId: string): Promise<SubcontractStatementKey | null> {
-    return this.prisma.subcontractStatement.findFirst({ where: { requestId }, select: { id: true, worksiteId: true, subcontractId: true, byId: true } });
+    const row = await this.prisma.subcontractStatement.findFirst({
+      where: { requestId },
+      select: { id: true, worksiteId: true, subcontractId: true, byId: true, percent: true, statedOn: true, reason: true },
+    });
+    return row && { ...row, statedOn: day(row.statedOn) };
   }
 
   /**
