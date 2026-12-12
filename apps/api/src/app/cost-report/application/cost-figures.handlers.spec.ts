@@ -27,21 +27,27 @@ describe('the figures of a worksite', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('gives the plan with worksite:read alone, and reads no material without purchase:read', async () => {
-    const figures = await handler.execute(new GetWorksiteFiguresQuery(WS, holding([])));
+    const figures = await handler.execute(new GetWorksiteFiguresQuery(WS, holding([]), false));
     expect(Object.keys(figures).sort()).toEqual(['asOf', 'gaps', 'plan', 'worksiteId']);
     expect(port.received).not.toHaveBeenCalled();
     expect(port.needed).not.toHaveBeenCalled();
   });
 
   it('reads the materials with purchase:read on this worksite only — the catalogue’s right opens nothing', async () => {
-    const materials = await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.PURCHASE_READ])));
+    const materials = await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.PURCHASE_READ]), false));
     expect(Object.keys(materials).sort()).toEqual(['asOf', 'gaps', 'materials', 'plan', 'worksiteId']);
-    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.MATERIAL_READ]))))).not.toContain('materials');
-    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery('ws-2', holding([Permission.PURCHASE_READ]))))).not.toContain('materials');
+    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.MATERIAL_READ]), false)))).not.toContain('materials');
+    expect(Object.keys(await handler.execute(new GetWorksiteFiguresQuery('ws-2', holding([Permission.PURCHASE_READ]), false)))).not.toContain('materials');
+  });
+
+  it('says nothing to an outside party of what the company has left to enter — not read at all', async () => {
+    const figures = await handler.execute(new GetWorksiteFiguresQuery(WS, holding([Permission.PURCHASE_READ]), true));
+    expect(Object.keys(figures).sort()).toEqual(['asOf', 'materials', 'plan', 'worksiteId']);
+    expect(port.gaps).not.toHaveBeenCalled();
   });
 
   it('gives an admin both blocks, and no amount', async () => {
-    const figures = await handler.execute(new GetWorksiteFiguresQuery(WS, baseGrant(UserRole.ADMIN, 'all')));
+    const figures = await handler.execute(new GetWorksiteFiguresQuery(WS, baseGrant(UserRole.ADMIN, 'all'), false));
     expect(figures).toHaveProperty('plan');
     expect(figures).toHaveProperty('materials');
     expect(moneyKeysIn(figures)).toEqual([]);

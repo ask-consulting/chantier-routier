@@ -205,6 +205,34 @@ describe('the figures of a worksite, through HTTP', () => {
     return c.token(account!.id, UserRole.WORKER);
   }
 
+  /** An outside party, named on the first worksite — never on « every worksite » — whose recorded profile holds these. */
+  async function outsideParty(c: Awaited<ReturnType<typeof aCompany>>, permissions: Permission[]) {
+    const outside = await h.as(c.organizationId, () =>
+      h.users.save(
+        User.create({
+          id: randomUUID(),
+          organizationId: c.organizationId,
+          email: `${randomUUID().slice(0, 8)}@ext.int.test`,
+          passwordHash: 'scrypt$test',
+          firstName: 'Maître',
+          lastName: 'Ouvrage',
+          role: UserRole.WORKER,
+          active: true,
+          joinedAt: new Date(),
+          externalRole: ExternalRole.OWNER,
+        }),
+      ),
+    );
+    const profile = await h.base.accessProfile.create({
+      data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, ...permissions] },
+    });
+    await h.base.userAccess.create({
+      data: { organizationId: c.organizationId, userId: outside.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId: c.first.id }] } },
+    });
+    h.access.changed();
+    return c.token(outside.id, UserRole.WORKER);
+  }
+
   const put = (token: string, taskId: string, payload: unknown) =>
     app.inject({ method: 'PUT', url: `/worksite-tasks/${taskId}/budget`, headers: { authorization: `Bearer ${token}` }, payload: payload as object });
   const budget = (over: Partial<Record<CostPost, number | null>>, version: number) => ({
@@ -235,6 +263,13 @@ describe('the figures of a worksite, through HTTP', () => {
     expect(await keys(c.storekeeper)).toEqual(['asOf', 'gaps', 'plan', 'worksiteId']);
     expect(await keys(c.buyer)).toEqual(['asOf', 'gaps', 'materials', 'plan', 'worksiteId']);
     expect(await keys(c.admin)).toEqual(['asOf', 'gaps', 'materials', 'plan', 'worksiteId']);
+  });
+
+  it('says nothing to an outside party of what the company has left to enter', async () => {
+    const c = await aCompany();
+    const response = await get(await outsideParty(c, []), c.first.id);
+    expect(response.statusCode).toBe(200);
+    expect(Object.keys(response.json() as object).sort()).toEqual(['asOf', 'plan', 'worksiteId']);
   });
 
   it('says what is late, what control is missing, what is overconsumed, and what was not entered', async () => {
@@ -335,31 +370,7 @@ describe('the figures of a worksite, through HTTP', () => {
 
     it('refuses an outside party whose recorded profile holds budget:read — 403', async () => {
       const c = await aCompany();
-      const outside = await h.as(c.organizationId, () =>
-        h.users.save(
-          User.create({
-            id: randomUUID(),
-            organizationId: c.organizationId,
-            email: `${randomUUID().slice(0, 8)}@ext.int.test`,
-            passwordHash: 'scrypt$test',
-            firstName: 'Maître',
-            lastName: 'Ouvrage',
-            role: UserRole.WORKER,
-            active: true,
-            joinedAt: new Date(),
-            externalRole: ExternalRole.OWNER,
-          }),
-        ),
-      );
-      const profile = await h.base.accessProfile.create({
-        data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.BUDGET_READ] },
-      });
-      // Named on this worksite: an outside party is never on « every worksite ».
-      await h.base.userAccess.create({
-        data: { organizationId: c.organizationId, userId: outside.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId: c.first.id }] } },
-      });
-      h.access.changed();
-      const token = await c.token(outside.id, UserRole.WORKER);
+      const token = await outsideParty(c, [Permission.BUDGET_READ]);
       // It reads the worksite — so the refusal is the money's, not the scope's.
       expect((await get(token, c.first.id)).statusCode).toBe(200);
       expect((await get(token, c.first.id, 'finances')).statusCode).toBe(403);

@@ -23,6 +23,8 @@ export class GetWorksiteFiguresQuery {
   constructor(
     public readonly worksiteId: string,
     public readonly grant: IAccessGrant,
+    /** An outside party: nothing of what the company has left to enter. */
+    public readonly external: boolean,
   ) {}
 }
 
@@ -30,22 +32,23 @@ export class GetWorksiteFiguresQuery {
  * The figures of a worksite (docs/20): no amount, for anyone. The plan comes
  * with `worksite:read`, like the planning; the materials only with
  * `purchase:read` on the worksite — absent otherwise, not empty: what is not
- * read cannot be shown by mistake.
+ * read cannot be shown by mistake. What was not entered (`gaps`) is the
+ * company's own business: absent the same way for an outside party.
  */
 @QueryHandler(GetWorksiteFiguresQuery)
 export class GetWorksiteFiguresHandler implements IQueryHandler<GetWorksiteFiguresQuery> {
   constructor(@Inject(COST_FIGURES_PORT) private readonly figures: CostFiguresPort) {}
 
-  async execute({ worksiteId, grant }: GetWorksiteFiguresQuery): Promise<IWorksiteFigures> {
+  async execute({ worksiteId, grant, external }: GetWorksiteFiguresQuery): Promise<IWorksiteFigures> {
     const asOf = siteToday(new Date());
     const [gaps, plan, materials] = await Promise.all([
-      this.figures.gaps(worksiteId),
+      external ? null : this.figures.gaps(worksiteId),
       this.figures.planTree(worksiteId).then((tree) => planFigures(tree, asOf)),
       grantAllows(grant, Permission.PURCHASE_READ, worksiteId)
         ? Promise.all([this.figures.received(worksiteId), this.figures.needed(worksiteId)]).then(([received, needed]) => materialFigures(received, needed))
         : null,
     ]);
-    return { worksiteId, asOf, gaps, plan, ...(materials ? { materials } : {}) };
+    return { worksiteId, asOf, ...(gaps ? { gaps } : {}), plan, ...(materials ? { materials } : {}) };
   }
 }
 
