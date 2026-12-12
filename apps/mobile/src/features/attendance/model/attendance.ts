@@ -49,6 +49,9 @@ export function reasonError(reason: string): string | null {
 /** A leave, paid or not: said on the roll call even while the reasons are not shown. */
 export const isLeave = (absence: IDayAbsence | null | undefined): boolean => absence?.kind === AbsenceKind.PAID_LEAVE || absence?.kind === AbsenceKind.UNPAID_LEAVE;
 
+/** The same reason, for the same part of the day. */
+export const sameAbsence = (one: IDayAbsence | null | undefined, other: IDayAbsence | null | undefined): boolean => Boolean(one && other && one.kind === other.kind && one.part === other.part);
+
 /** A leave « present » would take off: a whole day of it. Half a day stays. */
 export const leaveAtStake = (absence: IDayAbsence | null | undefined): boolean => isLeave(absence) && absence?.part === AbsencePart.FULL;
 
@@ -59,6 +62,10 @@ const BY_CODE: Record<string, string> = {
   'form.errors.correctionReasonRequired': 'attendance.errors.reasonRequired',
   'form.errors.stale': 'attendance.errors.changedAtOffice',
 };
+
+/** Refused because the row changed since it was read — on `absence` when a leave is what would go. */
+export const isStale = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 409 && (error.fields?.some((field) => field.code === 'form.errors.stale') ?? false);
 
 /**
  * What a refused or failed roll-call request is, as a message key — never a

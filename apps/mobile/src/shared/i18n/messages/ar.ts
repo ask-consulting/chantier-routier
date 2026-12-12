@@ -1112,6 +1112,8 @@ export const ar = {
     state: { present: 'حاضر', absent: 'غايب', untapped: 'مازال ما تسجّلش' },
     pill: { present: 'حاضر', absent: 'غايب', untapped: 'باش يتسجّل' },
     absence: {
+      changedOnWeb: 'نص النهار هذا يتبدّل على الويب.',
+      payNote: 'السبب يتسجّل. ما يبدّلش خلاص العامل اللي يتخلّص بالساعة ولا بالنهار.',
       of: 'علاش {name} غايب',
       kind: { paid_leave: 'كونجي بالخلاص', unpaid_leave: 'كونجي بلا خلاص', unjustified: 'غياب بلا عذر' },
       part: { full: 'النهار الكل', half: 'نص نهار' },
@@ -1152,7 +1154,10 @@ export const ar = {
     },
     leave: {
       word: 'كونجي',
+      halfDay: 'كونجي، نص نهار',
       ask: 'فما كونجي في النهار هذا: تنحّيه؟',
+      askChange: 'فما كونجي في النهار هذا: تبدّلو بـ «{absence}»؟',
+      change: 'بدّل الكونجي',
       notGivenBack: 'كان تنحّيه، البيرو لازم يعاود يحطّو.',
       keep: 'خلّي الكونجي',
       remove: 'نحّي الكونجي',

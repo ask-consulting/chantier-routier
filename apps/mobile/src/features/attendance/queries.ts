@@ -76,6 +76,12 @@ export function useShowDay(accountId: string) {
   );
 }
 
+/** A day read again by the screen that shows it, if any: what it kept was changed by somebody else. */
+export function useRereadDay() {
+  const queries = useQueryClient();
+  return useCallback((worksiteId: string, date: string) => void queries.invalidateQueries({ queryKey: attendanceKeys.day(worksiteId, date), exact: true }), [queries]);
+}
+
 /** The writes made online only — a correction, the validation — one after the other. */
 function useOnlineWrite<T>(accountId: string, worksiteId: string, date: string, write: (input: T) => Promise<IAttendanceDay>) {
   const show = useShowDay(accountId);
