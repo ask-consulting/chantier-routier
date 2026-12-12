@@ -56,13 +56,13 @@ export function OrderDeliveries({ deliveries }: { deliveries: readonly IDelivery
  */
 function NoteLink({ id }: { id: string }) {
   const t = useTranslations('purchases');
-  const { url, failed, pending, ask } = useSignedLink(() => fetchDeliveryNote(id));
+  const { url, failed, pending, ask, opened } = useSignedLink(() => fetchDeliveryNote(id));
   if (failed === 'gone') {
     return <span className="text-fg-muted">{t('notePhotoGone')}</span>;
   }
   if (url) {
     return (
-      <a href={url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">
+      <a href={url} target="_blank" rel="noopener noreferrer" onClick={opened} className="font-medium text-primary underline">
         {t('openNotePhoto')}
       </a>
     );

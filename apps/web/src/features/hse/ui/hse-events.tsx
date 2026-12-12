@@ -291,13 +291,13 @@ function MarkDone({ worksiteId, eventId, action }: { worksiteId: string; eventId
  */
 function HsePhotoLink({ worksiteId, eventId, fileId, number }: { worksiteId: string; eventId: string; fileId: string; number: number }) {
   const t = useTranslations('hse');
-  const { url, failed, pending, ask } = useSignedLink(() => fetchHsePhotoLink(worksiteId, eventId, fileId));
+  const { url, failed, pending, ask, opened } = useSignedLink(() => fetchHsePhotoLink(worksiteId, eventId, fileId));
   if (failed === 'gone') {
     return <span className="text-fg-muted">{t('photoGone', { number })}</span>;
   }
   if (url) {
     return (
-      <a href={url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">
+      <a href={url} target="_blank" rel="noopener noreferrer" onClick={opened} className="font-medium text-primary underline">
         {t('openPhoto', { number })}
       </a>
     );

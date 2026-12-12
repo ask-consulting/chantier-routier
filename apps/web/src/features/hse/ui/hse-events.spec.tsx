@@ -125,6 +125,13 @@ describe('the photos of a report (HSE-3), under hse:read only', () => {
     expect(opened.getAttribute('target')).toBe('_blank');
     expect(opened.getAttribute('rel')).toBe('noopener noreferrer');
     expect(api.history.get.filter((call) => call.url?.includes('/photos/')).map((call) => call.url)).toEqual([PHOTO]);
+    // Opened: followed as it is, then the button is back — a link dead meanwhile never stays the only way.
+    opened.addEventListener('click', (click) => click.preventDefault());
+    fireEvent.click(opened);
+    expect(opened.isConnected).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Photo 2' }));
+    expect(await screen.findByRole('link', { name: 'Ouvrir la photo 2' })).toBeTruthy();
+    expect(api.history.get.filter((call) => call.url?.includes('/photos/'))).toHaveLength(2);
   });
 
   it('lets an expired link go: the button comes back and asks for a new one', async () => {
