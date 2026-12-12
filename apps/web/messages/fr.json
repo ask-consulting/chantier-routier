@@ -3,6 +3,14 @@
     "name": "Chantia",
     "description": "Gestion de chantiers"
   },
+  "pageError": {
+    "title": "Cette page ne s’affiche pas",
+    "description": "Un problème est survenu. Rechargez la page. Si vous étiez en train d’écrire, vérifiez ce qui est enregistré avant de recommencer : la saisie est peut-être perdue.",
+    "reload": "Recharger la page",
+    "home": "Revenir à l’accueil",
+    "notFound": "Page introuvable",
+    "notFoundDescription": "L’adresse est peut-être incomplète, ou cette page n’existe plus."
+  },
   "nav": {
     "home": "Accueil",
     "main": "Navigation principale",
