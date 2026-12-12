@@ -326,7 +326,7 @@ describe('what the expert asked of the session (#170)', () => {
 
   it('starts without a session when the secure store cannot be read — and clears it', async () => {
     mockStore.set('chantia.session.refresh', 'refresh-0');
-    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Keystore invalidated'));
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Keystore invalidated')).mockRejectedValueOnce(new Error('Keystore invalidated'));
     createApiClient(BASE);
 
     await expect(restoreSession()).resolves.toBe(false);

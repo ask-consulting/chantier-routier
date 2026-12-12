@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { heldAccount } from '@/shared/offline/device-store';
+import * as SecureStore from 'expo-secure-store';
 import MockAdapter from 'axios-mock-adapter';
 import { AppState, Text } from 'react-native';
 import { apiClient, sessionClient , NetworkError } from '@/shared/api/http-client';
@@ -159,6 +160,35 @@ describe('a phone that starts offline (#173)', () => {
     api.onGet(`${BASE}/auth/me`).reply(200, { ...ME, firstName: 'Amal' });
     onChange?.('active');
     await waitFor(() => expect(probe()).toBe('signed-in|Amal|'));
+  });
+
+  it('the session found unreadable by the last reading of the start: signed out, and it stays so', async () => {
+    mockStore.set('chantia.session.refresh', JSON.stringify({ refreshToken: 'refresh-0', accountId: 'u1' }));
+    mockStore.set('chantia.session.me', JSON.stringify(ME));
+    renewals.onPost(`${BASE}/auth/refresh`).networkError();
+    const read = jest.mocked(SecureStore.getItemAsync);
+    const stored = read.getMockImplementation()!;
+    // Readable until the renewal got no answer and the session was found kept.
+    let readings = 0;
+    read.mockImplementation(async (key) => {
+      if (key === 'chantia.session.refresh' && ++readings > 3) {
+        throw new Error('Keystore invalidated');
+      }
+      return stored(key);
+    });
+    try {
+      await render(
+        <SessionProvider>
+          <Probe />
+        </SessionProvider>,
+      );
+      await waitFor(() => expect(readings).toBe(5));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(probe()).toBe('signed-out||expired');
+      expect(heldAccount()).toBeNull();
+    } finally {
+      read.mockImplementation(stored);
+    }
   });
 
   it('keeps the person signed in when who-am-I gets no answer after a renewal that worked', async () => {
