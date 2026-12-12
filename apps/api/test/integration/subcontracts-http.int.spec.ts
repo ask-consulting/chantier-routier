@@ -745,6 +745,31 @@ describe('the subcontracts of a worksite, through HTTP', () => {
       expect(await h.base.expense.count({ where: { organizationId: c.organizationId } })).toBe(0);
     });
 
+    it('reads the right on the contract’s own worksite: purchase:read on another one only, a 404 and nothing written', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const payer = await c.holding(0, [
+        { permissions: [Permission.EXPENSE_RECORD], worksiteIds: [c.first.id] },
+        { permissions: [Permission.PURCHASE_READ], worksiteIds: [c.second.id] },
+      ]);
+      const refused = await pay(payer.token, c.first.id, { subcontractId: id });
+      expect(refused.statusCode).toBe(404);
+      expect(refused.json()).toMatchObject({ message: `Subcontract with id ${id} not found` });
+      expect(await h.base.expense.count({ where: { organizationId: c.organizationId } })).toBe(0);
+      // The same payment without naming it is theirs to enter.
+      expect((await pay(payer.token, c.first.id)).statusCode).toBe(201);
+    });
+
+    it('takes a payment against a contract of a worksite completed since: a balance is often paid after', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const payer = await c.holding(0, [{ permissions: [Permission.EXPENSE_RECORD, Permission.PURCHASE_READ], worksiteIds: [c.first.id] }]);
+      await h.base.worksite.update({ where: { id: c.first.id }, data: { status: 'completed' } });
+      const reply = await pay(payer.token, c.first.id, { subcontractId: id });
+      expect(reply.statusCode).toBe(201);
+      expect((reply.json() as IExpense).subcontractId).toBe(id);
+    });
+
     it('answers a contract of another worksite that reaches the insert as unknown, never a 500', async () => {
       const c = await aCompany();
       const id = await created(c);

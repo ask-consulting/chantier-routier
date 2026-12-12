@@ -68,6 +68,8 @@ simple.
 - **Un paiement reste une dépense** `subcontracting`, saisie comme aujourd'hui, avec un nouveau
   champ facultatif : le contrat qu'elle paie (`subcontract_id`). Rien ne change pour le mobile ni
   pour la saisie d'une dépense.
+- **Un chantier clos accepte encore une dépense liée à un contrat** : un solde ou une retenue de
+  garantie se paie souvent après la fin (décision provisoire).
 - Pour un contrat :
   - **constaté** : le montant du dernier constat ;
   - **payé** : la somme des dépenses liées **non annulées** (`cancelled_at IS NULL`) ;
