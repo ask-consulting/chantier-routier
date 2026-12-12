@@ -2808,8 +2808,10 @@ model Subcontract {
   amount          BigInt
   retentionRateBp Int      @default(0) @map("retention_rate_bp")
   version         Int      @default(1)
-  /// Chosen by the client: the same author on the same worksite gets the same contract back.
+  /// Chosen by the client: the same author, worksite and request get the same contract back.
   requestId       String   @map("request_id") @db.Uuid
+  /// What was asked under that key: the contract changes later, this does not.
+  requestDigest   String   @map("request_digest")
   createdById     String?  @map("created_by_id") @db.Uuid
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")

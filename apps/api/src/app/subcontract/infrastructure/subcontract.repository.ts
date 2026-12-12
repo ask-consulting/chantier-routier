@@ -71,7 +71,7 @@ export class SubcontractRepository implements SubcontractPort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
   async byRequestId(requestId: string): Promise<SubcontractKey | null> {
-    return this.prisma.subcontract.findFirst({ where: { requestId }, select: { id: true, worksiteId: true, createdById: true } });
+    return this.prisma.subcontract.findFirst({ where: { requestId }, select: { id: true, worksiteId: true, createdById: true, requestDigest: true } });
   }
 
   async worksiteOf(id: string): Promise<string | null> {
@@ -142,6 +142,7 @@ export class SubcontractRepository implements SubcontractPort {
             amount: BigInt(contract.amount),
             retentionRateBp: contract.retentionRateBp,
             requestId: contract.requestId,
+            requestDigest: contract.requestDigest,
             createdById: contract.createdById,
             tasks: { create: contract.taskIds.map((taskId) => ({ taskId })) },
           },

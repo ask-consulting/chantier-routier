@@ -14,6 +14,8 @@ CREATE TABLE "public"."subcontracts" (
     "retention_rate_bp" INTEGER NOT NULL DEFAULT 0,
     "version" INTEGER NOT NULL DEFAULT 1,
     "request_id" UUID NOT NULL,
+    -- What was asked under the key (SHA-256): the contract changes later, this does not
+    "request_digest" TEXT NOT NULL,
     "created_by_id" UUID,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
@@ -21,7 +23,8 @@ CREATE TABLE "public"."subcontracts" (
     CONSTRAINT "ck_subcontracts_amount" CHECK ("amount" BETWEEN 1 AND 1000000000000),
     CONSTRAINT "ck_subcontracts_retention" CHECK ("retention_rate_bp" BETWEEN 0 AND 10000),
     CONSTRAINT "ck_subcontracts_label" CHECK (char_length(btrim("label")) BETWEEN 1 AND 200),
-    CONSTRAINT "ck_subcontracts_version" CHECK ("version" >= 1)
+    CONSTRAINT "ck_subcontracts_version" CHECK ("version" >= 1),
+    CONSTRAINT "ck_subcontracts_request_digest" CHECK ("request_digest" ~ '^[0-9a-f]{64}$')
 );
 CREATE UNIQUE INDEX "uq_subcontracts_id_organization_id_worksite_id" ON "public"."subcontracts"("id", "organization_id", "worksite_id");
 CREATE UNIQUE INDEX "uq_subcontracts_organization_id_request_id" ON "public"."subcontracts"("organization_id", "request_id");

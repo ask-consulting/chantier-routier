@@ -222,7 +222,10 @@ Tests : inconnu, A/B et X/Y, dont un PATCH avec des `taskIds` d'un autre chantie
 1. le droit, par le garde ; un rejeu sans le droit reçoit la même réponse qu'un premier envoi
    sans le droit ;
 2. `request_id` : le même auteur, sur le même chantier (et pour un constat, le même contrat),
-   reçoit 200 et la ligne gardée, `replayed: true` ; sinon 409 `requestIdTaken`, sans id ;
+   avec **le même contenu**, reçoit 200 et la ligne gardée, `replayed: true` ; sinon 409
+   `requestIdTaken`, sans id. Un montant corrigé puis renvoyé sous la même clé est donc refusé,
+   jamais annoncé comme enregistré. Un contrat change ensuite (avenant, intitulé, lignes) :
+   c'est l'empreinte de la demande (`request_digest`) qui est comparée, pas le contrat ;
 3. les règles du métier.
 
 **Les courses, sous le verrou du contrat.** Un constat (`basedOn`), un avenant (`version`,
@@ -273,6 +276,7 @@ CREATE TABLE subcontracts (
   retention_rate_bp  integer NOT NULL DEFAULT 0,
   version            integer NOT NULL DEFAULT 1,
   request_id         uuid NOT NULL,
+  request_digest     text NOT NULL, -- l'empreinte de la demande, jamais modifiée ensuite
   created_by_id      uuid NULL,
   created_at         TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at         TIMESTAMP(3) NOT NULL,
@@ -284,7 +288,8 @@ CREATE TABLE subcontracts (
     REFERENCES identity.app_users (id) ON DELETE SET NULL,
   CONSTRAINT ck_subcontracts_amount CHECK (amount BETWEEN 1 AND 1000000000000),
   CONSTRAINT ck_subcontracts_retention CHECK (retention_rate_bp BETWEEN 0 AND 10000),
-  CONSTRAINT ck_subcontracts_label CHECK (char_length(btrim(label)) BETWEEN 1 AND 200)
+  CONSTRAINT ck_subcontracts_label CHECK (char_length(btrim(label)) BETWEEN 1 AND 200),
+  CONSTRAINT ck_subcontracts_request_digest CHECK (request_digest ~ '^[0-9a-f]{64}$')
 );
 CREATE UNIQUE INDEX uq_subcontracts_id_organization_id_worksite_id ON subcontracts (id, organization_id, worksite_id);
 CREATE UNIQUE INDEX uq_subcontracts_organization_id_request_id ON subcontracts (organization_id, request_id);

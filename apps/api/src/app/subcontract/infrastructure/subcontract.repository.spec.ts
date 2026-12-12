@@ -22,7 +22,7 @@ describe('the repository', () => {
     const client = { $transaction: vi.fn(async (work: (t: typeof tx) => unknown) => work(tx)) };
     return { tx, client: client as unknown as TenantPrismaClient };
   }
-  const contract = { organizationId: 'org', worksiteId: SITE, requestId: 'r-1', supplierId: 's-1', label: 'x', amount: 10, retentionRateBp: 0, taskIds: ['t-2', 't-1'], createdById: 'u-1' };
+  const contract = { organizationId: 'org', worksiteId: SITE, requestId: 'r-1', requestDigest: 'd', supplierId: 's-1', label: 'x', amount: 10, retentionRateBp: 0, taskIds: ['t-2', 't-1'], createdById: 'u-1' };
   const open = [{ status: 'in_progress' }];
 
   it('creates under the worksite’s and the lines’ locks: a completed worksite, an unknown line, a line with lines below refused', async () => {

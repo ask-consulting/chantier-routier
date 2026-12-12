@@ -7,6 +7,9 @@ import { SubcontractRepository } from '../../src/app/subcontract/infrastructure/
 import { reset } from '../../src/scripts/seed/demo-seeder';
 import { atOnce, harness, ROUNDS } from './harness';
 
+/** What a request leaves under its key: worked out by the routes. */
+const DIGEST = '0123456789abcdef'.repeat(4);
+
 /**
  * The contracts of a worksite in the database (docs/35 §6): the tables, their
  * bounds and keys, the frozen statements and amendments, the planning that
@@ -38,6 +41,7 @@ describe('the subcontracts, in the database', () => {
         organizationId: c.organizationId,
         worksiteId: c.first.id,
         requestId: randomUUID(),
+        requestDigest: DIGEST,
         supplierId: c.supplier.id,
         label: 'Bordures PK 2+000 – 4+500',
         amount: 80_000_000,
@@ -61,6 +65,8 @@ describe('the subcontracts, in the database', () => {
     const [read] = await h.as(c.organizationId, () => repository().list(c.first.id));
     expect(read).toMatchObject({ id, supplierName: 'Bordures du Sahel', amount: 80_000_000, retentionRateBp: 500, version: 1, paid: 10_000_000, lastStatement: { percent: 40, statedOn: '2026-12-10', amount: 32_000_000 } });
     expect([...read!.taskIds].sort()).toEqual([...lines].sort());
+    const { requestId } = await h.base.subcontract.findUniqueOrThrow({ where: { id } });
+    expect(await h.as(c.organizationId, () => repository().byRequestId(requestId))).toEqual({ id, worksiteId: c.first.id, createdById: c.accounts[1]!.id, requestDigest: DIGEST });
     const other = await aCompany();
     expect(await h.as(other.organizationId, () => repository().list(c.first.id))).toEqual([]);
     expect(await h.as(other.organizationId, () => repository().worksiteOf(id))).toBeNull();
@@ -88,12 +94,15 @@ describe('the subcontracts, in the database', () => {
     const c = await aCompany();
     const id = await created(c);
     const row = (over: object) =>
-      h.base.subcontract.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, supplierId: c.supplier.id, label: 'x', amount: 1n, requestId: randomUUID(), ...over } });
+      h.base.subcontract.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, supplierId: c.supplier.id, label: 'x', amount: 1n, requestId: randomUUID(), requestDigest: DIGEST, ...over } });
     await expect(row({ amount: BigInt(SUBCONTRACT_AMOUNT_MAX + 1) })).rejects.toThrow(/ck_subcontracts_amount/);
     await expect(row({ amount: 0n })).rejects.toThrow(/ck_subcontracts_amount/);
     await expect(row({ retentionRateBp: SUBCONTRACT_RETENTION_MAX_BP + 1 })).rejects.toThrow(/ck_subcontracts_retention/);
     await expect(row({ label: 'x'.repeat(SUBCONTRACT_LABEL_MAX + 1) })).rejects.toThrow(/ck_subcontracts_label/);
     await expect(row({ label: '  ' })).rejects.toThrow(/ck_subcontracts_label/);
+    for (const requestDigest of ['', 'x', DIGEST.slice(1), `${DIGEST}a`, DIGEST.toUpperCase(), `${DIGEST}\n`]) {
+      await expect(row({ requestDigest })).rejects.toThrow(/ck_subcontracts_request_digest/);
+    }
     await row({ amount: BigInt(SUBCONTRACT_AMOUNT_MAX), retentionRateBp: SUBCONTRACT_RETENTION_MAX_BP, label: 'x'.repeat(SUBCONTRACT_LABEL_MAX) });
     await expect(row({ worksiteId: (await aCompany()).first.id })).rejects.toThrow(/fk_subcontracts_worksites/);
     await expect(
@@ -181,7 +190,7 @@ describe('the subcontracts, in the database', () => {
     const supplier = await h.base.supplier.create({ data: { organizationId: DEMO_ORGANIZATION_ID, name: 'Démo' } });
     const task = await h.base.worksiteTask.create({ data: { organizationId: DEMO_ORGANIZATION_ID, worksiteId: worksite.id, level: 'task', sortOrder: 1, label: 'Démo' } });
     const demo = await h.base.subcontract.create({
-      data: { organizationId: DEMO_ORGANIZATION_ID, worksiteId: worksite.id, supplierId: supplier.id, label: 'Démo', amount: 1_000n, requestId: randomUUID(), tasks: { create: [{ taskId: task.id }] } },
+      data: { organizationId: DEMO_ORGANIZATION_ID, worksiteId: worksite.id, supplierId: supplier.id, label: 'Démo', amount: 1_000n, requestId: randomUUID(), requestDigest: DIGEST, tasks: { create: [{ taskId: task.id }] } },
     });
     const on = { organizationId: DEMO_ORGANIZATION_ID, worksiteId: worksite.id, subcontractId: demo.id };
     await h.base.subcontractStatement.create({ data: { ...on, percent: 10, amount: 100n, statedOn: new Date(), requestId: randomUUID() } });

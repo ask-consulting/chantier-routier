@@ -19,6 +19,8 @@ export interface NewSubcontract {
   organizationId: string;
   worksiteId: string;
   requestId: string;
+  /** What was asked under that key, to tell a resend from another contract. */
+  requestDigest: string;
   supplierId: string;
   label: string;
   amount: number;
@@ -43,6 +45,7 @@ export interface SubcontractKey {
   id: string;
   worksiteId: string;
   createdById: string | null;
+  requestDigest: string;
 }
 
 export const SUBCONTRACT_PORT = Symbol('SubcontractPort');
