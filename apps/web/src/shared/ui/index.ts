@@ -10,6 +10,7 @@ export * from './confirm-dialog';
 export * from './cover';
 export * from './dialog';
 export * from './field';
+export * from './see-more';
 export * from './select';
 export * from './sidebar';
 export * from './snippet';

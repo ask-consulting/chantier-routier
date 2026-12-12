@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useListPages } from '@/shared/api/list-pages';
 import { useSendOnce } from '@/shared/api/send-once';
 import { savedNothing } from '@/shared/lib/request-id';
 import { clientDisplayName, type ICreateClient, type IUpdateClient } from '@chantia/shared';
@@ -27,11 +28,7 @@ import { clientKeys } from './client.keys';
 const WORKSITES_KEY = ['worksites'] as const;
 
 export function useClients(params?: ClientListParams) {
-  return useQuery({
-    queryKey: clientKeys.list(params),
-    queryFn: () => fetchClients(params),
-    placeholderData: (previous) => previous,
-  });
+  return useListPages(clientKeys.list(params), (page) => fetchClients({ ...params, page }));
 }
 
 export function useClient(id: string) {
@@ -42,9 +39,9 @@ export function useClient(id: string) {
   });
 }
 
-/** Every client, for a picker. Same cache as any other list, keyed apart. */
+/** Every client, for a picker. */
 export function useClientOptions() {
-  return useClients({ paginated: false });
+  return useQuery({ queryKey: clientKeys.list({ paginated: false }), queryFn: () => fetchClients({ paginated: false }) });
 }
 
 export function useCreateClient() {

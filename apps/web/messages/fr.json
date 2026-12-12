@@ -41,7 +41,10 @@
     "filter": "Filtrer",
     "export": "Exporter",
     "waitingForNetwork": "En attente du réseau",
-    "maybeSaved": "Pas de réponse : c’est peut-être déjà enregistré. Regardez la liste avant de recommencer.",
+    "maybeSaved": "Pas de réponse : c’est peut-être déjà enregistré. Cherchez son nom dans la liste avant de recommencer.",
+    "seeMore": "Voir plus",
+    "shownOf": "{shown} sur {total}",
+    "moreFailed": "La suite de la liste n’a pas pu être chargée. Réessayez.",
     "loading": "Chargement…",
     "none": "—",
     "total": "{count, plural, =0 {aucun} one {# au total} other {# au total}}"

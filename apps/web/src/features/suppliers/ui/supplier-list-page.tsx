@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Permission, type ISupplier } from '@chantia/shared';
-import { Alert, Button, Card, CardBody, ConfirmDialog, EmptyState, Field, Skeleton } from '@/shared/ui';
+import { Alert, Button, Card, CardBody, ConfirmDialog, EmptyState, Field, SeeMore, Skeleton } from '@/shared/ui';
 import { CreateIcon, DeleteIcon, EditIcon, LandlinePhoneIcon } from '@/shared/lib/icons';
 import { Can, usePermission } from '@/features/auth';
 import { useDeleteSupplier, useSuppliers } from '../api/supplier.queries';
@@ -32,7 +32,8 @@ export function SupplierListPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const { data, isPending, isError, isPlaceholderData } = useSuppliers(debounced ? { search: debounced } : undefined);
+  const list = useSuppliers(debounced ? { search: debounced } : undefined);
+  const { items, isPending, isError, isPlaceholderData } = list;
   const filtering = search.trim().length > 0;
 
   const create = (
@@ -49,7 +50,7 @@ export function SupplierListPage() {
       <header className="flex flex-wrap items-baseline justify-between gap-stack">
         <div className="flex items-baseline gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          {data && <span className="text-sm text-fg-muted">{data.total}</span>}
+          {items && <span className="text-sm text-fg-muted">{list.total}</span>}
         </div>
         {create}
       </header>
@@ -83,7 +84,7 @@ export function SupplierListPage() {
       {isError && <Alert tone="danger">{t('loadError')}</Alert>}
       {remove.isError && <Alert tone="danger">{t('deleteFailed')}</Alert>}
 
-      {data && data.items.length === 0 && (
+      {items && items.length === 0 && (
         <EmptyState
           title={filtering ? t('noResultTitle') : t('emptyTitle')}
           description={filtering ? t('noResultDescription') : t('emptyDescription')}
@@ -91,9 +92,9 @@ export function SupplierListPage() {
         />
       )}
 
-      {data && data.items.length > 0 && (
+      {items && items.length > 0 && (
         <ul className={isPlaceholderData ? 'flex flex-col gap-2 opacity-60 transition-opacity' : 'flex flex-col gap-2'}>
-          {data.items.map((supplier) => (
+          {items.map((supplier) => (
             <li key={supplier.id}>
               <Card>
                 <CardBody className="flex items-start justify-between gap-stack">
@@ -141,6 +142,7 @@ export function SupplierListPage() {
           ))}
         </ul>
       )}
+      <SeeMore list={list} />
 
       <ConfirmDialog
         open={deleting !== null}

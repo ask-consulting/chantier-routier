@@ -4,6 +4,7 @@ import { apiFetch, createOnce, type Paginated } from '@/shared/api/http-client';
 /** The supplier endpoints, and the only place they live. */
 
 export interface SupplierListParams {
+  page?: number;
   /** Free text over the name, the tax id and the phone — matched server-side. */
   search?: string;
   /** Every supplier in one page — what a picker needs. */
@@ -17,6 +18,9 @@ export const supplierKeys = {
 
 export function fetchSuppliers(params?: SupplierListParams): Promise<Paginated<ISupplier>> {
   const query = new URLSearchParams();
+  if (params?.page) {
+    query.set('page', String(params.page));
+  }
   if (params?.search?.trim()) {
     query.set('search', params.search.trim());
   }

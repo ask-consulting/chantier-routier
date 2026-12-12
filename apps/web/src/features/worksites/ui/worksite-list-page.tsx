@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Permission, type IWorksite } from '@chantia/shared';
-import { Alert, Button, ButtonLink, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
+import { Alert, Button, ButtonLink, EmptyState, Field, Select, SeeMore, Skeleton } from '@/shared/ui';
 import { CreateIcon } from '@/shared/lib/icons';
 import { usePermissionEverywhere } from '@/features/auth';
 import { useWorksites } from '../api/worksite.queries';
@@ -41,7 +41,8 @@ export function WorksiteListPage({
   const [creating, setCreating] = useState(
     () => typeof window !== 'undefined' && window.location.hash === '#new',
   );
-  const { data, isPending, isError, error, isPlaceholderData } = useWorksites(filters.params);
+  const list = useWorksites(filters.params);
+  const { items, isPending, isError, error, isPlaceholderData } = list;
 
   const statusOptions = [
     { value: 'all', label: t('allStatuses') },
@@ -64,7 +65,7 @@ export function WorksiteListPage({
       <header className="flex flex-wrap items-baseline justify-between gap-stack">
         <div className="flex items-baseline gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          {data && <span className="text-sm text-fg-muted">{data.total}</span>}
+          {items && <span className="text-sm text-fg-muted">{list.total}</span>}
         </div>
         {/* Shown to whoever manages every worksite: a new worksite is the
           * company's, and the API asks the same. This only spares a pointless 403. */}
@@ -130,7 +131,7 @@ export function WorksiteListPage({
         </Alert>
       )}
 
-      {data && data.items.length === 0 && !filters.isFiltering && (
+      {items && items.length === 0 && !filters.isFiltering && (
         <EmptyState
           title={t('emptyTitle')}
           description={t('emptyDescription')}
@@ -144,7 +145,7 @@ export function WorksiteListPage({
         />
       )}
 
-      {data && data.items.length === 0 && filters.isFiltering && (
+      {items && items.length === 0 && filters.isFiltering && (
         <EmptyState
           title={t('noResultTitle')}
           description={t('noResultDescription')}
@@ -152,13 +153,14 @@ export function WorksiteListPage({
         />
       )}
 
-      {data && data.items.length > 0 && (
+      {items && items.length > 0 && (
         // Dimmed while a new filter is in flight: the rows on screen are the
         // previous answer.
         <div className={isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
-          <WorksiteList worksites={data.items} onEdit={setEditing} />
+          <WorksiteList worksites={items} onEdit={setEditing} />
         </div>
       )}
+      <SeeMore list={list} />
     </section>
   );
 }

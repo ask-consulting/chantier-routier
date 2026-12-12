@@ -1,6 +1,7 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useListPages } from '@/shared/api/list-pages';
 import { useSendOnce } from '@/shared/api/send-once';
 import { savedNothing } from '@/shared/lib/request-id';
 import type { ICreateSupplier } from '@chantia/shared';
@@ -14,11 +15,7 @@ import {
 } from './supplier.api';
 
 export function useSuppliers(params?: SupplierListParams) {
-  return useQuery({
-    queryKey: supplierKeys.list(params),
-    queryFn: () => fetchSuppliers(params),
-    placeholderData: (previous) => previous,
-  });
+  return useListPages(supplierKeys.list(params), (page) => fetchSuppliers({ ...params, page }));
 }
 
 /** Creates without an id, updates with one — the drawer does not care which. */

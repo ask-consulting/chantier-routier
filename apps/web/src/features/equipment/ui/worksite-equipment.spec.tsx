@@ -67,4 +67,14 @@ describe('WorksiteEquipment', () => {
     renderWithProviders(<WorksiteEquipment worksiteId="ws-1" />);
     expect(await screen.findByText('Impossible de charger les affectations.')).toBeTruthy();
   });
+
+  it('lists every stay, past the first hundred', async () => {
+    mock.onGet(/\/equipment-assignments/).reply((config) => {
+      const page = Number(new URL(config.url!, 'http://api').searchParams.get('page'));
+      return [200, { items: Array.from({ length: page === 1 ? 100 : 1 }, (_, n) => ({ ...stay, id: `as-${page}-${n}` })), total: 101, page, limit: 100 }];
+    });
+    renderWithProviders(<WorksiteEquipment worksiteId="ws-1" />);
+
+    expect(await screen.findAllByRole('listitem')).toHaveLength(101);
+  });
 });

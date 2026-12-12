@@ -10,6 +10,7 @@ import type {
   IUpdateEquipmentAssignment,
 } from '@chantia/shared';
 import { apiFetch, createOnce, type Paginated } from '@/shared/api/http-client';
+import { readEveryPage } from '@/shared/api/read-every-page';
 
 /**
  * The equipment endpoints, and the only place they live. Plain functions, no
@@ -81,7 +82,7 @@ export function fetchEquipmentCatalog(): Promise<IEquipmentCategory[]> {
 export interface AssignmentListParams {
   equipmentId?: string;
   worksiteId?: string;
-  /** A page of `ASSIGNMENT_PAGE_SIZE`, from 1. Absent: the first 100 at once. */
+  /** A page of `ASSIGNMENT_PAGE_SIZE`, from 1. Absent: every stay. */
   page?: number;
 }
 
@@ -90,9 +91,14 @@ export const ASSIGNMENT_PAGE_SIZE = 20;
 
 /** A machine's planning, or what is on a worksite — chronological. */
 export function fetchAssignments(params: AssignmentListParams): Promise<Paginated<IEquipmentAssignment>> {
-  const query = new URLSearchParams(
-    params.page ? { page: String(params.page), limit: String(ASSIGNMENT_PAGE_SIZE) } : { limit: '100' },
-  );
+  if (!params.page) {
+    return readEveryPage((page, limit) => readAssignments(params, page, limit));
+  }
+  return readAssignments(params, params.page, ASSIGNMENT_PAGE_SIZE);
+}
+
+function readAssignments(params: AssignmentListParams, page: number, limit: number): Promise<Paginated<IEquipmentAssignment>> {
+  const query = new URLSearchParams({ page: String(page), limit: String(limit) });
   if (params.equipmentId) {
     query.set('equipmentId', params.equipmentId);
   }

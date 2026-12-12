@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { InvitationStatus, Permission } from '@chantia/shared';
-import { Alert, Button, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
+import { Alert, Button, EmptyState, Field, Select, SeeMore, Skeleton } from '@/shared/ui';
 import { CreateIcon } from '@/shared/lib/icons';
 import { Can } from '@/features/auth';
 import { useInvitations } from '../api/invitation.queries';
@@ -29,7 +29,8 @@ export function InvitationListPage() {
   const tStatus = useTranslations('invitationStatus');
   const filters = useInvitationFilters();
   const [inviting, setInviting] = useState(false);
-  const { data, isPending, isError, error, isPlaceholderData } = useInvitations(filters.params);
+  const list = useInvitations(filters.params);
+  const { items, isPending, isError, error, isPlaceholderData } = list;
 
   const statusOptions = [
     { value: 'all', label: t('allStatuses') },
@@ -41,7 +42,7 @@ export function InvitationListPage() {
       <header className="flex flex-wrap items-baseline justify-between gap-stack">
         <div className="flex items-baseline gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          {data && <span className="text-sm text-fg-muted">{data.total}</span>}
+          {items && <span className="text-sm text-fg-muted">{list.total}</span>}
         </div>
         {/* Hidden for anyone who may read accounts but not manage them. The API
           * enforces the same rule; this only spares a pointless 403. */}
@@ -101,7 +102,7 @@ export function InvitationListPage() {
         </Alert>
       )}
 
-      {data && data.items.length === 0 && !filters.isFiltering && (
+      {items && items.length === 0 && !filters.isFiltering && (
         <EmptyState
           title={t('emptyTitle')}
           description={t('emptyDescription')}
@@ -117,7 +118,7 @@ export function InvitationListPage() {
         />
       )}
 
-      {data && data.items.length === 0 && filters.isFiltering && (
+      {items && items.length === 0 && filters.isFiltering && (
         <EmptyState
           title={t('noResultTitle')}
           description={t('noResultDescription')}
@@ -125,14 +126,15 @@ export function InvitationListPage() {
         />
       )}
 
-      {data && data.items.length > 0 && (
+      {items && items.length > 0 && (
         // Dimmed while a new filter is in flight: the rows on screen are the
         // previous answer, and pretending otherwise for 300ms is how somebody
         // reads a stale list as the result of what they just typed.
         <div className={isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
-          <InvitationList invitations={data.items} />
+          <InvitationList invitations={items} />
         </div>
       )}
+      <SeeMore list={list} />
     </section>
   );
 }
