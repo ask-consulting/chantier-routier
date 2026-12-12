@@ -18,6 +18,7 @@ import {
   StorageUnavailableException,
   UnsupportedFileException,
 } from './domain/file.exceptions';
+import { GetStorageUsageHandler } from './application/storage-usage.handler';
 import { FileStoreService, PURGE_BATCH } from './application/file-store.service';
 import { dispositionFor } from './domain/file.ports';
 import { blobStoreFor, isStorageKey, LocalBlobStore, NoBlobStore, S3BlobStore } from './infrastructure/blob-stores';
@@ -76,6 +77,15 @@ beforeEach(() => {
   files.create.mockImplementation(async (data: Record<string, unknown>) => ({ ...data, createdAt: '2026-12-05T08:00:00.000Z' }));
   files.worksiteIsLive.mockResolvedValue(true);
   files.usedBytes.mockResolvedValue(0);
+});
+
+describe('the space a company has left', () => {
+  it('says what is used against the limit an upload is refused on', async () => {
+    const limit = 100 * MAX_FILE_BYTES;
+    const usage = new GetStorageUsageHandler(files, { getOrThrow: () => ({ quotaBytes: limit }) } as unknown as ConfigService);
+    files.usedBytes.mockResolvedValueOnce(limit * 0.8);
+    expect(await usage.execute()).toEqual({ usedBytes: limit * 0.8, limitBytes: limit, level: 'low' });
+  });
 });
 
 describe('sending a file', () => {

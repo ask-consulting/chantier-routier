@@ -109,6 +109,7 @@
 
 ## 6. Quand faudra-t-il payer ? (seuils de bascule)
 
+- Chaque entreprise garde 500 Mo de fichiers au plus (`FILE_QUOTA_BYTES`). Son administrateur le lit par `GET /organization/storage` : averti à 80 %, puis quand un fichier de 10 Mo n'entre plus. Au-delà, l'envoi est refusé, et rien n'est jamais effacé pour faire de la place.
 - Base de données Supabase > 500 Mo, ou besoin de sauvegardes longues → **Supabase Pro (~25 $/mois)**.
 - **Cold start** de l'API Render gênant (mise en veille après ~15 min) → **Render Starter (~7 $/mois)** toujours-allumé, ou petite VM Fly.io/Hetzner (~5 €/mois).
 - Usage web commercial / trafic → **Vercel Pro** ou hébergement VPS (Hetzner ~5 €/mois).
