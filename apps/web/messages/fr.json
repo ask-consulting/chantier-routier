@@ -1420,6 +1420,13 @@
     "send": "Envoyer"
   },
   "team": {
+    "leave": {
+      "word": "congé",
+      "ask": "Un congé est posé ce jour-là : le retirer ?",
+      "keep": "Garder le congé",
+      "remove": "Retirer le congé",
+      "corrected": "Un congé est posé ce jour-là : cette correction le retire."
+    },
     "likeYesterday": {
       "button": "Comme le {day}",
       "ask": "{count, plural, one {Pointer # présent comme le {day} ?} other {Pointer # présents comme le {day} ?}}",

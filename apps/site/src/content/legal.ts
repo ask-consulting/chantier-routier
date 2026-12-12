@@ -63,7 +63,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'Les photos',
           items: [
-            'Seulement celles que vous ajoutez (chantier, reçu, bon de livraison, contrôle, journal) : prises avec l’appareil photo dans l’application sur téléphone, ou choisies dans vos fichiers dans l’application web.',
+            'Seulement celles que vous ajoutez (chantier, justificatif, bon de livraison, contrôle, journal) : prises avec l’appareil photo dans l’application sur téléphone, ou choisies dans vos fichiers dans l’application web.',
             'L’application sur téléphone les réduit avant l’envoi. Le serveur retire leurs métadonnées, comme l’endroit où la photo a été prise, avant de les garder. Il n’en garde que l’orientation et le profil de couleur.',
             'Un justificatif en PDF est gardé tel quel.',
           ],
@@ -166,7 +166,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'التصاور',
           items: [
-            'كان اللي تزيدهم إنت (الشانتي، فاتورة، وصل التسليم، كونترول، الكرّاس): مصوّرين بالكاميرا في التطبيقة على التليفون، ولا مختارين من الفيشيات متاعك في التطبيقة على الويب.',
+            'كان اللي تزيدهم إنت (الشانتي، وصل المصروف، وصل التسليم، كونترول، الكرّاس): مصوّرين بالكاميرا في التطبيقة على التليفون، ولا مختارين من الفيشيات متاعك في التطبيقة على الويب.',
             'التطبيقة على التليفون تصغّرهم قبل ما تبعثهم. السيرفور ينحّي منهم المعلومات المخبّية، كيف البلاصة وين تصوّرت التصويرة، قبل ما يحفظهم. ما يخلّي منهم كان كيفاش مدوّرين والألوان متاعهم.',
             'كل وثيقة PDF تتحفظ كيف ما هي.',
           ],

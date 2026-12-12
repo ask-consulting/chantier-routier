@@ -82,6 +82,16 @@ export function tapRemovesAbsence(entry: Pick<IAttendanceEntry, 'present' | 'abs
   return absenceAfter(keptAbsence(entry), { present }).removed;
 }
 
+/** A leave, paid or not: said on the roll call even while the reasons are not offered — it is what the day is paid on. */
+export const onLeave = (entry: Pick<IAttendanceEntry, 'present' | 'absence'>): boolean => {
+  const kind = entry.present === true ? undefined : keptAbsence(entry)?.kind;
+  return kind === AbsenceKind.PAID_LEAVE || kind === AbsenceKind.UNPAID_LEAVE;
+};
+
+/** A leave that this presence takes off: a whole day of it — half a day stays. Never done without being said. */
+export const takesLeaveOff = (entry: Pick<IAttendanceEntry, 'present' | 'absence'>, present: boolean): boolean =>
+  onLeave(entry) && tapRemovesAbsence(entry, present);
+
 /**
  * The PUT of a tap on a name: the presence, and the task when one is picked.
  * A « present » that takes a whole day of leave off (`absenceAfter`) goes with
