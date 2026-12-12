@@ -91,10 +91,14 @@ export function PurchaseOrderDrawer({
   // Why the API refused, in the words of this form: its key, one of its lines, its supplier.
   const refused = issue.error instanceof ApiError ? issue.error.fields?.[0] : undefined;
   const line = /^lines\.(\d+)/.exec(refused?.field ?? '')?.[1];
+  const turnedDown = issue.isError && savedNothing(issue.error);
   const why =
     refused?.code === 'purchases.errors.clientIdTaken'
       ? t('errors.orderClientIdTaken')
-      : line !== undefined
+      : // Held, the refusal tells nothing of the first send: its reason would send back to lines closed for good.
+      held
+        ? t('refusedAfterSilence')
+        : line !== undefined
         ? t('errors.orderedLine', { n: Number(line) + 1 })
         : refused?.field === 'supplierId'
           ? tForm('unknownSupplier')
@@ -154,9 +158,8 @@ export function PurchaseOrderDrawer({
         // What the send came to is said by its button: at the top, it was out of sight of who pressed.
         footer={
           <div className="flex flex-col gap-3">
-            {held && <Alert tone="signal">{t('mayBeIssued')}</Alert>}
-            {/* Held, a refusal of the second send is said too: it tells nothing of the first. */}
-            {issue.isError && savedNothing(issue.error) && <Alert tone="danger">{why}</Alert>}
+            {held && !turnedDown && <Alert tone="signal">{t('mayBeIssued')}</Alert>}
+            {turnedDown && <Alert tone="danger">{why}</Alert>}
             {tooMuch && <Alert tone="danger">{t('totalTooBig')}</Alert>}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
               {total !== null && (

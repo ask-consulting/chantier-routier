@@ -25,7 +25,7 @@ import {
   WorksiteIcon,
 } from '@/shared/lib/icons';
 import { SidebarNavItem } from '@/shared/ui';
-import { Can, usePermissions } from '@/features/auth';
+import { Can, useOutsideParty, usePermissions } from '@/features/auth';
 import { ACTIVITY_FEED_READY } from '@/features/activity';
 import { EQUIPMENT_LOGS_READY } from '@/features/equipment-logs';
 import { HSE_READY } from '@/features/hse';
@@ -41,7 +41,7 @@ import { SUBCONTRACTS_READY } from '@/features/subcontracts';
  * rail.
  *
  * An entry with a permission is hidden from whoever lacks it: its page would
- * only answer 403.
+ * only answer 403. `companyOnly`: hidden from an outside party too.
  */
 export const NAV = [
   // Exact match only: `/` would otherwise prefix every path — see `SidebarNavItem`.
@@ -50,8 +50,8 @@ export const NAV = [
   { href: '/team', key: 'team', Icon: AttendanceIcon },
   { href: '/equipment', key: 'equipment', Icon: RollerIcon, permission: Permission.EQUIPMENT_READ },
   // Behind its flag until the API serves the logs (docs/30 §12.1).
-  ...(EQUIPMENT_LOGS_READY ? [{ href: '/equipment-logs', key: 'equipmentLogs', Icon: EquipmentLogIcon, permission: Permission.WORKSITE_READ }] : []),
-  { href: '/materials', key: 'materials', Icon: MaterialIcon, permission: Permission.MATERIAL_READ },
+  ...(EQUIPMENT_LOGS_READY ? [{ href: '/equipment-logs', key: 'equipmentLogs', Icon: EquipmentLogIcon, permission: Permission.WORKSITE_READ, companyOnly: true }] : []),
+  { href: '/materials', key: 'materials', Icon: MaterialIcon, permission: Permission.MATERIAL_READ, companyOnly: true },
   { href: '/purchases', key: 'purchases', Icon: PurchaseIcon, permission: Permission.PURCHASE_READ },
   // Behind its flag until the API serves the contracts (docs/35, step 3).
   ...(SUBCONTRACTS_READY ? [{ href: '/subcontracts', key: 'subcontracts', Icon: SubcontractIcon, permission: Permission.PURCHASE_READ }] : []),
@@ -88,7 +88,11 @@ function AnyOf({ permissions, children }: { permissions: readonly Permission[]; 
 }
 
 /** An entry as its permissions allow: all of `permission`, or one of `anyPermission`, or none asked. */
-export function NavGate({ entry, children }: { entry: { href: string; permission?: Permission | readonly Permission[]; anyPermission?: readonly Permission[] }; children: ReactNode }) {
+export function NavGate({ entry, children }: { entry: { href: string; permission?: Permission | readonly Permission[]; anyPermission?: readonly Permission[]; companyOnly?: boolean }; children: ReactNode }) {
+  const outside = useOutsideParty();
+  if (entry.companyOnly && outside) {
+    return null;
+  }
   if (entry.permission !== undefined) {
     return <Can permission={entry.permission}>{children}</Can>;
   }

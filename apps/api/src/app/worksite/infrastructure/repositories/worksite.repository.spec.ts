@@ -63,6 +63,8 @@ function setup(rows: unknown[] = [], upsertError?: unknown) {
       ]),
     },
     expense: { findMany: vi.fn(async (..._args: unknown[]) => [{ amount: new Prisma.Decimal('150.5') }]) },
+    subcontract: { findMany: vi.fn(async (..._args: unknown[]) => [{ id: 's1', worksiteId: 'worksite-1', amount: 800n, tasks: [] }]) },
+    subcontractStatement: { findMany: vi.fn(async (..._args: unknown[]) => [{ subcontractId: 's1', amount: 300n }]) },
     equipmentAssignment: {
       findMany: vi.fn(async (..._args: unknown[]) => [
         {
@@ -189,6 +191,7 @@ describe('WorksiteRepository — cost inputs', () => {
       { present: false, hours: 0, payMode: null, rate: null },
     ]);
     expect(inputs.expenses).toEqual([{ amount: 150.5 }]);
+    expect(inputs.subcontracts).toEqual([{ certified: 300 }]);
     // The cost stored on each assignment — never recomputed at today's rates.
     // And whether it was priced at all — from the pricing frozen on the
     // assignment, never the machine's of today: one booked at « à saisir »

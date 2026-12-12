@@ -1,5 +1,6 @@
 import type { ISessionDevice } from '@chantia/shared';
 import { ApiError } from '@chantia/shared';
+import { perhapsDone } from '@/shared/api/http-client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -35,7 +36,7 @@ export function MyDevicesScreen() {
   // After a failure too: a 404 means the device was already gone.
   const settled = () => queryClient.invalidateQueries({ queryKey: MY_DEVICES_KEY });
   const failed = (error: unknown) =>
-    setFailure(t(error instanceof ApiError && error.status === 429 ? 'devices.tooMany' : 'devices.actionFailed'));
+    setFailure(t(perhapsDone(error) ? 'devices.noAnswer' : error instanceof ApiError && error.status === 429 ? 'devices.tooMany' : 'devices.actionFailed'));
   const one = useMutation({ mutationFn: signOutDevice, onSettled: settled });
   const others = useMutation({ mutationFn: signOutOtherDevices, onSettled: settled });
 

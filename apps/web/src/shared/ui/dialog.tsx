@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, type ReactNode, type RefObject }
 import { cn } from '@/shared/lib/cn';
 import { Button } from './button';
 import { CloseIcon } from '@/shared/lib/icons';
+import { dropLateClicks } from './late-click';
 
 export interface DialogProps {
   open: boolean;
@@ -100,6 +101,9 @@ export function Dialog({
     },
     [],
   );
+
+  // Closed, or taken off the page while open.
+  useEffect(() => (open ? dropLateClicks : undefined), [open]);
 
   const close = useCallback(() => {
     if (!busy) {

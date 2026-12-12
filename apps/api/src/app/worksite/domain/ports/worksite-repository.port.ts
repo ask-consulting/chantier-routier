@@ -1,11 +1,14 @@
-import { EquipmentAssignmentCost, ExpenseCost, PurchaseCost, TimesheetCost } from '@chantia/shared';
+import { EquipmentAssignmentCost, ExpenseCost, SubcontractCost, PurchaseCost, TimesheetCost } from '@chantia/shared';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { Worksite } from '../entities/worksite.entity';
 
 /** Raw inputs required to compute a worksite's actual cost. */
 export interface WorksiteCostInputs {
   timesheets: TimesheetCost[];
+  /** Not cancelled, and paying no subcontract. */
   expenses: ExpenseCost[];
+  /** What is certified on each subcontract. */
+  subcontracts: SubcontractCost[];
   /** Every machine assigned to the worksite, with its period. */
   equipment: EquipmentAssignmentCost[];
   /** Every delivery line received on the worksite, at its order line's price. */

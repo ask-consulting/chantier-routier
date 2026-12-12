@@ -172,6 +172,7 @@ const REFUSALS: Record<string, string> = {
   [HSE_ERRORS.victimNotOnWorksite]: 'hse.refused.victimNotOnWorksite',
   [HSE_ERRORS.occurredInFuture]: 'hse.refused.inFuture',
   [HSE_ERRORS.participantNotOnWorksite]: 'hse.refused.participantNotOnWorksite',
+  [HSE_ERRORS.talkDateOutOfRange]: 'hse.refused.talkDay',
   [SPACE_FULL]: 'hse.refused.space',
 };
 

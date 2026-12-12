@@ -72,6 +72,17 @@ export function purchasesCommitted(lines: readonly { ordered: number; received: 
 }
 
 /**
+ * A subcontract (docs/35 §3.5): it cost what is certified, never what is paid.
+ * Its price is fixed: it is forecast at its amount, the rest of it committed.
+ * On a worksite completed nothing more will be certified: what is certified
+ * is all it will cost.
+ */
+export function subcontractCostToDate(contract: { amount: number; certified: number }, completed: boolean): { costToDate: number; committed: number; forecast: number } {
+  const forecast = completed ? contract.certified : Math.max(contract.amount, contract.certified);
+  return { costToDate: contract.certified, committed: forecast - contract.certified, forecast };
+}
+
+/**
  * A task's forecast at the current pace (question 6): its end, its start plus
  * the time elapsed × 100 / progress; its cost, the cost to date × 100 /
  * progress. With no progress, its planned end and its budget. Fragile under

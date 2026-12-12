@@ -3,7 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { BrandIllustration, Logo } from '@/shared/brand';
-import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
+import { Alert, AnswerAlert, Button, Card, CardBody, Field } from '@/shared/ui';
 import { useLoginForm } from '../model/use-login-form';
 import { SlowAnswer } from './slow-answer';
 import { SIGN_OUT_NOTICES, type SignOutNotice } from '../model/session-provider';
@@ -36,8 +36,11 @@ export function LoginForm() {
             <h1 className="text-lg font-semibold tracking-tight">{t('title')}</h1>
 
             {notice && !error && <Alert tone="success">{t(`notice.${notice}`)}</Alert>}
-            {error && <Alert tone="danger">{t(error)}</Alert>}
-            <SlowAnswer pending={pending} />
+            {error && (
+              <AnswerAlert tone="danger" answer={error}>
+                {t(error)}
+              </AnswerAlert>
+            )}
 
             <Field
               label={t('email')}
@@ -59,6 +62,7 @@ export function LoginForm() {
               onChange={(event) => setPassword(event.target.value)}
             />
 
+            <SlowAnswer pending={pending} />
             <Button type="submit" variant="primary" disabled={pending}>
               {pending ? t('signingIn') : t('signIn')}
             </Button>

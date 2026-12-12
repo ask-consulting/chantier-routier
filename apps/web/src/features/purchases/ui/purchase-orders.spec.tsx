@@ -197,9 +197,16 @@ describe('PurchaseOrders', () => {
     const dialog = within(screen.getByRole('dialog'));
     const receive = dialog.getByRole('button', { name: 'Réceptionner' }) as HTMLButtonElement;
 
-    fireEvent.change(dialog.getByLabelText('Gravier (t)'), { target: { value: '7,5004' } });
-    expect(receive.disabled).toBe(true);
+    const why = /Un nombre au-dessus de zéro, trois décimales au plus/;
+    expect(dialog.queryByText(why)).toBeNull();
+    // A closed button always says why.
+    for (const wrong of ['7,5004', '0', 'abc']) {
+      fireEvent.change(dialog.getByLabelText('Gravier (t)'), { target: { value: wrong } });
+      expect(receive.disabled).toBe(true);
+      expect(dialog.getByText(why)).toBeTruthy();
+    }
     fireEvent.change(dialog.getByLabelText('Gravier (t)'), { target: { value: '7,5' } });
+    expect(dialog.queryByText(why)).toBeNull();
     fireEvent.click(receive);
 
     expect(await dialog.findByText('Cette commande n’est plus ouverte : rechargez la page.')).toBeTruthy();
@@ -281,7 +288,7 @@ describe('PurchaseOrders', () => {
       expect([quantity().value, sent()[0]!.lines[0]!.quantity]).toEqual(['7,5', 7.5]);
     });
 
-    it('a refusal of the second send says nothing of the first: still held, the reason given', async () => {
+    it('a refusal of the second send says nothing of the first: still held, one message that says what to do', async () => {
       mock.onPost(DELIVERIES).networkErrorOnce().onPost(DELIVERIES).replyOnce(409, {
         message: 'no longer open',
         errors: [{ field: 'status', code: 'purchases.errors.orderNotOpen', message: 'no longer open' }],
@@ -289,8 +296,8 @@ describe('PurchaseOrders', () => {
       await open();
       await dialog().findByText(/a peut-être été enregistrée/);
       press('Renvoyer');
-      expect(await dialog().findByText('Cette commande n’est plus ouverte : rechargez la page.')).toBeTruthy();
-      expect(dialog().getByText(/a peut-être été enregistrée/)).toBeTruthy();
+      expect(await dialog().findByText(/Abandonnez, puis regardez ce que la commande indique comme livré/)).toBeTruthy();
+      expect(dialog().getAllByRole('alert')).toHaveLength(1);
       expect(quantity().disabled).toBe(true);
       press('Renvoyer');
       await waitFor(() => expect(sent()).toHaveLength(3));
@@ -349,6 +356,19 @@ describe('PurchaseOrders', () => {
       expect(quantity().disabled).toBe(false);
       press('Annuler');
       expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('sent again, its key held with other content: that, and not what to do about a silence', async () => {
+      mock
+        .onPost(DELIVERIES)
+        .networkErrorOnce()
+        .onPost(DELIVERIES)
+        .reply(409, { message: 'x', errors: [{ field: 'clientId', code: 'purchases.errors.clientIdTaken', message: 'x' }] });
+      await open();
+      await dialog().findByText(/a peut-être été enregistrée/);
+      press('Renvoyer');
+      expect(await dialog().findByText(/Cette réception a déjà été envoyée avec un autre contenu/)).toBeTruthy();
+      expect(dialog().queryByText(/Ce renvoi est refusé/)).toBeNull();
     });
 
     it('a key the API holds with other content: said in words', async () => {
@@ -419,13 +439,13 @@ describe('PurchaseOrders', () => {
       mock.onPost(ORDERS).networkErrorOnce().onPost(ORDERS).reply(400, refusal('lines.0.quantity', 'form.errors.invalid'));
       await issue();
       const form = screen.getAllByRole('dialog')[0]!.querySelector('form')!;
-      const held = await drawer().findByText(/a peut-être été émise/);
-      press('Renvoyer');
-      const why = await drawer().findByText(/Ligne 1 : vérifiez/);
-      for (const message of [held, why]) {
+      const beside = (message: HTMLElement) => {
         expect(form.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(message.closest('[role=alert]')).toBeTruthy();
-      }
+      };
+      beside(await drawer().findByText(/a peut-être été émise/));
+      press('Renvoyer');
+      beside(await drawer().findByText(/Ce renvoi est refusé/));
     });
 
     it.each(['Annuler', 'Fermer'])('waiting for the network, « %s » closes it and nothing ever leaves', async (way) => {
@@ -476,13 +496,13 @@ describe('PurchaseOrders', () => {
       expect(button().disabled).toBe(false);
     });
 
-    it('a refusal of the second send says nothing of the first: still held, the reason given', async () => {
+    it('a refusal of the second send says nothing of the first: still held, one message that says what to do', async () => {
       mock.onPost(ORDERS).networkErrorOnce().onPost(ORDERS).reply(400, refusal('supplierId', 'form.errors.unknownSupplier'));
       await issue();
       await drawer().findByText(/a peut-être été émise/);
       press('Renvoyer');
-      expect(await drawer().findByText(/Ce fournisseur n’existe pas/)).toBeTruthy();
-      expect(drawer().getByText(/a peut-être été émise/)).toBeTruthy();
+      expect(await drawer().findByText(/Abandonnez, puis regardez la liste des commandes/)).toBeTruthy();
+      expect(drawer().getAllByRole('alert')).toHaveLength(1);
       press('Renvoyer');
       await waitFor(() => expect(sent()).toHaveLength(3));
       expect(new Set(sent().map((data) => data.clientId)).size).toBe(1);

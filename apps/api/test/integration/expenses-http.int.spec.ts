@@ -8,7 +8,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, Permission, UserRole, type ICreateExpense, type IExpense, type IExpenseEquipment } from '@chantia/shared';
+import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, ExternalRole, Permission, UserRole, type ICreateExpense, type IExpense, type IExpenseEquipment } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import {
   CancelExpenseHandler,
@@ -32,6 +32,7 @@ import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
 import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
+import { User } from '../../src/identity/domain/entities/user.entity';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
@@ -127,22 +128,21 @@ describe('the expenses, through HTTP', () => {
     const token = (id: string, role: UserRole) =>
       jwt.signAsync({ sub: id, org: organizationId, role, email: `${id}@int.test` }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
     /** Only these permissions, on the first worksite only. */
-    const holding = async (accountIndex: number, permissions: Permission[]) => {
-      const account = accounts[accountIndex]!;
+    const holding = async (accountId: string, permissions: Permission[]) => {
       const profile = await h.base.accessProfile.create({
         data: { organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, ...permissions] },
       });
-      await h.base.userAccess.deleteMany({ where: { userId: account.id } });
+      await h.base.userAccess.deleteMany({ where: { userId: accountId } });
       await h.base.userAccess.create({
-        data: { organizationId, userId: account.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId, worksiteId: first.id }] } },
+        data: { organizationId, userId: accountId, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId, worksiteId: first.id }] } },
       });
       h.access.changed();
-      return { id: account.id, token: await token(account.id, UserRole.WORKER) };
+      return { id: accountId, token: await token(accountId, UserRole.WORKER) };
     };
     const admin = { id: accounts[0]!.id, token: await token(accounts[0]!.id, UserRole.ADMIN) };
-    const recorder = await holding(1, [Permission.EXPENSE_RECORD, Permission.FILE_UPLOAD]);
-    const otherRecorder = await holding(2, [Permission.EXPENSE_RECORD]);
-    const reader = await holding(3, [Permission.EXPENSE_READ]);
+    const recorder = await holding(accounts[1]!.id, [Permission.EXPENSE_RECORD, Permission.FILE_UPLOAD]);
+    const otherRecorder = await holding(accounts[2]!.id, [Permission.EXPENSE_RECORD]);
+    const reader = await holding(accounts[3]!.id, [Permission.EXPENSE_READ]);
     const receipt = (worksiteId = first.id, kind = 'expense_receipt', uploadedById = recorder.id) =>
       h.base.storedFile.create({
         data: {
@@ -156,7 +156,7 @@ describe('the expenses, through HTTP', () => {
           uploadedById,
         },
       });
-    return { organizationId, first, second, admin, recorder, otherRecorder, reader, receipt };
+    return { organizationId, first, second, admin, recorder, otherRecorder, reader, holding, receipt };
   }
 
   const call = (token: string, method: 'GET' | 'POST', url: string, payload?: object) =>
@@ -583,6 +583,22 @@ describe('the expenses, through HTTP', () => {
         const refused = await ask(c.recorder.token, c.first.id, query);
         expect(refused.statusCode).toBe(400);
         expect(problems(refused)).toEqual(['on:form.errors.invalid']);
+      }
+    });
+
+    it('never lists them to an outside party, whatever their profile holds', async () => {
+      const c = await aCompany();
+      await aMachine(c, 'Niveleuse', 'NIV-2');
+      for (const externalRole of Object.values(ExternalRole)) {
+        const account = await h.as(c.organizationId, () =>
+          h.users.save(
+            User.create({ id: randomUUID(), organizationId: c.organizationId, email: `${randomUUID().slice(0, 8)}@ext.int.test`, passwordHash: 'scrypt$test', firstName: 'Nadia', lastName: 'Gharbi', role: UserRole.WORKER, active: true, joinedAt: new Date(), externalRole }),
+          ),
+        );
+        const { token } = await c.holding(account.id, [Permission.EXPENSE_RECORD]);
+        // Their worksite all the same: its expenses are refused, not hidden.
+        const refused = await call(token, 'GET', `/worksites/${c.first.id}/expenses/equipment?on=2026-12-05`);
+        expect([externalRole, refused.statusCode]).toEqual([externalRole, 403]);
       }
     });
 

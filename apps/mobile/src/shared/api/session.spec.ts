@@ -235,7 +235,8 @@ describe('the end of a session', () => {
     api.onPost(`${BASE}/auth/refresh`).timeout();
     api.onGet(`${BASE}/worksites`).timeout();
 
-    await expect(client.get('/worksites')).rejects.toBeInstanceOf(NetworkError);
+    // It never left: « nothing is recorded » may be said of it.
+    await expect(client.get('/worksites')).rejects.toMatchObject({ name: 'NetworkError', sent: false });
 
     expect(keptToken()).toBe('refresh-1');
     expect(ended).toEqual([]);

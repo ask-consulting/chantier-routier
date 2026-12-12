@@ -105,6 +105,77 @@ Deux autres cas du même test :
 - **lier après coup une dépense déjà saisie** fait passer son montant du payé au constaté. Le
   coût du poste baisse de ce montant, jusqu'au prochain constat.
 
+#### Conception du calcul
+
+Aucune migration, aucune route nouvelle, aucun champ nouveau dans une réponse.
+
+**Ce que le calcul reçoit** (`WorksiteFinanceInputs`) :
+- les dépenses, **sans celles liées à un contrat** : l'API ne les lit pas pour le coût ;
+- `subcontracts`, la liste des contrats du chantier : montant, dernier constaté, lignes couvertes ;
+- `completed` : le chantier est terminé.
+
+Les deux routes du coût lisent les contrats par la même fonction (`subcontractCosts`).
+
+**Pour un contrat** :
+
+| Valeur | Calcul |
+|---|---|
+| coût à date | le dernier constaté, retenue de garantie comprise ; 0 sans constat |
+| engagé | prévision − constaté, jamais négatif |
+| prévision | le montant du contrat, avenants compris, ou le constaté s'il est plus grand |
+
+Une dépense liée ne compte nulle part au coût.
+
+**La prévision de fin du chantier** n'extrapole que le reste :
+- avec un avancement : (coût à date − constatés) × 100 / avancement, plus les montants des contrats ;
+- à 0 % d'avancement : le budget, comme aujourd'hui, mais jamais moins que le coût hors contrats plus
+  les montants des contrats. Sans budget, toujours aucune prévision ;
+- sans contrat, la formule redonne exactement celle d'aujourd'hui.
+
+**Un contrat arrêté avant la fin.** Un contrat n'a pas d'état « arrêté ». Un tel état viendra après le
+MVP (décision provisoire du tech lead, 2026-12-12). D'ici là, l'utilisateur fait ceci :
+- **du travail a été fait** : établir le dernier constat, puis un **avenant au montant constaté**, avec
+  son motif. Le contrat n'engage plus rien et sa prévision est son constaté. L'API refuse un montant
+  sous le constaté (`amountBelowCertified`) ;
+- **rien n'a été écrit sur le contrat** (ni constat, ni avenant, ni paiement) : le supprimer. Il ne
+  compte plus nulle part ;
+- **rien n'a été fait, mais le contrat a été payé ou modifié** : il ne peut plus être supprimé. Un
+  avenant le ramène à 0,001 DT, le montant minimum. **C'est un trou connu** : il reste dans la liste et
+  engage un millime.
+
+**Un chantier terminé** n'engage plus rien chez ses sous-traitants, et la prévision d'un contrat y est
+son constaté : un avenant n'y est plus accepté, le reste ne serait donc jamais corrigé. Un chantier à
+100 % mais pas encore terminé garde le reste à constater dans sa prévision, au-dessus du coût à date :
+le travail est fait, le constat n'est pas encore établi.
+
+**Par ligne du planning** : un contrat qui couvre **une seule** ligne compte sur elle, avec la même
+prévision. Un contrat qui en couvre plusieurs va sur la ligne « non affecté », comme un engin affecté à
+plusieurs tâches : rien ne dit comment le partager. Les lignes redonnent toujours le total du chantier.
+
+**Deux calculs à changer ensemble.** `GET /worksites/:id/finances` (tableau de bord) et
+`GET /worksites/:id/costs` (fiche du chantier, web et mobile) lisent chacun les dépenses. Un seul des
+deux changé, un paiement lié compterait d'un côté et pas de l'autre. Dans le second, le constaté entre
+dans `expensesCost` à la place des paiements liés : les postes affichés redonnent encore le total, et ni
+le web ni le mobile n'ont à changer.
+
+**« Dépenses » ne redonne plus la somme des dépenses affichées.** Dans `GET /worksites/:id/costs`,
+`expensesCost` compte les dépenses sans contrat et le constaté des contrats. Le libellé doit le dire sur
+le web et le mobile avant l'ouverture : « Dépenses et sous-traitance », avec l'aide « Les contrats
+comptent au travail constaté, pas aux paiements ». Les mots en tounsi sont à convenir.
+
+**Droits** : les deux routes demandent `worksite:read` et `budget:read` sur le chantier. Un intervenant
+extérieur ne peut pas tenir `budget:read`, quel que soit son profil : il n'y lit rien. Un compte de
+l'entreprise avec `budget:read` mais sans `purchase:read` lit le total du poste, comme pour les
+commandes. S'il n'y a qu'un contrat, ce total est le sien : c'est le sens de `budget:read`.
+
+**Le compte des dépenses sans tâche** (`unassignedExpenses`) laisse de côté les dépenses liées : elles
+ne manquent à aucune ligne.
+
+**Tests** : le chantier sans contrat, identique avant et après sur les deux routes ; un paiement lié
+sans constat ; une dépense liée après coup ; un avenant ; une ligne, puis plusieurs ; la vue de
+direction, qui lit plusieurs chantiers à la fois ; un contrat d'un autre chantier ou d'une autre
+entreprise, jamais compté.
+
 ### 3.6 Alertes (calculées, jamais stockées)
 
 - **`subcontractOverpaid`** : le payé dépasse le constaté moins la retenue. On a payé du travail

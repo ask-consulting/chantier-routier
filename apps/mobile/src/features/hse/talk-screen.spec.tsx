@@ -201,6 +201,18 @@ describe('the day’s safety talk (docs/36 §3)', () => {
     await again.unmount();
   });
 
+  it('refused for its day — too long without network: said as such', async () => {
+    refuse = HSE_ERRORS.talkDateOutOfRange;
+    const view = await open();
+    await fireEvent.press(await screen.findByText('Chaleur'));
+    await fireEvent.press(screen.getByText('Enregistrer'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    await view.unmount();
+    const again = await open();
+    expect(await screen.findByText('Refusée : la causerie date de plus de 7 jours, ou sa date est à venir. Donnez-la au conducteur.')).toBeTruthy();
+    await again.unmount();
+  });
+
   it('another day: its roll call, the ticks by hand start again', async () => {
     const yesterday = dayOf(new Date(), 1);
     api.onGet(`${BASE}/worksites/${WS}/attendance/${yesterday}`).reply(200, { ...day, date: yesterday });

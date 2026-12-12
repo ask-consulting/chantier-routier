@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IFigureGaps, IWorksiteTask, MaterialUnit, NeededMaterial, ReceivedMaterial, Translations } from '@chantia/shared';
+import { COUNTED_EXPENSES } from '@shared/infrastructure/subcontract-costs/subcontract-costs';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { WorksitePlanRepository } from '../../planning/infrastructure/repositories/worksite-plan.repository';
 import { CostFiguresPort } from '../domain/cost-figures.port';
@@ -67,7 +68,7 @@ export class CostFiguresRepository implements CostFiguresPort {
       this.prisma.timesheet.findMany({ where: { worksiteId, validatedAt: null }, distinct: ['date'], select: { date: true } }),
       // A day worked on no task: its cost goes to the « unassigned » line.
       this.prisma.timesheet.count({ where: { worksiteId, present: true, taskId: null } }),
-      this.prisma.expense.count({ where: { worksiteId, cancelledAt: null, taskId: null } }),
+      this.prisma.expense.count({ where: { worksiteId, ...COUNTED_EXPENSES, taskId: null } }),
     ]);
     return { unvalidatedDays: unvalidated.length, unassignedDays, unassignedExpenses };
   }
