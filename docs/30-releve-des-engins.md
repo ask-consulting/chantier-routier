@@ -275,3 +275,75 @@ prix d'un litre de cuve le jour J =
   - une cuve par chantier, et une matière carburant par entreprise : est-ce assez pour le MVP ?
   - plusieurs cuves (une cuve centrale qui alimente plusieurs chantiers) demanderaient un transfert entre chantiers ; c'est hors de cette note.
 - **Question PO** : quand du gasoil de cuve est donné à un engin tout compris, est-ce une erreur à corriger, ou un arrangement à garder (le loueur rembourse) ? La note le montre en alerte, sans le compter dans le coût de l'engin.
+
+## 12. Les écrans du web (proposé par le front, 12 décembre 2026)
+
+Note courte, **sans code**. Tout est derrière un drapeau fermé, `EQUIPMENT_LOGS_READY`, ouvert quand les routes sont servies.
+
+### 12.1 Écran 1 : les relevés du chantier
+
+Page « Carnet d'engins » dans le menu du chantier, sous `worksite:read`. **Aucun montant, et rien qui en dépende.**
+
+- **La période** : un mois à la fois, le mois en cours par défaut, avec précédent et suivant (31 jours au plus, sous la limite de 92).
+- **Par engin**, un résumé, puis ses jours en détail :
+  - résumé : heures de marche, heures de panne, litres de cuve, litres de station, consommation en litres par heure ;
+  - par jour : horomètre, marche, panne, cuve, station, note, qui l'a relevé.
+- **Les trous se montrent** : un jour passé où l'engin est affecté sans relevé dit « pas de relevé ». Un jour sans affectation reste vide. Une valeur absente (horomètre non lu, pas de plein) est un tiret, jamais 0.
+- **Horomètre et marche** : si la différence d'horomètre s'écarte des heures relevées, l'écart est donné en heures. C'est une information, pas une erreur.
+- **Litres par heure** : litres (cuve et station) ÷ heures de marche, sur la période. Sans heure de marche, pas de chiffre.
+
+**Lecture seule dans un premier temps.** Corriger ou supprimer un relevé sous `equipment:log` vient dans une PR à part. Le changement d'horomètre (§3) aussi.
+
+### 12.2 Écran 2 : ce que coûtent les engins
+
+Une partie à part de la même page, par sa propre route, demandée **sous `budget:read` sur ce chantier seulement**. Le droit retiré, elle quitte l'écran et le cache (`useForgetWhenDenied`).
+
+- **Par engin** : location ou amortissement, gasoil de cuve, dépenses qui le nomment (gasoil, réparations), total.
+- **Hors engin** : gasoil encore en cuve ou perdu, dépenses `fuel` sans engin.
+- **Les trous et les alertes** (§11.3 à §11.5), en mots, au-dessus du tableau :
+  - litres de cuve sans prix ;
+  - la cuve a donné plus qu'elle n'a reçu ;
+  - litres de station sans dépense ;
+  - option « tout compris » à régler ;
+  - **gasoil de cuve donné à un engin tout compris** : autorisé, avec l'alerte (décision provisoire). Le coût de l'engin reste sa location.
+
+Cette dernière alerte ne se montre **que sous `budget:read`**, puisque l'option elle-même ne se lit que là. L'écran 1 et le téléphone n'en disent rien.
+
+### 12.3 Écran 3 : l'option à l'affectation
+
+Dans le formulaire d'affectation, sous `equipment:manage`, une question pour un engin **loué** seulement : « La location comprend-elle le gasoil et les réparations ? » Oui ou non, **sans réponse cochée d'avance**.
+
+Une personne qui a `equipment:manage` sans `budget:read` la règle à la création, mais ne la relit pas. En modifiant l'affectation, le formulaire dit « option déjà réglée ou non : vous ne pouvez pas la voir », et n'envoie le champ que si elle répond de nouveau.
+
+### 12.4 Écran 4 : l'engin d'une dépense
+
+Dans la saisie d'une dépense `fuel` ou `repair`, un choix facultatif « Engin », parmi ceux affectés au chantier le jour de la dépense. Changer le jour ou le type vide ce choix. La liste des dépenses dit l'engin payé.
+
+**`equipmentId` n'est pas envoyé** tant que l'API ne le prend pas : le champ a son propre drapeau, `EXPENSE_EQUIPMENT_READY`.
+
+### 12.5 Ce qui manque au contrat shared
+
+| # | Manque | Pourquoi | Proposé |
+|---|---|---|---|
+| 1 | La réponse de `GET /worksites/:id/equipment-logs?from&to` | Elle n'a pas de type, et `IEquipmentLog` ne porte que `equipmentId`. Un lecteur sous `worksite:read` n'a pas forcément `equipment:read` pour nommer l'engin. | `IEquipmentLogPeriod { from, to, machines: { equipmentId, designation, fleetNumber, stays: { from, to }[], previousMeter, logs: IEquipmentLog[] }[] }`. `stays` distingue « pas de relevé » de « pas sur le chantier » ; `previousMeter` donne l'écart du premier jour. |
+| 2 | `byLabel` peut être `null` | Un compte supprimé n'a plus de nom : c'est déjà `string \| null` pour la HSE, la paie et les contrats. | `byLabel: string \| null`, le nom lu à la lecture. À voir avec le mobile, qui lit ce type. |
+| 3 | Les calculs de l'écran 1 | Le web et le téléphone doivent donner les mêmes chiffres. | Deux fonctions pures : litres par heure (`null` sans heure de marche) et écart entre horomètre et marche (`null` si un des deux relevés manque). |
+| 4 | Le coût par engin | Aucun type ni route. | `GET /worksites/:id/equipment-costs?from&to`, sous `budget:read`, avec `IWorksiteEquipmentCosts` : les lignes, les restes et les alertes du §12.2. Les alertes sont des codes avec leurs paramètres, jamais des phrases. |
+| 5 | `allInclusive` sur l'affectation | Absent des trois types. | Lecture : `allInclusive?: boolean \| null`, omis sans `budget:read`, `null` = à régler ou sans objet. Écriture : facultatif, absent = inchangé. Deux refus : `allInclusiveRequired` (engin loué) et `allInclusiveNotRented`. |
+| 6 | Le nom de l'engin d'une dépense | `IExpense` ne porte que `equipmentId`. | `equipmentLabel?: string \| null`, lu à la lecture, comme `taskLabel` et `workerName`. |
+| 7 | Le choix de l'engin d'une dépense | `equipment-day` répond sous `equipment:log` ou `worksite:read`, et la personne qui saisit peut n'avoir que `expense:record`. Une dépense peut aussi dater de plus de 7 jours. | `GET /worksites/:id/expenses/equipment?on=`, sous `expense:record` : `{ id, designation, fleetNumber }[]`, sur le modèle de `expenses/workers`. |
+| 8 | Le marqueur « carburant » d'une matière | Prévu au §11.6, absent. | Sans lui, aucun litre de cuve n'a de prix. Il peut suivre l'écran 1, pas l'écran 2. |
+
+**Ordre à respecter pour le 5** : le champ d'abord facultatif, puis le web l'envoie, puis l'API l'exige. Exigé tout de suite, il casserait l'affectation d'un engin loué.
+
+### 12.6 Découpage
+
+1. **Écran 1**, avec les points 1 à 3 du contrat. Il n'attend ni le marqueur ni l'option.
+2. **Écran 4**, avec les points 6 et 7.
+3. **Écran 3**, avec le point 5.
+4. **Écran 2**, avec les points 4 et 8. Il vient en dernier, car il lit tout le reste.
+
+### 12.7 Questions
+
+- **Au back** : la limite de 7 jours (`dayTooOld`) vaut-elle aussi pour un `PATCH` et un `DELETE` ? La correction sur le web en dépend.
+- **Au tech lead** : les relevés d'un engin **sur tous ses chantiers**, dans la fiche du parc, demanderaient une route de plus et une règle sur les chantiers hors de portée. Proposé : pas dans le MVP.
