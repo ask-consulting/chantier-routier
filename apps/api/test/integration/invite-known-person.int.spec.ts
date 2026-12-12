@@ -10,7 +10,7 @@ import { PrismaAccountDirectory } from '../../src/identity/infrastructure/reposi
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { UserResponseDto } from '../../src/identity/presentation/dto/user-response.dto';
 import { InvitationCodes } from '../../src/identity/application/services/invitation-code.service';
-import { atOnce, harness, ROUNDS } from './harness';
+import { atOnce, harness, ROUNDS, STRONG_PASSWORD } from './harness';
 
 /** The service that keeps a code's HMAC (#126), under a test secret. */
 const CODES = new InvitationCodes({ getOrThrow: () => ({ accessTokenSecret: 'int-secret' }) } as never);
@@ -219,7 +219,7 @@ describe('inviting a person who already has an account elsewhere', () => {
       CODES,
     );
 
-    await expect(accept.execute(new AcceptInvitationCommand(token, '042517', 'Un-Mot-De-Passe-Neuf-42!', null))).rejects.toBeInstanceOf(
+    await expect(accept.execute(new AcceptInvitationCommand(token, '042517', STRONG_PASSWORD, null))).rejects.toBeInstanceOf(
       InvalidInvitationException,
     );
     expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).acceptedAt).toBeNull();

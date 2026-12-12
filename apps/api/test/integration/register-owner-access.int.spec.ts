@@ -25,7 +25,7 @@ import { User } from '../../src/identity/domain/entities/user.entity';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { OrganizationRepository } from '../../src/identity/infrastructure/repositories/organization.repository';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
-import { harness } from './harness';
+import { harness, STRONG_PASSWORD } from './harness';
 
 const SECRET = 'test-only-secret-for-the-register-owner-spec-7c21';
 const ISSUER = 'chantia-identity';
@@ -86,7 +86,7 @@ describe('signing up a company', () => {
   it('gives the owner the administrator’s profile on every worksite — enough to create the first one', async () => {
     const email = `${randomUUID()}@int.test`;
     const { owner } = (await register.execute(
-      new RegisterCommand({ email, password: 'Un-Long-Mot-De-Passe-42!', firstName: 'Hela', lastName: 'Gharbi', organizationName: `Société ${randomUUID().slice(0, 6)}` }, null),
+      new RegisterCommand({ email, password: STRONG_PASSWORD, firstName: 'Hela', lastName: 'Gharbi', organizationName: `Société ${randomUUID().slice(0, 6)}` }, null),
     )) as unknown as { owner: User };
 
     const profiles = await h.base.accessProfile.findMany({ where: { organizationId: owner.organizationId }, select: { baseKey: true, presetKey: true, isAdmin: true } });
@@ -100,6 +100,17 @@ describe('signing up a company', () => {
     const token = await jwt.signAsync({ sub: owner.id, org: owner.organizationId, role: UserRole.ADMIN, email }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
     const created = await app.inject({ method: 'POST', url: '/worksites', headers: { authorization: `Bearer ${token}` }, payload: { code: 'RN-1', name: 'Premier chantier' } });
     expect(created.statusCode).toBe(201);
+  });
+
+  it('signs up with any drawn address — one whose digits read « asse » too', async () => {
+    const read = STRONG_PASSWORD.toLowerCase();
+    const runs = Array.from({ length: read.length - 3 }, (_, at) => read.slice(at, at + 4));
+    // What a UUID's characters read as: a to f, and the digits, some of them as letters.
+    expect(runs.filter((run) => /^[a-f0-9oistb!@$]+$/.test(run))).toEqual([]);
+    const drawn = randomUUID().split('-');
+    const email = `${[drawn[0], 'a553', ...drawn.slice(2)].join('-')}@int.test`;
+    const signed = register.execute(new RegisterCommand({ email, password: STRONG_PASSWORD, firstName: 'Hela', lastName: 'Gharbi', organizationName: `Société ${randomUUID().slice(0, 6)}` }, null));
+    await expect(signed).resolves.toBeDefined();
   });
 
   it('writes no company when its profiles cannot be written — one transaction, or nothing', async () => {
@@ -117,7 +128,7 @@ describe('signing up a company', () => {
     );
     const name = `Société ${randomUUID().slice(0, 6)}`;
     await expect(
-      refused.execute(new RegisterCommand({ email: `${randomUUID()}@int.test`, password: 'Un-Long-Mot-De-Passe-42!', firstName: 'Hela', lastName: 'Gharbi', organizationName: name }, null)),
+      refused.execute(new RegisterCommand({ email: `${randomUUID()}@int.test`, password: STRONG_PASSWORD, firstName: 'Hela', lastName: 'Gharbi', organizationName: name }, null)),
     ).rejects.toThrow('profiles refused');
     expect(await h.base.organization.count({ where: { name } })).toBe(0);
   });
