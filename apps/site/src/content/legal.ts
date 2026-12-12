@@ -168,7 +168,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
           items: [
             'كان اللي تزيدهم إنت (الشانتي، فاتورة، وصل التسليم، كونترول، الكرّاس): مصوّرين بالكاميرا في التطبيقة على التليفون، ولا مختارين من الفيشيات متاعك في التطبيقة على الويب.',
             'التطبيقة على التليفون تصغّرهم قبل ما تبعثهم. السيرفور ينحّي منهم المعلومات المخبّية، كيف البلاصة وين تصوّرت التصويرة، قبل ما يحفظهم. ما يخلّي منهم كان كيفاش مدوّرين والألوان متاعهم.',
-            'الوصل كي يبدا PDF يتحفظ كيف ما هو.',
+            'كل وثيقة PDF تتحفظ كيف ما هي.',
           ],
         },
         {
@@ -271,7 +271,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
           items: [
             'Ken elli tzidhom enti (el chantier, facture, wasl el taslim, contrôle, el kerrés) : msawrin bel caméra fel application 3al téléphone, walla mokhtarin men fichiyétek fel application 3al web.',
             'El application 3al téléphone tsaghgharhom 9bal ma tab3athhom. El serveur yna77i menhom el ma3loumét el mkhabya, kima el blassa win tsawret el tsawira, 9bal ma y7fadhhom. Ma ykhalli menhom ken kifech mdawrin w el alwén mta3hom.',
-            'El wasl ki yebda PDF yet7fadh kima houwa.',
+            'Kol wathi9a PDF tet7fadh kima hiya.',
           ],
         },
         {

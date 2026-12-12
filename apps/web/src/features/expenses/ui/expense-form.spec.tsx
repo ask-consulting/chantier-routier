@@ -1,10 +1,11 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, taskOptions } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
+import { expenseKeys } from '../api/expense.queries';
 import { siteDay } from '../model/expense-entry';
 import { ExpenseForm } from './expense-form';
 
@@ -469,6 +470,54 @@ describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
     expect(asked()).toHaveLength(2);
   });
 
+  it('refused, « Envoyer sans engin »: the same expense under the same key, without it — and still without it after a cut', async () => {
+    api.onPost('/worksites/w-1/expenses').reply(400, { message: 'x', errors: [{ field: 'equipmentId', code: EXPENSE_ERRORS.invalid, message: 'x' }] });
+    open();
+    fill();
+    await choose('Niveleuse · NIV-2', GRADER.id);
+    send();
+    const without = await screen.findByRole('button', { name: 'Envoyer sans engin' });
+    api.onPost('/worksites/w-1/expenses').networkError();
+    fireEvent.click(without);
+    const again = await screen.findByRole('button', { name: 'Renvoyer' });
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    fireEvent.click(again);
+    expect(await screen.findByRole('button', { name: 'Une autre dépense' })).toBeTruthy();
+    const [first, second, third] = posted().map(({ body }) => body);
+    const { equipmentId, ...rest } = first;
+    expect(equipmentId).toBe(GRADER.id);
+    expect([second, third]).toEqual([rest, rest]);
+  });
+
+  it('gone from the list read again: chosen no more, nor sent', async () => {
+    const view = open();
+    fill();
+    await choose('Niveleuse · NIV-2', GRADER.id);
+    api.onGet(/\/expenses\/equipment/).reply(200, [ROLLER]);
+    await act(() => view.queryClient.refetchQueries({ queryKey: expenseKeys.ofWorksite('w-1') }));
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'Niveleuse · NIV-2' })).toBeNull());
+    expect(picker().value).toBe('');
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).not.toHaveProperty('equipmentId');
+  });
+
+  it('gone from the list once sent with no answer: sent again as it was, under the same key', async () => {
+    api.onPost('/worksites/w-1/expenses').networkError();
+    const view = open();
+    fill();
+    await choose('Niveleuse · NIV-2', GRADER.id);
+    send();
+    await screen.findByRole('button', { name: 'Renvoyer' });
+    api.onGet(/\/expenses\/equipment/).reply(200, [ROLLER]);
+    await act(() => view.queryClient.refetchQueries({ queryKey: expenseKeys.ofWorksite('w-1') }));
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'Niveleuse · NIV-2' })).toBeNull());
+    send('Renvoyer');
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1]).toEqual(posted()[0]);
+    expect(posted()[0]?.body).toMatchObject({ equipmentId: GRADER.id });
+  });
+
   it('says there was none that day, or that they could not be read — the expense still goes', async () => {
     api.onGet(/\/expenses\/equipment/).reply(500);
     open();
@@ -489,9 +538,87 @@ describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
     send();
     expect((await screen.findAllByText(/n'est pas affecté à ce chantier ce jour-là/)).length).toBeGreaterThan(0);
     expect(picker().getAttribute('aria-invalid')).toBe('true');
+    // The list is closed, and nothing offers to send the same machine again.
+    expect(picker().disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Renvoyer' })).toBeNull();
     const before = asked().length;
     fireEvent.click(screen.getByRole('button', { name: 'Recommencer avec une nouvelle saisie' }));
     expect(picker().value).toBe('');
     await waitFor(() => expect(asked().length).toBeGreaterThan(before));
+  });
+});
+
+describe('the current worksite changes while an expense is typed', () => {
+  const ID = '5f0c7c1e-5d2f-4a8b-9c7d-1e2f3a4b5c6d';
+  // The two worksites answer alike: a choice still there afterwards would show.
+  const tasks = [{ id: 't-1', label: 'Terrassement' }];
+  const north = <ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" tasks={tasks} />;
+  const south = <ExpenseForm worksiteId="w-2" worksiteName="RN8 sud" tasks={tasks} />;
+  const value = (name: string | RegExp) => (screen.getByRole('combobox', { name }) as HTMLSelectElement).value;
+  const choose = (name: string | RegExp, to: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value: to } });
+  const onMachine = async () => {
+    const view = renderWithProviders(north);
+    fill();
+    choose('Tâche', 't-1');
+    await screen.findByRole('option', { name: 'Niveleuse' });
+    choose('Engin (facultatif)', ID);
+    return view;
+  };
+  beforeEach(() => {
+    flag.machines = true;
+    api.onGet(/\/expenses\/equipment/).reply(200, [{ id: ID, designation: 'Niveleuse', fleetNumber: null }]);
+    api.onGet(/\/expenses\/workers$/).reply(200, [{ id: ID, name: 'Zied Hammami' }]);
+    api.onPost('/worksites/w-2/expenses').reply(201, { ...EXPENSE, worksiteId: 'w-2' });
+  });
+
+  it('nothing sent yet: the task and the machine are emptied, the rest is kept, and it goes to the new one', async () => {
+    const view = await onMachine();
+    view.rerender(south);
+    await screen.findByRole('option', { name: 'Niveleuse' });
+    expect([value('Tâche'), value('Engin (facultatif)')]).toEqual(['', '']);
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).toMatchObject({ url: '/worksites/w-2/expenses', body: { type: 'fuel', amount: 12_500, taskId: null } });
+    expect(posted()[0]?.body).not.toHaveProperty('equipmentId');
+  });
+
+  it('an advance: its worker is asked again', async () => {
+    const view = renderWithProviders(north);
+    fill();
+    choose('Nature', ExpenseType.ADVANCE);
+    await screen.findByRole('option', { name: 'Zied Hammami' });
+    choose(/Ouvrier qui la reçoit/, ID);
+    view.rerender(south);
+    await screen.findByRole('option', { name: 'Zied Hammami' });
+    expect(value(/Ouvrier qui la reçoit/)).toBe('');
+    send();
+    expect((await screen.findAllByText(/ouvrier/i)).length).toBeGreaterThan(0);
+    expect(posted()).toEqual([]);
+  });
+
+  it('already sent, no answer: nothing is emptied, and the machines shown stay those of its worksite', async () => {
+    api.onPost('/worksites/w-1/expenses').networkError();
+    const view = await onMachine();
+    send();
+    await screen.findByRole('button', { name: 'Renvoyer' });
+    view.rerender(south);
+    expect([value('Tâche'), value('Engin (facultatif)')]).toEqual(['t-1', ID]);
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    fireEvent.click(screen.getByRole('button', { name: 'Renvoyer' }));
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1]).toEqual(posted()[0]);
+    expect(api.history.get.filter((request) => request.url?.includes('/w-2/expenses/equipment'))).toEqual([]);
+  });
+
+  it('refused, then started again on the new one: what was chosen on the first is emptied', async () => {
+    api.onPost('/worksites/w-1/expenses').reply(400, { message: 'x', errors: [{ field: 'equipmentId', code: EXPENSE_ERRORS.invalid, message: 'x' }] });
+    const view = await onMachine();
+    send();
+    const again = await screen.findByRole('button', { name: 'Recommencer avec une nouvelle saisie' });
+    view.rerender(south);
+    expect(value('Tâche')).toBe('t-1');
+    expect(value('Engin (facultatif)')).toBe(ID);
+    fireEvent.click(again);
+    expect([value('Tâche'), value('Engin (facultatif)')]).toEqual(['', '']);
   });
 });

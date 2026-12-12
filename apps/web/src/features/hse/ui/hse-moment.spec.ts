@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { awayFromSite, instantOf, siteInputValue } from '../model/hse-form';
 import { when } from './hse-events';
 import { momentSaid } from './hse-report-form';
 
@@ -26,5 +27,24 @@ describe('a report’s moment in the list, Tunis time', () => {
     const said = when('2026-12-10T20:30:00.000Z', 'ar');
     expect(said).toContain('21:30');
     expect(said).not.toMatch(/[\u0660-\u0669]|AM|PM|ص|م\b/);
+  });
+});
+
+describe('the field follows the site’s clock, wherever the device is set', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['Africa/Tunis', 'UTC', 'America/Los_Angeles', 'Pacific/Auckland'])('%s: the time shown, the one sent and the one listed are the same', (zone) => {
+    vi.stubEnv('TZ', zone);
+    // Half past midnight in Tunis.
+    const at = '2026-12-09T23:30:00.000Z';
+    expect(siteInputValue(new Date(at))).toBe('2026-12-10T00:30');
+    expect(instantOf('2026-12-10T00:30').toISOString()).toBe(at);
+    expect(momentSaid('2026-12-10T00:30', 'fr')).toBe('10 déc. 2026, 00:30');
+    expect(when(at, 'fr')).toBe(momentSaid('2026-12-10T00:30', 'fr'));
+    expect(awayFromSite()).toBe(zone !== 'Africa/Tunis');
+  });
+
+  it('takes the seconds some browsers add', () => {
+    expect(instantOf('2026-12-10T00:30:15').toISOString()).toBe('2026-12-09T23:30:15.000Z');
   });
 });
