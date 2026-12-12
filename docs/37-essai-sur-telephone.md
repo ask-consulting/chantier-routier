@@ -134,6 +134,21 @@ Le rapport partagé (docs/38) est fermé dans ce build. Avant de l'ouvrir, dans 
 
 La feuille de partage se vérifie avec le rapport du jour, quand il sera ouvert : elle ne doit pas être cachée non plus.
 
+## Changer d'entreprise avec un mauvais réseau
+
+À faire avec un compte qui a deux entreprises de test, sur **un vrai téléphone** :
+
+| Faites | Vous devez voir |
+|---|---|
+| Coupez le réseau, puis touchez l'autre entreprise. | « Pas de réseau : le changement d'entreprise se fait en ligne ». Vous restez dans la même entreprise. |
+| Remettez le réseau, changez d'entreprise et coupez le réseau aussitôt. | « Pas de réponse : on réessaie ». Si l'autre entreprise s'ouvre avant, recommencez plus vite. |
+| Remettez le réseau et attendez. | Vous êtes dans l'autre entreprise, ou dans la même avec un bandeau qui le dit. |
+| Recommencez, puis touchez « Continuer sans réseau » et pointez un ouvrier. | La même entreprise, et le pointage en attente. |
+| Remettez le réseau. | Le pointage part. Ou l'écran de connexion s'ouvre : reconnectez-vous dans la même entreprise, le pointage est toujours là. |
+| Recommencez, puis fermez l'application pendant l'attente et rouvrez-la. | Même chose : la même entreprise, ou l'écran de connexion. Rien n'est perdu. |
+| Recommencez, puis verrouillez le téléphone une minute pendant l'attente. | Au déverrouillage, l'application reprend seule. Elle ne vous a pas déconnecté. |
+| Recommencez avec un pointage en attente, puis touchez « Se déconnecter ». | Une question avant d'effacer ce pointage. Ensuite, l'écran de connexion, même sans réseau. |
+
 ## Pour un développeur, à part
 
 - **Chaque correctif demande un nouvel APK** : les mises à jour à distance sont coupées. Le canal `preview` d'eas.json ne sert pas encore.
@@ -142,4 +157,5 @@ La feuille de partage se vérifie avec le rapport du jour, quand il sera ouvert 
 - **Adresse des photos prises** : noter si l'appareil photo rend `file:` ou `content:`. Si `content:` n'arrive jamais, le retirer de `TakenPhoto`.
 - **Minuit** : à 00 h 30 à Tunis, pointer, saisir une dépense et écrire une note. Les trois portent la date du nouveau jour. Les tests le vérifient déjà (`after-midnight.spec.tsx`).
 - **Android 7 à 9** : la prise de photo marche sans l'autorisation de lire le stockage (docs/31).
+- **Avant le Play Store** : retirer les deux services de position qu'expo-location laisse dans l'application (docs/31). Pas nécessaire pour l'APK de test.
 - **Autorisations** : sur Android 13 ou plus récent, la fiche de l'application dans les réglages ne propose ni « Photos et vidéos », ni « Position ».
