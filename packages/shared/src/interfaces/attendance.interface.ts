@@ -75,8 +75,10 @@ export interface IAttendanceDay {
    * On the answer of a PUT only: the version that PUT wrote — or the row's,
    * when the day already said it. The next change queued for the same worker
    * sends this one, never the `updatedAt` of `entries`: read after the
-   * writing, that one may be somebody else's correction. Absent from an API
-   * that does not send it yet.
+   * writing, that one may be somebody else's correction. Left out when the
+   * row keeps an absence this PUT did not name and whose version it did not
+   * send: nobody there saw it. The next change queued then keeps the version
+   * it had — and is told. Absent too from an API that does not send it yet.
    */
   recordedUpdatedAt?: string;
 }
@@ -199,17 +201,16 @@ export function absenceProblem(day: { present: boolean; absence?: IDayAbsence | 
 
 /**
  * The absence a PUT leaves (docs/21): the one sent; left out, the one kept —
- * except a whole day under `present: true`, taken off (`removed`: traced and
- * shown to the accountant). Never « present » with a whole day absent.
+ * except a whole day under `present: true`, taken off. Never « present » with
+ * a whole day absent. `removed`: a « present » took a whole day off, left out
+ * or said `null` alike — traced and shown to the accountant.
  */
 export function absenceAfter(kept: IDayAbsence | null, sent: { present: boolean; absence?: IDayAbsence | null }): { absence: IDayAbsence | null; removed: boolean } {
+  const takenOff = sent.present && kept?.part === AbsencePart.FULL;
   if (sent.absence !== undefined) {
-    return { absence: sent.absence, removed: false };
+    return { absence: sent.absence, removed: takenOff && sent.absence === null };
   }
-  if (sent.present && kept?.part === AbsencePart.FULL) {
-    return { absence: null, removed: true };
-  }
-  return { absence: kept, removed: false };
+  return takenOff ? { absence: null, removed: true } : { absence: kept, removed: false };
 }
 
 const isLeave = (absence: IDayAbsence | null): absence is IDayAbsence =>

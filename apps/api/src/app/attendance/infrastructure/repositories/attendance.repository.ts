@@ -216,7 +216,7 @@ export class AttendanceRepository implements AttendancePort {
     }));
   }
 
-  async record(dayKey: DayKey, decide: (held: HeldDay | null) => Promise<DayWrite>): Promise<Date> {
+  async record(dayKey: DayKey, decide: (held: HeldDay | null) => DayWrite): Promise<Date> {
     const date = asDate(dayKey.date);
     const key = { workerId: dayKey.workerId, worksiteId: dayKey.worksiteId, date };
     return this.prisma.$transaction(async (tx) => {
@@ -235,7 +235,7 @@ export class AttendanceRepository implements AttendancePort {
             validatedAt: found.validatedAt,
           }
         : null;
-      const { row, correction } = await decide(held);
+      const { row, correction } = decide(held);
       if (!row) {
         return held!.updatedAt;
       }

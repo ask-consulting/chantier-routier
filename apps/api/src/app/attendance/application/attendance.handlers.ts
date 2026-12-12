@@ -121,16 +121,17 @@ export class GetWorkerAttendanceMonthHandler implements IQueryHandler<GetWorkerA
  * puts the day on the worksite itself, as a general cost. On a validated day,
  * a change is a correction: it needs a reason, and is kept with who made it
  * and what the day said before. The version read, when sent, must still be
- * the row's; the version written is the answer.
+ * the row's. The answer is the version the row is left at — `null` when the
+ * row keeps an absence the caller neither named nor read.
  */
 @CommandHandler(RecordAttendanceCommand)
-export class RecordAttendanceHandler implements ICommandHandler<RecordAttendanceCommand> {
+export class RecordAttendanceHandler implements ICommandHandler<RecordAttendanceCommand, Date | null> {
   constructor(
     @Inject(ATTENDANCE_PORT) private readonly port: AttendancePort,
     @Inject(ACCOUNT_DIRECTORY) private readonly accounts: AccountDirectory,
   ) {}
 
-  async execute(command: RecordAttendanceCommand): Promise<Date> {
+  async execute(command: RecordAttendanceCommand): Promise<Date | null> {
     const { caller, worksiteId, date, data } = command;
     await reachWorksite(this.port, caller, worksiteId);
     assertNotFuture(date);
@@ -142,7 +143,7 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
     return againIfStale(() => this.recordOnce(command));
   }
 
-  private async recordOnce(command: RecordAttendanceCommand): Promise<Date> {
+  private async recordOnce(command: RecordAttendanceCommand): Promise<Date | null> {
     const { caller, organizationId, worksiteId, date, workerId, data, mayCorrect } = command;
     const [roster, rows] = await Promise.all([
       this.port.findRoster(worksiteId),
@@ -187,9 +188,15 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
 
     const hours = hoursFor(data.present, data.hours);
 
+    // Who signs, read before the row is held — the directory is another
+    // connection — and only when there may be a correction: never the email.
+    const mayCorrectDay = validatedAt !== null || absenceAfter(existing?.absence ?? null, data).removed;
+    const author = mayCorrectDay ? await namedAuthor(this.accounts, caller.id) : null;
+
     // What depends on the worker's own row is decided under its lock, in the
     // transaction that writes it: no other request changes it in between.
-    return this.port.record({ organizationId, worksiteId, workerId, date }, async (held) => {
+    let unseenAbsence = false;
+    const version = await this.port.record({ organizationId, worksiteId, workerId, date }, (held) => {
       // Validated since the day was read above: who may change it, and why, is
       // asked again on the day as it is.
       if (held?.validatedAt && !validatedAt) {
@@ -207,6 +214,9 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
         }
       }
       const { absence, removed } = absenceAfter(kept, data);
+      // Handed its version, the next tap queued on the phone would take off an
+      // absence nobody there ever saw.
+      unseenAbsence = absence !== null && data.absence === undefined && (!data.expectedUpdatedAt || Date.parse(data.expectedUpdatedAt) !== held!.updatedAt.getTime());
       const before = held
         ? { present: held.present, hours: held.hours, taskId: held.taskId, absence: kept }
         : { present: false, hours: 0, taskId: null, absence: null };
@@ -231,35 +241,32 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
       // value again leaves no trace to explain. A whole day of absence taken
       // off by « Present » is traced on any day, for the accountant to see: the
       // reason typed on a validated day, the server's own code on another.
-      const correction: CorrectionRow | undefined =
-        (validatedAt && changed) || removed
-          ? {
-              correctedById: caller.id,
-              // Named only when there is a correction to sign: never the email.
-              correctedByLabel: (await namedAuthor(this.accounts, caller.id)).label,
-              reason: validatedAt ? data.reason!.trim() : ATTENDANCE_AUTO_REASONS.presentOnAbsence,
-              before,
-              ofValidatedDay: validatedAt !== null,
-            }
-          : undefined;
+      let correction: CorrectionRow | undefined;
+      if ((validatedAt && changed) || removed) {
+        // The whole day of absence came since the day was read: read again, its author with it.
+        if (!author) {
+          throw new StaleEditException('day of the roll call');
+        }
+        correction = {
+          correctedById: author.id,
+          correctedByLabel: author.label,
+          reason: validatedAt ? data.reason!.trim() : ATTENDANCE_AUTO_REASONS.presentOnAbsence,
+          before,
+          ofValidatedDay: validatedAt !== null,
+        };
+      }
       return {
         row: { organizationId, worksiteId, workerId, date, present: data.present, hours, taskId, absence, payMode, rate: amount },
         correction,
       };
     });
+    return unseenAbsence ? null : version;
   }
 }
 
 const sameAbsence = (a: IDayAbsence | null, b: IDayAbsence | null): boolean =>
   a === b || (a !== null && b !== null && a.kind === b.kind && a.part === b.part);
 
-/**
- * Whether a PUT changes a paid or unpaid leave kept on the day — judged on
- * what the day becomes (`absenceAfter`): into another kind, another part of
- * the day, `unjustified`, none, or taken off by « Present » — only with the
- * version read (security, docs/21). Sent again the same, or left alone, it
- * does not. An `unjustified` day taken off by « Present » needs none.
- */
 /**
  * Closes the day. Whoever was not tapped is recorded absent — the roll call
  * is the whole crew, not only the ones somebody remembered — then the day is

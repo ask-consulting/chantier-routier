@@ -226,7 +226,7 @@ describe('AttendanceRepository', () => {
     prisma.$queryRaw.mockImplementation(async () => order.push('lock'));
     prisma.timesheet.findUnique.mockImplementation(async () => (order.push('read'), STORED));
     prisma.timesheet.update.mockResolvedValue({ id: 'ts' });
-    const decide = vi.fn(async () => (order.push('decide'), { row: DAY_ROW }));
+    const decide = vi.fn(() => (order.push('decide'), { row: DAY_ROW }));
 
     await repository.record(DAY_KEY, decide);
 
@@ -251,7 +251,7 @@ describe('AttendanceRepository', () => {
   it('creates the day when none is held — and nothing at all when the decision refuses', async () => {
     prisma.timesheet.findUnique.mockResolvedValue(null);
     prisma.timesheet.create.mockResolvedValue({ id: 'ts' });
-    const decide = vi.fn(async () => ({ row: DAY_ROW }));
+    const decide = vi.fn(() => ({ row: DAY_ROW }));
     await repository.record(DAY_KEY, decide);
 
     expect(decide).toHaveBeenCalledWith(null);
@@ -259,7 +259,7 @@ describe('AttendanceRepository', () => {
 
     vi.mocked(prisma.timesheet.create).mockClear();
     await expect(
-      repository.record(DAY_KEY, async () => {
+      repository.record(DAY_KEY, () => {
         throw new StaleEditException('leave', 'absence');
       }),
     ).rejects.toBeInstanceOf(StaleEditException);
@@ -270,7 +270,7 @@ describe('AttendanceRepository', () => {
   it('answers a day created meanwhile as changed', async () => {
     prisma.timesheet.findUnique.mockResolvedValue(null);
     prisma.timesheet.create.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('taken', { code: 'P2002', clientVersion: 'x' }));
-    await expect(repository.record(DAY_KEY, async () => ({ row: DAY_ROW }))).rejects.toBeInstanceOf(StaleEditException);
+    await expect(repository.record(DAY_KEY, () => ({ row: DAY_ROW }))).rejects.toBeInstanceOf(StaleEditException);
   });
 
   it('validates in one transaction: the untapped absent, then every row not stamped yet, then one line in the feed', async () => {
@@ -343,7 +343,7 @@ describe('AttendanceRepository', () => {
     prisma.timesheet.findUnique.mockResolvedValue(STORED);
     prisma.timesheet.update.mockResolvedValue({ id: 'ts', updatedAt: new Date('2026-11-21T08:00:00Z') });
 
-    await repository.record(DAY_KEY, async () => ({
+    await repository.record(DAY_KEY, () => ({
       row: {
         organizationId: 'org',
         worksiteId: 'ws',
@@ -399,16 +399,16 @@ describe('AttendanceRepository', () => {
     const at = new Date('2026-11-21T08:00:00Z');
     prisma.timesheet.findUnique.mockResolvedValue(STORED);
     prisma.timesheet.update.mockResolvedValue({ id: 'ts', updatedAt: at });
-    await expect(repository.record(DAY_KEY, async () => ({ row: DAY_ROW }))).resolves.toBe(at);
+    await expect(repository.record(DAY_KEY, () => ({ row: DAY_ROW }))).resolves.toBe(at);
     prisma.timesheet.update.mockClear();
-    await expect(repository.record(DAY_KEY, async () => ({ row: null }))).resolves.toBe(STORED.updatedAt);
+    await expect(repository.record(DAY_KEY, () => ({ row: null }))).resolves.toBe(STORED.updatedAt);
     expect(prisma.timesheet.update).not.toHaveBeenCalled();
   });
 
   it('keeps an absence taken off a day not validated out of the feed — its trace only', async () => {
     prisma.timesheet.findUnique.mockResolvedValue(STORED);
     prisma.timesheet.update.mockResolvedValue({ id: 'ts', updatedAt: DAY });
-    await repository.record(DAY_KEY, async () => ({
+    await repository.record(DAY_KEY, () => ({
       row: DAY_ROW,
       correction: { correctedById: 'u', correctedByLabel: 'Amel', reason: 'code', before: { present: false, hours: 0, taskId: null, absence: null }, ofValidatedDay: false },
     }));

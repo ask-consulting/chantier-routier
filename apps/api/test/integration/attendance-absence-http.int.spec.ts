@@ -6,10 +6,10 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AbsenceKind, AbsencePart, ATTENDANCE_AUTO_REASONS, PayMode, UserRole, type IAttendanceDay } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
-import { GetAttendanceDayHandler, RecordAttendanceHandler } from '../../src/app/attendance/application/attendance.handlers';
+import { GetAttendanceDayHandler, RecordAttendanceHandler, ValidateAttendanceDayHandler } from '../../src/app/attendance/application/attendance.handlers';
 import { ATTENDANCE_PORT } from '../../src/app/attendance/domain/ports/attendance.port';
 import { AttendanceRepository } from '../../src/app/attendance/infrastructure/repositories/attendance.repository';
 import { AttendanceController } from '../../src/app/attendance/presentation/controllers/attendance.controller';
@@ -61,6 +61,7 @@ describe('the absence on the roll call, through HTTP', () => {
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
         GetAttendanceDayHandler,
         RecordAttendanceHandler,
+        ValidateAttendanceDayHandler,
       ],
     })
     class HttpModule implements NestModule {
@@ -101,7 +102,8 @@ describe('the absence on the roll call, through HTTP', () => {
       expect(response.statusCode).toBe(200);
       return (response.json() as IAttendanceDay).entries.find((entry) => entry.workerId === hedi.id)!;
     };
-    return { organizationId, site, hedi, put, read };
+    const validate = () => app.inject({ method: 'POST', url: `${url}/validate`, headers: { authorization: `Bearer ${token}` } });
+    return { organizationId, site, hedi, put, read, validate };
   }
 
   const staleOnAbsence = (response: { statusCode: number; json(): unknown }) => {
@@ -172,6 +174,70 @@ describe('the absence on the roll call, through HTTP', () => {
     expect(after.corrections[0]).toMatchObject({ before: { absence: PAID_FULL }, after: { absence: null } });
   });
 
+  it('traces a whole day of absence « Present » takes off by saying `null`, as when it is left out', async () => {
+    const c = await aCompany();
+    await c.put({ present: false, absence: UNJUSTIFIED_FULL });
+    expect((await c.put({ present: true, absence: null })).statusCode).toBe(200);
+    const after = await c.read();
+    expect(after).toMatchObject({ present: true, absence: null });
+    expect(after.corrections).toEqual([expect.objectContaining({ reason: ATTENDANCE_AUTO_REASONS.presentOnAbsence, before: expect.objectContaining({ absence: UNJUSTIFIED_FULL }) })]);
+  });
+
+  it('keeps the leave of a validated day too, reason or not: only the version read takes it off', async () => {
+    const c = await aCompany();
+    await c.put({ present: false, absence: PAID_FULL });
+    expect((await c.validate()).statusCode).toBeLessThan(300);
+    expect((await c.put({ present: true })).statusCode).toBe(400);
+    staleOnAbsence(await c.put({ present: true, reason: 'Il est venu' }));
+    const { updatedAt } = await c.read();
+    expect((await c.put({ present: true, reason: 'Il est venu', expectedUpdatedAt: updatedAt })).statusCode).toBe(200);
+    const after = await c.read();
+    expect(after).toMatchObject({ present: true, absence: null });
+    expect(after.corrections).toEqual([expect.objectContaining({ reason: 'Il est venu', before: expect.objectContaining({ absence: PAID_FULL }) })]);
+  });
+
+  it('asks why of a tap that waited for the day’s validation, and validates what a tap had written first', async () => {
+    const waiting = (count: number) =>
+      vi.waitFor(
+        async () => {
+          const [row] = await h.base.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%timesheets%'`;
+          expect(row!.n).toBe(count);
+        },
+        { timeout: 5_000, interval: 20 },
+      );
+    /** Both wait for Hedi's row, `first` ahead: the database lets them in, in that order. */
+    const inTurn = async <A, B>(c: { hedi: { id: string } }, first: () => Promise<A>, second: () => Promise<B>): Promise<[A, B]> => {
+      let sent: [Promise<A>, Promise<B>] | undefined;
+      await h.base.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "public"."timesheets" WHERE "worker_id" = ${c.hedi.id}::uuid FOR UPDATE`;
+          const one = first();
+          await waiting(1);
+          const two = second();
+          await waiting(2);
+          sent = [one, two];
+        },
+        { timeout: 15_000 },
+      );
+      return Promise.all(sent!);
+    };
+
+    const late = await aCompany();
+    await late.put({ present: true });
+    const [validated, tap] = await inTurn(late, async () => late.validate(), async () => late.put({ present: false }));
+    expect(validated.statusCode).toBeLessThan(300);
+    expect([tap.statusCode, (tap.json() as { errors: { field: string }[] }).errors[0]!.field]).toEqual([400, 'reason']);
+    expect(await late.read()).toMatchObject({ present: true, corrections: [] });
+
+    const early = await aCompany();
+    await early.put({ present: true });
+    const [written, closed] = await inTurn(early, async () => early.put({ present: false }), async () => early.validate());
+    expect([written.statusCode, closed.statusCode < 300]).toEqual([200, true]);
+    expect(await early.read()).toMatchObject({ present: false, corrections: [] });
+    const { validatedAt } = await h.base.timesheet.findFirstOrThrow({ where: { workerId: early.hedi.id } });
+    expect(validatedAt).not.toBeNull();
+  });
+
   it('refuses a whole day of absence with « Present », and an absence that is not one', async () => {
     const c = await aCompany();
     const both = await c.put({ present: true, absence: PAID_FULL });
@@ -222,16 +288,16 @@ describe('the absence on the roll call, through HTTP', () => {
     const held = new Promise<void>((resolve) => (release = resolve));
     const seen: string[] = [];
 
-    const first = h.as(c.organizationId, () =>
-      repository.record(key, async () => {
-        seen.push('first decides');
-        await held;
-        return { row: { ...row, absence: PAID_FULL } };
-      }),
-    );
+    // The first holds the row as `record` does, for as long as the test needs: `decide` itself waits for nothing.
+    const first = h.base.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "public"."timesheets" WHERE "worker_id" = ${c.hedi.id}::uuid AND "worksite_id" = ${c.site.id}::uuid FOR UPDATE`;
+      seen.push('first decides');
+      await held;
+      await tx.timesheet.updateMany({ where: { workerId: c.hedi.id, worksiteId: c.site.id }, data: { absence: PAID_FULL.kind, absencePart: PAID_FULL.part } });
+    });
     await new Promise((resolve) => setTimeout(resolve, 100));
     const second = h.as(c.organizationId, () =>
-      repository.record(key, async (day) => {
+      repository.record(key, (day) => {
         seen.push(`second sees ${day?.absence?.kind}`);
         return { row: { ...row, absence: day!.absence } };
       }),
@@ -271,6 +337,31 @@ describe('the absence on the roll call, through HTTP', () => {
       staleOnVersion(await c.put({ present: false, expectedUpdatedAt: second }));
       written(await c.put({ present: false, expectedUpdatedAt: third }));
       expect(await c.read()).toMatchObject({ present: false });
+    });
+
+    it('answers no version of an absence the request neither named nor read: the next tap is told', async () => {
+      const c = await aCompany();
+      // The phone read nothing; the office then sets a leave; the two taps kept on the phone leave in turn.
+      await c.put({ present: false, absence: PAID_FULL });
+      const { updatedAt } = await c.read();
+      for (const version of [{ expectedUpdatedAt: null }, {}]) {
+        const first = await c.put({ present: false, ...version });
+        expect(first.statusCode).toBe(200);
+        expect(first.json()).not.toHaveProperty('recordedUpdatedAt');
+        staleOnAbsence(await c.put({ present: true, ...version }));
+      }
+      expect(await c.read()).toMatchObject({ present: false, absence: PAID_FULL, updatedAt, corrections: [] });
+
+      // Read, or named: its version is the caller's to have.
+      expect(written(await c.put({ present: false, expectedUpdatedAt: updatedAt }))).toBe(updatedAt);
+      expect(written(await c.put({ present: false, absence: PAID_FULL }))).toBe(updatedAt);
+
+      // Half a day kept under a change that is written: the same.
+      const other = await aCompany();
+      await other.put({ present: true, hours: 4, absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.HALF } });
+      const changed = await other.put({ present: true, hours: 3 });
+      expect(changed.statusCode).toBe(200);
+      expect(changed.json()).not.toHaveProperty('recordedUpdatedAt');
     });
 
     it('refuses a version where nothing is recorded, and one that is not a time', async () => {

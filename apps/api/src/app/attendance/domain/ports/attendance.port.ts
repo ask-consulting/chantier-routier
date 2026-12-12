@@ -141,7 +141,7 @@ export interface AttendancePort {
    * answer is the row's `updatedAt` as it leaves it. A row created meanwhile
    * by another request: `StaleEditException`, nothing written.
    */
-  record(day: DayKey, decide: (held: HeldDay | null) => Promise<DayWrite>): Promise<Date>;
+  record(day: DayKey, decide: (held: HeldDay | null) => DayWrite): Promise<Date>;
   /**
    * Locks the day: records the given workers as absent, then stamps every row
    * of the day with the validator.

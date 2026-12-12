@@ -45,13 +45,13 @@ const recorded = vi.fn();
 /** What the row held says more than the day as read: its frozen rate, a validation come since. */
 let heldAs: Partial<HeldDay> = {};
 const WRITTEN_AT = new Date('2026-11-20T10:00:00.000Z');
-const recordUnderLock = async (key: DayKey, decide: (held: HeldDay | null) => Promise<DayWrite>) => {
+const recordUnderLock = async (key: DayKey, decide: (held: HeldDay | null) => DayWrite) => {
   const rows: DayRow[] = (await port.findDay.mock.results.at(-1)?.value) ?? [];
   const row = rows.find((one) => one.workerId === key.workerId);
   const held = row
     ? { present: row.present, hours: row.hours, taskId: row.taskId, absence: row.absence, payMode: null, rate: null, updatedAt: row.updatedAt, validatedAt: row.validatedAt, ...heldAs }
     : null;
-  const { row: written, correction } = await decide(held);
+  const { row: written, correction } = decide(held);
   recorded(written, correction, held?.updatedAt ?? null);
   return held?.updatedAt ?? WRITTEN_AT;
 };
@@ -410,6 +410,49 @@ describe('tapping a worker', () => {
     expect(recorded.mock.calls[0]?.[1]).toBeUndefined();
   });
 
+  describe('who signs a correction', () => {
+    const UNJUSTIFIED = { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL };
+    const absent = row({ present: false, hours: 0, taskId: null, absence: UNJUSTIFIED });
+
+    it('is read before the row is held, once — and not at all when there is nothing to sign', async () => {
+      const order: string[] = [];
+      accounts.activeNames.mockImplementation(async () => (order.push('name'), [{ id: 'u-foreman', firstName: 'Amel', lastName: 'Ben Salah' }]));
+      port.record.mockImplementation(async (key: DayKey, decide: (held: HeldDay | null) => DayWrite) => {
+        order.push('held');
+        const at = await recordUnderLock(key, decide);
+        order.push('released');
+        return at;
+      });
+      port.findDay.mockResolvedValue([absent]);
+      await record('karim', { present: true });
+      port.findDay.mockResolvedValue([row({ validatedAt: new Date('2026-11-20T17:00:00.000Z') })]);
+      await record('karim', { present: false, reason: 'Oubli' }, { mayCorrect: true });
+      expect(order).toEqual(['name', 'held', 'released', 'name', 'held', 'released']);
+
+      order.length = 0;
+      port.findDay.mockResolvedValue([row({})]);
+      await record('karim', { present: false });
+      expect(order).toEqual(['held', 'released']);
+    });
+
+    it('reads the day again when the absence taken off came since: signed the second time', async () => {
+      accounts.activeNames.mockResolvedValue([{ id: 'u-foreman', firstName: 'Amel', lastName: 'Ben Salah' }]);
+      port.findDay.mockResolvedValueOnce([row({ present: false, hours: 0, taskId: null })]).mockResolvedValue([absent]);
+      heldAs = { absence: UNJUSTIFIED };
+      await record('karim', { present: true });
+      expect(port.record).toHaveBeenCalledTimes(2);
+      expect(recorded).toHaveBeenCalledTimes(1);
+      expect(recorded.mock.calls[0]?.[1]).toMatchObject({ correctedById: 'u-foreman', correctedByLabel: 'Amel Ben Salah', reason: ATTENDANCE_AUTO_REASONS.presentOnAbsence });
+    });
+
+    it('is never an account no longer active: nothing is held nor written', async () => {
+      accounts.activeNames.mockResolvedValue([]);
+      port.findDay.mockResolvedValue([absent]);
+      await expect(record('karim', { present: true })).rejects.toMatchObject({ status: 401 });
+      expect(port.record).not.toHaveBeenCalled();
+    });
+  });
+
   describe('the version read (docs/21)', () => {
     const READ = new Date('2026-11-20T09:00:00.000Z');
     const OLD = '2026-11-20T08:00:00.000Z';
@@ -488,6 +531,10 @@ describe('tapping a worker', () => {
       await record('karim', { present: false });
       // The day says it already: nothing written, the leave stays.
       expect(recorded.mock.calls[0]?.[0]).toBeNull();
+      // No version of a leave neither named nor read; named, or its version sent, it is answered.
+      await expect(record('karim', { present: false, expectedUpdatedAt: null })).resolves.toBeNull();
+      await expect(record('karim', { present: false, absence: PAID_FULL })).resolves.toEqual(READ);
+      await expect(record('karim', { present: false, expectedUpdatedAt: READ.toISOString() })).resolves.toEqual(READ);
     });
 
     it('changes a leave in any way only with the version read — sent again the same, without', async () => {

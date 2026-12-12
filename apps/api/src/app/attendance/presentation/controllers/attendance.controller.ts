@@ -60,7 +60,7 @@ export class AttendanceController {
     @Param('date', ParseDayPipe) date: string,
     @Body() dto: RecordAttendanceDto,
   ): Promise<IAttendanceDay> {
-    const recordedAt = await this.commandBus.execute<RecordAttendanceCommand, Date>(
+    const recordedAt = await this.commandBus.execute<RecordAttendanceCommand, Date | null>(
       new RecordAttendanceCommand(
         { id: user.id, grant: user.grant, email: user.email },
         user.organizationId,
@@ -72,8 +72,8 @@ export class AttendanceController {
       ),
     );
     // The day is read after the writing: its own version of this row may be a
-    // later correction. The one this request wrote is said apart.
-    return { ...(await this.day(user, worksiteId, date)), recordedUpdatedAt: recordedAt.toISOString() };
+    // later correction. The one this request left the row at is said apart.
+    return { ...(await this.day(user, worksiteId, date)), ...(recordedAt ? { recordedUpdatedAt: recordedAt.toISOString() } : {}) };
   }
 
   @Post('validate')
