@@ -330,8 +330,23 @@ export interface ISafetyTalk {
   participantCount: number;
   notes: string | null;
   ledByLabel: string | null;
+  /**
+   * Whether a photo of its signed sheet is kept: read by
+   * `GET …/safety-talks/:talkId/sheet`. Absent without `hse:read`; `false` once
+   * anonymised.
+   */
+  hasSheet?: boolean;
   createdAt: string;
 }
+
+/**
+ * `GET /worksites/:worksiteId/safety-talks/:talkId/sheet`, under `hse:read`
+ * only — who led the talk included: a URL that reads the photo of the signed
+ * sheet for a few minutes, as a report's photo. Sent `Cache-Control:
+ * no-store`. A talk unknown, of another worksite, without a sheet, or
+ * anonymised since: the same 404.
+ */
+export type ISafetyTalkSheetLink = IHsePhotoLink;
 
 /**
  * A page of a worksite's talks, newest first — by `date`, then `createdAt`,

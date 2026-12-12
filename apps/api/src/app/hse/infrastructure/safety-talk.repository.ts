@@ -10,7 +10,6 @@ import { holdOnWorksite, holdPhotos } from './hse-locks';
 const WITH_PARTICIPANTS = { participants: { select: { workerId: true, worker: { select: { name: true } } } } } as const satisfies Prisma.SafetyTalkInclude;
 type Stored = Prisma.SafetyTalkGetPayload<{ include: typeof WITH_PARTICIPANTS }>;
 
-/** Its sheet stays out: kept, read by no route yet (docs/36 §8.1). */
 const toRow = (row: Stored): SafetyTalkRow => ({
   id: row.id,
   worksiteId: row.worksiteId,
@@ -48,6 +47,10 @@ export class SafetyTalkRepository implements SafetyTalkPort {
       include: WITH_PARTICIPANTS,
     });
     return rows.map(toRow);
+  }
+
+  async sheetOf(worksiteId: string, talkId: string): Promise<string | null> {
+    return (await this.prisma.safetyTalk.findFirst({ where: { id: talkId, worksiteId }, select: { photoFileId: true } }))?.photoFileId ?? null;
   }
 
   async create({ participants, heldOn, ...talk }: NewSafetyTalk): Promise<SafetyTalkRow> {
