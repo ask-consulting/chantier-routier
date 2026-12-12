@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
 import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
-import { discardFile, forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
+import { discardFile, forgetPhoto, hasPhoto, keepPhotos, photoUri } from '@/shared/offline/photo-store';
 import { HSE_READY } from '../hse-ready';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
@@ -165,16 +165,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       const photos = photoUris.map(() => ({ id: randomUUID() }));
       // The photos first, moved — never copied. One that cannot be moved never
       // costs the report: kept all the same, it says so on its row at once.
-      let lost = false;
-      for (const [at, uri] of photoUris.entries()) {
-        try {
-          await keepPhoto(who, photos[at]!.id, uri, SHELF);
-        } catch {
-          lost = true;
-          discardFile(uri);
-        }
-      }
-      await add(who, { ...fresh, ...(photos.length > 0 ? { photos } : {}), ...(lost ? { photoLost: true as const } : {}), key: randomUUID(), queuedAt: now, attempts: 0, nextTryAt: now });
+      const lost = await keepPhotos(who, photos, photoUris, SHELF);
+      await add(who, { ...fresh, ...(photos.length > 0 ? { photos } : {}), ...(lost.size > 0 ? { photoLost: true as const } : {}), key: randomUUID(), queuedAt: now, attempts: 0, nextTryAt: now });
     },
     [owner, add],
   );

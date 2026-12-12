@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
-import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
+import { discardFile, forgetPhoto, hasPhoto, keepPhotos, photoUri } from '@/shared/offline/photo-store';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordControlCheck, uploadControlPhoto } from '../api';
@@ -126,6 +126,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     async (check: NewCheck, uris: readonly string[]) => {
       const who = owner();
       if (!who) {
+        uris.forEach(discardFile);
         return;
       }
       const now = Date.now();
@@ -134,11 +135,10 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       if (!isQueuedCheck(queued)) {
         throw new InvalidCheck();
       }
-      // The photos first, moved — never copied: a check never points at a photo not there.
-      for (const [at, uri] of uris.entries()) {
-        await keepPhoto(who, queued.photos[at]!.id, uri, SHELF);
-      }
-      await add(who, queued);
+      // The photos first, moved — never copied. One that cannot be moved: the check is
+      // kept, and says on its row that it is to be made again — the photo is its proof.
+      const lost = await keepPhotos(who, queued.photos, uris, SHELF);
+      await add(who, lost.size > 0 ? { ...queued, photoLost: true } : queued);
     },
     [owner, add],
   );

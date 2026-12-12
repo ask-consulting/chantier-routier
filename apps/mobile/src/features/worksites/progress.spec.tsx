@@ -387,19 +387,31 @@ describe('a control, checked on the site', () => {
     await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 
-  it('not saved for its photo: said, and the photo goes when the form is left', async () => {
+  it('a second photo that cannot be moved: the check is kept, says it is to be made again, and is never sent', async () => {
     api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
     await begin();
     await fireEvent.press(screen.getByText('Accepté'));
     await photo();
+    picked.photos = [{ uri: 'file:///camera/b.jpg', name: 'b.jpg' }];
+    files.set('file:///camera/b.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    await screen.findByLabelText('Photo 2');
     await act(async () => goOffline());
-    const move = jest.spyOn(File.prototype, 'move').mockRejectedValue(new Error('disk is full'));
+    const real = File.prototype.move;
+    let moves = 0;
+    const move = jest.spyOn(File.prototype, 'move').mockImplementation(function (this: File, target: File) {
+      moves += 1;
+      return moves === 1 ? real.call(this, target) : Promise.reject(new Error('disk is full'));
+    });
     await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
-    expect(await screen.findByText(/^Le contrôle n’a pas pu être gardé/)).toBeTruthy();
+    expect(await screen.findByText(/^Une photo a quitté le téléphone avant l’envoi : refaites le contrôle/)).toBeTruthy();
     move.mockRestore();
-    expect([...files.keys()]).toHaveLength(1);
-    await screen.unmount();
-    expect([...files.keys()]).toEqual([]);
+    expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/u1/controls-')]);
+    await act(async () => goOnline());
+    expect([...uploads(), ...checks()]).toEqual([]);
+    // Given up: the photo that was moved goes with it.
+    await fireEvent.press(screen.getByText('Abandonner ce contrôle'));
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 
   it('left while its photo is made ready: no copy stays on the phone', async () => {
