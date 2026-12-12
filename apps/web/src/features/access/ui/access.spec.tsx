@@ -78,6 +78,8 @@ describe('helpers', () => {
   it('toggles a permission, and sums a scope up in a line', () => {
     expect([...togglePermission(new Set([Permission.CLIENT_READ]), Permission.CLIENT_READ)]).toEqual([]);
     expect([...togglePermission(new Set(), Permission.CLIENT_READ)]).toEqual([Permission.CLIENT_READ]);
+    expect([...togglePermission(new Set([Permission.HSE_READ, Permission.HSE_MANAGE]), Permission.HSE_MANAGE)]).toEqual([Permission.HSE_READ]);
+    expect([...togglePermission(new Set([Permission.HSE_REPORT]), Permission.HSE_READ)]).toEqual([Permission.HSE_REPORT, Permission.HSE_READ]);
     const names = new Map([
       ['a', 'Route RR 117'],
       ['b', 'Villa R+1'],
@@ -197,6 +199,45 @@ describe('ProfileEditor', () => {
       Permission.WORKER_MANAGE,
       Permission.CLIENT_READ,
     ]);
+  });
+
+  const READ = 'Voir les accidents du chantier, avec le nom des blessés et les photos';
+  const MANAGE = 'Corriger ou annuler une déclaration, décider et suivre ses suites';
+  const ticked = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).checked;
+
+  it('ticks seeing the accidents with managing them, both ways, and says what it shows', () => {
+    renderWithProviders(<ProfileEditor />);
+    const hint = screen.getByText(/la personne verra le nom des blessés et les photos/);
+    expect(screen.getByLabelText(MANAGE).getAttribute('aria-describedby')).toBe(hint.id);
+
+    fireEvent.click(screen.getByLabelText(MANAGE));
+    expect([ticked(READ), ticked(MANAGE)]).toEqual([true, true]);
+    expect(screen.getByText(/^2 permissions/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(READ));
+    expect([ticked(READ), ticked(MANAGE)]).toEqual([false, false]);
+    expect(screen.queryByText(/sans pouvoir voir les accidents/)).toBeNull();
+  });
+
+  it('says a profile saved before manages without seeing, adds nothing by itself, and explains the refusal', async () => {
+    const old = profile({ id: 'old', name: 'Sécurité', permissions: [Permission.HSE_MANAGE] });
+    api.onGet('/access-profiles/old').reply(200, old);
+    api.onPatch('/access-profiles/old').replyOnce(400, { message: 'invalid', errors: [{ field: 'description', code: 'form.errors.invalid' }] }).onPatch('/access-profiles/old').replyOnce(400, { message: 'invalid', errors: [{ field: 'permissions', code: 'access.errors.manageNeedsRead' }] }).onPatch('/access-profiles/old').reply(200, old);
+    renderWithProviders(<ProfileEditor id="old" />);
+
+    expect(await screen.findByText(/sans pouvoir voir les accidents/)).toBeTruthy();
+    expect([ticked(READ), ticked(MANAGE)]).toEqual([false, true]);
+    // Another refusal keeps its own words.
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le profil' }));
+    expect(await screen.findByText(/Réessayez/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le profil' }));
+    await waitFor(() => expect(screen.getAllByText(/sans pouvoir voir les accidents/)).toHaveLength(2));
+    expect(screen.queryByText(/Réessayez/)).toBeNull();
+
+    fireEvent.click(screen.getByLabelText(READ));
+    expect([ticked(READ), ticked(MANAGE)]).toEqual([true, true]);
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le profil' }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(JSON.parse(api.history.patch[2]?.data as string).permissions).toEqual([Permission.HSE_MANAGE, Permission.HSE_READ]);
   });
 
   it('starts a duplicate from another profile, under a new name', async () => {

@@ -1627,6 +1627,10 @@
     "delete": "Supprimer",
     "cancel": "Annuler",
     "copyOf": "{name} (copie)",
+    "manageWithRead": "Va toujours avec « Voir les accidents du chantier » : la personne verra le nom des blessés et les photos.",
+    "errors": {
+      "manageNeedsRead": "Ce profil peut corriger une déclaration sans pouvoir voir les accidents. Cochez « Voir les accidents du chantier », ou décochez « Corriger ou annuler une déclaration »."
+    },
     "adminLocked": "Le profil Administrateur a toutes les permissions, sur tous les chantiers. Il ne se modifie pas : quelqu'un doit toujours pouvoir gérer les comptes.",
     "name": "Nom du profil",
     "description": "Description",
