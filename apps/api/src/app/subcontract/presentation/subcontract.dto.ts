@@ -1,12 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsInt, IsString, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsInt, Min, ValidateIf } from 'class-validator';
 import { ICreateSubcontract, IUpdateSubcontract, SUBCONTRACT_LABEL_MAX, SUBCONTRACT_REASON_MAX } from '@chantia/shared';
 import { PlainText } from '@shared/validation/plain-text';
 import { IsUuid } from '@shared/validation/uuid';
 
 /** The lines one contract may cover: far more than any real one. */
 export const SUBCONTRACT_TASKS_MAX = 200;
-/** A reason as sent: a string of reasonable size. Saying something and its length are the handler's, with the contract's codes. */
+/** A reason as sent: plain text of reasonable size, over lines if need be. Saying something and its length are the handler's, with the contract's codes. */
 const REASON_SENT_MAX = 4 * SUBCONTRACT_REASON_MAX;
 
 /**
@@ -58,8 +58,7 @@ export class UpdateSubcontractDto implements IUpdateSubcontract {
 
   @ApiPropertyOptional()
   @ValidateIf(sent)
-  @IsString()
-  @MaxLength(REASON_SENT_MAX)
+  @PlainText({ max: REASON_SENT_MAX, multiline: true })
   amendmentReason?: string;
 
   @ApiPropertyOptional({ maxLength: SUBCONTRACT_LABEL_MAX })

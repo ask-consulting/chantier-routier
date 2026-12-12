@@ -13,6 +13,7 @@ import {
   Permission,
   SUBCONTRACT_AMOUNT_MAX,
   SUBCONTRACT_ERRORS,
+  SUBCONTRACT_REASON_MAX,
   SUBCONTRACT_FIELDS_WITHOUT_BUDGET,
   SUBCONTRACT_LABEL_MAX,
   SUBCONTRACT_RETENTION_MAX_BP,
@@ -446,6 +447,21 @@ describe('the subcontracts of a worksite, through HTTP', () => {
       expect((await patch(c.buyer.token, id, { version: 1, amount: 40_000_000, amendmentReason: 'Réduit au constaté' })).statusCode).toBe(204);
       // Without budget:read, the label and the lines still change.
       expect((await patch(c.orderer.token, id, { version: 2, label: 'Bordures RN7' })).statusCode).toBe(204);
+    });
+
+    it('takes a reason as plain text, over lines: a control or a text-direction character is a 400, nothing written', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const amend = (amendmentReason: string) => patch(c.buyer.token, id, { version: 1, amount: 90_000_000, amendmentReason });
+      for (const hidden of ['\u0000', '\u0007', '\u202E', '\u2066', '\u200F', '\u2028']) {
+        const refused = await amend(`Prolon${hidden}gé`);
+        expect(refused.statusCode, JSON.stringify(hidden)).toBe(400);
+        expect(refused.body).toContain('amendmentReason');
+      }
+      expect(fields((await amend('x'.repeat(SUBCONTRACT_REASON_MAX + 1))).json())).toEqual([`amendmentReason:${SUBCONTRACT_ERRORS.invalid}`]);
+      expect(await h.base.subcontractAmendment.count({ where: { subcontractId: id } })).toBe(0);
+      expect((await amend('Tronçon prolongé\nPK 4+500 à 5+000')).statusCode).toBe(204);
+      expect(await h.base.subcontractAmendment.findMany({ where: { subcontractId: id }, select: { reason: true } })).toEqual([{ reason: 'Tronçon prolongé\nPK 4+500 à 5+000' }]);
     });
 
     it('refuses a stale version, null, a missing reason, a reason without an amount', async () => {
