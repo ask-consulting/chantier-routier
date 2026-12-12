@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { ACCESS_REQUEST_REPOSITORY_PORT, AccessRequestRepositoryPort } from '@src/app/access-request/domain/ports/access-request-repository.port';
 import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
 import { INVITATION_REPOSITORY_PORT, InvitationRepositoryPort } from '../../domain/ports/invitation-repository.port';
 import { REFRESH_TOKEN_REPOSITORY_PORT, RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
@@ -11,8 +12,9 @@ export const DAILY_PURGE_JOB = 'daily-purge';
 /**
  * Once a day, what can no longer be used is removed (#149): invitations past
  * their date, the wrong-code counts (#126) a day past their window and their
- * last reset, the refresh tokens past theirs, and the files sent for a
- * business row that never claimed them — a receipt without its expense.
+ * last reset, the refresh tokens past theirs, the files sent for a business
+ * row that never claimed them — a receipt without its expense — and the
+ * access requests of the showcase after twelve months (docs/39 §3).
  *
  * Idempotent and unlocked on purpose: two instances that both run it delete
  * the same rows once between them, and the second finds nothing — a lock
@@ -29,6 +31,7 @@ export class DailyPurge implements OnApplicationBootstrap {
     @Inject(INVITATION_REPOSITORY_PORT) private readonly invitations: InvitationRepositoryPort,
     @Inject(REFRESH_TOKEN_REPOSITORY_PORT) private readonly refreshTokens: RefreshTokenRepositoryPort,
     @Inject(FILE_STORE) private readonly files: Pick<FileStore, 'purgeUnclaimed'>,
+    @Inject(ACCESS_REQUEST_REPOSITORY_PORT) private readonly accessRequests: Pick<AccessRequestRepositoryPort, 'deleteExpired'>,
   ) {}
 
   /**
@@ -46,6 +49,7 @@ export class DailyPurge implements OnApplicationBootstrap {
     await this.purge('expired invitation(s), and the stale wrong-code counts', () => this.invitations.deleteExpired());
     await this.purge('expired refresh token(s)', () => this.refreshTokens.deleteExpired());
     await this.purge('file(s) sent and never claimed — a receipt without its expense', () => this.files.purgeUnclaimed());
+    await this.purge('access request(s) kept long enough', () => this.accessRequests.deleteExpired());
   }
 
   private async purge(what: string, work: () => Promise<number>): Promise<void> {
