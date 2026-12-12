@@ -515,7 +515,7 @@ describe('leaving with taps not sent', () => {
     await act(async () => setPendingWrites('attendance', 2));
 
     await fireEvent.press(screen.getByText('Se déconnecter'));
-    expect(screen.getByText(/2 enregistrements \(pointage, réception\) ne sont pas encore envoyés : ils seront perdus si vous vous déconnectez maintenant\./)).toBeTruthy();
+    expect(screen.getByText(/2 enregistrements ne sont pas encore envoyés : ils seront perdus si vous vous déconnectez maintenant\./)).toBeTruthy();
     expect(renewals.history.post.filter((call) => call.url === '/auth/logout')).toHaveLength(0);
 
     await fireEvent.press(screen.getByText('Se déconnecter quand même'));
