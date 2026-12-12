@@ -5,6 +5,7 @@ import { formatDay } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space } from '@/shared/theme/tokens';
@@ -79,6 +80,7 @@ export function TalkScreen({
   const [changed, setChanged] = useState<Record<string, boolean>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const { busy, once } = useOneEntry();
   const reports = allows(Permission.HSE_REPORT, worksiteId);
   // Without hse:report — a deep link — nothing is asked of the API.
   const team = useHseTeam(user?.id ?? '', worksiteId, day, reports);
@@ -109,8 +111,10 @@ export function TalkScreen({
       setProblem('hse.talk.problem.participants');
     } else {
       setProblem(null);
-      await queue.talk({ worksiteId, date: day, topic: said, participants, ...(notes.trim() ? { notes: notes.trim() } : {}) });
-      setDone(true);
+      await once(async () => {
+        await queue.talk({ worksiteId, date: day, topic: said, participants, ...(notes.trim() ? { notes: notes.trim() } : {}) });
+        setDone(true);
+      });
     }
   };
 
@@ -171,7 +175,7 @@ export function TalkScreen({
       )}
       <TextInput accessibilityLabel={t('hse.talk.notes')} placeholder={t('hse.talk.notes')} placeholderTextColor={colors.fgSubtle} value={notes} onChangeText={setNotes} maxLength={HSE_LIMITS.talkNotesMax} multiline style={field} />
       {problem && <AppText style={{ color: colors.dangerOnSubtle }}>{t(problem)}</AppText>}
-      <Button variant="primary" onPress={() => void save()}>
+      <Button variant="primary" onPress={() => void save()} disabled={busy}>
         {t('hse.talk.save')}
       </Button>
       {pending.length > 0 && (

@@ -15,6 +15,8 @@ import { attendanceError, dayLabel, readError, reasonError, siteDay } from './mo
 import { AttendanceQueueProvider } from './offline/queue-provider';
 import { RollCallScreen } from './ui/roll-call-screen';
 import { largeTextProblems } from '@/test/large-text';
+import { pendingWrites } from '@/shared/offline/outbox';
+import { pressTwice } from '@/test/press-twice';
 
 /** Switched off, the position at roll call never touches the location (docs/31). */
 const mockLocation = { getForegroundPermissionsAsync: jest.fn(), requestForegroundPermissionsAsync: jest.fn(), getCurrentPositionAsync: jest.fn(), Accuracy: { Balanced: 3 } };
@@ -193,6 +195,18 @@ describe('the roll call, on the API', () => {
     expect(await screen.findByText('ما عندكش الحق تقرا الحضور متاع الحضيرة هذي. اطلبو من البيرو.')).toBeTruthy();
     expect(screen.getByText('الحضور متاع اليوم')).toBeTruthy();
     expect(screen.queryByText('Pointage du jour')).toBeNull();
+  });
+
+  it('pressed twice in the same instant: present, never back to absent — the same word each time', async () => {
+    api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
+    api.onPut(new RegExp('/attendance/')).reply(200, dayOf([entry('w1', 'Hedi Jaziri', { present: true })]));
+    const view = await open();
+    await screen.findByText('0 / 1');
+    await pressTwice(screen.getByText('Hedi Jaziri'));
+    expect(await screen.findByText('1 / 1')).toBeTruthy();
+    await waitFor(() => expect(pendingWrites()).toBe(0));
+    expect(new Set(api.history.put.map((call) => (JSON.parse(call.data as string) as { present: boolean }).present))).toEqual(new Set([true]));
+    await view.unmount();
   });
 
   it('opens a worker’s month beside the row, without recording anything', async () => {

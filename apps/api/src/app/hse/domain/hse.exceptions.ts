@@ -67,3 +67,11 @@ export class HseTeamDateRefusedException extends DomainException {
     super(message, [{ field: 'date', code, message, ...(params ? { params } : {}) }]);
   }
 }
+
+/** 400: what a safety talk must say, who attended, its sheet — or a page asked wrongly. Every field at once. */
+export class SafetyTalkRefusedException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+  constructor(problems: readonly { field: string; code: string; params?: { max: number } }[]) {
+    super('This safety talk is refused', problems.map((problem) => ({ ...problem, message: `${problem.field} refused` })));
+  }
+}

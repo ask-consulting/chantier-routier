@@ -44,7 +44,7 @@ type Reach = 'all' | 'own';
  * author, under `hse:report`, their own — a deleted account none, its id gone.
  * An outside party never sees one in the MVP, whatever its profile says.
  */
-function reachOf(caller: HseCaller, worksiteId: string): Reach {
+export function reachOf(caller: HseCaller, worksiteId: string): Reach {
   if (!caller.external && grantAllows(caller.grant, Permission.HSE_READ, worksiteId)) {
     return 'all';
   }
@@ -58,7 +58,8 @@ function reachOf(caller: HseCaller, worksiteId: string): Reach {
 /** Correcting and cancelling ask both (docs/36 §2.3), so what comes back is whole. Said as the guard says it. */
 const NOT_A_MANAGER = `Missing permission: ${Permission.HSE_MANAGE}, ${Permission.HSE_READ}`;
 
-async function labels(names: AccountNames, ids: readonly (string | null)[]): Promise<Map<string, string>> {
+/** The accounts' names by id, for the labels shown: an id unknown has none. */
+export async function accountLabels(names: AccountNames, ids: readonly (string | null)[]): Promise<Map<string, string>> {
   const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
   if (wanted.length === 0) {
     return new Map();
@@ -72,7 +73,7 @@ async function labels(names: AccountNames, ids: readonly (string | null)[]): Pro
  * victim's name, no photo, no reason of a change: counts and days only.
  */
 export async function hseEventViews(names: AccountNames, rows: readonly HseEventRow[], reach: Reach): Promise<IHseEvent[]> {
-  const named = await labels(names, rows.flatMap((row) => [row.reportedById, row.cancelledById, ...row.corrections.map((one) => one.byId)]));
+  const named = await accountLabels(names, rows.flatMap((row) => [row.reportedById, row.cancelledById, ...row.corrections.map((one) => one.byId)]));
   const label = (id: string | null): string | null => (id === null ? null : (named.get(id) ?? null));
   const full = reach === 'all';
   return rows.map((row) => ({

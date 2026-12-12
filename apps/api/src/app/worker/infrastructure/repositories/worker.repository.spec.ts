@@ -114,7 +114,7 @@ describe('WorkerRepository.search', () => {
 
     await repository.search({});
 
-    expect((findMany.mock.calls[0][0] as { orderBy: unknown }).orderBy).toEqual({ name: 'asc' });
+    expect((findMany.mock.calls[0][0] as { orderBy: unknown }).orderBy).toEqual([{ name: 'asc' }, { id: 'asc' }]);
   });
 
   it('searches name and qualification', async () => {

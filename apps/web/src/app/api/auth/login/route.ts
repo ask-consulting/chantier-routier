@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { refuseCrossSite } from '@/shared/api/same-origin';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale } from '@/shared/i18n/config';
-import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
-import { setRefreshToken } from '@/shared/api/session-cookie';
+import { ApiCallError, callApi, type AuthSession } from '@/shared/api/api-server';
+import { putInPlace } from '@/shared/api/open-session';
 import { WORKSITE_COOKIE } from '@/features/my-worksites';
 
 /**
@@ -13,6 +13,7 @@ import { WORKSITE_COOKIE } from '@/features/my-worksites';
  * could steal a session for five minutes rather than thirty days.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  const startedAt = Date.now();
   // Another site's form must not sign this browser in to an account of its choosing.
   const refused = refuseCrossSite(request);
   if (refused) {
@@ -26,7 +27,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       body: JSON.stringify(credentials),
     });
 
-    await setRefreshToken(session.refreshToken, REFRESH_MAX_AGE);
+    const tooLate = await putInPlace(request, startedAt, session);
+    if (tooLate) {
+      return tooLate;
+    }
 
     const response = NextResponse.json({
       accessToken: session.accessToken,

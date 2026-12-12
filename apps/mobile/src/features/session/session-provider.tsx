@@ -171,6 +171,10 @@ export function SessionProvider({
       }
       const account = await storedAccount();
       const last = await knownUser();
+      // Over meanwhile — found unreadable by that last reading: signed out already, and it stays so.
+      if (over.current) {
+        return;
+      }
       // The app killed in the middle of a switch: the session is already the next account's, the name still
       // the one before. Nothing of that one is opened — who it is comes from the API.
       const known = account !== null && last?.id !== account ? null : last;

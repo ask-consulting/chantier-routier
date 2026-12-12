@@ -8,6 +8,7 @@ import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'rea
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords, useNotKept } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
@@ -95,6 +96,7 @@ export function ExpenseScreen() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ key: string; amount: number; type: ExpenseType; worksiteId: string } | null>(null);
   const [clientId, setClientId] = useState(() => randomUUID());
+  const { busy, once } = useOneEntry();
   const handOver = useFormPhotos(photo ? [photo] : []);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
@@ -127,15 +129,17 @@ export function ExpenseScreen() {
       return;
     }
     const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: day, label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}), ...(equipmentId ? { equipmentId } : {}) };
-    try {
-      await handOver(() => queue.record(entry, photo?.uri ?? null));
-    } catch {
-      // The phone could not move the receipt: nothing is queued, all typed is still there.
-      setError('expense.errors.failed');
-      return;
-    }
-    setPhoto(null);
-    setSaved({ key: entry.key, amount: entry.amount, type: entry.type, worksiteId: entry.worksiteId });
+    await once(async () => {
+      try {
+        await handOver(() => queue.record(entry, photo?.uri ?? null));
+      } catch {
+        // The phone could not move the receipt: nothing is queued, all typed is still there.
+        setError('expense.errors.failed');
+        return;
+      }
+      setPhoto(null);
+      setSaved({ key: entry.key, amount: entry.amount, type: entry.type, worksiteId: entry.worksiteId });
+    });
   };
 
   const chooseDay = (back: 0 | 1) => {
@@ -317,7 +321,7 @@ export function ExpenseScreen() {
           <AppText style={{ color: colors.dangerOnSubtle }}>{t(error)}</AppText>
         </View>
       )}
-      <Button variant="primary" style={{ minHeight: 52 }} onPress={() => void submit()}>
+      <Button variant="primary" style={{ minHeight: 52 }} onPress={() => void submit()} disabled={busy}>
         {t('expense.submit')}
       </Button>
       {worksiteId && <MyExpenses accountId={accountId} worksiteId={worksiteId} />}

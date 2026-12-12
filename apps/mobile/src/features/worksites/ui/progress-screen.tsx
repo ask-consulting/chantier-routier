@@ -1,6 +1,5 @@
-import { CONTROL_RESULT_LABELS, ControlResult, Permission, siteToday } from '@chantia/shared';
+import { CONTROL_RESULT_LABELS, ControlResult, Permission, siteToday, type ICompletionEvent, type Locale } from '@chantia/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
@@ -11,6 +10,7 @@ import { useSession } from '@/features/session/session-provider';
 import { RightsPending } from '@/features/session/rights-pending';
 import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { CONSUMPTION_READY } from '@/features/consumptions/ready';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
@@ -152,21 +152,20 @@ function Line({
   const consumes = usePermission(Permission.CONSUMPTION_RECORD, worksiteId);
   const colors = useColors();
   const [value, setValue] = useState(line.progress);
-  const [busy, setBusy] = useState(false);
+  const { busy, once } = useOneEntry();
   const changed = value !== line.progress;
 
   async function save() {
-    setBusy(true);
     onSaid(null);
-    try {
-      // The value read with it: changed meanwhile elsewhere, nothing is written over it (409).
-      await recordTaskProgress(line.id, value, line.progress);
-      onSettled('progress.saved');
-    } catch (error) {
-      onSettled(`progress.errors.${progressError(error)}`);
-    } finally {
-      setBusy(false);
-    }
+    await once(async () => {
+      try {
+        // The value read with it: changed meanwhile elsewhere, nothing is written over it (409).
+        await recordTaskProgress(line.id, value, line.progress);
+        onSettled('progress.saved');
+      } catch (error) {
+        onSettled(`progress.errors.${progressError(error)}`);
+      }
+    });
   }
 
   return (
@@ -281,6 +280,16 @@ function DoneBox({ worksiteId, line, online, reopen }: { worksiteId: string; lin
   );
 }
 
+/** Who did it and when. No name sent — an outside account is told none — is not `null`, a percentage taken over. */
+function eventSaid(event: ICompletionEvent, t: ReturnType<typeof useI18n>['t'], locale: Locale): string {
+  const when = { day: formatDay(siteToday(new Date(event.at)), locale), time: siteTime(event.at, locale) };
+  const done = event.kind === 'done';
+  if (event.byLabel === undefined) {
+    return t(done ? 'progress.eventDoneUnnamed' : 'progress.eventReopenedUnnamed', when);
+  }
+  return t(done ? 'progress.eventDone' : 'progress.eventReopened', { ...when, name: isolated(event.byLabel ?? t('progress.takenOver')) });
+}
+
 /**
  * Each time the box was marked or reopened, the most recent first, with the
  * reason of a reopening — read online, when asked, never kept on the phone.
@@ -302,11 +311,7 @@ function History({ taskId, latest, online }: { taskId: string; latest: string; o
       {events.data.map((event) => (
         <View key={event.id} style={{ gap: 2 }}>
           <AppText variant="small">
-            {t(event.kind === 'done' ? 'progress.eventDone' : 'progress.eventReopened', {
-              name: isolated(event.byLabel ?? t('progress.takenOver')),
-              day: formatDay(siteToday(new Date(event.at)), locale),
-              time: siteTime(event.at, locale),
-            })}
+            {eventSaid(event, t, locale)}
           </AppText>
           {event.reason ? <AppText variant="muted">{isolated(event.reason)}</AppText> : null}
         </View>
@@ -326,6 +331,7 @@ function DoneState({ worksiteId, line, online, reopen }: { worksiteId: string; l
   const reopens = usePermission(Permission.PROGRESS_REOPEN, worksiteId);
   const queue = useDoneQueue();
   const [asking, setAsking] = useState(false);
+  const { busy, once } = useOneEntry();
   const question = useRef<ComponentRef<typeof View>>(null);
   const confirm = t('progress.confirmDone', { task: line.label });
   useEffect(() => {
@@ -364,10 +370,13 @@ function DoneState({ worksiteId, line, online, reopen }: { worksiteId: string; l
           <Button
             variant="primary"
             accessibilityLabel={t('progress.markDoneNamed', { task: line.label })}
-            onPress={() => {
-              setAsking(false);
-              void queue.mark({ key: randomUUID(), worksiteId, taskId: line.id, taskLabel: line.label, basedOn: line.completionId });
-            }}
+            disabled={busy}
+            onPress={() =>
+              void once(async (newKey) => {
+                setAsking(false);
+                await queue.mark({ key: newKey(), worksiteId, taskId: line.id, taskLabel: line.label, basedOn: line.completionId });
+              })
+            }
           >
             {t('progress.markDone')}
           </Button>

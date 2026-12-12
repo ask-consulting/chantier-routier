@@ -12,6 +12,8 @@ import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { fillPhone } from '@/test/phone-full';
+import { pendingWrites } from '@/shared/offline/outbox';
+import { pressTwice } from '@/test/press-twice';
 import { byChapter, dayBefore, entryOf, quantityError, type QuantityForm } from './model/quantity';
 import { bodyOf, isQueuedQuantity, nextDue, outcomeOf, type QueuedQuantity } from './offline/queue';
 import { PlanningScreen } from '@/features/planning/ui/planning-screen';
@@ -316,6 +318,17 @@ describe('the quantities of the day, on the phone', () => {
     expect(posts()).toHaveLength(1);
     await fireEvent.press(screen.getByText('Abandonner cette saisie'));
     await waitFor(() => expect(screen.queryByText(`3.1 · ${ltr('5 ml')}`)).toBeNull());
+  });
+
+  it('pressed twice in the same instant: one entry', async () => {
+    api.onGet(ITEMS_URL).reply(200, [share('s1')]);
+    await open();
+    await fireEvent.changeText(await screen.findByLabelText('Quantité réalisée, en ml'), '5');
+    await act(async () => goOffline());
+    await pressTwice(screen.getByText('Enregistrer la quantité'));
+    expect(await screen.findByText(/pas encore envoyée/)).toBeTruthy();
+    expect(pendingWrites()).toBe(1);
+    await screen.unmount();
   });
 
   it('keeps one entry for a tap pressed twice: the form is emptied once it is kept', async () => {

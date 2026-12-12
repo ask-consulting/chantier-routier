@@ -13,6 +13,7 @@ import { files, File, holdMoves } from '@/test/file-system';
 import { holdPreparation, manipulator, picked, resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { fillPhone } from '@/test/phone-full';
+import { pressTwice } from '@/test/press-twice';
 import { JournalQueueProvider } from './offline/queue-provider';
 import { keepDay } from './offline/kept-day';
 import { readQueue } from './offline/storage';
@@ -123,8 +124,21 @@ describe('the site journal, a note', () => {
     expect([...files.keys()]).toEqual([]);
   });
 
+  it('pressed twice in the same instant: one entry', async () => {
+    const view = await open();
+    await fireEvent.press(await screen.findByText('Incident'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    await act(async () => goOffline());
+    await pressTwice(screen.getByText('Garder la note'));
+    expect(await screen.findByText('1 note pas encore envoyée')).toBeTruthy();
+    expect(pendingWrites()).toBe(1);
+    await view.unmount();
+  });
+
   it('a second note kept is said again: the same words, read aloud each time', async () => {
     const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    // React Native's own mock underneath: it still counts what the tests before had read aloud.
+    announce.mockClear();
     const kept = 'Note gardée sur le téléphone : elle part dès que le réseau le permet.';
     await open();
     await screen.findByText('Incident');

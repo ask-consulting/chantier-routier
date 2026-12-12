@@ -1,6 +1,5 @@
 import { Permission, type IEquipmentLogProblem } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
-import { randomUUID } from 'expo-crypto';
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { daysOffered } from '@/features/consumptions/model/consumption';
@@ -12,6 +11,7 @@ import { useSession } from '@/features/session/session-provider';
 import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
 import { radius, space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
@@ -174,7 +174,7 @@ function Entry({ machine, name, worksiteId, date, locale, onDone }: { machine: D
   const queue = useEquipmentDayQueue();
   const [typed, setTyped] = useState<Typed>({ meter: '', running: '', breakdown: '', tank: '', station: '', note: '' });
   const [problems, setProblems] = useState<IEquipmentLogProblem[]>([]);
-  const [busy, setBusy] = useState(false);
+  const { busy, once } = useOneEntry();
   const field = (key: keyof Typed, label: string, numeric = true) => (
     <TextInput
       value={typed[key]}
@@ -193,14 +193,11 @@ function Entry({ machine, name, worksiteId, date, locale, onDone }: { machine: D
       setProblems(checked.problems);
       return;
     }
-    setBusy(true);
-    try {
+    await once(async (newKey) => {
       // Its key made now, once: however many times it leaves, the API logs it once.
-      await queue.record({ key: randomUUID(), worksiteId, equipmentId: machine.equipmentId, designation: machine.designation, date, ...checked.values });
+      await queue.record({ key: newKey(), worksiteId, equipmentId: machine.equipmentId, designation: machine.designation, date, ...checked.values });
       onDone();
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (

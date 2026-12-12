@@ -2,7 +2,7 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MockAdapter from 'axios-mock-adapter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ApiError, apiClient, apiFetch, setAccessToken } from '@/shared/api/http-client';
+import { ApiError, SessionUnreachableError, apiClient, apiFetch, setAccessToken } from '@/shared/api/http-client';
 import { SessionProvider, useSession } from './session-provider';
 
 /**
@@ -230,7 +230,8 @@ describe('a renewal that says nothing of the session', () => {
     api.onPost('/suppliers').reply(201, {});
     const supplier = () => apiFetch('/suppliers', { method: 'POST', data: {} });
     await act(async () => {
-      await expect(supplier()).rejects.toBeTruthy();
+      // Never the 401 of a session over: the call did not go.
+      await expect(supplier()).rejects.toBeInstanceOf(SessionUnreachableError);
     });
     expect([session.user, session.loading, signal.aborted]).toEqual([{ id: 'a' }, false, false]);
     expect(queryClient.getQueryData(KEY)).toEqual(['read under a']);
@@ -314,6 +315,25 @@ it.each([
   authApi.acceptInvitation.mockResolvedValue(of('c'));
   await act(() => session.acceptInvitation('t', 'c', 'secret', { firstName: 'A', lastName: 'B' }));
   expect(session.user).toEqual({ id: 'c' });
+  expect(assign).not.toHaveBeenCalled();
+});
+
+it('an invitation being read stays without an account, whatever was on its way', async () => {
+  vi.stubGlobal('location', { ...window.location, pathname: '/invitation', assign, reload });
+  await open(of('a', 30));
+  let answer!: (value: unknown) => void;
+  authApi.refreshSession.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  api.onGet('/me').reply(200, {});
+  const call = apiFetch('/me').catch((error: unknown) => error);
+  await waitFor(() => expect(answer).toBeTypeOf('function'));
+  await otherTabSays({ account: 'b' });
+  expect(session.user).toBeNull();
+  await act(async () => {
+    answer(of('a'));
+    await call;
+  });
+  expect(session.user).toBeNull();
+  expect(bearers()).toEqual([]);
   expect(assign).not.toHaveBeenCalled();
 });
 

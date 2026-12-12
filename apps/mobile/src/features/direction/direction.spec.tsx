@@ -52,7 +52,7 @@ const ROWS = [
 ];
 const grant = (budgetOn: number[], readOn = [1, 2, 3, 4]) => ({
   accesses: [
-    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: readOn.map(id) },
+    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.MATERIAL_READ], allWorksites: false, worksiteIds: readOn.map(id) },
     { profileId: 'p2', profileName: 'Direction', permissions: budgetOn.length ? [Permission.BUDGET_READ] : [], allWorksites: false, worksiteIds: budgetOn.map(id) },
   ],
 });

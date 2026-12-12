@@ -9,6 +9,8 @@ import { isKeptLine, keptLine } from '@/features/planning/storage';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { pendingWrites } from '@/shared/offline/outbox';
+import { pressTwice } from '@/test/press-twice';
 import { DONE_REFUSALS, isQueuedDone, outcomeOf, type QueuedDone } from './offline/done-queue';
 import { translate } from '@/shared/i18n/i18n';
 import { DoneQueueProvider } from './offline/done-queue-provider';
@@ -49,7 +51,7 @@ const PLAN: IWorksitePlan = {
     task('enrobe', 'Enrobés', { progress: 30, progressBy: 'quantities', measure: { planned: 100, done: 30, unit: 't' }, completionId: null, doneAt: null, doneByLabel: null }),
   ],
 };
-const DONE = (doneByLabel: string | null): IWorksitePlan => ({
+const DONE = (doneByLabel: string | null | undefined): IWorksitePlan => ({
   tasks: [{ ...NOT_DONE, progress: 100, completionId: 'ev-2', doneAt: '2026-12-07T10:00:00.000Z', doneByLabel }, ...PLAN.tasks.slice(1)],
 });
 const PLAN_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`;
@@ -162,6 +164,17 @@ describe('the box « faite » (docs/27)', () => {
     await open();
     expect(await screen.findByText('Réalisé \u206630 / 100 t\u2069')).toBeTruthy();
     expect(screen.queryByText('+10 %')).toBeNull();
+  });
+
+  it('confirmed by two presses in the same instant: one mark', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    await open();
+    await fireEvent.press(await screen.findByLabelText('Marquer faite : Installation de chantier'));
+    await act(async () => goOffline());
+    await pressTwice(screen.getByLabelText('Marquer faite : Installation de chantier'));
+    expect(await screen.findByText('Marquée faite : en attente d’envoi.')).toBeTruthy();
+    expect(pendingWrites()).toBe(1);
+    await screen.unmount();
   });
 
   it('keeps a mark made offline, says it waits, and sends it once online', async () => {
@@ -282,6 +295,21 @@ describe('the box’s history (docs/27)', () => {
     await fireEvent.press(await screen.findByLabelText('التاريخ: Installation de chantier'));
     expect(await screen.findByText(new RegExp(`^${isolated('Sami K.')} عاود حلّها، نهار .+ على .+$`))).toBeTruthy();
     expect(screen.getByText(new RegExp(`^${isolated('استرجاع')} علّمها كمّلت، نهار`))).toBeTruthy();
+  });
+
+  it.each([
+    ['fr', 'Historique : Installation de chantier', /^Faite le lundi 7 décembre 2026 à 11:00$/, /^Rouverte le dimanche 6 décembre 2026 à 16:30$/, /par|Reprise/],
+    ['ar', 'التاريخ: Installation de chantier', /^كمّلت نهار .+ على .+$/, /^تحلّت من جديد نهار .+ على .+$/, /استرجاع|undefined/],
+  ] as const)('without names nor reasons, as an outside account is answered (%s): the dates alone, never « taken over »', async (locale, toggle, done, reopened, never) => {
+    api.onGet(PLAN_URL).reply(200, DONE(undefined));
+    api.onGet(HISTORY_URL).reply(200, EVENTS.slice(0, 2).map(({ id, kind, at }) => ({ id, kind, at })));
+    await open(locale);
+    await fireEvent.press(await screen.findByLabelText(toggle));
+    expect(await screen.findByText(done)).toBeTruthy();
+    expect(screen.getByText(reopened)).toBeTruthy();
+    for (const line of [done, reopened]) {
+      expect(screen.getByText(line).props.children).not.toMatch(never);
+    }
   });
 
   it('offers no history to a line never marked', async () => {

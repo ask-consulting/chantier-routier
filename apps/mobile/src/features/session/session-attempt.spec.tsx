@@ -14,6 +14,7 @@ import { sessionEnded } from './session-ends';
 import { fr } from '@/shared/i18n/messages/fr';
 import RootLayout from '@/app/_layout';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
+import { queryClient } from '@/shared/api/query-client';
 import { carryOnWithoutAnswer as carryOnHere, renewSession as renewHere, replaceSession as replaceHere, retrySwitch as retryHere } from '@/shared/api/session';
 
 jest.mock('expo-crypto', () => ({
@@ -404,6 +405,142 @@ describe('the phone locked', () => {
     expect(await phone.renewSession()).toBeNull();
     expect([kept(), phone.ended, phone.sent]).toEqual([{ refreshToken: 'refresh-1', accountId: 'a' }, [], []]);
   });
+
+  it('a reading begun then, refused once the app is back: read again, the session stays', async () => {
+    const phone = await inA();
+    let refuse: () => void = () => undefined;
+    appIs('background');
+    jest.mocked(SecureStore.getItemAsync).mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = () => reject(new Error('locked')))));
+    const reading = phone.hasStoredSession();
+    appIs('active');
+    refuse();
+    expect(await reading).toBe(true);
+    expect([phone.ended, kept()]).toEqual([[], { refreshToken: 'refresh-1', accountId: 'a' }]);
+  });
+
+  it('a renewal answered then: its token is written once the app is back, the session stays', async () => {
+    const phone = await inA();
+    let answer: (reply: Reply) => void = () => undefined;
+    phone.replies.push(new Promise<Reply>((resolve) => (answer = resolve)));
+    const renewing = phone.renewSession();
+    await tick();
+    appIs('background');
+    jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('locked'));
+    answer([200, session(2)]);
+    await tick();
+    // Not yet: what the store keeps can still be sent again as it was.
+    expect([phone.ended, kept()]).toEqual([[], { refreshToken: 'refresh-1', accountId: 'a', attempt: phone.sent[0]!.attempt }]);
+    appIs('active');
+    expect(await renewing).toBe('access-2');
+    expect([phone.ended, kept()]).toEqual([[], { refreshToken: 'refresh-2', accountId: 'a' }]);
+  });
+
+  it('a renewal answered then, the write refused just as the app comes back: written again', async () => {
+    const phone = await inA();
+    let answer: (reply: Reply) => void = () => undefined;
+    phone.replies.push(new Promise<Reply>((resolve) => (answer = resolve)));
+    const renewing = phone.renewSession();
+    await tick();
+    appIs('background');
+    jest.mocked(SecureStore.setItemAsync).mockImplementationOnce(async () => {
+      appIs('active');
+      throw new Error('locked');
+    });
+    answer([200, session(2)]);
+    expect(await renewing).toBe('access-2');
+    expect([phone.ended, kept()]).toEqual([[], { refreshToken: 'refresh-2', accountId: 'a' }]);
+  });
+
+  it('a renewal answered then, signed out before its token is written: it does not come back', async () => {
+    const phone = await inA();
+    let answer: (reply: Reply) => void = () => undefined;
+    phone.replies.push(new Promise<Reply>((resolve) => (answer = resolve)));
+    const renewing = phone.renewSession();
+    await tick();
+    appIs('background');
+    jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('locked'));
+    answer([200, session(2)]);
+    await tick();
+    const leaving = phone.signOut();
+    appIs('active');
+    await Promise.all([renewing, leaving]);
+    expect([mockStore.size, phone.currentAccessToken()]).toEqual([0, null]);
+  });
+
+  it('a renewal answered then, another session opened before its token is written: that one stays', async () => {
+    const phone = await inA();
+    let answer: (reply: Reply) => void = () => undefined;
+    phone.replies.push(new Promise<Reply>((resolve) => (answer = resolve)));
+    const renewing = phone.renewSession();
+    await tick();
+    appIs('background');
+    jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('locked'));
+    answer([200, session(2)]);
+    await tick();
+    await phone.startSession({ ...session(7, 'b'), accountId: 'b' });
+    appIs('active');
+    await renewing;
+    expect([phone.currentAccessToken(), phone.ended, kept()]).toEqual(['access-7', [], { refreshToken: 'refresh-7', accountId: 'b' }]);
+  });
+
+  it('a renewal whose token the store refuses, the app in front: the session is over', async () => {
+    const phone = await inA();
+    phone.replies.push([200, session(2)]);
+    const write = jest.mocked(SecureStore.setItemAsync);
+    const asWritten = write.getMockImplementation()!;
+    write.mockImplementationOnce(asWritten).mockRejectedValueOnce(new Error('full'));
+    expect(await phone.renewSession()).toBeNull();
+    expect([mockStore.size, phone.ended]).toEqual([0, ['expired']]);
+  });
+});
+
+describe('the secure store unreadable, the app in front', () => {
+  const invalidated = new Error('Keystore invalidated');
+  const broken = () => jest.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(invalidated).mockRejectedValueOnce(invalidated);
+
+  it.each([
+    ['a request asks for a token', (phone: Awaited<ReturnType<typeof inA>>) => phone.freshAccessToken()],
+    ['the app comes back and asks whether a session is kept', (phone: Awaited<ReturnType<typeof inA>>) => phone.hasStoredSession()],
+    ['the app starts', (phone: Awaited<ReturnType<typeof inA>>) => phone.restoreSession()],
+  ])('%s: the session is over, said once — never signed in without one', async (_when, read) => {
+    await inA();
+    // Started without network: signed in, no access token in memory.
+    const phone = startApp();
+    broken();
+    expect(await read(phone)).toBeFalsy();
+    expect([phone.ended, mockStore.size, phone.sent]).toEqual([['expired'], 0, []]);
+  });
+
+  it('a renewal: said once too', async () => {
+    const phone = await inA();
+    broken();
+    expect(await phone.renewSession()).toBeNull();
+    expect([phone.ended, mockStore.size, phone.sent]).toEqual([['expired'], 0, []]);
+  });
+
+  it('another session opened while a token was being written, the write refused: that one stays', async () => {
+    const phone = await inA();
+    const write = jest.mocked(SecureStore.setItemAsync);
+    let refuse: () => void = () => undefined;
+    write.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = () => reject(new Error('full')))));
+    const first = phone.startSession({ ...session(6), accountId: 'a' });
+    await phone.startSession({ ...session(7, 'b'), accountId: 'b' });
+    refuse();
+    await expect(first).rejects.toThrow('full');
+    expect([phone.ended, phone.currentAccessToken(), kept()]).toEqual([[], 'access-7', { refreshToken: 'refresh-7', accountId: 'b' }]);
+  });
+
+  it('another session opened while it was being read: that one stays', async () => {
+    await inA();
+    const phone = startApp();
+    let fail: () => void = () => undefined;
+    jest.mocked(SecureStore.getItemAsync).mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = () => reject(new Error('Keystore invalidated')))));
+    const reading = phone.hasStoredSession();
+    await phone.startSession({ ...session(7, 'b'), accountId: 'b' });
+    fail();
+    expect(await reading).toBe(false);
+    expect([phone.ended, kept()]).toEqual([[], { refreshToken: 'refresh-7', accountId: 'b' }]);
+  });
 });
 
 describe('a switch without an answer, its access token gone', () => {
@@ -588,9 +725,13 @@ describe('the sends of the account', () => {
     );
   }
   const state = () => screen.getByTestId('state').props.children as string;
+  let queries: QueryClient;
+  // Its answers would be kept five minutes, and Jest with them.
+  afterEach(() => queries.clear());
   const start = async () => {
+    queries = new QueryClient();
     const view = await render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={queries}>
         <SessionProvider onLeaving={stopWrites} onStayed={resumeWrites} onEnded={(reason, id) => sessionEnded(reason, id, () => undefined)}>
           <AttendanceQueueProvider>
             <Account />
@@ -663,6 +804,7 @@ describe('the sends of the account', () => {
 });
 
 describe('what the person sees', () => {
+  afterEach(() => queryClient.clear());
   const ME = { id: 'a', firstName: 'Amel', lastName: 'B', email: 'a@b.tn' };
   let api: MockAdapter;
   let bare: MockAdapter;

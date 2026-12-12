@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IInvitationPreview } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
+import { savedNothing } from '@/shared/lib/request-id';
 import { previewInvitation, requestInvitationCode } from '../api/auth.api';
 import { useSession } from './session-provider';
 
@@ -23,7 +24,7 @@ import { useSession } from './session-provider';
  */
 export type InvitationError =
   | { kind: 'passwordRule'; code: string }
-  | { kind: 'form'; key: 'mismatch' | 'expired' | 'existingRefused' | 'disabled' | 'codeRefused' | 'tooManyCodeTries' | 'nameRequired' };
+  | { kind: 'form'; key: 'mismatch' | 'expired' | 'existingRefused' | 'disabled' | 'codeRefused' | 'tooManyCodeTries' | 'nameRequired' | 'tooMany' | 'noAnswer' | 'maybeReady' | 'existingMaybeReady' };
 
 /**
  * The two ways in (PR 2b): choosing a password, or using the one already
@@ -44,10 +45,15 @@ export function useInvitationForm(token: string) {
   const [mode, setMode] = useState<InvitationMode>('new');
   /** The code sent to the invited address (#126), as typed. */
   const [code, setCode] = useState('');
-  const [codeRequest, setCodeRequest] = useState<'idle' | 'sending' | 'sent' | 'tooMany' | 'network'>('idle');
+  const [codeRequest, setCodeRequest] = useState<'idle' | 'sending' | 'sent' | 'tooMany' | 'network' | 'unreachable'>('idle');
 
   const [preview, setPreview] = useState<IInvitationPreview | null>(null);
   const [invalid, setInvalid] = useState(false);
+  /** The link could not be read for now: it says nothing of the link itself. */
+  const [unread, setUnread] = useState(false);
+  const [reading, setReading] = useState(0);
+  /** An acceptance left without an answer: it may have gone through, and a refusal after it says so. */
+  const unsure = useRef(false);
   const [password, setPassword] = useState('');
   // The name the person confirms or corrects (#132), filled from the invitation.
   const [firstName, setFirstName] = useState('');
@@ -68,16 +74,25 @@ export function useInvitationForm(token: string) {
           setLastName(found.lastName);
         }
       })
-      .catch(() => {
-        if (!abandoned) {
+      .catch((caught: unknown) => {
+        if (abandoned) {
+          return;
+        }
+        if (savedNothing(caught) && !(caught instanceof ApiError && caught.status === 429)) {
           setInvalid(true);
+        } else {
+          setUnread(true);
         }
       });
 
     return () => {
       abandoned = true;
     };
-  }, [token]);
+  }, [token, reading]);
+  const readAgain = useCallback(() => {
+    setUnread(false);
+    setReading((times) => times + 1);
+  }, []);
 
   /**
    * « Send me the code » (#126). The answer says nothing — sent or not, the
@@ -91,9 +106,9 @@ export function useInvitationForm(token: string) {
       setCodeRequest('sent');
     } catch (caught) {
       // Too many requests on this link: said so, rather than « a code was
-      // sent » when none was. No answer at all says nothing of the invitation
-      // either: said as well. Any other answer reads as asked for.
-      setCodeRequest(!(caught instanceof ApiError) ? 'network' : caught.status === 429 ? 'tooMany' : 'sent');
+      // sent » when none was. No answer, or a fault of the server, says nothing of
+      // the invitation either: said as well. Any other answer reads as asked for.
+      setCodeRequest(!(caught instanceof ApiError) ? 'network' : !savedNothing(caught) ? 'unreachable' : caught.status === 429 ? 'tooMany' : 'sent');
     }
   }
 
@@ -109,7 +124,7 @@ export function useInvitationForm(token: string) {
         // The invitation's own address, sent back: attempts are counted against it.
         await acceptInvitationWithExistingAccount(token, code.trim(), preview.email, password);
       } catch (caught) {
-        setErrors(codeRefused(caught) ?? toExistingErrors(caught));
+        setErrors(codeRefused(caught) ?? noVerdict(caught) ?? toExistingErrors(caught, unsure.current));
         setPending(false);
       }
       return;
@@ -130,14 +145,25 @@ export function useInvitationForm(token: string) {
     try {
       await acceptInvitation(token, code.trim(), password, name);
     } catch (caught) {
-      setErrors(codeRefused(caught) ?? toErrors(caught));
+      setErrors(codeRefused(caught) ?? noVerdict(caught) ?? toErrors(caught, unsure.current));
       setPending(false);
     }
+  }
+
+  /** Too many tries, or no answer at all: neither says anything of the link, nor of the password. */
+  function noVerdict(caught: unknown): InvitationError[] | null {
+    if (!savedNothing(caught)) {
+      unsure.current = true;
+      return [{ kind: 'form', key: 'noAnswer' }];
+    }
+    return caught instanceof ApiError && caught.status === 429 ? [{ kind: 'form', key: 'tooMany' }] : null;
   }
 
   return {
     preview,
     invalid,
+    unread,
+    readAgain,
     mode,
     code,
     setCode,
@@ -163,7 +189,7 @@ export function useInvitationForm(token: string) {
   };
 }
 
-function toErrors(caught: unknown): InvitationError[] {
+function toErrors(caught: unknown, unsure: boolean): InvitationError[] {
   if (caught instanceof ApiError && caught.fields?.length) {
     return caught.fields.map((field) => ({
       kind: 'passwordRule',
@@ -172,7 +198,8 @@ function toErrors(caught: unknown): InvitationError[] {
       code: field.code.split('.').pop() ?? 'minLength',
     }));
   }
-  return [{ kind: 'form', key: 'expired' }];
+  // The link used up after a send without an answer: most likely by that very send.
+  return [{ kind: 'form', key: unsure ? 'maybeReady' : 'expired' }];
 }
 
 /**
@@ -180,11 +207,11 @@ function toErrors(caught: unknown): InvitationError[] {
  * are said together: the page has no business telling them apart, and the API
  * does not either beyond its wording.
  */
-function toExistingErrors(caught: unknown): InvitationError[] {
+function toExistingErrors(caught: unknown, unsure: boolean): InvitationError[] {
   if (caught instanceof ApiError && caught.status === 403) {
     return [{ kind: 'form', key: 'disabled' }];
   }
-  return [{ kind: 'form', key: 'existingRefused' }];
+  return [{ kind: 'form', key: unsure ? 'existingMaybeReady' : 'existingRefused' }];
 }
 
 /**

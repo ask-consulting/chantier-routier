@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
+import { createTranslator } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Permission, PlanNodeLevel, PROGRESS_ERRORS, type IMyWorksite, type IWorksiteTask } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
+import ar from '../../../../messages/ar.json';
 import { lineMode } from '../model/done';
 
 const held = vi.hoisted(() => ({ permissions: new Set<string>() }));
@@ -204,6 +206,14 @@ describe('the box « faite » (docs/27)', () => {
     expect(await screen.findByText(/^Rouverte le .* 16:05$/)).toBeTruthy();
     expect(screen.getByText(/^Faite le .* 11:00$/)).toBeTruthy();
     expect(screen.queryByText(/Reprise| par /)).toBeNull();
+  });
+
+  it.each([
+    ['doneOnUnnamed', 'كمّلت نهار 7 جانفي'],
+    ['eventDoneUnnamed', 'تعلّمت كمّلت، نهار 7 جانفي'],
+    ['eventReopenedUnnamed', 'عاودت تحلّت، نهار 7 جانفي'],
+  ] as const)('says the day alone in tounsi too: %s', (key, words) => {
+    expect(createTranslator({ locale: 'ar', messages: ar, namespace: 'myWorksites.done' })(key, { date: '7 جانفي' })).toBe(words);
   });
 
   it('offers no percentage by hand any more: measured from its quantities, a requalified one read only, to be marked', async () => {
