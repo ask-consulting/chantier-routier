@@ -20,10 +20,11 @@ import { RollCallScreen } from './ui/roll-call-screen';
 
 /**
  * A leave set at the office is what the day is paid on: the roll call says
- * it, and takes it off only for whoever answered so — the reasons shown or
- * not (`ABSENCE_KIND_READY` is closed here, as in the app).
+ * it, and takes it off only for whoever answered so — the reasons shown or not.
  */
 const mockStore = new Map<string, string>();
+// Closed, as it was before the reasons were shown; open, `absence.spec`.
+jest.mock('./absence-ready', () => ({ ABSENCE_KIND_READY: false }));
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
   setItemAsync: jest.fn(async (key: string, value: string) => void mockStore.set(key, value)),
@@ -38,8 +39,8 @@ const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.
 const AT = '2026-12-11T08:00:00.000Z';
 const LEAVE: IDayAbsence = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL };
 const WORDS = {
-  fr: { absent: 'absent', leave: 'congé', ask: 'Un congé est posé ce jour-là : le retirer ?', after: 'Une fois retiré, le bureau devra le reposer.', keep: 'Garder le congé', remove: 'Retirer le congé', all: 'Tous présents', one: '1 personne en congé n’a pas été touchée.', two: '2 personnes en congé n’ont pas été touchées.', atOffice: /^Le bureau a posé un congé ce jour-là/ },
-  ar: { absent: 'غايب', leave: 'كونجي', ask: 'فما كونجي في النهار هذا: تنحّيه؟', after: 'كان تنحّيه، البيرو لازم يعاود يحطّو.', keep: 'خلّي الكونجي', remove: 'نحّي الكونجي', all: 'الكل حاضرين', one: 'واحد في كونجي: ما بدّلنا عليه شي.', two: 'زوز في كونجي: ما بدّلنا عليهم شي.', atOffice: /^البيرو حطّ كونجي/ },
+  fr: { absent: 'absent', leave: 'congé', half: 'congé, demi-journée', ask: 'Un congé est posé ce jour-là : le retirer ?', after: 'Une fois retiré, le bureau devra le reposer.', keep: 'Garder le congé', remove: 'Retirer le congé', all: 'Tous présents', one: '1 personne en congé n’a pas été touchée.', two: '2 personnes en congé n’ont pas été touchées.', atOffice: /^Le bureau a posé un congé ce jour-là/ },
+  ar: { absent: 'غايب', leave: 'كونجي', half: 'كونجي، نص نهار', ask: 'فما كونجي في النهار هذا: تنحّيه؟', after: 'كان تنحّيه، البيرو لازم يعاود يحطّو.', keep: 'خلّي الكونجي', remove: 'نحّي الكونجي', all: 'الكل حاضرين', one: 'واحد في كونجي: ما بدّلنا عليه شي.', two: 'زوز في كونجي: ما بدّلنا عليهم شي.', atOffice: /^البيرو حطّ كونجي/ },
 };
 
 type Row = Pick<IAttendanceEntry, 'workerId' | 'workerName' | 'present'> & { absence: IDayAbsence | null };
@@ -124,7 +125,8 @@ describe.each(['fr', 'ar'] as const)('a leave on the roll call (%s)', (locale) =
   it('is said on the row, read aloud too', async () => {
     const view = await launch(locale);
     expect(screen.getByLabelText(`Hedi, ${said.absent}, ${said.leave}`)).toBeTruthy();
-    expect(screen.getAllByText(`Maçon · ${said.leave}`)).toHaveLength(2);
+    expect(screen.getByText(`Maçon · ${said.leave}`)).toBeTruthy();
+    expect(screen.getByText(`Maçon · ${said.half}`)).toBeTruthy();
     await view.unmount();
   });
 

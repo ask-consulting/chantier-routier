@@ -27,7 +27,9 @@ Ce plan sert au premier build de test Android. Une personne seule le suit, avec 
 |---|---|
 | « Ajouter », puis « Pointer l'équipe ». | La date du jour et les ouvriers, tous « À pointer ». |
 | Touchez un ouvrier. | Il passe à « Présent », et le compteur monte. |
-| Touchez-le encore. | Il passe à « Absent ». |
+| Touchez-le encore. | Il passe à « Absent », et les motifs apparaissent dessous. |
+| Touchez « Congé payé », puis « Demi-journée ». | Les deux se lisent sur sa ligne. |
+| Touchez « Journée », puis touchez l'ouvrier. | Une question d'abord : le congé n'est retiré que si vous le dites. |
 | Regardez le pointage sur le web. | Les mêmes présents et absents. |
 
 Ne validez pas encore : la validation vient à l'étape 6.
@@ -102,7 +104,7 @@ Notez chaque mot qui sonne faux : c'est le bon moment pour le corriger. Remettez
 
 ## Ce que l'essai ne montre pas encore
 
-Ces parties sont fermées dans ce build, c'est normal de ne pas les voir : la sécurité (accidents et causeries), le relevé des engins, les motifs d'absence, les dépendances du planning, la position au pointage et le rapport du jour partagé.
+Ces parties sont fermées dans ce build, c'est normal de ne pas les voir : la sécurité (accidents et causeries), le relevé des engins, les dépendances du planning, la position au pointage et le rapport du jour partagé.
 
 ## Avant d'ouvrir le rapport du jour
 

@@ -1007,6 +1007,8 @@ export const fr = {
     state: { present: 'présent', absent: 'absent', untapped: 'pas encore pointé' },
     pill: { present: 'Présent', absent: 'Absent', untapped: 'À pointer' },
     absence: {
+      changedOnWeb: 'Cette demi-journée se change sur le web.',
+      payNote: 'Le motif est noté. Il ne change pas la paie d’un ouvrier payé à l’heure ou au jour.',
       of: 'Motif de l’absence de {name}',
       kind: { paid_leave: 'Congé payé', unpaid_leave: 'Congé sans solde', unjustified: 'Absence non justifiée' },
       part: { full: 'Journée', half: 'Demi-journée' },
@@ -1036,7 +1038,10 @@ export const fr = {
     },
     leave: {
       word: 'congé',
+      halfDay: 'congé, demi-journée',
       ask: 'Un congé est posé ce jour-là : le retirer ?',
+      askChange: 'Un congé est posé ce jour-là : le changer en « {absence} » ?',
+      change: 'Changer le congé',
       notGivenBack: 'Une fois retiré, le bureau devra le reposer.',
       keep: 'Garder le congé',
       remove: 'Retirer le congé',

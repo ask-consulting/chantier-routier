@@ -8,7 +8,7 @@ import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { reopen } from '@/shared/offline/device-store';
 import { pendingWrites, resumeWrites, setPendingWrites } from '@/shared/offline/outbox';
-import { resetMocks } from '@/test/mocks';
+import { resetMocks, setFocused } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { translate } from '@/shared/i18n/i18n';
 import { siteDay } from './model/attendance';
@@ -93,9 +93,11 @@ afterEach(() => {
   renewals.restore();
 });
 
+let client: QueryClient;
 async function launch(count = '1 / 2') {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = await render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <SessionProvider>
         <AttendanceQueueProvider>
           <I18nProvider accountLocale="fr" known>
@@ -139,6 +141,20 @@ describe('why a worker is absent', () => {
     await fireEvent.press(screen.getByText('Absence non justifiée'));
     expect(await sent(4)).toEqual({ present: false, absence: null });
     await view.unmount();
+  });
+
+  it('under a reason chosen, what it changes: the same words whatever the reason and the name — none without one, nor under a present one', async () => {
+    const PAY = 'Le motif est noté. Il ne change pas la paie d’un ouvrier payé à l’heure ou au jour.';
+    const absence = (kind: AbsenceKind) => ({ present: false, absence: { kind, part: AbsencePart.FULL } });
+    roster = [entry(W1, 'Hedi Jaziri', absence(AbsenceKind.PAID_LEAVE)), entry(W2, 'Sami Gharbi', { present: false })];
+    const view = await launch('0 / 2');
+    expect(screen.getAllByText(PAY)).toHaveLength(1);
+    await fireEvent.press(screen.getAllByText('Absence non justifiée')[1]!);
+    await waitFor(() => expect(screen.getAllByText(PAY)).toHaveLength(2));
+    await fireEvent.press(screen.getByLabelText(/^Sami Gharbi, /));
+    await waitFor(() => expect(screen.getAllByText(PAY)).toHaveLength(1));
+    await view.unmount();
+    expect(translate(Locale.ARABIC, 'attendance.absence.payNote')).toBe('السبب يتسجّل. ما يبدّلش خلاص العامل اللي يتخلّص بالساعة ولا بالنهار.');
   });
 
   it('marked present again: no absence sent — the API takes a whole day off, with the version read; keeps a half, without', async () => {
@@ -199,6 +215,7 @@ describe('why a worker is absent', () => {
     const view = await launch();
     // Half of it: the version.
     await fireEvent.press(screen.getByText('Demi-journée'));
+    await fireEvent.press(screen.getByText('Changer le congé'));
     expect(await sent(1)).toEqual({ present: false, absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.HALF }, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' });
     await view.unmount();
 
@@ -207,6 +224,7 @@ describe('why a worker is absent', () => {
     roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: leave, updatedAt: '2026-12-11T08:00:00.000Z' }), roster[1]!];
     const other = await launch();
     await fireEvent.press(screen.getByText('Congé sans solde'));
+    await fireEvent.press(screen.getByText('Changer le congé'));
     expect(await sent(1)).toEqual({ present: false, absence: { kind: AbsenceKind.UNPAID_LEAVE, part: AbsencePart.FULL }, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' });
     await other.unmount();
 
@@ -222,6 +240,7 @@ describe('why a worker is absent', () => {
     roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: leave, updatedAt: '2026-12-11T08:00:00.000Z' }), roster[1]!];
     const again = await launch();
     await fireEvent.press(screen.getByText('Absence non justifiée'));
+    await fireEvent.press(screen.getByText('Changer le congé'));
     expect(await sent(1)).toEqual({ present: false, absence: { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL }, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' });
     await again.unmount();
   });
@@ -235,6 +254,7 @@ describe('why a worker is absent', () => {
     });
     const view = await launch();
     await fireEvent.press(screen.getByText('Congé sans solde'));
+    await fireEvent.press(screen.getByText('Retirer le congé'));
     expect(await screen.findByText(/Le bureau a changé ce jour entre-temps/)).toBeTruthy();
     // Shown as the API keeps it, the leave chosen.
     expect(screen.getByText('Congé sans solde').parent?.props.accessibilityState).toEqual({ selected: true });
@@ -250,6 +270,137 @@ describe('why a worker is absent', () => {
     expect(bodies).toHaveLength(1);
     clock.mockRestore();
     await view.unmount();
+  });
+
+  const FULL: IDayAbsence = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL };
+  const HALF: IDayAbsence = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.HALF };
+  const AT = '2026-12-11T08:00:00.000Z';
+  const REMOVE = 'Un congé est posé ce jour-là : le retirer ?';
+  const CHANGE = /^Un congé est posé ce jour-là : le changer en/;
+  const askedNow = () => screen.queryByText(REMOVE) !== null || screen.queryByText(CHANGE) !== null;
+  /** The day read again from the API. */
+  const refresh = async () => {
+    const reads = api.history.get!.length;
+    await act(async () => client.invalidateQueries());
+    expect(api.history.get!.length).toBeGreaterThan(reads);
+  };
+
+  it.each([
+    ['taken off', 'Congé payé', REMOVE, 'Retirer le congé', null],
+    ['another leave', 'Congé sans solde', 'Un congé est posé ce jour-là : le changer en « Congé sans solde, Journée » ?', 'Changer le congé', { kind: AbsenceKind.UNPAID_LEAVE, part: AbsencePart.FULL }],
+    ['no leave any more', 'Absence non justifiée', 'Un congé est posé ce jour-là : le changer en « Absence non justifiée, Journée » ?', 'Changer le congé', { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL }],
+    ['half of it', 'Demi-journée', 'Un congé est posé ce jour-là : le changer en « Congé payé, Demi-journée » ?', 'Changer le congé', HALF],
+  ])('a leave recorded, %s: asked on the row, nothing sent before the answer, nor when it is kept', async (_, chip, question, yes, absence) => {
+    roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: FULL, updatedAt: AT }), roster[1]!];
+    const view = await launch();
+    await fireEvent.press(screen.getByText(chip));
+    expect(screen.getByText(question)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Garder le congé'));
+    expect(askedNow()).toBe(false);
+    expect((await readQueue(ME.id)).queue).toHaveLength(0);
+    expect(bodies).toHaveLength(0);
+    await fireEvent.press(screen.getByText(chip));
+    await fireEvent.press(screen.getByText(yes));
+    expect(await sent(1)).toEqual({ present: false, absence, expectedUpdatedAt: AT });
+    expect(askedNow()).toBe(false);
+    await view.unmount();
+  });
+
+  it('marked present elsewhere while the question waits: it closes, and never marks them absent', async () => {
+    roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: HALF, updatedAt: AT }), roster[1]!];
+    const view = await launch();
+    await fireEvent.press(screen.getByText('Congé sans solde'));
+    expect(askedNow()).toBe(true);
+    roster = [{ ...roster[0]!, present: true }, roster[1]!];
+    await refresh();
+    await screen.findByLabelText('Hedi Jaziri, présent, Congé payé, Demi-journée');
+    expect(askedNow()).toBe(false);
+    expect(bodies).toHaveLength(0);
+    await view.unmount();
+  });
+
+  it('what is recorded touched again, or a reason that is no leave: not asked', async () => {
+    roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: FULL, updatedAt: AT }), roster[1]!];
+    const view = await launch();
+    await fireEvent.press(screen.getByText('Journée'));
+    expect(askedNow()).toBe(false);
+    await view.unmount();
+    bodies = [];
+    roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL }, updatedAt: AT }), roster[1]!];
+    const other = await launch();
+    await fireEvent.press(screen.getByText('Congé payé'));
+    expect(await sent(1)).toEqual({ present: false, absence: FULL });
+    await other.unmount();
+  });
+
+  describe('a leave just set here, by whoever holds the phone', () => {
+    const setOne = async () => {
+      roster = [entry(W1, 'Hedi Jaziri', { present: false, updatedAt: AT }), roster[1]!];
+      const view = await launch();
+      await fireEvent.press(screen.getByText('Congé payé'));
+      await sent(1);
+      await screen.findByLabelText('Hedi Jaziri, absent, Congé payé');
+      return view;
+    };
+
+    it('changed, then « present », without a question — the day read again saying the same', async () => {
+      const view = await setOne();
+      await refresh();
+      await fireEvent.press(screen.getByText('Demi-journée'));
+      expect(await sent(2)).toMatchObject({ absence: HALF });
+      await fireEvent.press(screen.getByText('Journée'));
+      expect(await sent(3)).toMatchObject({ absence: FULL });
+      await fireEvent.press(screen.getByLabelText(/^Hedi Jaziri, /));
+      expect(askedNow()).toBe(false);
+      expect(await sent(4)).toMatchObject({ present: true });
+      await view.unmount();
+    });
+
+    it('the screen left and come back to: asked again', async () => {
+      const view = await setOne();
+      await act(async () => setFocused(false));
+      await act(async () => setFocused(true));
+      await fireEvent.press(screen.getByText('Demi-journée'));
+      expect(screen.getByText(CHANGE)).toBeTruthy();
+      expect(bodies).toHaveLength(1);
+      await view.unmount();
+    });
+
+    it('the day read again says otherwise: asked again', async () => {
+      const view = await setOne();
+      roster = [{ ...roster[0]!, absence: { kind: AbsenceKind.UNPAID_LEAVE, part: AbsencePart.FULL } }, roster[1]!];
+      await refresh();
+      await screen.findByLabelText('Hedi Jaziri, absent, Congé sans solde');
+      await fireEvent.press(screen.getByText('Congé sans solde'));
+      expect(screen.getByText(REMOVE)).toBeTruthy();
+      expect(bodies).toHaveLength(1);
+      await view.unmount();
+    });
+
+    it('the next tap refused: asked again, even when the office has set the very same', async () => {
+      const view = await setOne();
+      api.onPut(/\/workers\//).reply(409, { statusCode: 409, message: 'Stale', errors: [{ field: 'expectedUpdatedAt', code: 'form.errors.stale', message: 'Stale' }] });
+      await fireEvent.press(screen.getByText('Demi-journée'));
+      expect(await screen.findByText(/Le bureau a changé ce jour entre-temps/)).toBeTruthy();
+      roster = [{ ...roster[0]!, absence: HALF }, roster[1]!];
+      await refresh();
+      await screen.findByLabelText('Hedi Jaziri, absent, Congé payé, Demi-journée');
+      await fireEvent.press(screen.getByText('Journée'));
+      expect(screen.getByText(CHANGE)).toBeTruthy();
+      await view.unmount();
+    });
+
+    it('marked present since, then the office sets the same leave: asked again', async () => {
+      const view = await setOne();
+      await fireEvent.press(screen.getByLabelText(/^Hedi Jaziri, /));
+      await sent(2);
+      roster = [{ ...roster[0]!, present: false, absence: FULL }, roster[1]!];
+      await refresh();
+      await screen.findByLabelText('Hedi Jaziri, absent, Congé payé');
+      await fireEvent.press(screen.getByText('Demi-journée'));
+      expect(screen.getByText(CHANGE)).toBeTruthy();
+      await view.unmount();
+    });
   });
 
   it('a leave set at the office, met by « present »: refused for good, the row says to see the office — in fr and ar', async () => {
@@ -272,11 +423,53 @@ describe('why a worker is absent', () => {
     expect(translate(Locale.ARABIC, 'attendance.errors.leaveAtOffice')).toMatch(/^البيرو حطّ كونجي/);
   });
 
+  it.each([
+    [true, AbsenceKind.PAID_LEAVE, 'Hedi Jaziri, présent, Congé payé, Demi-journée'],
+    [true, AbsenceKind.UNJUSTIFIED, 'Hedi Jaziri, présent, Absence non justifiée, Demi-journée'],
+    [false, AbsenceKind.PAID_LEAVE, 'Hedi Jaziri, présent, congé, demi-journée'],
+    [false, AbsenceKind.UNJUSTIFIED, 'Hedi Jaziri, présent'],
+  ])('present with half a day away (reasons open: %s, %s): said on the row and aloud, no button, and where it is changed', async (ready, kind, aloud) => {
+    mockReady = ready;
+    roster = [entry(W1, 'Hedi Jaziri', { present: true, absence: { kind, part: AbsencePart.HALF } }), entry(W2, 'Sami Gharbi', { present: true })];
+    const view = await launch('2 / 2');
+    expect(screen.getByLabelText(aloud)).toBeTruthy();
+    expect(screen.getByLabelText('Sami Gharbi, présent')).toBeTruthy();
+    const words = aloud.split(', présent, ')[1];
+    expect(words === undefined ? [] : screen.getAllByText(new RegExp(`${words}$`))).toHaveLength(words === undefined ? 0 : 1);
+    expect(screen.queryAllByText('Cette demi-journée se change sur le web.')).toHaveLength(ready ? 1 : 0);
+    expect(screen.queryByLabelText('Motif de l’absence de Hedi Jaziri')).toBeNull();
+    await view.unmount();
+  });
+
+  it('« on the web » is for a present one whoever reads may change: not under an absent one, nor on a day closed to them', async () => {
+    const ON_WEB = 'Cette demi-journée se change sur le web.';
+    const half = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.HALF };
+    roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: half }), entry(W2, 'Sami Gharbi', { present: true, absence: half })];
+    const view = await launch('1 / 2');
+    expect(screen.getAllByText(ON_WEB)).toHaveLength(1);
+    await view.unmount();
+    api.onGet(`${BASE}/worksites/${WS}/attendance/${today}`).reply(200, { ...dayOf(roster), validatedAt: '2026-12-11T08:00:00.000Z', validatedBy: 'Amel' });
+    const closed = await launch('1 / 2');
+    expect(screen.getByLabelText('Sami Gharbi, présent, Congé payé, Demi-journée')).toBeTruthy();
+    expect(screen.queryByText(ON_WEB)).toBeNull();
+    await closed.unmount();
+  });
+
+  it('a whole day of leave tapped « present », on its way: not said as if it stayed', async () => {
+    roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL }, updatedAt: '2026-12-11T08:00:00.000Z' }), roster[1]!];
+    const view = await launch();
+    api.onPut(/\/workers\//).networkError();
+    await takeOff(/^Hedi Jaziri, /);
+    expect(await screen.findByLabelText('Hedi Jaziri, présent, en attente d’envoi')).toBeTruthy();
+    await view.unmount();
+  });
+
   it('closed: no reason shown, and a tap sent as before — with the version the API asks over a whole day of leave', async () => {
     mockReady = false;
     roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL }, updatedAt: '2026-12-11T08:00:00.000Z' }), roster[1]!];
     const view = await launch();
     expect(screen.queryByText(/Congé payé/)).toBeNull();
+    expect(screen.queryByText(/Le motif est noté/)).toBeNull();
     await takeOff(/^Hedi Jaziri, /);
     expect(await sent(1)).toEqual({ present: true, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' });
     await view.unmount();

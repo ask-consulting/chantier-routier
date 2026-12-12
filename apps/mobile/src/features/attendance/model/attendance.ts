@@ -49,6 +49,9 @@ export function reasonError(reason: string): string | null {
 /** A leave, paid or not: said on the roll call even while the reasons are not shown. */
 export const isLeave = (absence: IDayAbsence | null | undefined): boolean => absence?.kind === AbsenceKind.PAID_LEAVE || absence?.kind === AbsenceKind.UNPAID_LEAVE;
 
+/** The same reason, for the same part of the day. */
+export const sameAbsence = (one: IDayAbsence | null | undefined, other: IDayAbsence | null | undefined): boolean => Boolean(one && other && one.kind === other.kind && one.part === other.part);
+
 /** A leave « present » would take off: a whole day of it. Half a day stays. */
 export const leaveAtStake = (absence: IDayAbsence | null | undefined): boolean => isLeave(absence) && absence?.part === AbsencePart.FULL;
 
