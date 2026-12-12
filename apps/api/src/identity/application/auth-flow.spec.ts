@@ -38,7 +38,7 @@ import { RefreshSessionHandler } from './commands/refresh-session.handler';
 /** The code every invitation here was sent (#126), and the service that keeps its HMAC. */
 const CODE = '042517';
 const CODES = new InvitationCodes({ getOrThrow: () => ({ accessTokenSecret: 'test-secret' }) } as unknown as ConfigService);
-import { ANSWER_AGAIN_MS } from './services/answer-again';
+import { ANSWER_AGAIN_MS, WEB_ANSWER_AGAIN_MS } from './services/answer-again';
 import { SessionIssuer } from './services/session-issuer.service';
 
 /**
@@ -1374,6 +1374,25 @@ describe('a session request sent again with its attempt', () => {
     await renew(first);
     vi.setSystemTime(replacedAt + ANSWER_AGAIN_MS);
     await refused(renew(first));
+    expect(h.refreshTokens.live(AT_A).map((token) => token.id)).toEqual([kept.id]);
+  });
+
+  it('gives the web’s again until its own time has passed, then that session alone ends', async () => {
+    const web = `b${N1}`;
+    const other = await signIn();
+    const first = await signIn();
+    const replacedAt = Date.now();
+    const lost = await renew(first, web);
+    // The fake's tokens last a minute: those standing are made to last.
+    for (const row of h.refreshTokens.live(AT_A)) {
+      h.refreshTokens.rows.set(row.id, RefreshToken.issue({ ...row, expiresAt: new Date(replacedAt + 86_400_000) }));
+    }
+    const kept = (await h.refreshTokens.findByTokenHash(h.tokenIssuer.hashToken(other)))!;
+    vi.setSystemTime(replacedAt + WEB_ANSWER_AGAIN_MS - 1);
+    expect((await renew(first, web)).refreshToken).toBe(lost.refreshToken);
+    expect(h.refreshTokens.live(AT_A)).toHaveLength(2);
+    vi.setSystemTime(replacedAt + WEB_ANSWER_AGAIN_MS);
+    await refused(renew(first, web));
     expect(h.refreshTokens.live(AT_A).map((token) => token.id)).toEqual([kept.id]);
   });
 
