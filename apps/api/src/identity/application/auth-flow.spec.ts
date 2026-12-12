@@ -1445,6 +1445,35 @@ describe('a session request sent again with its attempt', () => {
     }
   });
 
+  it('a switch is a 403 or a 404 only while its token stands: once replaced, a 401 whatever else is wrong', async () => {
+    const b = h.users.rows.get(AT_B)!;
+    const a = h.users.rows.get(AT_A)!;
+    const disable = (user: User, active = false) => h.users.rows.set(user.id, User.create({ ...user, active }));
+
+    const standing = await signIn();
+    disable(b);
+    await expect(switchTo(standing)).rejects.toBeInstanceOf(ResourceNotFoundException);
+    disable(b, true);
+    disable(a);
+    await expect(switchTo(standing)).rejects.toBeInstanceOf(AccountDisabledException);
+    disable(a, true);
+    expect((await h.refreshTokens.findByTokenHash(h.tokenIssuer.hashToken(standing)))!.isUsable()).toBe(true);
+
+    // The account left, disabled since: nothing is given, nor ended.
+    await switchTo(standing);
+    disable(a);
+    for (const attempt of [N1, N2, null]) {
+      await refused(switchTo(standing, attempt));
+    }
+    expect(h.refreshTokens.live(AT_B)).toHaveLength(1);
+    disable(a, true);
+    // The account arrived in, disabled since.
+    disable(b);
+    await refused(switchTo(standing, null));
+    await refused(switchTo(standing));
+    expect(h.refreshTokens.live(AT_B)).toHaveLength(0);
+  });
+
   it('only ends with a 401 a session signed out since', async () => {
     await signIn();
     const first = await signIn();

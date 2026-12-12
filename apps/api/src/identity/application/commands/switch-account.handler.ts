@@ -1,7 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { InvalidRefreshTokenException } from '../../domain/exceptions/identity.exceptions';
+import { AccountDisabledException, InvalidRefreshTokenException } from '../../domain/exceptions/identity.exceptions';
 import {
   REFRESH_TOKEN_REPOSITORY_PORT,
   RefreshTokenRepositoryPort,
@@ -20,6 +20,9 @@ import { SwitchAccountCommand } from './switch-account.command';
  * the same transaction as the new one is stored. Any account that is not one
  * of the person's usable ones — unknown, another person's, deactivated, not
  * yet joined, the current one — gets the same 404, after the same query.
+ *
+ * A token already replaced is a 401 whatever else is wrong: a 403 or a 404 tells
+ * the client that its token still stands, and that it may stay where it is.
  */
 @CommandHandler(SwitchAccountCommand)
 export class SwitchAccountHandler implements ICommandHandler<SwitchAccountCommand> {
@@ -38,6 +41,9 @@ export class SwitchAccountHandler implements ICommandHandler<SwitchAccountComman
     const asked = attempt === null ? null : { kind: 'switch' as const, presented: command.refreshToken, userId: command.targetAccountId, attempt };
     // This switch again, its answer lost: the same one, while it stands.
     if (asked && session?.replacedBy && session.userId === command.accountId) {
+      if (!(await this.users.findById(command.accountId))?.canAuthenticate()) {
+        throw new InvalidRefreshTokenException();
+      }
       return answerAgain(session, asked, this.answering());
     }
     // A token already replaced, coming back past the grace: the same rule as on
@@ -51,8 +57,12 @@ export class SwitchAccountHandler implements ICommandHandler<SwitchAccountComman
       throw new InvalidRefreshTokenException();
     }
     const me = await this.users.findById(command.accountId);
+    // Read fresh — active, not since deactivated — before it is left.
+    if (!me?.canAuthenticate()) {
+      throw new AccountDisabledException();
+    }
     const target =
-      me && command.targetAccountId !== command.accountId
+      command.targetAccountId !== command.accountId
         ? await this.users.openAccountOfPerson(me.personId, command.targetAccountId, new Date())
         : null;
     if (!target) {
