@@ -146,6 +146,7 @@ export * from './equipment/equipment-costs';
 export * from './equipment/assignment-rules';
 export * from './equipment/equipment-log-rules';
 export * from './http/api-error';
+export * from './http/send-id';
 export * from './i18n/messages';
 export * from './text/says-something';
 export * from './text/clean-text';

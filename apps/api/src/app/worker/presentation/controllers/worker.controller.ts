@@ -15,6 +15,7 @@ import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { grantAllows, grantAllowsCompanyWide, IAccessGrant, IRateChange, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { RunOnce } from '@shared/resend';
 import { GetWorkerRateHistoryQuery } from '../../application/queries/get-worker-rate-history.query';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateWorkerCommand } from '../../application/commands/create-worker.command';
@@ -97,6 +98,7 @@ export class WorkerController {
   }
 
   @Post()
+  @RunOnce()
   @RequirePermissions(Permission.WORKER_MANAGE)
   @ApiOperation({
     summary: 'Add somebody to the payroll',

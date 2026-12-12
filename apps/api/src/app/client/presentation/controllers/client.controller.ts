@@ -3,6 +3,7 @@ import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { RunOnce } from '@shared/resend';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateClientCommand } from '../../application/commands/create-client.command';
 import { DeleteClientCommand } from '../../application/commands/delete-client.command';
@@ -69,6 +70,7 @@ export class ClientController {
   }
 
   @Post()
+  @RunOnce()
   @RequirePermissions(Permission.CLIENT_MANAGE)
   @ApiOperation({ summary: 'Create a client, its contacts included' })
   @ApiResponse({ status: 201, type: ClientResponseDto })

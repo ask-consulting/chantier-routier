@@ -5,6 +5,7 @@ import { IPlanProposal, IWorksitePlan, IWorksiteTask, Permission } from '@chanti
 import { CreatePlanFromProposalCommand, GetPlanProposalQuery } from '../../application/plan-proposal.handlers';
 import { PlanProposalInputDto } from '../dto/plan-proposal.dto';
 import { AuthenticatedUser, CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
+import { RunOnce } from '@shared/resend';
 import {
   AddWorksiteTaskCommand,
   DeleteWorksitePlanCommand,
@@ -94,6 +95,7 @@ export class WorksitePlanController {
   }
 
   @Post('tasks')
+  @RunOnce()
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @ApiOperation({
     summary: 'Add a line by hand: a phase, a task under it, a subtask under that',
