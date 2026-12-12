@@ -118,6 +118,7 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     const view = await open();
     await unfold();
     expect(screen.getByText(/Close sans suite le .* — motif : réservé$/)).toBeTruthy();
+    expect(screen.getByText('Close')).toBeTruthy();
     await view.unmount();
   });
 
@@ -159,10 +160,96 @@ describe('the worksite’s safety reports, read (docs/36 §5)', () => {
     expect(screen.getAllByText('À faire')).toHaveLength(2);
     expect(screen.getByText('Faite')).toBeTruthy();
     expect(screen.getByText(/^Faite par \u2068Sami Gharbi\u2069, le /)).toBeTruthy();
-    // Emptied by the anonymisation: said so, never blank.
-    expect(screen.getAllByText('Le détail a été retiré à la fin de la durée de conservation.').length).toBeGreaterThan(0);
+    // No text on a report still whole: withheld, not anonymised.
+    expect(screen.getByText('Vous n’avez pas le droit de lire ce texte.')).toBeTruthy();
+    expect(screen.queryByText(/durée de conservation/)).toBeNull();
     // No owner: nothing said in its place — one owner line for three actions.
     expect(screen.getAllByText(/^Qui s’en charge/)).toHaveLength(1);
+    await view.unmount();
+  });
+
+  it('an action with no text: the right named to its author, the anonymisation said once the report itself is emptied', async () => {
+    const emptied = { ...full, description: null, place: null, immediateActions: null, victims: [], photos: [], photoCount: 0, actions: [{ ...full.actions[0]!, text: null }] };
+    api.onGet(URL).reply(200, [emptied]);
+    const view = await open();
+    await unfold();
+    expect(screen.getAllByText('Le détail a été retiré à la fin de la durée de conservation.')).toHaveLength(2);
+    expect(screen.queryByText(/pas le droit de lire/)).toBeNull();
+    await view.unmount();
+  });
+
+  describe('an action withdrawn, decided by mistake (docs/36 §2.3)', () => {
+    const mistaken = { id: 'w1', text: 'Fermer la route', dueOn: null, ownerLabel: null, doneAt: null, doneByLabel: null, withdrawn: { at: '2026-12-11T09:00:00.000Z', byLabel: 'Karim Chef', reason: 'Mauvais accident' } };
+
+    it('stays readable, with when and why, and counts no more', async () => {
+      api.onGet(URL).reply(200, [{ ...full, actions: [full.actions[0]!, mistaken], state: 'closed' }]);
+      const view = await open();
+      await unfold();
+      expect(screen.getByText('Fermer la route')).toBeTruthy();
+      expect(screen.getByText('Retirée')).toBeTruthy();
+      expect(screen.getByText(/^Retirée le .* — motif : \u2068Mauvais accident\u2069$/)).toBeTruthy();
+      expect(screen.getByText('Suites faites : 1 sur 1')).toBeTruthy();
+      expect(screen.queryByText('À faire')).toBeNull();
+      await view.unmount();
+    });
+
+    it('its why withheld without hse:read', async () => {
+      api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_REPORT]));
+      api.onGet(URL).reply(200, [{ ...authorView, actions: [{ ...mistaken, text: null, withdrawn: { ...mistaken.withdrawn, reason: null } }] }]);
+      const view = await open();
+      await unfold();
+      expect(screen.getByText(/^Retirée le .* — motif : réservé$/)).toBeTruthy();
+      // Nothing left to do: nobody to tell.
+      expect(screen.queryByText(/^Une suite est faite/)).toBeNull();
+      await view.unmount();
+    });
+
+    it('all withdrawn: as if none — no count, « À suivre » again, and the closing as it was', async () => {
+      api.onGet(URL).reply(200, [{ ...full, actions: [mistaken] }]);
+      const view = await open();
+      await unfold();
+      expect(screen.queryByText(/^Suites faites/)).toBeNull();
+      expect(screen.getByText('À suivre')).toBeTruthy();
+      await view.unmount();
+      api.onGet(URL).reply(200, [{ ...full, actions: [mistaken], state: 'closed', closing: { at: '2026-12-10T12:00:00.000Z', byLabel: null, reason: 'Rien à faire' } }]);
+      const again = await open();
+      await unfold();
+      expect(screen.getByText(/^Close sans suite le .* — motif : \u2068Rien à faire\u2069$/)).toBeTruthy();
+      await again.unmount();
+    });
+  });
+
+  it('closed, then an action added: never « close sans suite », the why of then still said', async () => {
+    const closing = { at: '2026-12-10T12:00:00.000Z', byLabel: null, reason: 'Rien à faire' };
+    api.onGet(URL).reply(200, [{ ...full, closing, actions: [{ ...full.actions[0]!, doneAt: null }] }]);
+    const view = await open();
+    expect(await screen.findByText('Suites en cours')).toBeTruthy();
+    await unfold();
+    expect(screen.getByText(/^Close le .*, puis rouverte par une suite ajoutée — motif : \u2068Rien à faire\u2069$/)).toBeTruthy();
+    expect(screen.queryByText(/Close sans suite/)).toBeNull();
+    await view.unmount();
+  });
+
+  it.each([
+    ['who cannot mark it done is told whom to tell', [Permission.HSE_READ], true, {}],
+    ['not who can', [Permission.HSE_READ, Permission.HSE_MANAGE], false, {}],
+    ['nor on a cancelled report', [Permission.HSE_READ], false, { cancelled: { at: '2026-12-11T09:00:00.000Z', byLabel: null, reason: 'Doublon' } }],
+  ])('an action left to do: %s', async (_case, permissions, told, more) => {
+    api.onGet(`${BASE}/me/access`).reply(200, access(permissions));
+    api.onGet(URL).reply(200, [{ ...full, ...more, actions: [{ ...full.actions[0]!, doneAt: null }] }]);
+    const view = await open();
+    await unfold();
+    expect(screen.queryAllByText('Une suite est faite ? Dites-le à la personne qui gère les accidents du chantier : elle seule peut la marquer.')).toHaveLength(told ? 1 : 0);
+    await view.unmount();
+  });
+
+  it('hse:manage without hse:read (a profile from before the rule): neither corrected nor cancelled here', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_REPORT, Permission.HSE_MANAGE]));
+    api.onGet(URL).reply(200, [{ ...full, actions: [] }]);
+    const view = await open();
+    await unfold();
+    expect(screen.queryByText('Annuler la déclaration')).toBeNull();
+    expect(screen.queryByText('Corriger la déclaration')).toBeNull();
     await view.unmount();
   });
 
