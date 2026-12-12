@@ -110,8 +110,8 @@ pour recalculer hors-ligne. Exemple : `calculateActualCost()` dans
   format `{ field, code, message }`).
 - Ressource absente → `ResourceNotFoundException` (HTTP 404), levée dans les handlers.
 
-Un champ refusé est nommé par son chemin, le numéro d'une ligne compris à partir de 0 :
-`lines.1.quantity`. Son code ne porte que le dernier nom, `form.errors.quantity.max`. Une
+Un champ refusé est nommé par son chemin : dans un objet, `pay.effectiveFrom` ; dans une liste,
+avec le numéro de la ligne à partir de 0, `lines.1.quantity`. Son code ne porte que le dernier nom, `form.errors.quantity.max`. Une
 réponse liste 50 erreurs au plus.
 
 ## 8. Multi-tenant et autorisation
