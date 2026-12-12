@@ -147,7 +147,6 @@ export function ExpenseScreen() {
     setLabel('');
     setSupplier('');
     setWorker(null);
-    setMachine(null);
     if (photo) discardFile(photo.uri);
     setPhoto(null);
     setClientId(randomUUID());

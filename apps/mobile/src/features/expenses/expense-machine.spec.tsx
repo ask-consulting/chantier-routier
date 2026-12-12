@@ -258,6 +258,35 @@ describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
     expect(posted()[0]).toMatchObject({ spentOn: today(), equipmentId: GRADER.id });
   });
 
+  it('midnight gone by and the screen drawn again: none is chosen for the new day, though it is there too', async () => {
+    api.onGet(MACHINES_URL).reply(200, [GRADER]);
+    api.onPost(EXPENSES_URL).reply(201, recorded());
+    await start();
+    await fill('12');
+    await fireEvent.press(await screen.findByText('Niveleuse · NIV-2'));
+    holdClock(new Date(Date.now() + 86_400_000));
+    await fireEvent.changeText(screen.getByLabelText('Montant'), '13');
+    await waitFor(() => expect(new Set(asked()).size).toBe(2));
+    await screen.findByText('Niveleuse · NIV-2');
+    await submit();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).toMatchObject({ spentOn: today(), amount: 13_000 });
+    expect(posted()[0]).not.toHaveProperty('equipmentId');
+  });
+
+  it('gone from the list read again: chosen no more', async () => {
+    api.onGet(MACHINES_URL).replyOnce(200, [GRADER, ROLLER]).onGet(MACHINES_URL).reply(200, [ROLLER]);
+    api.onPost(EXPENSES_URL).reply(201, recorded());
+    await start();
+    await fill('12');
+    await fireEvent.press(await screen.findByText('Niveleuse · NIV-2'));
+    await act(async () => void (await queries.refetchQueries({ queryKey: ['expenses', 'u1', 'machines', SITE] })));
+    await waitFor(() => expect(screen.queryByText('Niveleuse · NIV-2')).toBeNull());
+    await submit();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).not.toHaveProperty('equipmentId');
+  });
+
   it('says there was none that day, and the expense goes', async () => {
     api.onGet(MACHINES_URL).reply(200, []);
     api.onPost(EXPENSES_URL).reply(201, recorded());

@@ -208,12 +208,12 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const sendWithoutMachine = useCallback(
     (key: string) => {
       const who = owner();
-      if (who && current().find((expense) => expense.key === key)?.refused === 'expense.errors.equipmentId') {
+      if (who) {
         const now = Date.now();
         void update(who, key, ({ equipmentId: _gone, refused: _refused, ...expense }) => ({ ...expense, attempts: 0, nextTryAt: now })).then(() => flush());
       }
     },
-    [owner, current, flush, update],
+    [owner, flush, update],
   );
 
   const value = useMemo<QueueValue>(
