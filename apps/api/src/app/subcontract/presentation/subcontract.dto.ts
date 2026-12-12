@@ -15,7 +15,7 @@ const REASON_SENT_MAX = 4 * SUBCONTRACT_REASON_MAX;
  * replay: a contract sent again is given back before any rule is read.
  */
 export class CreateSubcontractDto implements ICreateSubcontract {
-  @ApiProperty({ format: 'uuid', description: 'Chosen by the client: sent again by the same author on the same worksite, the same contract' })
+  @ApiProperty({ format: 'uuid', description: 'Chosen by the client: sent again by the same author on the same worksite with the same content, the same contract' })
   @IsUuid()
   requestId!: string;
 

@@ -37,7 +37,7 @@ import { User } from '../../src/identity/domain/entities/user.entity';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
-import { atOnce, harness } from './harness';
+import { atOnce, harness, ROUNDS } from './harness';
 
 const SECRET = 'test-only-secret-for-the-subcontracts-spec-4e82';
 const ISSUER = 'chantia-identity';
@@ -253,10 +253,30 @@ describe('the subcontracts of a worksite, through HTTP', () => {
       const sent = await contract(c);
       const first = await create(c.buyer.token, c.first.id, sent);
       expect(first.statusCode).toBe(201);
-      const again = await create(c.buyer.token, c.first.id, { ...sent, amount: 0, taskIds: [randomUUID()] });
-      expect(again.statusCode).toBe(200);
-      expect(again.json()).toEqual({ id: (first.json() as ISubcontractCreated).id, replayed: true });
+      const { id } = first.json() as ISubcontractCreated;
+      // Refused today, its supplier gone: the contract kept is given back all the same.
+      await h.base.supplier.update({ where: { id: c.supplier.id }, data: { deletedAt: new Date() } });
+      const again = await create(c.buyer.token, c.first.id, sent);
+      expect([again.statusCode, again.json()]).toEqual([200, { id, replayed: true }]);
+      // Amended and renamed since: still the one that request made.
+      expect((await patch(c.buyer.token, id, { version: 1, amount: 90_000_000, amendmentReason: 'Prolongé', label: 'Bordures et caniveaux' })).statusCode).toBe(204);
+      const later = await create(c.buyer.token, c.first.id, sent);
+      expect([later.statusCode, later.json()]).toEqual([200, { id, replayed: true }]);
       expect(await h.base.subcontract.count({ where: { requestId: sent.requestId } })).toBe(1);
+    });
+
+    it('refuses the key sent again with another amount — 409 with no id, the contract as first kept', async () => {
+      const c = await aCompany();
+      const sent = await contract(c, { amount: 45_000_000 });
+      const { id } = (await create(c.buyer.token, c.first.id, sent)).json() as ISubcontractCreated;
+      // Its content is looked at before the rules: 0 is no amount, and says the same.
+      for (const amount of [54_000_000, 0]) {
+        const corrected = await create(c.buyer.token, c.first.id, { ...sent, amount });
+        expect(corrected.statusCode).toBe(409);
+        expect(fields(corrected.json())).toEqual([`requestId:${SUBCONTRACT_ERRORS.requestIdTaken}`]);
+        expect(corrected.body).not.toContain(id);
+      }
+      expect((await list(c.buyer.token, c.first.id)).json()).toEqual([expect.objectContaining({ id, amount: 45_000_000, version: 1 })]);
     });
 
     it('refuses the key used by another author, or on another worksite — 409 with no id', async () => {
@@ -288,6 +308,18 @@ describe('the subcontracts of a worksite, through HTTP', () => {
       const codes = replies.map((reply) => (reply.status === 'fulfilled' ? reply.value.statusCode : 0)).sort();
       expect(codes).toEqual([200, 201]);
       expect(await h.base.subcontract.count({ where: { requestId: sent.requestId } })).toBe(1);
+    });
+
+    it('keeps one contract when two amounts are sent at once under one key: the other is refused', async () => {
+      const c = await aCompany();
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const sent = await contract(c);
+        const amounts = [45_000_000, 54_000_000];
+        const replies = await atOnce(amounts.map((amount) => () => create(c.buyer.token, c.first.id, { ...sent, amount })));
+        const codes = replies.map((reply) => (reply.status === 'fulfilled' ? reply.value.statusCode : 0));
+        expect([...codes].sort()).toEqual([201, 409]);
+        expect(await h.base.subcontract.findMany({ where: { requestId: sent.requestId }, select: { amount: true } })).toEqual([{ amount: BigInt(amounts[codes.indexOf(201)]!) }]);
+      }
     });
   });
 

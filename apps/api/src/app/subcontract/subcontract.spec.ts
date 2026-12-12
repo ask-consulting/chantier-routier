@@ -14,8 +14,9 @@ import {
   UpdateSubcontractCommand,
   UpdateSubcontractHandler,
 } from './application/subcontract.handlers';
+import { contractDigest } from './domain/subcontract-digest';
 import { SubcontractRefusedException } from './domain/subcontract.exceptions';
-import type { SubcontractPort, SubcontractRow } from './domain/subcontract.port';
+import type { SubcontractKey, SubcontractPort, SubcontractRow } from './domain/subcontract.port';
 
 const SITE = 'ws-1';
 const grant = (permissions: Permission[], worksiteIds = [SITE]): IAccessGrant => ({ accesses: [{ permissions, allWorksites: false, worksiteIds }] }) as unknown as IAccessGrant;
@@ -83,15 +84,19 @@ describe('the contracts read', () => {
 });
 
 describe('a contract created', () => {
+  /** The contract kept under the key, as `sent()` asked for it. */
+  const kept = (over: Partial<SubcontractKey> = {}): SubcontractKey => ({ id: 'sc-1', worksiteId: SITE, createdById: BUYER.id, requestDigest: contractDigest(SITE, sent()), ...over });
+
   it('gives the same author’s back on this worksite before any rule; any other use of the key 409, no id', async () => {
-    const kept = port({ byRequestId: vi.fn(async () => ({ id: 'sc-1', worksiteId: SITE, createdById: BUYER.id })) });
-    expect(await create(kept, BUYER, { amount: 0, supplierId: 'gone' })).toEqual({ id: 'sc-1', replayed: true });
-    expect(kept.supplierLive).not.toHaveBeenCalled();
-    expect(kept.create).not.toHaveBeenCalled();
+    const known = port({ byRequestId: vi.fn(async () => kept()), supplierLive: vi.fn(async () => false) });
+    expect(await create(known)).toEqual({ id: 'sc-1', replayed: true });
+    expect(known.supplierLive).not.toHaveBeenCalled();
+    expect(known.create).not.toHaveBeenCalled();
     for (const found of [
-      { id: 'sc-1', worksiteId: SITE, createdById: 'u-9' },
-      { id: 'sc-1', worksiteId: 'ws-2', createdById: BUYER.id },
-      { id: 'sc-1', worksiteId: SITE, createdById: null },
+      kept({ createdById: 'u-9' }),
+      kept({ worksiteId: 'ws-2' }),
+      kept({ createdById: null }),
+      kept({ requestDigest: contractDigest(SITE, sent({ amount: 45_000_000 })) }),
     ]) {
       const error = await create(port({ byRequestId: vi.fn(async () => found) })).catch((caught: unknown) => caught);
       expect(codes(error)).toEqual([`requestId:${SUBCONTRACT_ERRORS.requestIdTaken}`]);
@@ -99,10 +104,22 @@ describe('a contract created', () => {
     }
   });
 
+  it('tells another content by anything the person entered — not by the spaces around the label, nor the order of the lines', () => {
+    const asked = sent({ taskIds: ['t-2', 't-1'] });
+    const same = contractDigest(SITE, asked);
+    expect(contractDigest(SITE, { ...asked, requestId: 'r-2', label: 'Bordures', taskIds: ['t-1', 't-2'] })).toBe(same);
+    for (const other of [{ supplierId: 's-2' }, { label: 'Caniveaux' }, { amount: 80_000_001 }, { retentionRateBp: 501 }, { taskIds: ['t-1'] }, { taskIds: ['t-1', 't-3'] }]) {
+      expect([other, contractDigest(SITE, { ...asked, ...other })]).not.toEqual([other, same]);
+    }
+    expect(contractDigest('ws-2', asked)).not.toBe(same);
+    // The lines as sent stay in their order.
+    expect(asked.taskIds).toEqual(['t-2', 't-1']);
+  });
+
   it('writes it, its label trimmed, by its author', async () => {
     const contracts = port();
     expect(await create(contracts)).toEqual({ id: 'sc-new', replayed: false });
-    expect(contracts.create).toHaveBeenCalledWith({ organizationId: 'org', worksiteId: SITE, requestId: 'r-1', supplierId: 's-1', label: 'Bordures', amount: 80_000_000, retentionRateBp: 500, taskIds: ['t-1'], createdById: BUYER.id });
+    expect(contracts.create).toHaveBeenCalledWith({ organizationId: 'org', worksiteId: SITE, requestId: 'r-1', requestDigest: contractDigest(SITE, sent()), supplierId: 's-1', label: 'Bordures', amount: 80_000_000, retentionRateBp: 500, taskIds: ['t-1'], createdById: BUYER.id });
   });
 
   it('says every rule at once, then the supplier', async () => {
@@ -115,7 +132,7 @@ describe('a contract created', () => {
   });
 
   it('gives back the contract kept by a request sent at the same time; passes on any other refusal', async () => {
-    const byRequestId = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'sc-1', worksiteId: SITE, createdById: BUYER.id });
+    const byRequestId = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(kept());
     const taken = new SubcontractRefusedException('requestId', SUBCONTRACT_ERRORS.requestIdTaken);
     expect(await create(port({ byRequestId, create: vi.fn(async () => Promise.reject(taken)) }))).toEqual({ id: 'sc-1', replayed: true });
     // Taken and gone again: the refusal stands.

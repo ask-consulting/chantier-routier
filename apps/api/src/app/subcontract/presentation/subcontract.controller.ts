@@ -42,10 +42,10 @@ export class SubcontractController {
   @RequirePermissions(Permission.PURCHASE_ORDER)
   @ApiOperation({ summary: 'Entrust work to a supplier — sent again under its `requestId`, the same contract' })
   @ApiResponse({ status: 201, description: 'Created' })
-  @ApiResponse({ status: 200, description: 'Created already under this `requestId`, by the caller, on this worksite' })
+  @ApiResponse({ status: 200, description: 'Created already under this `requestId`, by the caller, on this worksite, asking the same' })
   @ApiResponse({ status: 400, description: '`amountRange`; `invalid` on the rate or the lines' })
   @ApiResponse({ status: 404, description: '`supplierUnknown`; a line of another worksite; an unknown worksite' })
-  @ApiResponse({ status: 409, description: '`requestIdTaken`, `taskNotLeaf`, `worksiteCompleted`' })
+  @ApiResponse({ status: 409, description: '`requestIdTaken` — the same key with another content included —, `taskNotLeaf`, `worksiteCompleted`' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') id: string,

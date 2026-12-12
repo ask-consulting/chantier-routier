@@ -20,6 +20,7 @@ import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port
 import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SubcontractProblemsException, SubcontractRefusedException } from '../domain/subcontract.exceptions';
+import { contractDigest } from '../domain/subcontract-digest';
 import { SUBCONTRACT_PORT, SubcontractPort, SubcontractRow } from '../domain/subcontract.port';
 
 /** The caller as these routes need them: who, and what the guard loaded. */
@@ -109,7 +110,8 @@ export class CreateSubcontractCommand {
 
 /**
  * A contract, in the order docs/35 §5 sets: the right (the guard), then the
- * key — the same author's on this worksite given back, any other use 409 —
+ * key — the same author's, on this worksite, asking the same: given back; any
+ * other use 409, or an amount corrected since would be said recorded —
  * then the rules of what is sent, the supplier, and the lines under lock.
  */
 @CommandHandler(CreateSubcontractCommand)
@@ -117,7 +119,8 @@ export class CreateSubcontractHandler implements ICommandHandler<CreateSubcontra
   constructor(@Inject(SUBCONTRACT_PORT) private readonly contracts: SubcontractPort) {}
 
   async execute({ organizationId, caller, worksiteId, data }: CreateSubcontractCommand): Promise<ISubcontractCreated> {
-    const replay = await this.replayOf(data.requestId, caller, worksiteId);
+    const requestDigest = contractDigest(worksiteId, data);
+    const replay = await this.replayOf(data.requestId, caller, worksiteId, requestDigest);
     if (replay) {
       return replay;
     }
@@ -142,6 +145,7 @@ export class CreateSubcontractHandler implements ICommandHandler<CreateSubcontra
         organizationId,
         worksiteId,
         requestId: data.requestId,
+        requestDigest,
         supplierId: data.supplierId,
         label: data.label.trim(),
         amount: data.amount,
@@ -153,7 +157,7 @@ export class CreateSubcontractHandler implements ICommandHandler<CreateSubcontra
     } catch (error) {
       // Sent twice at once: the other request took the key first — the same contract, given back.
       if (error instanceof SubcontractRefusedException && error.fieldErrors?.[0]?.code === SUBCONTRACT_ERRORS.requestIdTaken) {
-        const raced = await this.replayOf(data.requestId, caller, worksiteId);
+        const raced = await this.replayOf(data.requestId, caller, worksiteId, requestDigest);
         if (raced) {
           return raced;
         }
@@ -162,12 +166,12 @@ export class CreateSubcontractHandler implements ICommandHandler<CreateSubcontra
     }
   }
 
-  private async replayOf(requestId: string, caller: SubcontractCaller, worksiteId: string): Promise<ISubcontractCreated | null> {
+  private async replayOf(requestId: string, caller: SubcontractCaller, worksiteId: string, requestDigest: string): Promise<ISubcontractCreated | null> {
     const found = await this.contracts.byRequestId(requestId);
     if (!found) {
       return null;
     }
-    if (found.createdById !== caller.id || found.worksiteId !== worksiteId) {
+    if (found.createdById !== caller.id || found.worksiteId !== worksiteId || found.requestDigest !== requestDigest) {
       throw new SubcontractRefusedException('requestId', SUBCONTRACT_ERRORS.requestIdTaken);
     }
     return { id: found.id, replayed: true };
