@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { ExpensePaidFrom, ExpenseType, IExpense, IExpenseWorker } from '@chantia/shared';
 import { ActivityLog } from '@shared/activity/activity-log';
 import { TENANT_PRISMA, TenantPrismaClient, type TenantTransaction } from '@shared/prisma/tenant-prisma.client';
@@ -29,6 +30,7 @@ export function toExpense(row: Row): IExpense {
     hasReceipt: row.receiptFileId !== null,
     workerId: row.workerId,
     workerName: row.worker?.name ?? null,
+    subcontractId: row.subcontractId,
     recordedById: row.recordedById,
     recordedByLabel: row.recordedByLabel,
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
@@ -50,6 +52,7 @@ function recordedOf(row: Row): RecordedExpense {
     taskId: row.taskId,
     receiptFileId: row.receiptFileId,
     workerId: row.workerId,
+    subcontractId: row.subcontractId,
   };
 }
 
@@ -122,6 +125,7 @@ export class ExpenseRepository implements ExpensePort {
             taskId: expense.taskId,
             receiptFileId: expense.receiptFileId,
             workerId: expense.workerId,
+            subcontractId: expense.subcontractId,
             clientId: expense.clientId,
             recordedById: expense.recordedById,
             recordedByLabel: expense.recordedByLabel,
@@ -151,6 +155,10 @@ export class ExpenseRepository implements ExpensePort {
       if (missing(error, 'fk_expenses_workers')) {
         throw new InvalidExpenseException('workerId', WORKER_REFUSED);
       }
+      // A contract gone, or never of this worksite: as an unknown id, never a 500.
+      if (missing(error, 'fk_expenses_subcontracts')) {
+        throw new ResourceNotFoundException('Subcontract', expense.subcontractId ?? '');
+      }
       throw error;
     }
   }
@@ -173,6 +181,10 @@ export class ExpenseRepository implements ExpensePort {
 
   async taskOnWorksite(taskId: string, worksiteId: string): Promise<boolean> {
     return (await this.prisma.worksiteTask.count({ where: { id: taskId, worksiteId } })) > 0;
+  }
+
+  async subcontractOnWorksite(subcontractId: string, worksiteId: string): Promise<boolean> {
+    return (await this.prisma.subcontract.count({ where: { id: subcontractId, worksiteId } })) > 0;
   }
 
   async workerOnWorksite(workerId: string, worksiteId: string): Promise<boolean> {

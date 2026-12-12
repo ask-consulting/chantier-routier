@@ -9,6 +9,9 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  ExpensePaidFrom,
+  ExpenseType,
+  type IExpense,
   ExternalRole,
   Permission,
   SUBCONTRACT_AMOUNT_MAX,
@@ -25,6 +28,14 @@ import {
   siteToday,
 } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
+import { RecordExpenseHandler } from '../../src/app/expense/application/expense.handlers';
+import { NewExpense } from '../../src/app/expense/domain/expense';
+import { EXPENSE_PORT } from '../../src/app/expense/domain/expense.port';
+import { ExpenseRepository } from '../../src/app/expense/infrastructure/expense.repository';
+import { ExpenseController } from '../../src/app/expense/presentation/expense.controller';
+import { FILE_STORE } from '../../src/app/files/domain/file.ports';
+import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
+import { ResourceNotFoundException } from '../../src/app/shared/domain/exceptions/not-found.exception';
 import { GetSubcontractsHandler, GetSubcontractsQuery, SUBCONTRACT_HANDLERS } from '../../src/app/subcontract/application/subcontract.handlers';
 import { SUBCONTRACT_PORT } from '../../src/app/subcontract/domain/subcontract.port';
 import { SubcontractRepository } from '../../src/app/subcontract/infrastructure/subcontract.repository';
@@ -68,7 +79,7 @@ describe('the subcontracts of a worksite, through HTTP', () => {
   beforeAll(async () => {
     @Module({
       imports: [CqrsModule, ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } })] }), JwtModule.register({})],
-      controllers: [SubcontractController],
+      controllers: [SubcontractController, ExpenseController],
       providers: [
         { provide: TenantContext, useValue: h.tenant },
         { provide: ACCESS_GRANTS, useValue: h.access },
@@ -80,6 +91,10 @@ describe('the subcontracts of a worksite, through HTTP', () => {
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
         ...SUBCONTRACT_HANDLERS,
+        { provide: EXPENSE_PORT, useValue: new ExpenseRepository(h.prisma) },
+        { provide: FILE_STORE, useValue: { findForWorksite: async () => null, signedLink: async () => null } },
+        { provide: ACCOUNT_DIRECTORY, useValue: new PrismaAccountDirectory(identity()) },
+        RecordExpenseHandler,
       ],
     })
     class HttpModule implements NestModule {
@@ -689,6 +704,83 @@ describe('the subcontracts of a worksite, through HTTP', () => {
         }
       }
       expect(await h.base.subcontractStatement.count({ where: { subcontractId: { in: [theirs, ours.id] } } })).toBe(0);
+    });
+  });
+
+  describe('a payment linked to its contract (docs/35 §3.4)', () => {
+    const pay = (token: string, worksiteId: string, over: Record<string, unknown> = {}) =>
+      send(token, 'POST', `/worksites/${worksiteId}/expenses`, { type: ExpenseType.SUBCONTRACTING, amount: 5_000_000, spentOn: '2026-12-05', paidFrom: ExpensePaidFrom.COMPANY, ...over });
+
+    it('records a subcontracting payment against a contract of its worksite, read back and counted as paid', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const payer = await c.holding(0, [{ permissions: [Permission.EXPENSE_RECORD, Permission.PURCHASE_READ], worksiteIds: [c.first.id] }]);
+      const reply = await pay(payer.token, c.first.id, { subcontractId: id });
+      expect(reply.statusCode).toBe(201);
+      expect((reply.json() as IExpense).subcontractId).toBe(id);
+      const [read] = (await list(c.buyer.token, c.first.id)).json() as ISubcontract[];
+      expect(read).toMatchObject({ paid: 5_000_000, due: -5_000_000 });
+      // Without a contract: as before.
+      const loose = await pay(payer.token, c.first.id);
+      expect(loose.statusCode).toBe(201);
+      expect((loose.json() as IExpense).subcontractId).toBeNull();
+    });
+
+    it('refuses a contract on another kind before writing; 404 for one unknown, another worksite’s or company’s, or not read under purchase:read', async () => {
+      const c = await aCompany();
+      const b = await aCompany();
+      const id = await created(c);
+      const payer = await c.holding(0, [{ permissions: [Permission.EXPENSE_RECORD, Permission.PURCHASE_READ], worksiteIds: [c.first.id, c.second.id] }]);
+      const mismatch = await pay(payer.token, c.first.id, { type: ExpenseType.MATERIALS, subcontractId: id });
+      expect(mismatch.statusCode).toBe(400);
+      expect(fields(mismatch.json())).toEqual([`subcontractId:${SUBCONTRACT_ERRORS.expenseSubcontractMismatch}`]);
+      for (const subcontractId of [randomUUID(), await created(b)]) {
+        expect((await pay(payer.token, c.first.id, { subcontractId })).statusCode).toBe(404);
+      }
+      expect((await pay(payer.token, c.second.id, { subcontractId: id })).statusCode).toBe(404);
+      const blind = await c.holding(2, [{ permissions: [Permission.EXPENSE_RECORD], worksiteIds: [c.first.id] }]);
+      const unread = await pay(blind.token, c.first.id, { subcontractId: id });
+      expect(unread.statusCode).toBe(404);
+      expect(unread.json()).toMatchObject({ message: `Subcontract with id ${id} not found` });
+      expect(await h.base.expense.count({ where: { organizationId: c.organizationId } })).toBe(0);
+    });
+
+    it('reads the right on the contract’s own worksite: purchase:read on another one only, a 404 and nothing written', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const payer = await c.holding(0, [
+        { permissions: [Permission.EXPENSE_RECORD], worksiteIds: [c.first.id] },
+        { permissions: [Permission.PURCHASE_READ], worksiteIds: [c.second.id] },
+      ]);
+      const refused = await pay(payer.token, c.first.id, { subcontractId: id });
+      expect(refused.statusCode).toBe(404);
+      expect(refused.json()).toMatchObject({ message: `Subcontract with id ${id} not found` });
+      expect(await h.base.expense.count({ where: { organizationId: c.organizationId } })).toBe(0);
+      // The same payment without naming it is theirs to enter.
+      expect((await pay(payer.token, c.first.id)).statusCode).toBe(201);
+    });
+
+    it('takes a payment against a contract of a worksite completed since: a balance is often paid after', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const payer = await c.holding(0, [{ permissions: [Permission.EXPENSE_RECORD, Permission.PURCHASE_READ], worksiteIds: [c.first.id] }]);
+      await h.base.worksite.update({ where: { id: c.first.id }, data: { status: 'completed' } });
+      const reply = await pay(payer.token, c.first.id, { subcontractId: id });
+      expect(reply.statusCode).toBe(201);
+      expect((reply.json() as IExpense).subcontractId).toBe(id);
+    });
+
+    it('answers a contract of another worksite that reaches the insert as unknown, never a 500', async () => {
+      const c = await aCompany();
+      const id = await created(c);
+      const expense = NewExpense.create({
+        id: randomUUID(),
+        organizationId: c.organizationId,
+        worksiteId: c.second.id,
+        recordedBy: { id: c.buyer.id, label: 'Karim' },
+        data: { type: ExpenseType.SUBCONTRACTING, amount: 1_000, spentOn: '2026-12-05', paidFrom: ExpensePaidFrom.COMPANY, subcontractId: id },
+      });
+      await expect(h.as(c.organizationId, () => new ExpenseRepository(h.prisma).record(expense))).rejects.toBeInstanceOf(ResourceNotFoundException);
     });
   });
 

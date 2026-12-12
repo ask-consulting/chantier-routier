@@ -10,7 +10,7 @@ export interface SafetyTalkRow {
   topicText: string | null;
   notes: string | null;
   ledById: string | null;
-  /** The signed sheet's file: never given out with the talk. */
+  /** The signed sheet's file: never given out with the talk, only whether there is one. */
   photoFileId: string | null;
   createdAt: Date;
   participants: { workerId: string; name: string }[];
@@ -50,6 +50,8 @@ export interface SafetyTalkPort {
   byRequestId(requestId: string): Promise<SafetyTalkRow | null>;
   /** Newest first — by day, then making, then id — after `before`, `take` at most; only those led by `ledById` when named. */
   page(worksiteId: string, options: { ledById?: string; before: SafetyTalkKeys | null; take: number }): Promise<SafetyTalkRow[]>;
+  /** The signed sheet's file of this talk of this worksite, as it is now; null without one. */
+  sheetOf(worksiteId: string, talkId: string): Promise<string | null>;
   /**
    * Writes the talk with who attended, in one transaction: each assignment to
    * the worksite held under `FOR KEY SHARE` first, then the sheet's file.

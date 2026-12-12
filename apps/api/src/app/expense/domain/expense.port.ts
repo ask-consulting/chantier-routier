@@ -22,6 +22,8 @@ export interface ExpensePort {
    * attached to it or to one of its tasks, or with a day on it — active or not.
    */
   workerOnWorksite(workerId: string, worksiteId: string): Promise<boolean>;
+  /** A contract of this worksite, in the caller's company. */
+  subcontractOnWorksite(subcontractId: string, worksiteId: string): Promise<boolean>;
   /** The active workers of the worksite's team — attached to it or to one of its tasks — by name. */
   teamOf(worksiteId: string): Promise<IExpenseWorker[]>;
   /** Newest first, cancelled ones included. */

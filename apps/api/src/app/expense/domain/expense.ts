@@ -1,5 +1,5 @@
 import { EXPENSE_DAYS_AHEAD_MAX, ExpensePaidFrom, ExpenseType, ICreateExpense, isExpenseAmount, saysSomething } from '@chantia/shared';
-import { InvalidExpenseException } from './expense.exceptions';
+import { ExpenseSubcontractMismatchException, InvalidExpenseException } from './expense.exceptions';
 
 /** One refusal for any worker an advance may not go to here: it says nothing of who exists. */
 export const WORKER_REFUSED = 'Not a worker of this worksite';
@@ -29,6 +29,7 @@ export class NewExpense {
     public readonly taskId: string | null,
     public readonly receiptFileId: string | null,
     public readonly workerId: string | null,
+    public readonly subcontractId: string | null,
     public readonly clientId: string | null,
     public readonly recordedById: string,
     public readonly recordedByLabel: string,
@@ -71,6 +72,9 @@ export class NewExpense {
       // The same refusal as a worker not of this worksite: it says nothing of the worker named.
       throw new InvalidExpenseException('workerId', WORKER_REFUSED);
     }
+    if (data.subcontractId && data.type !== ExpenseType.SUBCONTRACTING) {
+      throw new ExpenseSubcontractMismatchException();
+    }
     return new NewExpense(
       props.id,
       props.organizationId,
@@ -84,6 +88,7 @@ export class NewExpense {
       data.taskId ?? null,
       data.receiptFileId ?? null,
       data.workerId ?? null,
+      data.subcontractId ?? null,
       data.clientId ?? null,
       props.recordedBy.id,
       props.recordedBy.label,
@@ -103,6 +108,7 @@ export interface RecordedExpense {
   taskId: string | null;
   receiptFileId: string | null;
   workerId: string | null;
+  subcontractId: string | null;
 }
 
 /** The same entry sent again — the phone did not hear the answer — rather than another one under a reused key. */
@@ -117,7 +123,8 @@ export function sameExpense(recorded: RecordedExpense, asked: RecordedExpense): 
     recorded.paidFrom === asked.paidFrom &&
     recorded.taskId === asked.taskId &&
     recorded.receiptFileId === asked.receiptFileId &&
-    recorded.workerId === asked.workerId
+    recorded.workerId === asked.workerId &&
+    recorded.subcontractId === asked.subcontractId
   );
 }
 
@@ -134,6 +141,7 @@ export function askedExpense(worksiteId: string, data: ICreateExpense): Recorded
     taskId: data.taskId ?? null,
     receiptFileId: data.receiptFileId ?? null,
     workerId: data.workerId ?? null,
+    subcontractId: data.subcontractId ?? null,
   };
 }
 

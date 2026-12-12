@@ -47,7 +47,7 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
     @Inject(ACCOUNT_DIRECTORY) private readonly accounts: AccountDirectory,
   ) {}
 
-  async execute({ organizationId, worksiteId, userId, data }: RecordExpenseCommand): Promise<RecordedExpenseResult> {
+  async execute({ organizationId, worksiteId, userId, data, readsContracts }: RecordExpenseCommand): Promise<RecordedExpenseResult> {
     const replay = await this.replayOf(worksiteId, userId, data);
     if (replay) {
       return replay;
@@ -74,6 +74,11 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
     // none at all — the same refusal, so that it tells nothing of who exists.
     if (expense.workerId && !(await this.expenses.workerOnWorksite(expense.workerId, worksiteId))) {
       throw new InvalidExpenseException('workerId', WORKER_REFUSED);
+    }
+    // A contract of this worksite, read under purchase:read: any other — another company's,
+    // another worksite's, one the caller may not read — the same 404, as an unknown id.
+    if (expense.subcontractId && !(readsContracts && (await this.expenses.subcontractOnWorksite(expense.subcontractId, worksiteId)))) {
+      throw new ResourceNotFoundException('Subcontract', expense.subcontractId);
     }
     try {
       return { expense: await this.expenses.record(expense), replayed: false };

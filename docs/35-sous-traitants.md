@@ -68,6 +68,8 @@ simple.
 - **Un paiement reste une dépense** `subcontracting`, saisie comme aujourd'hui, avec un nouveau
   champ facultatif : le contrat qu'elle paie (`subcontract_id`). Rien ne change pour le mobile ni
   pour la saisie d'une dépense.
+- **Un chantier clos accepte encore une dépense liée à un contrat** : un solde ou une retenue de
+  garantie se paie souvent après la fin (décision provisoire).
 - Pour un contrat :
   - **constaté** : le montant du dernier constat ;
   - **payé** : la somme des dépenses liées **non annulées** (`cancelled_at IS NULL`) ;
@@ -87,6 +89,9 @@ Le poste **sous-traitance** change de source, sans double compte :
 - **l'engagé** (reste à engager) s'affiche à part, comme les commandes pas encore reçues ;
 - **la prévision de fin** du poste est le montant du contrat (avenants compris), et non une
   extrapolation au rythme actuel : le prix est fixé.
+
+**En attendant cette PR**, une dépense liée à un contrat compte au coût comme avant, au payé, et le
+constaté n'y entre pas encore. `SUBCONTRACTS_READY` ne s'ouvre qu'avec elle.
 
 C'est une PR à part, après l'API, dans `shared/costs` (`postOfExpense` et le calcul du poste).
 **Le changement est vérifié sur le tableau de bord avec un chantier sans contrat : rien ne doit

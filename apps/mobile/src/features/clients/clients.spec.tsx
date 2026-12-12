@@ -197,7 +197,7 @@ describe('the company’s clients, read only, online only', () => {
     await fireEvent.press(screen.getByLabelText('Clients'));
     expect(router.push).toHaveBeenLastCalledWith('/clients');
     await view.unmount();
-    api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ]));
+    api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ, Permission.MATERIAL_READ]));
     const without = await open(<MenuScreen />);
     expect(await screen.findByLabelText('Matières')).toBeTruthy();
     expect(screen.queryByText('Clients')).toBeNull();

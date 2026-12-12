@@ -42,8 +42,8 @@ const RULES: Record<Shelf, (grant: IAccessGrant, worksiteId: string) => boolean>
   deadline: (grant, id) => onWorksite(grant, id, Permission.CONTRACT_READ),
   // GET /worksite-tasks/:id/contract-items — contract:read on the task's worksite (@WorksiteOf).
   taskItems: (grant, id) => onWorksite(grant, id, Permission.CONTRACT_READ),
-  // GET /worksites/:id/task-materials — worksite:read; its own labels, no price kept.
-  siteMaterials: (grant, id) => grantAllows(grant, Permission.WORKSITE_READ, id),
+  // GET /worksites/:id/task-materials — worksite:read, and not an outside account: material:read, which none holds. No price kept.
+  siteMaterials: (grant, id) => grantAllows(grant, Permission.WORKSITE_READ, id) && grantAllows(grant, Permission.MATERIAL_READ),
 };
 
 const onWorksite = (grant: IAccessGrant, worksiteId: string, permission: Permission) =>

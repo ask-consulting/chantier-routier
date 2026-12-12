@@ -1,11 +1,11 @@
-import { Body, Controller, Get, HttpStatus, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpStatus, Param, Post, Query, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { type IAccessGrant, type ISafetyTalkCreated, type ISafetyTalkPage, Permission } from '@chantia/shared';
+import { type IAccessGrant, type ISafetyTalkCreated, type ISafetyTalkPage, type ISafetyTalkSheetLink, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
-import { GetSafetyTalksQuery, HoldSafetyTalkCommand } from '../application/safety-talk.handlers';
+import { GetSafetyTalkSheetQuery, GetSafetyTalksQuery, HoldSafetyTalkCommand } from '../application/safety-talk.handlers';
 import { CreateSafetyTalkDto } from './safety-talk.dto';
 
 /** The safety talks of a worksite (docs/36 §3): what was said, to whom, kept as made. */
@@ -58,5 +58,20 @@ export class SafetyTalkController {
     @Query('limit') limit?: string,
   ): Promise<ISafetyTalkPage> {
     return this.queryBus.execute(new GetSafetyTalksQuery({ id, external, grant }, worksiteId, cursor, limit));
+  }
+
+  @Get(':talkId/sheet')
+  @RequirePermissions(Permission.HSE_READ)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'The photo of a talk’s signed sheet, and a URL to read it for a few minutes — under hse:read only' })
+  @ApiResponse({ status: 404, description: 'A talk unknown, of another worksite, without a sheet, or anonymised since' })
+  sheet(
+    @CurrentUser('id') id: string,
+    @CurrentUser('external') external: boolean,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Param('talkId', UuidPipe) talkId: string,
+  ): Promise<ISafetyTalkSheetLink> {
+    return this.queryBus.execute(new GetSafetyTalkSheetQuery({ id, external, grant }, worksiteId, talkId));
   }
 }

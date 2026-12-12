@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { SEND_ERRORS } from '@chantia/shared';
-import { ApiError } from '@/shared/api/http-client';
+import { ApiError, SessionUnreachableError } from '@/shared/api/http-client';
 
 /**
  * Whether a failed send is known to have saved nothing: the API answered
@@ -11,11 +11,12 @@ import { ApiError } from '@/shared/api/http-client';
  * the 409 that says so in words, of an earlier arrival of the same send.
  */
 export const savedNothing = (error: unknown): boolean =>
-  error instanceof ApiError &&
-  error.status >= 400 &&
-  error.status < 500 &&
-  error.status !== 408 &&
-  error.fields?.[0]?.code !== SEND_ERRORS.maybeRecorded;
+  error instanceof SessionUnreachableError ||
+  (error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.fields?.[0]?.code !== SEND_ERRORS.maybeRecorded);
 
 /**
  * The idempotency key of a form that creates something (`requestId`).

@@ -3,13 +3,14 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
-import { ApiError } from '@/shared/api/http-client';
+import { ApiError, SessionUnreachableError } from '@/shared/api/http-client';
+import { savedNothing } from '@/shared/lib/request-id';
 import { changePassword } from '../api/auth.api';
 import { CHANGE_PASSWORD_ERRORS, DEFAULT_MIN_PASSWORD_LENGTH } from '@chantia/shared';
 import { useSession } from '../model/session-provider';
 
 /** What went wrong, as message keys: the screen's own, or one password rule the API names. */
-type Failure = { key: 'currentWrong' | 'tooMany' | 'mismatch' | 'failed' } | { rule: string };
+type Failure = { key: 'currentWrong' | 'tooMany' | 'mismatch' | 'failed' | 'unreachable' } | { rule: string };
 
 /**
  * « Changer mon mot de passe ». The API ends every session of the person on a
@@ -53,13 +54,13 @@ export function ChangePasswordPage() {
     try {
       await changePassword({ currentPassword: current, newPassword: next });
     } catch (error) {
-      if (!(error instanceof ApiError)) {
-        // No answer: the change may have gone through. Signed out all the
+      if (!savedNothing(error)) {
+        // No answer, or a fault on the way: the change may have gone through. Signed out all the
         // same, and told to try the new password first.
         await signOut({ notice: 'passwordUnsure' });
         return;
       }
-      if (error.status === 401) {
+      if (error instanceof ApiError && error.status === 401) {
         // Not a wrong password (that is a 400 on its field): the session itself
         // is over. It ends here too — nothing was changed, nothing to say.
         await signOut();
@@ -128,6 +129,10 @@ export function ChangePasswordPage() {
 }
 
 function failureOf(error: unknown): Failure {
+  // Never sent: the session could not be renewed first. It is kept, and so is the password.
+  if (error instanceof SessionUnreachableError) {
+    return { key: 'unreachable' };
+  }
   if (!(error instanceof ApiError)) {
     return { key: 'failed' };
   }

@@ -25,8 +25,8 @@ const SECTIONS: { label: string; Icon: typeof Truck; href: '/site-equipment' | '
   { label: 'menu.clients', Icon: Handshake, href: '/clients', needs: Permission.CLIENT_READ },
   // The machines on a worksite, read only — with the fleet's right (docs/02 §3.9).
   { label: 'menu.equipment', Icon: Truck, href: '/site-equipment', needs: Permission.EQUIPMENT_READ },
-  // What the worksite's tasks plan of each material, read only, never a price.
-  { label: 'menu.materials', Icon: BrickWall, href: '/site-materials', needs: Permission.WORKSITE_READ },
+  // What the worksite's tasks plan of each material, read only, never a price — material:read, as the web's section.
+  { label: 'menu.materials', Icon: BrickWall, href: '/site-materials', needs: Permission.MATERIAL_READ },
   // What a worksite costs against its budget, online only — budget:read on the worksite chosen.
   { label: 'menu.costs', Icon: Wallet, href: '/site-costs', needs: Permission.BUDGET_READ },
   // Every worksite in progress whose budget one reads, online only — the same right, wherever it is held.

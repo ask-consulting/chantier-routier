@@ -8,21 +8,25 @@ import {
   type ISafetyTalk,
   type ISafetyTalkCreated,
   type ISafetyTalkPage,
+  type ISafetyTalkSheetLink,
   Permission,
   saysSomething,
   siteToday,
   talkDateInRange,
 } from '@chantia/shared';
 import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import { FILE_STORE, FileStore } from '../../files/domain/file.ports';
 import { HseRequestIdTakenException, SafetyTalkRefusedException } from '../domain/hse.exceptions';
 import { decodeTalkCursor, encodeTalkCursor } from '../domain/safety-talk-cursor';
 import { type NewSafetyTalk, SAFETY_TALK_PORT, SafetyTalkPort, SafetyTalkRow, sameTalk } from '../domain/safety-talk.port';
 import { accountLabels, type HseCaller, reachOf } from './hse.handlers';
 
-/** The one way a talk goes out: who attended under `timesheet:read` or `hse:read` only — their count otherwise. */
+/** The one way a talk goes out: who attended under `timesheet:read` or `hse:read` only — their count otherwise; whether a sheet is kept under `hse:read` only. */
 export async function safetyTalkViews(names: AccountNames, rows: readonly SafetyTalkRow[], caller: HseCaller, worksiteId: string): Promise<ISafetyTalk[]> {
   const named = await accountLabels(names, rows.map((row) => row.ledById));
   const people = [Permission.TIMESHEET_READ, Permission.HSE_READ].some((permission) => grantAllows(caller.grant, permission, worksiteId));
+  const sheets = grantAllows(caller.grant, Permission.HSE_READ, worksiteId);
   return rows.map((row) => ({
     id: row.id,
     worksiteId: row.worksiteId,
@@ -32,6 +36,7 @@ export async function safetyTalkViews(names: AccountNames, rows: readonly Safety
     participantCount: row.participants.length,
     notes: row.notes,
     ledByLabel: row.ledById === null ? null : (named.get(row.ledById) ?? null),
+    ...(sheets ? { hasSheet: row.photoFileId !== null } : {}),
     createdAt: row.createdAt.toISOString(),
   }));
 }
@@ -166,4 +171,38 @@ export class GetSafetyTalksHandler implements IQueryHandler<GetSafetyTalksQuery>
   }
 }
 
-export const SAFETY_TALK_HANDLERS = [HoldSafetyTalkHandler, GetSafetyTalksHandler];
+export class GetSafetyTalkSheetQuery {
+  constructor(
+    public readonly caller: HseCaller,
+    public readonly worksiteId: string,
+    public readonly talkId: string,
+  ) {}
+}
+
+/**
+ * The photo of a talk's signed sheet, and a URL to read it for a few minutes:
+ * as a report's photo, `hse:read` on its worksite — checked by the guard, an
+ * outside party refused here. The sheet is read at the moment of asking: a
+ * talk anonymised since, without a sheet, of another worksite — the same 404.
+ */
+@QueryHandler(GetSafetyTalkSheetQuery)
+export class GetSafetyTalkSheetHandler implements IQueryHandler<GetSafetyTalkSheetQuery> {
+  constructor(
+    @Inject(SAFETY_TALK_PORT) private readonly talks: SafetyTalkPort,
+    @Inject(FILE_STORE) private readonly files: FileStore,
+  ) {}
+
+  async execute({ caller, worksiteId, talkId }: GetSafetyTalkSheetQuery): Promise<ISafetyTalkSheetLink> {
+    if (caller.external || !grantAllows(caller.grant, Permission.HSE_READ, worksiteId)) {
+      throw new ForbiddenException(`Missing permission: ${Permission.HSE_READ}`);
+    }
+    const fileId = await this.talks.sheetOf(worksiteId, talkId);
+    const link = fileId === null ? null : await this.files.signedLink(fileId, worksiteId, 'hse_photo');
+    if (fileId === null || !link) {
+      throw new ResourceNotFoundException('SafetyTalkSheet', talkId);
+    }
+    return { id: fileId, ...link };
+  }
+}
+
+export const SAFETY_TALK_HANDLERS = [HoldSafetyTalkHandler, GetSafetyTalksHandler, GetSafetyTalkSheetHandler];

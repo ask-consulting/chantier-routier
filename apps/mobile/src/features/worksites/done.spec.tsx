@@ -51,7 +51,7 @@ const PLAN: IWorksitePlan = {
     task('enrobe', 'Enrobés', { progress: 30, progressBy: 'quantities', measure: { planned: 100, done: 30, unit: 't' }, completionId: null, doneAt: null, doneByLabel: null }),
   ],
 };
-const DONE = (doneByLabel: string | null): IWorksitePlan => ({
+const DONE = (doneByLabel: string | null | undefined): IWorksitePlan => ({
   tasks: [{ ...NOT_DONE, progress: 100, completionId: 'ev-2', doneAt: '2026-12-07T10:00:00.000Z', doneByLabel }, ...PLAN.tasks.slice(1)],
 });
 const PLAN_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`;
@@ -295,6 +295,21 @@ describe('the box’s history (docs/27)', () => {
     await fireEvent.press(await screen.findByLabelText('التاريخ: Installation de chantier'));
     expect(await screen.findByText(new RegExp(`^${isolated('Sami K.')} عاود حلّها، نهار .+ على .+$`))).toBeTruthy();
     expect(screen.getByText(new RegExp(`^${isolated('استرجاع')} علّمها كمّلت، نهار`))).toBeTruthy();
+  });
+
+  it.each([
+    ['fr', 'Historique : Installation de chantier', /^Faite le lundi 7 décembre 2026 à 11:00$/, /^Rouverte le dimanche 6 décembre 2026 à 16:30$/, /par|Reprise/],
+    ['ar', 'التاريخ: Installation de chantier', /^كمّلت نهار .+ على .+$/, /^تحلّت من جديد نهار .+ على .+$/, /استرجاع|undefined/],
+  ] as const)('without names nor reasons, as an outside account is answered (%s): the dates alone, never « taken over »', async (locale, toggle, done, reopened, never) => {
+    api.onGet(PLAN_URL).reply(200, DONE(undefined));
+    api.onGet(HISTORY_URL).reply(200, EVENTS.slice(0, 2).map(({ id, kind, at }) => ({ id, kind, at })));
+    await open(locale);
+    await fireEvent.press(await screen.findByLabelText(toggle));
+    expect(await screen.findByText(done)).toBeTruthy();
+    expect(screen.getByText(reopened)).toBeTruthy();
+    for (const line of [done, reopened]) {
+      expect(screen.getByText(line).props.children).not.toMatch(never);
+    }
   });
 
   it('offers no history to a line never marked', async () => {

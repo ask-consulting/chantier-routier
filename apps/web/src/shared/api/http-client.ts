@@ -18,7 +18,10 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8080';
 
 /** Set by the session provider. Module-level so every call sees it without prop drilling. */
 let accessToken: string | null = null;
-/** Lets the client refresh once and retry, instead of bouncing the user to the login page. */
+/**
+ * Lets the client refresh once and retry, instead of bouncing the user to the login page.
+ * `null`: no session; throws `SessionUnreachableError` when nobody could tell.
+ */
 let refreshSession: (() => Promise<string | null>) | null = null;
 
 /** When the access token runs out; null when unknown or none. */
@@ -60,6 +63,19 @@ export class AccountChangedError extends ApiError {
   constructor() {
     super(401, 'The account changed before this call was sent');
     this.name = 'AccountChangedError';
+  }
+}
+
+/**
+ * The access token ran out and could not be renewed: no answer, or one that
+ * says nothing of the session. The session is kept and nothing was saved — the
+ * call was not sent, or was refused for its token alone. A 503, never a 401,
+ * which reads « the session is over ».
+ */
+export class SessionUnreachableError extends ApiError {
+  constructor() {
+    super(503, 'The session could not be renewed for now');
+    this.name = 'SessionUnreachableError';
   }
 }
 
@@ -119,8 +135,8 @@ apiClient.interceptors.request.use(async (config: RetriableConfig) => {
     config._account = accessTokenAccount;
   }
   if (accessTokenStale() && refreshSession && !(await refreshSession())) {
-    // Not renewed: the session is over, or out of reach for now. The call does not go with a dead
-    // token — it is answered as the API would, a 401.
+    // Not renewed: the session is over. The call does not go with a dead token — it is answered as
+    // the API would, a 401. Out of reach for now, the renewal itself throws (SessionUnreachableError).
     throw new ApiError(401, 'Session expired');
   }
   if (config._account !== accessTokenAccount) {

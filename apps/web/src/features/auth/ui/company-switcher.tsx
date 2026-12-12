@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Alert, Button, Card } from '@/shared/ui';
 import { fetchMyAccounts } from '../api/auth.api';
 import { useSession } from '../model/session-provider';
+import { SlowAnswer } from './slow-answer';
 
 /**
  * The companies one works for, to move this browser's session between them
@@ -43,6 +44,7 @@ export function CompanySwitcher() {
     <Card className="flex flex-col gap-3 p-4">
       <h2 className="font-semibold">{t('title')}</h2>
       {failed && <Alert tone="danger">{t('failed')}</Alert>}
+      <SlowAnswer pending={switching !== null} />
       <ul className="flex flex-col gap-2">
         {accounts.data.map((account) => {
           const role = account.externalRole ? tExternal(account.externalRole) : tRole(account.role);

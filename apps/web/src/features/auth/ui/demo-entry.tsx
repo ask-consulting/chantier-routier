@@ -4,6 +4,8 @@ import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Skeleton } from '@/shared/ui';
 import { useSession } from '../model/session-provider';
+import { SlowAnswer } from './slow-answer';
+import { ServerSilent } from './server-silent';
 
 /**
  * `/demo`, the showcase's « Essayer la démo »: once the session of this
@@ -15,12 +17,13 @@ import { useSession } from '../model/session-provider';
  * cross.
  */
 export function DemoEntry() {
-  const { user, loading, enterDemo } = useSession();
+  const { user, loading, silence, enterDemo } = useSession();
   const router = useRouter();
   const asked = useRef(false);
 
   useEffect(() => {
-    if (loading || asked.current) {
+    // No answer yet: someone may be signed in here, and their session must not be crossed.
+    if (loading || silence !== null || asked.current) {
       return;
     }
     asked.current = true;
@@ -29,7 +32,20 @@ export function DemoEntry() {
       return;
     }
     enterDemo().catch(() => router.replace('/login'));
-  }, [loading, user, enterDemo, router]);
+  }, [loading, silence, user, enterDemo, router]);
 
-  return <Skeleton className="m-8 h-40" aria-busy />;
+  if (!loading && silence !== null) {
+    return (
+      <div className="p-8">
+        <ServerSilent />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4 p-8">
+      <SlowAnswer pending={!loading && user === null} />
+      <Skeleton className="h-40" aria-busy />
+    </div>
+  );
 }

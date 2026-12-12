@@ -1,4 +1,4 @@
-import { CONTROL_RESULT_LABELS, ControlResult, Permission, siteToday } from '@chantia/shared';
+import { CONTROL_RESULT_LABELS, ControlResult, Permission, siteToday, type ICompletionEvent, type Locale } from '@chantia/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -280,6 +280,16 @@ function DoneBox({ worksiteId, line, online, reopen }: { worksiteId: string; lin
   );
 }
 
+/** Who did it and when. No name sent — an outside account is told none — is not `null`, a percentage taken over. */
+function eventSaid(event: ICompletionEvent, t: ReturnType<typeof useI18n>['t'], locale: Locale): string {
+  const when = { day: formatDay(siteToday(new Date(event.at)), locale), time: siteTime(event.at, locale) };
+  const done = event.kind === 'done';
+  if (event.byLabel === undefined) {
+    return t(done ? 'progress.eventDoneUnnamed' : 'progress.eventReopenedUnnamed', when);
+  }
+  return t(done ? 'progress.eventDone' : 'progress.eventReopened', { ...when, name: isolated(event.byLabel ?? t('progress.takenOver')) });
+}
+
 /**
  * Each time the box was marked or reopened, the most recent first, with the
  * reason of a reopening — read online, when asked, never kept on the phone.
@@ -301,11 +311,7 @@ function History({ taskId, latest, online }: { taskId: string; latest: string; o
       {events.data.map((event) => (
         <View key={event.id} style={{ gap: 2 }}>
           <AppText variant="small">
-            {t(event.kind === 'done' ? 'progress.eventDone' : 'progress.eventReopened', {
-              name: isolated(event.byLabel ?? t('progress.takenOver')),
-              day: formatDay(siteToday(new Date(event.at)), locale),
-              time: siteTime(event.at, locale),
-            })}
+            {eventSaid(event, t, locale)}
           </AppText>
           {event.reason ? <AppText variant="muted">{isolated(event.reason)}</AppText> : null}
         </View>
