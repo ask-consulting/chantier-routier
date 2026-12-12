@@ -606,6 +606,7 @@ describe('the figures of a worksite, through HTTP', () => {
           label: 'Bordures',
           amount,
           requestId: randomUUID(),
+          requestDigest: 'd'.repeat(64),
           ...(taskIds.length > 0 ? { tasks: { create: taskIds.map((taskId) => ({ taskId })) } } : {}),
         },
       });
