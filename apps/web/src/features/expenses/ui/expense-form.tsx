@@ -21,7 +21,8 @@ import type { Locale } from '@/shared/i18n/config';
 import { recordExpense, uploadReceipt } from '../api/expense-entry.api';
 import { expenseKeys, useExpenseEquipment, useExpenseWorkers } from '../api/expense.queries';
 import { entryError, latestExpenseDay, RESTART_AFTER, siteDay } from '../model/expense-entry';
-import { machineName, paysMachine } from '../model/expense-equipment';
+import { machineName } from '@/shared/lib/naming';
+import { paysMachine } from '../model/expense-equipment';
 import { EXPENSE_EQUIPMENT_READY } from '../model/ready';
 
 /** A select, greyed when it is closed, as the fields are. */

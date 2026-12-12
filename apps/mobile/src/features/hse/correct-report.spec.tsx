@@ -78,9 +78,11 @@ afterEach(() => {
   renewals.restore();
 });
 
+let client: QueryClient;
 async function open(node = <EventsScreen worksiteId={WS} />) {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <SessionProvider>
         <I18nProvider accountLocale="fr" known>
           {node}
@@ -122,6 +124,20 @@ describe('correcting a report, under hse:manage (docs/36 §5)', () => {
     const view = await open();
     await unfold();
     expect(screen.queryByText('Corriger la déclaration')).toBeNull();
+    await view.unmount();
+  });
+
+  it('refused: the rights are read again, and what was sent leaves the memory with the form', async () => {
+    manager();
+    api.onPut(PUT).reply(() => {
+      api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_READ]));
+      return [403, {}];
+    });
+    const view = await open();
+    await startCorrecting();
+    await sendWith('Mauvaise main');
+    await waitFor(() => expect(screen.queryByLabelText('Pourquoi la corriger')).toBeNull());
+    await waitFor(() => expect(client.getMutationCache().getAll()).toEqual([]));
     await view.unmount();
   });
 

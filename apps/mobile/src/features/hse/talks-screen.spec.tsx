@@ -1,11 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Permission, type ISafetyTalk } from '@chantia/shared';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, type DefaultOptions } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import HseTalksRoute from '@/app/hse-talks';
 import { SessionProvider } from '@/features/session/session-provider';
 import { MY_ACCESS_KEY } from '@/features/session/use-permission';
+import { queryClient } from '@/shared/api/query-client';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks, searchParams } from '@/test/mocks';
@@ -77,8 +78,8 @@ afterEach(async () => {
   renewals.restore();
 });
 
-async function open(locale: 'fr' | 'ar' = 'fr') {
-  queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+async function open(locale: 'fr' | 'ar' = 'fr', options: DefaultOptions = { queries: { retry: false } }) {
+  queries = new QueryClient({ defaultOptions: options });
   view = await render(
     <QueryClientProvider client={queries}>
       <SessionProvider>
@@ -334,6 +335,29 @@ describe('rights read again while the screen is open', () => {
     expect(held()).not.toMatch(/Hedi|heat/);
     expect(asked()).toHaveLength(2);
     expect(rights()).toBe(before + 1);
+  });
+
+  it('hse:read taken away, a sheet open: it goes too', async () => {
+    api.onGet(URL).reply(200, page([talk({ hasSheet: true })]));
+    api.onGet(`${URL}/t1/sheet`).reply(200, { id: 'f1', url: 'https://store.test/f1', expiresAt: new Date(Date.now() + 300_000).toISOString() });
+    await open();
+    await fireEvent.press(await screen.findByText('Chaleur'));
+    await fireEvent.press(screen.getByText('Ouvrir la feuille signée'));
+    await screen.findByLabelText('Feuille signée');
+    await rightsAre([Permission.HSE_REPORT]);
+    await waitFor(() => expect(screen.queryByLabelText('Feuille signée')).toBeNull());
+  });
+
+  it('under the app’s own rule, « Voir plus » refused: asked once, and left at once, what was read never comes back', async () => {
+    api.onGet(URL).reply(({ params }) => ((params as { cursor?: string }).cursor === undefined ? [200, page([talk()], 'abc')] : [403, {}]));
+    await open('fr', queryClient.getDefaultOptions());
+    await fireEvent.press(await screen.findByText('Voir plus'));
+    await waitFor(() => expect(asked()).toHaveLength(2));
+    await waitFor(() => expect(held()).not.toMatch(/Hedi|heat/));
+    await view!.unmount();
+    view = undefined;
+    expect(held()).not.toMatch(/Hedi|heat/);
+    expect(asked()).toHaveLength(2);
   });
 
   it('« Voir plus » refused, the right gone: said', async () => {

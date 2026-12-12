@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { IStoredFile } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
-import { ClaimedFileKind, FileRepositoryPort, StoredFileRecord } from '../domain/file.ports';
+import { ClaimedFileKind, FileRepositoryPort, SpaceUsed, StoredFileRecord } from '../domain/file.ports';
 
 /** What claiming means, per kind: the row that points at the file. */
 const UNCLAIMED: Record<ClaimedFileKind, Prisma.StoredFileWhereInput> = {
@@ -59,10 +59,10 @@ export class FileRepository implements FileRepositoryPort {
     return (await this.prisma.storedFile.aggregate({ _sum: { size: true } }))._sum.size ?? 0;
   }
 
-  async spaceUsed(): Promise<number> {
+  async spaceUsed(): Promise<SpaceUsed> {
     // The drafts first: one validated meanwhile moves to the files, and is counted twice rather than not at all.
     const drafts = await this.prisma.daoImportFile.aggregate({ where: { daoImport: { validatedAt: null } }, _sum: { size: true } });
-    return (drafts._sum.size ?? 0) + (await this.usedBytes());
+    return { drafts: drafts._sum.size ?? 0, files: await this.usedBytes() };
   }
 
   async findForWorksite(fileId: string, worksiteId: string, kind: string, uploadedById?: string): Promise<IStoredFile | null> {

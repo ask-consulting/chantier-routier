@@ -1,5 +1,6 @@
 import { ApiError, saysSomething, JOURNAL_ERRORS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, type ICreateJournalEntry } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
+import { isStorageFull, STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
 import { withinAge } from '@/shared/offline/device-store';
 import { isDue, settled } from '@/shared/offline/retry';
 
@@ -41,9 +42,10 @@ export interface QueuedNote {
 }
 
 /** Every refusal a row may carry: a value read from the phone is checked against it. */
-export const JOURNAL_REFUSALS: ReadonlySet<string> = new Set(
-  ['failed', 'app', 'clientIdTaken', 'notYours', 'inFuture', 'invalid'].map((key) => `journal.errors.${key}`),
-);
+export const JOURNAL_REFUSALS: ReadonlySet<string> = new Set([
+  STORAGE_FULL_NOTE,
+  ...['failed', 'app', 'clientIdTaken', 'notYours', 'inFuture', 'invalid'].map((key) => `journal.errors.${key}`),
+]);
 /** An error of the app itself is tried this many times, then said. */
 export const LOCAL_ERROR_TRIES = 5;
 
@@ -118,6 +120,9 @@ export function splitByAge(queue: readonly QueuedNote[], now: number): { fresh: 
 /** A photo the note cannot go with: gone from the phone, or never taken by the API. */
 export const heldPhoto = (photo: QueuedPhoto) => photo.lost === true || photo.rejected === true;
 
+/** A photo « send without » leaves behind: one held — or, the company's space full, any not sent yet. */
+export const leftBehind = (note: QueuedNote, photo: QueuedPhoto) => heldPhoto(photo) || (note.refused === STORAGE_FULL_NOTE && !photo.fileId);
+
 /** Held for the person: a photo left the phone, or the API would not take it. */
 export const held = (note: QueuedNote) => note.photos.some(heldPhoto);
 
@@ -133,6 +138,9 @@ export function bodyOf(note: QueuedNote, photoFileIds: readonly string[]): ICrea
 
 /** What went wrong, as a message key — never the API's own words. */
 export function journalError(error: ApiError): string {
+  if (isStorageFull(error)) {
+    return STORAGE_FULL_NOTE;
+  }
   const codes = (error.fields ?? []).map((field) => field.code);
   if (error.status === 409 && codes.includes(JOURNAL_ERRORS.clientIdTaken)) {
     return 'journal.errors.clientIdTaken';

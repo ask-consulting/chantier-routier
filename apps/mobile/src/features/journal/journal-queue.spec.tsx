@@ -1,4 +1,4 @@
-import { JournalEntryKind } from '@chantia/shared';
+import { JournalEntryKind, STORAGE_QUOTA_EXCEEDED } from '@chantia/shared';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, waitFor } from '@testing-library/react-native';
@@ -214,6 +214,62 @@ describe('the journal’s notes, offline', () => {
     await act(async () => q().sendWithoutHeldPhotos(NOTE_KEY));
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0].photoFileIds).toEqual(['f1']);
+  });
+
+  describe('the company’s space full (409 storageQuotaExceeded)', () => {
+    const full = { statusCode: 409, message: 'x', errors: [{ field: 'file', code: STORAGE_QUOTA_EXCEEDED, message: 'x' }] };
+
+    it('every photo stays on the phone, nothing is sent on its own; tried again on demand, whole, the one already sent not sent twice', async () => {
+      api.onPost(FILES_URL).replyOnce(201, { id: 'f1' }).onPost(FILES_URL).replyOnce(409, full).onPost(FILES_URL).reply(201, { id: 'f2' });
+      api.onPost(ENTRIES_URL).reply(201, taken());
+      await open();
+      await takeOffline('file:///prepared/a.jpg', 'file:///prepared/b.jpg');
+      await back();
+      await waitFor(() => expect(q().notes[0]?.refused).toBe('storageFull.note'));
+      expect(shelf()).toHaveLength(2);
+      expect((await readQueue('u1')).queue).toHaveLength(1);
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_000);
+      await act(async () => goOffline());
+      await back();
+      expect([uploads().length, posted().length]).toEqual([2, 0]);
+
+      await act(async () => q().retry(NOTE_KEY));
+      await waitFor(() => expect(posted()).toEqual([expect.objectContaining({ clientId: NOTE_KEY, photoFileIds: ['f1', 'f2'] })]));
+      expect(uploads()).toHaveLength(3);
+      await waitFor(() => expect(shelf()).toEqual([]));
+    });
+
+    it('sent without those not sent yet on demand only, under the same key, the one already sent with it', async () => {
+      api.onPost(FILES_URL).replyOnce(201, { id: 'f1' }).onPost(FILES_URL).reply(409, full);
+      api.onPost(ENTRIES_URL).reply(201, taken());
+      await open();
+      await takeOffline('file:///prepared/a.jpg', 'file:///prepared/b.jpg');
+      await back();
+      await waitFor(() => expect(q().notes[0]?.refused).toBe('storageFull.note'));
+      await act(async () => q().sendWithoutHeldPhotos(NOTE_KEY));
+      await waitFor(() => expect(posted()).toEqual([expect.objectContaining({ clientId: NOTE_KEY, photoFileIds: ['f1'] })]));
+      expect(uploads()).toHaveLength(2);
+      await waitFor(() => expect(shelf()).toEqual([]));
+    });
+
+    it('sent without an answer: never changed under its key, nor sent before its time', async () => {
+      api.onPost(FILES_URL).reply(201, { id: 'f1' });
+      api.onPost(ENTRIES_URL).networkErrorOnce().onPost(ENTRIES_URL).reply(201, taken());
+      await open();
+      await takeOffline('file:///prepared/a.jpg');
+      await back();
+      await waitFor(() => expect(q().notes[0]?.attempts).toBe(1));
+      await act(async () => {
+        q().sendWithoutHeldPhotos(NOTE_KEY);
+        q().retry(NOTE_KEY);
+      });
+      expect(posted()).toHaveLength(1);
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 6_000);
+      await act(async () => goOffline());
+      await back();
+      await waitFor(() => expect(posted()).toHaveLength(2));
+      expect(posted()[1]).toEqual(posted()[0]);
+    });
   });
 
   it('records nothing given up while its photo was going up, and its photos leave the phone', async () => {

@@ -1,10 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dt } from '@/test/money';
-import { ExpensePaidFrom, ExpenseType, parseExpenseAmount, Permission, type IExpense, type IMyWorksite } from '@chantia/shared';
+import { ExpensePaidFrom, ExpenseType, parseExpenseAmount, Permission, STORAGE_QUOTA_EXCEEDED, type IExpense, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { Dimensions, StyleSheet } from 'react-native';
 import MockAdapter from 'axios-mock-adapter';
+import { useEffect } from 'react';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -19,7 +20,7 @@ import { pressTwice } from '@/test/press-twice';
 import { dayOf } from '@/shared/lib/site-day';
 import { LOCAL_ERROR_TRIES } from './offline/queue';
 import { space } from '@/shared/theme/tokens';
-import { ExpenseQueueProvider } from './offline/queue-provider';
+import { ExpenseQueueProvider, useExpenseQueue } from './offline/queue-provider';
 import type { QueuedExpense } from './offline/queue';
 import { keepQueue, readQueue } from './offline/storage';
 import { DroppedExpensesBanner } from './ui/dropped-banner';
@@ -120,6 +121,16 @@ async function networkBack() {
 const keptOnPhone = async () => JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
 const RECEIPT = /^file:\/\/\/caches\/chantia-photos\/u1\/expenses-[0-9a-f-]{36}\.jpg$/;
 
+/** The queue as the app holds it now. */
+const probe: { queue?: ReturnType<typeof useExpenseQueue> } = {};
+function Probe() {
+  const value = useExpenseQueue();
+  useEffect(() => {
+    probe.queue = value;
+  }, [value]);
+  return null;
+}
+
 let queries: QueryClient;
 async function open(locale: string | null = null) {
   queries = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -128,6 +139,7 @@ async function open(locale: string | null = null) {
       <SessionProvider>
         <ExpenseQueueProvider>
           <I18nProvider accountLocale={locale} known>
+            <Probe />
             <DroppedExpensesBanner />
             <ExpenseScreen />
           </I18nProvider>
@@ -629,6 +641,72 @@ describe('an expense, online', () => {
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0].receiptFileId).toBeNull();
     expect(api.history.post.filter((request) => request.url?.endsWith('/files'))).toHaveLength(0);
+  });
+
+  describe('the company’s space full (409 storageQuotaExceeded)', () => {
+    const full = { statusCode: 409, message: 'x', errors: [{ field: 'file', code: STORAGE_QUOTA_EXCEEDED, message: 'x' }] };
+    const FILES_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`;
+    const uploads = () => api.history.post.filter((request) => request.url?.endsWith('/files'));
+    const receipts = () => [...files.keys()].filter((uri) => RECEIPT.test(uri));
+    /** One with its receipt, entered, and the form ready for another. */
+    const enter = async () => {
+      picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+      files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+      await open();
+      await screen.findByText('RN7 nord');
+      await fill('40');
+      await fireEvent.press(screen.getByText('Prendre'));
+      await screen.findByText('Reçu photographié');
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      await fireEvent.press(await screen.findByText('Saisir une autre dépense'));
+    };
+
+    it('its receipt stays on the phone, nothing is sent on its own; tried again on demand, whole, under the same key', async () => {
+      api.onPost(FILES_URL).replyOnce(409, full).onPost(FILES_URL).reply(201, { id: 'f1' });
+      api.onPost(EXPENSES_URL).reply(201, recorded({ hasReceipt: true }));
+      await enter();
+      expect(await screen.findByText(/l’espace de l’entreprise pour les fichiers est plein/)).toBeTruthy();
+      expect(receipts()).toHaveLength(1);
+      const { key, refused } = (await readQueue('u1')).queue[0]!;
+      expect(refused).toBe('storageFull.note');
+      later(10 * 60_000);
+      await networkBack();
+      expect([uploads().length, posted().length]).toEqual([1, 0]);
+
+      await fireEvent.press(screen.getByText('Réessayer'));
+      await waitFor(() => expect(posted()).toEqual([expect.objectContaining({ clientId: key, receiptFileId: 'f1' })]));
+      await waitFor(() => expect(receipts()).toEqual([]));
+    });
+
+    it('sent without its receipt on demand only, under the same key: nothing was recorded under it', async () => {
+      api.onPost(FILES_URL).reply(409, full);
+      api.onPost(EXPENSES_URL).reply(201, recorded());
+      await enter();
+      await screen.findByText(/pour les fichiers est plein/);
+      const { key } = (await readQueue('u1')).queue[0]!;
+      await fireEvent.press(screen.getByText('Envoyer sans reçu'));
+      await waitFor(() => expect(posted()).toEqual([expect.objectContaining({ clientId: key, receiptFileId: null })]));
+      expect(uploads()).toHaveLength(1);
+      await waitFor(() => expect(receipts()).toEqual([]));
+    });
+
+    it('sent without an answer: never offered without its receipt, never changed under its key', async () => {
+      api.onPost(FILES_URL).reply(201, { id: 'f1' });
+      api.onPost(EXPENSES_URL).networkErrorOnce().onPost(EXPENSES_URL).reply(201, recorded({ hasReceipt: true }));
+      await enter();
+      await waitFor(() => expect(posted()).toHaveLength(1));
+      expect(screen.queryByText('Envoyer sans reçu')).toBeNull();
+      const { key } = (await readQueue('u1')).queue[0]!;
+      await act(async () => {
+        probe.queue!.sendWithoutPhoto(key);
+        probe.queue!.retry(key);
+      });
+      expect(posted()).toHaveLength(1);
+      later(6_000);
+      await networkBack();
+      await waitFor(() => expect(posted()).toHaveLength(2));
+      expect(posted()[1]).toEqual(posted()[0]);
+    });
   });
 
   it('records nothing given up while its receipt was going up', async () => {

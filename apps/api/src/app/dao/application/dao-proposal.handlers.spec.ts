@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baseGrant, Permission, UserRole, type IAccessGrant, type IDaoProposal, type IPutDaoProposal } from '@chantia/shared';
+import type { FileStore } from '../../files/domain/file.ports';
 import type { DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { PutDaoProposalCommand, PutDaoProposalHandler } from './dao-proposal.handlers';
 
@@ -62,7 +63,7 @@ const body = (over: Partial<IPutDaoProposal> = {}): IPutDaoProposal => ({
   ...over,
 });
 
-const run = (drafts: DaoImportPort, sent: IPutDaoProposal, caller = ADMIN) => new PutDaoProposalHandler(drafts).execute(new PutDaoProposalCommand(caller, 'd-1', sent));
+const run = (drafts: DaoImportPort, sent: IPutDaoProposal, caller = ADMIN) => new PutDaoProposalHandler(drafts, { levelWith: async () => 'low' } as unknown as FileStore).execute(new PutDaoProposalCommand(caller, 'd-1', sent));
 
 describe('a tender’s proposal corrected (docs/29, PR 6a)', () => {
   it('keeps the correction checked again, the reading’s lots and totals, and answers its version raised', async () => {

@@ -10,8 +10,9 @@ import {
   DaoProposalLinesChangedException,
   DaoProposalRefusedException,
 } from '../domain/dao-import.exceptions';
+import { FILE_STORE, FileStore } from '../../files/domain/file.ports';
 import { DAO_IMPORT_PORT, DaoImportPort, DaoImportRecord, DaoProposalRefusal } from '../domain/dao-import.port';
-import { authorFilter, DaoCaller, maySend, toDraft } from './dao-import.handlers';
+import { authorFilter, DaoCaller, maySend, storageAfterOf, toDraft } from './dao-import.handlers';
 
 export class PutDaoProposalCommand {
   constructor(
@@ -47,7 +48,10 @@ function corrected(kept: IDaoProposal, body: IPutDaoProposal, withAmounts: boole
 
 @CommandHandler(PutDaoProposalCommand)
 export class PutDaoProposalHandler implements ICommandHandler<PutDaoProposalCommand> {
-  constructor(@Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort) {}
+  constructor(
+    @Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort,
+    @Inject(FILE_STORE) private readonly files: FileStore,
+  ) {}
 
   /**
    * Screen 2: the whole proposal corrected, checked again as a reading's is,
@@ -86,7 +90,7 @@ export class PutDaoProposalHandler implements ICommandHandler<PutDaoProposalComm
     if (typeof written === 'string') {
       throw refused(written);
     }
-    return toDraft(written, caller.grant);
+    return toDraft(written, caller.grant, await storageAfterOf(written, this.files));
   }
 
   /** The proposal a correction applies to: refused before anything is checked when the draft takes none. */

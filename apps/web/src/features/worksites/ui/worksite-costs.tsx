@@ -28,9 +28,10 @@ export function WorksiteCosts({ worksiteId }: { worksiteId: string }) {
     return <Alert tone="danger">{t('costsError')}</Alert>;
   }
 
-  const lines: [string, number][] = [
+  const lines: [label: string, amount: number, hint?: string][] = [
     [t('laborCost'), data.laborCost],
-    [t('expensesCost'), data.expensesCost],
+    // Not the sum of the expenses listed: a subcontract counts by its certified work (docs/35 §3.5).
+    [t('expensesCost'), data.expensesCost, t('expensesCostHint')],
     [t('equipmentCost'), data.equipmentCost],
     // What was received on order, at the order's price: part of the total, so shown with it.
     [t('purchasesCost'), data.purchasesCost],
@@ -38,9 +39,12 @@ export function WorksiteCosts({ worksiteId }: { worksiteId: string }) {
 
   return (
     <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-      {lines.map(([label, amount]) => (
+      {lines.map(([label, amount, hint]) => (
         <div key={label} className="contents">
-          <dt className="text-fg-muted">{label}</dt>
+          <dt className="text-fg-muted">
+            {label}
+            {hint && <span className="block text-xs">{hint}</span>}
+          </dt>
           <dd className="text-end tabular-nums">{formatAmount(amount, locale)}</dd>
         </div>
       ))}

@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import MockAdapter from 'axios-mock-adapter';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { keepDay } from '@/features/attendance/offline/storage';
+import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -82,9 +83,11 @@ afterEach(() => {
   renewals.restore();
 });
 
+let client: QueryClient;
 async function open() {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = await render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <SessionProvider>
         <HseQueueProvider>
           <I18nProvider accountLocale="fr" known>
@@ -233,6 +236,19 @@ describe('the day’s safety talk (docs/36 §3)', () => {
     await screen.findByText('Sami Gharbi');
     expect(screen.getByText(formatDay(dayOf(new Date(), 7), 'fr'))).toBeTruthy();
     expect(screen.queryByText(formatDay(dayOf(new Date(), 8), 'fr'))).toBeNull();
+    await view.unmount();
+  });
+
+  it.each([
+    ['timesheet:read', [Permission.HSE_REPORT]],
+    ['hse:report', [Permission.TIMESHEET_READ]],
+  ])('%s taken away, the screen open: the names leave it and the memory', async (_what, left) => {
+    const view = await open();
+    await screen.findByText('Hedi Jaziri');
+    api.onGet(`${BASE}/me/access`).reply(200, access(left));
+    await act(async () => void (await client.invalidateQueries({ queryKey: MY_ACCESS_KEY })));
+    await waitFor(() => expect(screen.queryByText('Hedi Jaziri')).toBeNull());
+    expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data ?? null))).not.toContain('Hedi');
     await view.unmount();
   });
 

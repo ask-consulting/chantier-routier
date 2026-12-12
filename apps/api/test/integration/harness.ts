@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { UserRole } from '@chantia/shared';
 import { User } from '../../src/identity/domain/entities/user.entity';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
@@ -105,6 +105,48 @@ export async function atOnce<T>(tasks: (() => Promise<T>)[]): Promise<PromiseSet
     return task();
   });
   return Promise.allSettled(started);
+}
+
+/**
+ * Two requests let in one after the other, `first` ahead: both wait for the
+ * row `hold` locks, which this keeps until it sees the two of them wait. Only
+ * who waits for this very lock is counted — directly, or behind the one that
+ * does — never another spec's, nor another session's on the same database.
+ */
+export async function inTurn<A, B>(base: PrismaClient, hold: Prisma.Sql, first: () => PromiseLike<A>, second: () => PromiseLike<B>): Promise<[A, B]> {
+  const settle: { sent?: Promise<[A, B]> } = {};
+  await base.$transaction(
+    async (tx) => {
+      await tx.$queryRaw(hold);
+      const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+      const waiting = async (count: number) => {
+        const until = Date.now() + 5_000;
+        for (;;) {
+          const [{ n }] = await base.$queryRaw<[{ n: number }]>`
+            WITH RECURSIVE "behind" AS (
+              SELECT ${pid}::int AS "pid"
+              UNION
+              SELECT a."pid" FROM pg_stat_activity a JOIN "behind" b ON b."pid" = ANY(pg_blocking_pids(a."pid"))
+            )
+            SELECT count(*)::int - 1 AS "n" FROM "behind"`;
+          if (n >= count) {
+            return;
+          }
+          if (Date.now() > until) {
+            throw new Error(`${n} of ${count} requests wait for the row held`);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      };
+      const one = Promise.resolve(first());
+      await waiting(1);
+      const two = Promise.resolve(second());
+      await waiting(2);
+      settle.sent = Promise.all([one, two]);
+    },
+    { timeout: 15_000 },
+  );
+  return settle.sent!;
 }
 
 /** How many times each race is run: once proves little. */

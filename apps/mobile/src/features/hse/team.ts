@@ -6,6 +6,7 @@ import { readDay } from '@/features/attendance/offline/storage';
 import { useAllows } from '@/features/session/use-permission';
 import { NetworkError } from '@/shared/api/http-client';
 import { fetchReportTeam } from './api';
+import { useOnlyThisScope, type HseScope } from './rights';
 
 export interface HseTeamMember {
   workerId: string;
@@ -26,9 +27,9 @@ export interface HseTeamMember {
  * either, and the screen says why (`useReadsRollCall`).
  */
 export function useHseTeam(accountId: string, worksiteId: string | null, date: string, allowed: boolean) {
-  const readsRollCall = useReadsRollCall(worksiteId);
-  return useQuery({
-    queryKey: ['hse', accountId, 'team', worksiteId, date],
+  const scope = useTeamScope(worksiteId, allowed);
+  const team = useQuery({
+    queryKey: ['hse', accountId, 'team', worksiteId, date, scope],
     queryFn: async (): Promise<HseTeamMember[]> => {
       try {
         const day = await fetchAttendanceDay(worksiteId!, date);
@@ -41,10 +42,12 @@ export function useHseTeam(accountId: string, worksiteId: string | null, date: s
         return kept.value.entries.map(({ workerId, workerName, present }) => ({ workerId, workerName, present }));
       }
     },
-    enabled: allowed && readsRollCall && Boolean(accountId) && worksiteId !== null,
+    enabled: scope === 'own-named' && Boolean(accountId),
     networkMode: 'always',
     gcTime: 60_000,
   });
+  useOnlyThisScope(['hse', accountId, 'team'], scope, team.failureReason);
+  return team;
 }
 
 /** Offline, and no roll call kept to read — or none this account may read: no names, said so. */
@@ -63,10 +66,10 @@ export class TeamOffline extends Error {}
  * is asked, even on a deep link.
  */
 export function useReportTeam(accountId: string, worksiteId: string | null, date: string, allowed: boolean) {
-  const readsRollCall = useReadsRollCall(worksiteId);
-  return useQuery({
+  const scope = useTeamScope(worksiteId, allowed);
+  const team = useQuery({
     // The chosen day is in the key for the offline fallback, which reads that day's roll call; online, another day reads the same list again.
-    queryKey: ['hse', accountId, 'report-team', worksiteId, date],
+    queryKey: ['hse', accountId, 'report-team', worksiteId, date, scope],
     queryFn: async ({ signal }): Promise<IHseTeamMember[]> => {
       try {
         return await fetchReportTeam(worksiteId!, siteDay(), signal);
@@ -74,17 +77,26 @@ export function useReportTeam(accountId: string, worksiteId: string | null, date
         if (!(error instanceof NetworkError)) {
           throw error;
         }
-        const kept = readsRollCall ? await readDay(accountId, worksiteId!, date) : null;
+        const kept = scope === 'own-named' ? await readDay(accountId, worksiteId!, date) : null;
         if (!kept) {
           throw new TeamOffline();
         }
         return kept.value.entries.map(({ workerId, workerName }) => ({ workerId, name: workerName }));
       }
     },
-    enabled: allowed && Boolean(accountId) && worksiteId !== null,
+    enabled: scope !== null && Boolean(accountId),
     networkMode: 'always',
     gcTime: 60_000,
   });
+  // Every worksite's: with the right gone, the screen may have none chosen any more.
+  useOnlyThisScope(['hse', accountId, 'report-team'], scope, team.failureReason);
+  return team;
+}
+
+/** Under which rights a team's names are read: none, `hse:report` alone, or the roll call's too. Another, and the names read before leave the memory. */
+function useTeamScope(worksiteId: string | null, allowed: boolean): HseScope | null {
+  const readsRollCall = useReadsRollCall(worksiteId);
+  return !allowed || worksiteId === null ? null : readsRollCall ? 'own-named' : 'own';
 }
 
 /** `timesheet:read` on the worksite: the team comes from its roll call. */

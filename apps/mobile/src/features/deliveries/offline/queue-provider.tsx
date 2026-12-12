@@ -5,7 +5,7 @@ import { discardFile, forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/share
 import { recordDelivery, uploadNotePhoto } from '../api';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
-import { bodyOf, nextDue, outcomeOf, waiting, type QueuedReception } from './queue';
+import { bodyOf, nextDue, outcomeOf, refusalKey, waiting, type QueuedReception } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue } from './storage';
 
 export type NewReception = Omit<QueuedReception, 'withPhoto' | 'fileId' | 'photoLost' | 'queuedAt' | 'attempts' | 'nextTryAt' | 'refused'>;
@@ -23,6 +23,8 @@ interface QueueValue {
   /** Gives it up: the reception and its photo leave the phone. */
   discard(key: string): void;
   /** A new photo for one whose photo was lost. */
+  /** One held because the company's space was full, sent again as it is, under its key. */
+  retry(key: string): void;
   retakePhoto(key: string, uri: string): Promise<void>;
   /** Sends one whose photo was lost without it, as the person chose. */
   sendWithoutPhoto(key: string): void;
@@ -68,7 +70,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       worksiteId: reception.worksiteId,
       what: 'pending.what.reception',
       detail: { key: 'pending.detail.reception', values: { order: reception.orderReference, supplier: reception.supplierName, count: reception.lines.length } },
-      ...(reception.refused === undefined ? {} : { refusal: `deliveries.send.${reception.refused}` }),
+      ...(reception.refused === undefined ? {} : { refusal: refusalKey(reception.refused) }),
       photoLost: reception.photoLost === true,
       openHref: '/delivery',
     }),
@@ -160,6 +162,23 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [owner, flush, update],
   );
 
+  const retry = useCallback(
+    (key: string) => {
+      const who = owner();
+      if (who) {
+        const now = Date.now();
+        void update(who, key, (reception) => {
+          if (reception.refused !== 'space') {
+            return reception;
+          }
+          const { refused: _refused, ...rest } = reception;
+          return { ...rest, attempts: 0, nextTryAt: now };
+        }).then(() => flush());
+      }
+    },
+    [owner, flush, update],
+  );
+
   const sendWithoutPhoto = useCallback(
     (key: string) => {
       const who = owner();
@@ -167,14 +186,21 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
         return;
       }
       const now = Date.now();
-      void update(who, key, ({ fileId: _gone, photoLost: _lost, ...reception }) => ({ ...reception, withPhoto: false, attempts: 0, nextTryAt: now })).then(() => flush());
+      void update(who, key, (reception) => {
+        // Nothing recorded under its key: its photo never left, or was refused. After a send without an answer, never changed.
+        if (!reception.photoLost && reception.refused !== 'space') {
+          return reception;
+        }
+        const { fileId: _gone, photoLost: _lost, refused: _refused, ...rest } = reception;
+        return { ...rest, withPhoto: false, attempts: 0, nextTryAt: now };
+      }).then(() => flush());
     },
     [owner, flush, update],
   );
 
   const value = useMemo<QueueValue>(
-    () => ({ receptions, sent, dropped, acknowledgeDropped, receive, discard, retakePhoto, sendWithoutPhoto }),
-    [receptions, sent, dropped, acknowledgeDropped, receive, discard, retakePhoto, sendWithoutPhoto],
+    () => ({ receptions, sent, dropped, acknowledgeDropped, receive, discard, retry, retakePhoto, sendWithoutPhoto }),
+    [receptions, sent, dropped, acknowledgeDropped, receive, discard, retry, retakePhoto, sendWithoutPhoto],
   );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
