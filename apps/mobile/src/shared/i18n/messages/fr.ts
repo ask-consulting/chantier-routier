@@ -1037,6 +1037,7 @@ export const fr = {
     leave: {
       word: 'congé',
       ask: 'Un congé est posé ce jour-là : le retirer ?',
+      notGivenBack: 'Une fois retiré, le bureau devra le reposer.',
       keep: 'Garder le congé',
       remove: 'Retirer le congé',
       untouched: { one: '{count} personne en congé n’a pas été touchée.', other: '{count} personnes en congé n’ont pas été touchées.' },
