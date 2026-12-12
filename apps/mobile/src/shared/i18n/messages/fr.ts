@@ -585,10 +585,12 @@ export const fr = {
     submit: 'Garder la note',
     kept: 'Note gardée sur le téléphone : elle part dès que le réseau le permet.',
     keptNote: 'Gardée sur le téléphone : elle part dès que le réseau le permet.',
-    held: 'Une photo n’est plus sur le téléphone, ou le serveur ne l’a pas reprise : envoyez la note sans ses photos, ou abandonnez-la.',
+    held: 'Une photo n’est plus sur le téléphone, ou le serveur ne l’a pas reprise : envoyez la note sans photo, ou abandonnez-la.',
+    heldSome: 'Une photo n’est plus sur le téléphone, ou le serveur ne l’a pas reprise : la note peut partir avec le reste, ou être abandonnée.',
     waiting: { one: '{count} note pas encore envoyée', other: '{count} notes pas encore envoyées' },
     restart: 'Recommencer',
     sendWithoutPhotos: 'Envoyer sans les photos',
+    sendWithRemaining: { one: 'Envoyer avec la photo qui reste', other: 'Envoyer avec les {count} photos qui restent' },
     discard: 'Abandonner',
     dropped: {
       one: '{count} note du journal prise il y a plus de 7 jours n’a pas pu être envoyée : elle a été retirée du téléphone. Reprenez-la si elle compte.',
