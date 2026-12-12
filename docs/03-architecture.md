@@ -94,6 +94,8 @@ chantier-routier/
 3. Un **worker de sync** pousse les opérations en attente dès que le réseau revient.
 4. **Résolution de conflits** : « last-write-wins » par champ pour le MVP, horodatage serveur
    faisant foi ; les pointages sont idempotents (clé unique ouvrier+chantier+date).
+   Pour le pointage, la version lue remplace cette règle : voir `docs/21`, « un ancien appui ne
+   remplace pas une correction plus récente » (décision provisoire, pas encore codée).
 5. Les photos de factures sont mises en file et uploadées séparément (upload résiliant).
 
 ## 5. Modèle de données (schéma logique)
