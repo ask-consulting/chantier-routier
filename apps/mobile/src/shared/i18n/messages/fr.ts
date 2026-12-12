@@ -679,12 +679,12 @@ export const fr = {
   },
   unsent: {
     signOut: {
-      one: '{count} enregistrement (pointage, réception) n’est pas encore envoyé : il sera perdu si vous vous déconnectez maintenant. Attendez le réseau pour l’envoyer.',
-      other: '{count} enregistrements (pointage, réception) ne sont pas encore envoyés : ils seront perdus si vous vous déconnectez maintenant. Attendez le réseau pour les envoyer.',
+      one: '{count} enregistrement n’est pas encore envoyé : il sera perdu si vous vous déconnectez maintenant. Attendez le réseau pour l’envoyer.',
+      other: '{count} enregistrements ne sont pas encore envoyés : ils seront perdus si vous vous déconnectez maintenant. Attendez le réseau pour les envoyer.',
     },
     switch: {
-      one: '{count} enregistrement (pointage, réception) n’est pas encore envoyé : il sera perdu si vous changez d’entreprise maintenant. Attendez le réseau pour l’envoyer.',
-      other: '{count} enregistrements (pointage, réception) ne sont pas encore envoyés : ils seront perdus si vous changez d’entreprise maintenant. Attendez le réseau pour les envoyer.',
+      one: '{count} enregistrement n’est pas encore envoyé : il sera perdu si vous changez d’entreprise maintenant. Attendez le réseau pour l’envoyer.',
+      other: '{count} enregistrements ne sont pas encore envoyés : ils seront perdus si vous changez d’entreprise maintenant. Attendez le réseau pour les envoyer.',
     },
     wait: 'Attendre',
     signOutAnyway: 'Se déconnecter quand même',

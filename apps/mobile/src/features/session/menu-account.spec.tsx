@@ -43,15 +43,23 @@ beforeEach(async () => {
   ]);
   api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.CLIENT_READ, Permission.EQUIPMENT_READ, Permission.WORKSITE_READ, Permission.BUDGET_READ]));
 });
-afterEach(() => {
+let queries: QueryClient | undefined;
+let view: Awaited<ReturnType<typeof render>> | undefined;
+afterEach(async () => {
+  // Here, not at the end of the test: one that fails leaves no screen waiting behind it.
+  await view?.unmount();
+  view = undefined;
+  // Its five-minute timers would hold Jest.
+  queries?.clear();
   api.restore();
   renewals.restore();
 });
 
 /** The cache is left as it is on purpose — the app empties it too: the rights' own key must be enough. */
 it('the account changes with the menu open: no tile of the one before stays, not even while the new rights are read', async () => {
-  const view = await render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  view = await render(
+    <QueryClientProvider client={queries}>
       <SessionProvider>
         <I18nProvider accountLocale="fr" known>
           <MenuScreen />
@@ -71,5 +79,4 @@ it('the account changes with the menu open: no tile of the one before stays, not
 
   await act(async () => answer());
   await waitFor(() => expect(tiles()).toEqual(['Matières']));
-  await view.unmount();
 });
