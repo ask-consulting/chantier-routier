@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
+import { STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
 import { discardFile, forgetPhoto, hasPhoto, keepPhotos, photoUri } from '@/shared/offline/photo-store';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
@@ -162,7 +163,13 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       const who = owner();
       if (who) {
         const now = Date.now();
-        void update(who, key, ({ refused: _refused, ...check }) => ({ ...check, attempts: 0, nextTryAt: now })).then(() => flush());
+        void update(who, key, (check) => {
+          if (check.refused !== STORAGE_FULL_NOTE) {
+            return check;
+          }
+          const { refused: _refused, ...rest } = check;
+          return { ...rest, attempts: 0, nextTryAt: now };
+        }).then(() => flush());
       }
     },
     [owner, flush, update],
