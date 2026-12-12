@@ -1,9 +1,9 @@
 import { ApiError, Permission, type IDelivery, type IMyWorksite } from '@chantia/shared';
 import { randomUUID } from 'expo-crypto';
-import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
@@ -14,6 +14,7 @@ import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { useAskBeforeLosing } from '@/shared/lib/use-ask-before-losing';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { useFormPhotos } from '@/shared/lib/use-form-photos';
 import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
@@ -56,21 +57,6 @@ export function DeliveryScreen() {
  */
 type Stage = 'empty' | 'typed' | 'recorded';
 
-/** Asks before what is typed is lost; runs `then` at once when nothing is. */
-function useAskBeforeLosing(typed: boolean): (then: () => void) => void {
-  const { t } = useI18n();
-  return (then) => {
-    if (!typed) {
-      then();
-      return;
-    }
-    Alert.alert(t('deliveries.leave.title'), t('deliveries.leave.said'), [
-      { text: t('deliveries.leave.stay'), style: 'cancel' },
-      { text: t('deliveries.leave.go'), style: 'destructive', onPress: then },
-    ]);
-  };
-}
-
 function DeliveryOf({ accountId }: { accountId: string }) {
   const { t } = useI18n();
   const worksites = useWorksites(accountId);
@@ -78,9 +64,7 @@ function DeliveryOf({ accountId }: { accountId: string }) {
   const { worksite: asked } = useLocalSearchParams<{ worksite?: string }>();
   const [chosen, setChosen] = useState<string | null>(null);
   const [typed, setTyped] = useState(false);
-  const askBeforeLosing = useAskBeforeLosing(typed);
-  // « Back », by the button or the gesture: the same question. The session's end is no « back »: it goes at once.
-  usePreventRemove(typed, ({ repeat }) => askBeforeLosing(repeat));
+  const askBeforeLosing = useAskBeforeLosing(typed, 'deliveries.leave');
   const list = worksites.data?.value ?? [];
   const known = (id: string | null | undefined) => (id && list.some((worksite) => worksite.id === id) ? id : null);
   const worksiteId = known(chosen) ?? known(asked) ?? known(last.data) ?? null;

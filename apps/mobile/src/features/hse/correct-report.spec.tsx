@@ -16,7 +16,7 @@ jest.mock('./hse-ready', () => ({ HSE_READY: true }));
 jest.mock('expo-router', () => {
   const mocks = jest.requireActual<typeof import('@/test/mocks')>('@/test/mocks');
   const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
-  return { router: mocks.router, Link: 'Link', useLocalSearchParams: () => mocks.searchParams, Redirect: ({ href }: { href: string }) => <Text>{`redirect ${href}`}</Text> };
+  return { router: mocks.router, usePreventRemove: mocks.usePreventRemove, Link: 'Link', useLocalSearchParams: () => mocks.searchParams, Redirect: ({ href }: { href: string }) => <Text>{`redirect ${href}`}</Text> };
 });
 
 const mockStore = new Map<string, string>();

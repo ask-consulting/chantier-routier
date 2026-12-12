@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@chantia/shared';
 import { lastWorksite } from '@/features/attendance/last-worksite';
+import { readAgain } from '@/shared/api/query-client';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
 import { deliveryKeys, fetchNoteLink, fetchOrders, fetchRecentDeliveries } from './api';
 import { receivableOrders, type ReceivableOrder } from './model/delivery';
@@ -50,7 +51,7 @@ export function useNoteLink(accountId: string, deliveryId: string) {
     gcTime: 0,
     staleTime: 0,
     // A 404 is the API's one answer for « no photo to read »: asking again changes nothing.
-    retry: (failures, error) => !isGone(error) && failures < 1,
+    retry: (failures, error) => !isGone(error) && readAgain(failures, error),
   });
 }
 
