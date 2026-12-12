@@ -222,7 +222,10 @@ describe('entering an expense', () => {
     renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
     fill('12,500');
     send();
-    fireEvent.click(await screen.findByRole('button', { name: 'Recommencer avec une nouvelle saisie' }));
+    const again = await screen.findByRole('button', { name: 'Recommencer avec une nouvelle saisie' });
+    // Brought on screen with what is said above it: on a phone the page's bar would cover it.
+    expect(document.activeElement?.contains(screen.getByRole('alert'))).toBe(true);
+    fireEvent.click(again);
     send();
 
     await waitFor(() => expect(posted()).toHaveLength(2));

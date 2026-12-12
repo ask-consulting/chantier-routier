@@ -103,7 +103,7 @@ const CREATES: [file: string, hook: string, pick: string | null, args: unknown[]
   ['planning/api/planning', 'useCreatePlanFromProposal', null, ['w'], {}],
   ['planning/api/planning', 'useCreateTaskLink', null, ['w'], {}],
   ['purchases/api/purchase', 'useIssuePurchaseOrder', null, ['w'], {}],
-  ['suppliers/api/supplier', 'useSaveSupplier', null, [], { data: {} }],
+  ['suppliers/api/supplier', 'useCreateSupplier', null, [], { data: {} }],
   ['workers/api/worker', 'useCreateWorker', null, [], {}],
   ['worksites/api/worksite', 'useCreateWorksite', null, [], {}],
 ];

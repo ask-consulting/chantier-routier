@@ -60,7 +60,7 @@ afterEach(() => {
 
 describe('the pay on a new worker', () => {
   it('sends the way and the amount as `pay` — never `hourlyRate`, no date, no reason', async () => {
-    renderWithProviders(<WorkerDrawer open worker={null} onClose={() => {}} />);
+    renderWithProviders(<WorkerDrawer open worker={null} onClose={() => {}} onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Amina Cherif' } });
     fireEvent.change(screen.getByLabelText('Mode de paie'), { target: { value: PayBasis.MONTH } });
     fireEvent.change(screen.getByLabelText('Salaire mensuel'), { target: { value: '1200' } });
@@ -78,13 +78,13 @@ describe('the pay on a new worker', () => {
 describe('the pay on a worker’s file', () => {
   it('opens on the way and the amount read — a salary by the month', async () => {
     answer({ workerId: 'worker-1', hourlyRate: null, payBasis: PayBasis.MONTH, rate: 1_300_000 });
-    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} onOpen={() => {}} />);
     expect(((await screen.findByLabelText('Mode de paie')) as HTMLSelectElement).value).toBe(PayBasis.MONTH);
     expect((screen.getByLabelText('Salaire mensuel') as HTMLInputElement).value).toBe('1300');
   });
 
   it('sends no pay when only the name changed', async () => {
-    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} onOpen={() => {}} />);
     fireEvent.change(await screen.findByLabelText('Nom'), { target: { value: 'Karim B.' } });
     expect(screen.queryByLabelText('Motif du changement')).toBeNull();
     fireEvent.click(save());
@@ -94,7 +94,7 @@ describe('the pay on a worker’s file', () => {
   });
 
   it('asks why a pay changes — nothing sent before — then sends it from today, the reason trimmed', async () => {
-    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} onOpen={() => {}} />);
     fireEvent.change(await screen.findByLabelText('Taux horaire'), { target: { value: '21' } });
     expect(screen.getByText('Dites pourquoi la paie change.')).toBeTruthy();
     expect(save().disabled).toBe(true);
@@ -109,7 +109,7 @@ describe('the pay on a worker’s file', () => {
   });
 
   it('dates a new amount later, and says the file keeps the pay in force until then', async () => {
-    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} onOpen={() => {}} />);
     fireEvent.change(await screen.findByLabelText('Taux horaire'), { target: { value: '21' } });
     fireEvent.change(screen.getByLabelText('À partir du'), { target: { value: '2027-01-01' } });
     fireEvent.change(screen.getByLabelText('Motif du changement'), { target: { value: 'augmentation' } });
@@ -120,7 +120,7 @@ describe('the pay on a worker’s file', () => {
   });
 
   it('starts another way of paying today: dated later, it is refused before sending', async () => {
-    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} onOpen={() => {}} />);
     fireEvent.change(await screen.findByLabelText('Mode de paie'), { target: { value: PayBasis.MONTH } });
     fireEvent.change(screen.getByLabelText('Salaire mensuel'), { target: { value: '1200' } });
     fireEvent.change(screen.getByLabelText('Motif du changement'), { target: { value: 'passage au mois' } });
@@ -131,7 +131,7 @@ describe('the pay on a worker’s file', () => {
   });
 
   it('says under the way of paying why the API refused it — assigned another way', async () => {
-    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} onOpen={() => {}} />);
     await screen.findByLabelText('Mode de paie');
     answer(HOURLY, 400, { message: 'x', errors: [{ field: 'pay.payBasis', code: 'payroll.errors.monthlyWorkerMode', message: 'x' }] });
     fireEvent.change(screen.getByLabelText('Mode de paie'), { target: { value: PayBasis.MONTH } });

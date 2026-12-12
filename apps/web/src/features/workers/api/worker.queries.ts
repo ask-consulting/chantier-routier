@@ -2,9 +2,8 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useListPages } from '@/shared/api/list-pages';
-import { useSendOnce } from '@/shared/api/send-once';
-import { savedNothing } from '@/shared/lib/request-id';
-import type { IUpdateWorker } from '@chantia/shared';
+import { agrees, readsAs, useCreation } from '@/shared/api/create-again';
+import type { ICreateWorker, IUpdateWorker, IWorker } from '@chantia/shared';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import { payrollRatesKey } from '@/shared/api/payroll-rates';
 import {
@@ -43,17 +42,19 @@ const readAgain = (queryClient: ReturnType<typeof useQueryClient>) =>
     queryClient.invalidateQueries({ queryKey: payrollRatesKey }),
   ]);
 
+/** One of this name — and of this trade, when one was given —, active or not. */
+async function findWorker(sent: ICreateWorker): Promise<IWorker | undefined> {
+  const { items } = await fetchWorkers({ search: sent.name, limit: 100 });
+  return items.find((worker) => readsAs(sent.name, worker.name) && agrees(sent.qualification, worker.qualification));
+}
+
 export function useCreateWorker() {
   const queryClient = useQueryClient();
-  return useSendOnce({
-    mutationFn: createWorker,
+  return useCreation<ICreateWorker, IWorker>({
+    create: createWorker,
+    find: findWorker,
     onSuccess: () => readAgain(queryClient),
-    // It may be there: the list says so before anyone enters it again.
-    onError: (error) => {
-      if (!savedNothing(error)) {
-        void readAgain(queryClient);
-      }
-    },
+    readAgain: () => readAgain(queryClient),
   });
 }
 

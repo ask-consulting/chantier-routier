@@ -32,8 +32,8 @@ export function fetchSuppliers(params?: SupplierListParams): Promise<Paginated<I
 }
 
 /** `null`: recorded, its answer lost. */
-export function createSupplier(payload: ICreateSupplier): Promise<ISupplier | null> {
-  return createOnce<ISupplier>('/suppliers', payload);
+export function createSupplier(payload: ICreateSupplier, sendId?: string): Promise<ISupplier | null> {
+  return createOnce<ISupplier>('/suppliers', payload, sendId);
 }
 
 export function updateSupplier(id: string, payload: IUpdateSupplier): Promise<ISupplier> {

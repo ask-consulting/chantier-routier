@@ -294,6 +294,27 @@ describe('ClientSelect', () => {
       expect(await screen.findByText(/c’est peut-être déjà enregistré/)).toBeTruthy();
       expect((screen.getByLabelText('Raison sociale') as HTMLInputElement).value).toBe('Commune de Nabeul');
     });
+
+    it('pressed again with it in the list: not created twice, picked from there', async () => {
+      const onChange = await create([sousse, nabeul], [503]);
+      await screen.findByText(/c’est peut-être déjà enregistré/);
+      // The name typed over: what was sent is still what is looked for.
+      fireEvent.change(screen.getByLabelText('Raison sociale'), { target: { value: 'Commune de Nabeul-Ville' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Créer et choisir' }));
+      expect(await screen.findByText(/Un client porte ce nom : .*Commune de Nabeul/)).toBeTruthy();
+      expect(mock.history.post).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Choisir ce client' }));
+      expect(onChange).toHaveBeenCalledWith('client-new');
+      expect(screen.queryByLabelText('Raison sociale')).toBeNull();
+    });
+
+    it('said to be another client: created', async () => {
+      await create([sousse, nabeul], [503]);
+      await screen.findByText(/c’est peut-être déjà enregistré/);
+      fireEvent.click(screen.getByRole('button', { name: 'Créer et choisir' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'En ajouter un autre' }));
+      await waitFor(() => expect(mock.history.post).toHaveLength(2));
+    });
   });
 
   it('never stops the worksite’s form for a client left empty, and forgets a refusal once the name is typed again', async () => {

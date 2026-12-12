@@ -7,7 +7,9 @@ import type {
   IEquipment,
   IEquipmentCategory,
 } from '@chantia/shared';
-import { Alert, Button, Card, CardBody, Drawer, Field, Select, Skeleton } from '@/shared/ui';
+import { Alert, Button, Card, CardBody, CreationNotice, Drawer, Field, Select, Skeleton } from '@/shared/ui';
+import { machineName } from '@/shared/lib/naming';
+import { isolate } from '@/shared/lib/told-apart';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useEquipmentCatalog } from '../api/equipment.queries';
@@ -36,10 +38,13 @@ export function EquipmentDrawer({
   open,
   equipment = null,
   onClose,
+  onOpen,
 }: {
   open: boolean;
   equipment?: IEquipment | null;
   onClose: () => void;
+  /** To a machine found in the list, instead of a creation. */
+  onOpen: (machine: IEquipment) => void;
 }) {
   const t = useTranslations('equipment');
   const catalog = useEquipmentCatalog();
@@ -61,7 +66,7 @@ export function EquipmentDrawer({
   }
 
   return (
-    <EquipmentForm open={open} equipment={equipment} onClose={onClose} catalog={catalog.data} />
+    <EquipmentForm open={open} equipment={equipment} onClose={onClose} onOpen={onOpen} catalog={catalog.data} />
   );
 }
 
@@ -69,18 +74,20 @@ function EquipmentForm({
   open,
   equipment,
   onClose,
+  onOpen,
   catalog,
   inline = false,
 }: {
   open: boolean;
   equipment: IEquipment | null;
   onClose: () => void;
+  /** Only where one is created. */
+  onOpen?: (machine: IEquipment) => void;
   catalog: readonly IEquipmentCategory[];
   /** On the machine's page: in a card, and it stays after saving. */
   inline?: boolean;
 }) {
   const t = useTranslations('equipment');
-  const tCommon = useTranslations('common');
   const tMethod = useTranslations('acquisitionMethod');
   const tStatus = useTranslations('equipmentStatus');
   const tFieldError = useTranslations('form.errors');
@@ -92,6 +99,12 @@ function EquipmentForm({
   const close = (): void => {
     onClose();
     form.reset();
+  };
+  const closeWhen = async (sent: Promise<boolean>): Promise<void> => {
+    // On the page, the saved values stay in the boxes: nothing to close.
+    if ((await sent) && !inline) {
+      close();
+    }
   };
 
   /** A text box bound to one field, with its error when it has one. */
@@ -120,17 +133,24 @@ function EquipmentForm({
           </Button>
         </div>
   );
-  const notice = form.error && <Alert tone={form.error === 'maybeSaved' ? 'signal' : 'danger'}>{form.error === 'maybeSaved' ? tCommon('maybeSaved') : t(`error.${form.error}`)}</Alert>;
+  const notice = form.error ? (
+      <Alert tone="danger">{t(`error.${form.error}`)}</Alert>
+    ) : (
+      form.unanswered && (
+        <CreationNotice
+          error={form.unanswered}
+          found={t('foundAgain', { name: isolate(form.found ? machineName(form.found) : '') })}
+          onOpen={() => form.found && onOpen?.(form.found)}
+          onAnother={() => void closeWhen(form.addAnother())}
+          disabled={!form.isComplete || form.pending}
+        />
+      )
+    );
   const body = (
       <form
         id="equipment-form"
         onSubmit={(event) => {
-          void form.submit(event).then((succeeded) => {
-            // On the page, the saved values stay in the boxes: nothing to close.
-            if (succeeded && !inline) {
-              close();
-            }
-          });
+          void closeWhen(form.submit(event));
         }}
         className="flex flex-col gap-section"
       >

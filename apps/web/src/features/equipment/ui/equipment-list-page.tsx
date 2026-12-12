@@ -54,7 +54,7 @@ export function EquipmentListPage() {
         )}
       </header>
 
-      <EquipmentDrawer key={creating ? 'create' : 'closed'} open={creating} onClose={() => setCreating(false)} />
+      <EquipmentDrawer key={creating ? 'create' : 'closed'} open={creating} onClose={() => setCreating(false)} onOpen={open} />
 
       {/* Two choices beside the search: they go to a second line rather than widen the page. */}
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">

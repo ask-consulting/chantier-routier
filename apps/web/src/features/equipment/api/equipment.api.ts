@@ -57,8 +57,8 @@ export function fetchEquipment(id: string): Promise<IEquipment> {
 }
 
 /** `null`: recorded, its answer lost. */
-export function createEquipment(payload: ICreateEquipment): Promise<IEquipment | null> {
-  return createOnce<IEquipment>('/equipment', payload);
+export function createEquipment(payload: ICreateEquipment, sendId?: string): Promise<IEquipment | null> {
+  return createOnce<IEquipment>('/equipment', payload, sendId);
 }
 
 export function updateEquipment(id: string, payload: IUpdateEquipment): Promise<IEquipment> {

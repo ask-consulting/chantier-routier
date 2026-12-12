@@ -13,14 +13,14 @@ import {
 } from '@chantia/shared';
 import { today } from '@/shared/lib/typed';
 import { ApiError } from '@/shared/api/http-client';
-import { savedNothing } from '@/shared/lib/request-id';
+import { foundRow, leftUnknown } from '@/shared/api/create-again';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { useCreateEquipment, useUpdateEquipment } from '../api/equipment.queries';
 import { findType } from './equipment-display';
 
 /** Why a machine could not be saved, as a key under `equipment.error.*`. */
-export type EquipmentErrorKey = 'invalidInput' | 'unknown' | 'stale' | 'maybeSaved';
+export type EquipmentErrorKey = 'invalidInput' | 'unknown' | 'stale';
 
 /** A refusal pinned to one field, as a key under `form.errors.*`. */
 export type EquipmentFieldErrorKey =
@@ -201,6 +201,7 @@ export function useEquipmentForm(
     setError(null);
     setServerFieldErrors({});
     create.reset();
+    create.forget();
     update.reset();
   }, [equipment, catalog, create, update]);
 
@@ -294,8 +295,8 @@ export function useEquipmentForm(
       }
     : null;
 
-  async function submit(event: React.FormEvent): Promise<boolean> {
-    event.preventDefault();
+  async function submit(event?: React.FormEvent): Promise<boolean> {
+    event?.preventDefault();
     if (!isComplete || pending) {
       return false;
     }
@@ -351,7 +352,7 @@ export function useEquipmentForm(
       } else if (Object.keys(onFields).length > 0) {
         setServerFieldErrors(onFields);
       } else {
-        setError(caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : isEditing || savedNothing(caught) ? 'unknown' : 'maybeSaved');
+        setError(caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : isEditing || leftUnknown(caught) === null ? 'unknown' : null);
       }
       return false;
     }
@@ -365,6 +366,14 @@ export function useEquipmentForm(
     isComplete,
     pending,
     error,
+    /** A creation's failure that leaves it unknown whether it was recorded. */
+    unanswered: leftUnknown(create.error) === null ? null : create.error,
+    found: foundRow<IEquipment>(create.error),
+    /** The one found is another machine: this one goes all the same. */
+    addAnother: (): Promise<boolean> => {
+      create.another();
+      return submit();
+    },
     fieldErrors: shown,
     preview,
     owned,

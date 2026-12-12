@@ -1,6 +1,7 @@
 import type { ITellsApart } from '@chantia/shared';
 
-const isolate = (text: string) => `\u2068${text}\u2069`;
+/** A name inside a sentence of the other script: it keeps its own side. */
+export const isolate = (text: string) => `\u2068${text}\u2069`;
 
 /**
  * A worker in a list to choose from: the name — and the trade after it, when

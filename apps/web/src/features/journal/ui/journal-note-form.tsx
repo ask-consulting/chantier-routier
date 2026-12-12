@@ -12,7 +12,7 @@ import {
   type IJournalEntry,
   type TaskOption,
 } from '@chantia/shared';
-import { Alert, Button, Card, CardBody } from '@/shared/ui';
+import { Alert, AnswerAlert, Button, Card, CardBody } from '@/shared/ui';
 import { useSession } from '@/features/auth';
 import type { Locale } from '@/shared/i18n/config';
 import { recordJournalEntry, uploadJournalPhoto } from '../api/journal-entry.api';
@@ -283,7 +283,11 @@ export function JournalNoteForm({
             </ul>
           )}
           {/* By the buttons: on a phone, the top of the form is off the screen. */}
-          {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
+          {failure && (
+            <AnswerAlert tone="danger" answer={failure}>
+              {t(`errors.${failure}`)}
+            </AnswerAlert>
+          )}
           {failure !== null && RESTART_AFTER.has(failure) && (
             <div>
               <Button variant="secondary" onClick={restart}>

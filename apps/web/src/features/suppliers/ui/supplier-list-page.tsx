@@ -63,6 +63,10 @@ export function SupplierListPage() {
           setCreating(false);
           setEditing(null);
         }}
+        onOpen={(supplier) => {
+          setCreating(false);
+          setEditing(supplier);
+        }}
       />
 
       <Field

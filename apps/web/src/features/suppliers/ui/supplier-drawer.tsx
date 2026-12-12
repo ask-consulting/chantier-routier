@@ -4,9 +4,10 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import type { ICreateSupplier, ISupplier } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
-import { savedNothing } from '@/shared/lib/request-id';
-import { Alert, Button, Drawer, Field } from '@/shared/ui';
-import { useSaveSupplier } from '../api/supplier.queries';
+import { foundRow, leftUnknown } from '@/shared/api/create-again';
+import { isolate } from '@/shared/lib/told-apart';
+import { Alert, Button, CreationNotice, Drawer, Field } from '@/shared/ui';
+import { useCreateSupplier, useUpdateSupplier } from '../api/supplier.queries';
 
 type Values = Record<keyof ICreateSupplier, string>;
 
@@ -42,34 +43,58 @@ export function SupplierDrawer({
   open,
   supplier = null,
   onClose,
+  onOpen,
 }: {
   open: boolean;
   /** `null` creates; anything else edits that supplier. */
   supplier?: ISupplier | null;
   onClose: () => void;
+  /** To a supplier found in the list, instead of a creation. */
+  onOpen: (supplier: ISupplier) => void;
 }) {
   const t = useTranslations('suppliers');
-  const tCommon = useTranslations('common');
   const tForm = useTranslations('form.errors');
   const [values, setValues] = useState<Values>(() => valuesOf(supplier));
-  const save = useSaveSupplier();
+  const create = useCreateSupplier();
+  const update = useUpdateSupplier();
+  const error = create.error ?? update.error;
+  const pending = create.isPending || update.isPending;
+  // A creation whose answer never came: neither a failure, nor a number taken.
+  const unanswered = leftUnknown(create.error) !== null;
+  const found = foundRow<ISupplier>(create.error);
+
+  const reset = (): void => {
+    create.reset();
+    update.reset();
+  };
 
   const set = (field: keyof Values) => (event: React.ChangeEvent<HTMLInputElement>) => {
-    save.reset();
+    // A refusal was about what was in the boxes; a send with no answer is not.
+    if (!unanswered) {
+      reset();
+    }
     setValues((current) => ({ ...current, [field]: event.target.value }));
   };
 
   const close = (): void => {
-    save.reset();
+    reset();
+    create.forget();
     setValues(valuesOf(supplier));
     onClose();
   };
 
-  // A creation whose answer never came: neither a failure, nor a number taken.
-  const maybeSaved = save.isError && !supplier && !savedNothing(save.error);
-  const taxIdTaken = save.error instanceof ApiError && save.error.status === 409 && !maybeSaved;
+  const send = (): void => {
+    const data = payloadOf(values);
+    if (supplier) {
+      update.mutate({ id: supplier.id, data }, { onSuccess: close });
+    } else {
+      create.mutate(data, { onSuccess: close });
+    }
+  };
+
+  const taxIdTaken = error instanceof ApiError && error.status === 409 && !unanswered;
   const fieldError = (field: keyof Values) => (field === 'taxId' && taxIdTaken ? tForm('supplierTaxIdTaken') : undefined);
-  const failed = save.isError && !taxIdTaken && !maybeSaved;
+  const failed = error !== null && !taxIdTaken && !unanswered;
 
   return (
     <Drawer
@@ -77,20 +102,33 @@ export function SupplierDrawer({
       title={supplier ? t('editTitle') : t('createTitle')}
       closeLabel={t('close')}
       onClose={close}
-      busy={save.isPending}
+      busy={pending}
       notice={
-        maybeSaved ? <Alert tone="signal">{tCommon('maybeSaved')}</Alert> : failed && <Alert tone="danger">{t('saveFailed')}</Alert>
+        unanswered ? (
+          <CreationNotice
+            error={create.error}
+            found={t('foundAgain', { name: isolate(found?.name ?? '') })}
+            onOpen={() => found && onOpen(found)}
+            onAnother={() => {
+              create.another();
+              send();
+            }}
+            disabled={!values.name.trim() || pending}
+          />
+        ) : (
+          failed && <Alert tone="danger">{t('saveFailed')}</Alert>
+        )
       }
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={close} disabled={save.isPending}>
+          <Button variant="secondary" onClick={close} disabled={pending}>
             {t('cancel')}
           </Button>
           <Button
             variant="primary"
             type="submit"
             form="supplier-form"
-            loading={save.isPending}
+            loading={pending}
             disabled={!values.name.trim()}
           >
             {t('save')}
@@ -103,7 +141,7 @@ export function SupplierDrawer({
         className="flex flex-col gap-stack"
         onSubmit={(event) => {
           event.preventDefault();
-          save.mutate({ id: supplier?.id, data: payloadOf(values) }, { onSuccess: close });
+          send();
         }}
       >
         <Field label={t('name')} required maxLength={150} value={values.name} onChange={set('name')} error={fieldError('name')} />

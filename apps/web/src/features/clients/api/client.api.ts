@@ -44,8 +44,8 @@ export function fetchClient(id: string): Promise<IClient> {
 }
 
 /** `null`: recorded, its answer lost. */
-export function createClient(payload: ICreateClient): Promise<IClient | null> {
-  return createOnce<IClient>('/clients', payload);
+export function createClient(payload: ICreateClient, sendId?: string): Promise<IClient | null> {
+  return createOnce<IClient>('/clients', payload, sendId);
 }
 
 /** `contacts`, when sent, is the whole new list — see `IUpdateClient`. */
