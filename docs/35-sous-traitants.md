@@ -105,6 +105,48 @@ Deux autres cas du même test :
 - **lier après coup une dépense déjà saisie** fait passer son montant du payé au constaté. Le
   coût du poste baisse de ce montant, jusqu'au prochain constat.
 
+#### Conception du calcul
+
+Aucune migration, aucune route nouvelle, aucun champ nouveau dans une réponse.
+
+**Ce que le calcul reçoit en plus** (`WorksiteFinanceInputs`) :
+- chaque dépense dit si elle est **liée** à un contrat (un oui ou non, pas l'identifiant) ;
+- `subcontracts`, la liste des contrats du chantier : montant, dernier constaté, lignes couvertes.
+
+**Pour un contrat** :
+
+| Valeur | Calcul |
+|---|---|
+| coût à date | le dernier constaté, retenue de garantie comprise ; 0 sans constat |
+| engagé | montant − constaté |
+| prévision | le montant du contrat, avenants compris |
+
+Une dépense liée ne compte nulle part au coût.
+
+**La prévision de fin du chantier** n'extrapole que le reste :
+- avec un avancement : (coût à date − constatés) × 100 / avancement, plus les montants des contrats ;
+- à 0 % d'avancement : le budget, comme aujourd'hui, mais jamais moins que le coût hors contrats plus
+  les montants des contrats. Sans budget, toujours aucune prévision ;
+- sans contrat, la formule redonne exactement celle d'aujourd'hui.
+
+**Par ligne du planning** : un contrat qui couvre **une seule** ligne compte sur elle, avec la même
+prévision. Un contrat qui en couvre plusieurs va sur la ligne « non affecté », comme un engin affecté à
+plusieurs tâches : rien ne dit comment le partager. Les lignes redonnent toujours le total du chantier.
+
+**Deux calculs à changer ensemble.** `GET /worksites/:id/finances` (tableau de bord) et
+`GET /worksites/:id/costs` (fiche du chantier, web et mobile) lisent chacun les dépenses. Un seul des
+deux changé, un paiement lié compterait d'un côté et pas de l'autre. Dans le second, le constaté entre
+dans `expensesCost` à la place des paiements liés : les postes affichés redonnent encore le total, et ni
+le web ni le mobile n'ont à changer.
+
+**Le compte des dépenses sans tâche** (`unassignedExpenses`) laisse de côté les dépenses liées : elles
+ne manquent à aucune ligne.
+
+**Tests** : le chantier sans contrat, identique avant et après sur les deux routes ; un paiement lié
+sans constat ; une dépense liée après coup ; un avenant ; une ligne, puis plusieurs ; la vue de
+direction, qui lit plusieurs chantiers à la fois ; un contrat d'un autre chantier ou d'une autre
+entreprise, jamais compté.
+
 ### 3.6 Alertes (calculées, jamais stockées)
 
 - **`subcontractOverpaid`** : le payé dépasse le constaté moins la retenue. On a payé du travail
