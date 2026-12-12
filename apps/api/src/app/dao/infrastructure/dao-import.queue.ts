@@ -51,11 +51,12 @@ export class PrismaDaoImportQueue implements DaoImportQueue {
       WHERE "status" = 'reading' AND "attempts" >= ${DAO_IMPORT_LIMITS.attempts} AND "lease_until" < now()`;
   }
 
-  async abandoned(): Promise<{ id: string; storageKeys: string[] }[]> {
+  async abandoned(after?: string, limit = 500): Promise<{ id: string; storageKeys: string[] }[]> {
     const rows = await this.prisma.daoImport.findMany({
-      where: { status: 'uploading', createdAt: { lt: new Date(Date.now() - ABANDONED_AFTER_MS) } },
+      where: { status: 'uploading', createdAt: { lt: new Date(Date.now() - ABANDONED_AFTER_MS) }, ...(after ? { id: { gt: after } } : {}) },
       select: { id: true, files: { select: { storageKey: true } } },
-      take: 500,
+      orderBy: { id: 'asc' },
+      take: limit,
     });
     return rows.map(({ id, files }) => ({ id, storageKeys: files.map(({ storageKey }) => storageKey) }));
   }

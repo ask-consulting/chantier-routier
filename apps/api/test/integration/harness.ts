@@ -12,6 +12,13 @@ import { USABLE_ACCOUNT } from '../../src/app/shared/accounts/usable-account';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 
 /**
+ * A password the policy takes whatever address is drawn. It refuses one that
+ * holds a group of the address, its digits read as letters: a553 is « asse ».
+ * Here no four characters in a row could be read in a UUID.
+ */
+export const STRONG_PASSWORD = 'Un-Long-Mur-Rouge-42!';
+
+/**
  * The real repositories and the real access service, on one real client, the
  * way the application wires them — only nothing of HTTP. Each test makes its
  * own company: the database is shared by the whole suite, and thrown away.

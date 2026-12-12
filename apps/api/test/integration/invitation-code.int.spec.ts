@@ -17,7 +17,7 @@ import {
   TooManyInvitationCodeTriesException,
   WeakPasswordException,
 } from '../../src/identity/domain/exceptions/identity.exceptions';
-import { atOnce, harness } from './harness';
+import { atOnce, harness, STRONG_PASSWORD } from './harness';
 
 /**
  * #126: the link alone accepts nothing. Whoever holds it — the inviting
@@ -86,13 +86,13 @@ describe('the code sent to an invited address', () => {
     expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).codeHash).not.toContain(code);
 
     // The link alone, with a guess: nothing accepted.
-    await expect(accept.execute(new AcceptInvitationCommand(token, '000000', 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+    await expect(accept.execute(new AcceptInvitationCommand(token, '000000', STRONG_PASSWORD, null))).rejects.toBeInstanceOf(
       InvalidInvitationCodeException,
     );
     expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).acceptedAt).toBeNull();
 
     // The invited person, with the code from their mailbox: accepted.
-    await expect(accept.execute(new AcceptInvitationCommand(token, code, 'Un-Mot-De-Passe-42!', null))).resolves.toBeDefined();
+    await expect(accept.execute(new AcceptInvitationCommand(token, code, STRONG_PASSWORD, null))).resolves.toBeDefined();
     const after = await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } });
     expect(after.acceptedAt).not.toBeNull();
     expect(after.codeHash).toBeNull();
@@ -109,7 +109,7 @@ describe('the code sent to an invited address', () => {
       accept.execute(new AcceptInvitationCommand(token, code, 'Mohamed-Salah', null, { firstName: 'Mohamed-Salah' })),
     ).rejects.toBeInstanceOf(WeakPasswordException);
 
-    await accept.execute(new AcceptInvitationCommand(token, code, 'Un-Mot-De-Passe-42!', null, { firstName: '  Mohamed-Salah ' }));
+    await accept.execute(new AcceptInvitationCommand(token, code, STRONG_PASSWORD, null, { firstName: '  Mohamed-Salah ' }));
     const person = await h.base.person.findFirstOrThrow({ where: { accounts: { some: { id: invitee.id } } } });
     expect(person.firstName).toBe('Mohamed-Salah');
     expect(person.lastName).toBe(invited.invitedLastName);
@@ -124,7 +124,7 @@ describe('the code sent to an invited address', () => {
     expect(JSON.stringify(resent)).not.toContain(code);
     const newToken = resent.invitationPath.split('#').pop()!;
 
-    await expect(accept.execute(new AcceptInvitationCommand(newToken, code, 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+    await expect(accept.execute(new AcceptInvitationCommand(newToken, code, STRONG_PASSWORD, null))).rejects.toBeInstanceOf(
       InvalidInvitationCodeException,
     );
   });
@@ -153,11 +153,11 @@ describe('the code sent to an invited address', () => {
     const wrong = code === '000000' ? '111111' : '000000';
 
     await atOnce(
-      Array.from({ length: 12 }, () => () => accept.execute(new AcceptInvitationCommand(token, wrong, 'Un-Mot-De-Passe-42!', null))),
+      Array.from({ length: 12 }, () => () => accept.execute(new AcceptInvitationCommand(token, wrong, STRONG_PASSWORD, null))),
     );
 
     expect((await h.base.invitation.findUniqueOrThrow({ where: { id: invitationId } })).codeAttempts).toBe(INVITATION_CODE.maxAttempts);
-    await expect(accept.execute(new AcceptInvitationCommand(token, code, 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+    await expect(accept.execute(new AcceptInvitationCommand(token, code, STRONG_PASSWORD, null))).rejects.toBeInstanceOf(
       InvalidInvitationCodeException,
     );
   });
@@ -184,7 +184,7 @@ describe('the code sent to an invited address', () => {
       await issuer.sendCode(link);
       const code = codesSent(mailbox).at(-1)!.data.code!;
       for (let attempt = 0; attempt < INVITATION_CODE.maxAttempts; attempt += 1) {
-        await expect(accept.execute(new AcceptInvitationCommand(link, wrongFor(code), 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+        await expect(accept.execute(new AcceptInvitationCommand(link, wrongFor(code), STRONG_PASSWORD, null))).rejects.toBeInstanceOf(
           InvalidInvitationCodeException,
         );
       }
@@ -199,7 +199,7 @@ describe('the code sent to an invited address', () => {
     const link = last.invitationPath.split('#').pop()!;
     await issuer.sendCode(link);
     const right = codesSent(mailbox).at(-1)!.data.code!;
-    await expect(accept.execute(new AcceptInvitationCommand(link, right, 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+    await expect(accept.execute(new AcceptInvitationCommand(link, right, STRONG_PASSWORD, null))).rejects.toBeInstanceOf(
       TooManyInvitationCodeTriesException,
     );
     const counted = await h.base.invitationCodeFailure.findUniqueOrThrow({
@@ -214,7 +214,7 @@ describe('the code sent to an invited address', () => {
     const { organizationId, accept, token } = await scene();
 
     for (let attempt = 0; attempt < 30; attempt += 1) {
-      await expect(accept.execute(new AcceptInvitationCommand(token, '000000', 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+      await expect(accept.execute(new AcceptInvitationCommand(token, '000000', STRONG_PASSWORD, null))).rejects.toBeInstanceOf(
         InvalidInvitationCodeException,
       );
     }
@@ -246,7 +246,7 @@ describe('the code sent to an invited address', () => {
     }
     await a.issuer.sendCode(a.token);
     const codeA = codesSent(a.mailbox).at(-1)!.data.code!;
-    await expect(a.accept.execute(new AcceptInvitationCommand(a.token, codeA, 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+    await expect(a.accept.execute(new AcceptInvitationCommand(a.token, codeA, STRONG_PASSWORD, null))).rejects.toBeInstanceOf(
       TooManyInvitationCodeTriesException,
     );
 
@@ -262,7 +262,7 @@ describe('the code sent to an invited address', () => {
     // B's invitation of the same address: its right code is taken, nothing of A's weighs on it.
     await b.issuer.sendCode(linkB);
     const codeB = codesSent(b.mailbox).at(-1)!.data.code!;
-    await expect(b.accept.execute(new AcceptInvitationCommand(linkB, codeB, 'Un-Mot-De-Passe-42!', null))).resolves.toBeDefined();
+    await expect(b.accept.execute(new AcceptInvitationCommand(linkB, codeB, STRONG_PASSWORD, null))).resolves.toBeDefined();
   });
 
   it('keeps a wrong-code count as long as its window and its reset interval', () => {
@@ -294,7 +294,7 @@ describe('the code sent to an invited address', () => {
     const { organizationId, admin, issuer, accept, token, invitationId, mailbox } = await scene();
     await issuer.sendCode(token);
     const code = codesSent(mailbox)[0]!.data.code!;
-    await accept.execute(new AcceptInvitationCommand(token, code, 'Un-Mot-De-Passe-42!', null));
+    await accept.execute(new AcceptInvitationCommand(token, code, STRONG_PASSWORD, null));
     const reset = new ResetInvitationCodeTriesHandler(h.invitations, h.users, h.access, CODES);
 
     await expect(
@@ -306,7 +306,7 @@ describe('the code sent to an invited address', () => {
     const { organizationId, admin, invitee, issuer, accept, token, invitationId, mailbox } = await scene();
     await issuer.sendCode(token);
     const code = codesSent(mailbox)[0]!.data.code!;
-    await expect(accept.execute(new AcceptInvitationCommand(token, code === '000000' ? '111111' : '000000', 'Un-Mot-De-Passe-42!', null))).rejects.toBeInstanceOf(
+    await expect(accept.execute(new AcceptInvitationCommand(token, code === '000000' ? '111111' : '000000', STRONG_PASSWORD, null))).rejects.toBeInstanceOf(
       InvalidInvitationCodeException,
     );
     const reset = new ResetInvitationCodeTriesHandler(h.invitations, h.users, h.access, CODES);

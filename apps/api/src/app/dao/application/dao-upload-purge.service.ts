@@ -27,11 +27,14 @@ export class DaoUploadPurge implements OnApplicationBootstrap {
   async run(): Promise<number> {
     let dropped = 0;
     try {
-      for (const { id, storageKeys } of await this.queue.abandoned()) {
-        const gone = await Promise.all(storageKeys.map((key) => this.blobs.delete(key).then(() => true, () => false)));
-        if (gone.every(Boolean)) {
-          await this.queue.drop(id);
-          dropped += 1;
+      // To the last one: those whose bytes will not go never keep the others waiting.
+      for (let page = await this.queue.abandoned(); page.length > 0; page = await this.queue.abandoned(page.at(-1)!.id)) {
+        for (const { id, storageKeys } of page) {
+          const gone = await Promise.all(storageKeys.map((key) => this.blobs.delete(key).then(() => true, () => false)));
+          if (gone.every(Boolean)) {
+            await this.queue.drop(id);
+            dropped += 1;
+          }
         }
       }
       this.logger.log(`Daily purge: ${dropped} tender file(s) left while being sent`);

@@ -42,7 +42,7 @@ Tant qu'il n'est rattaché à aucun chantier, un brouillon est visible par **son
 - **Déposer et valider** demandent `contract:manage` et `worksite:manage` sur tous les chantiers, puisque la validation crée un chantier (provisoire).
 - **Supprimer** (`DELETE /dao-imports/:id`) demande le même droit que déposer, sur un brouillon qu'on voit. C'est définitif : les fichiers et la proposition corrigée partent ensemble.
   - Refusé (409) pendant la lecture, et une fois le brouillon validé : ses fichiers sont alors au chantier. Déjà supprimé : 404.
-  - Le brouillon repasse d'abord à `uploading`, l'état que personne ne voit et que rien ne valide, puis ses fichiers sont effacés, puis sa ligne. Si un fichier ne part pas, la ligne reste et la purge de chaque nuit finit. Sa place n'est comptée libre qu'une fois la ligne partie.
+  - Le brouillon repasse d'abord à `uploading`, l'état que personne ne voit et que rien ne valide, puis ses fichiers sont effacés, puis sa ligne. Si un fichier ne part pas, la ligne reste et la purge de chaque nuit finit. Elle les passe tous, chaque nuit. Le journal technique dit quel compte a supprimé quel brouillon, par leurs identifiants seulement. Sa place n'est comptée libre qu'une fois la ligne partie.
   - Un envoi n'ouvre jamais un brouillon qui a déjà été lu : un brouillon en cours de suppression ne revient donc pas.
 - Une permission propre à la fonction (`assistant:dao`), comme LIA le prévoit, est **proposée pour plus tard**, pour ne pas toucher au catalogue dans le socle.
 

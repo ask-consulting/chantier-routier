@@ -493,6 +493,26 @@ describe('a tender file validated into a worksite, through HTTP', () => {
     expect(abandoned.map(({ id }) => id)).not.toContain(d.id);
   });
 
+  it('lists the abandoned ones page by page, each once', async () => {
+    const a = await aCompany();
+    const mine: string[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const { id } = await aReadDraft(a.organizationId, a.adminId);
+      await h.base.daoImport.update({ where: { id }, data: { status: 'uploading', proposal: Prisma.DbNull, itemCount: null, createdAt: new Date('2026-01-01T00:00:00Z') } });
+      mine.push(id);
+    }
+    const queue = new PrismaDaoImportQueue(h.base as never);
+    const met: string[] = [];
+    for (let page = await queue.abandoned(undefined, 1); page.length > 0; page = await queue.abandoned(page[0]!.id, 1)) {
+      expect(page).toHaveLength(1);
+      expect(page[0]!.storageKeys).toHaveLength(3);
+      met.push(page[0]!.id);
+    }
+    expect(met.filter((id) => mine.includes(id))).toEqual([...mine].sort());
+    expect(new Set(met).size).toBe(met.length);
+    await h.base.daoImport.deleteMany({ where: { id: { in: mine } } });
+  });
+
   it('lets the demo be reset with a validated draft in it: the draft first, then its worksite', async () => {
     await h.base.organization.upsert({ where: { id: DEMO_ORGANIZATION_ID }, create: { id: DEMO_ORGANIZATION_ID, name: 'Démo' }, update: {} });
     const d = await aReadDraft(DEMO_ORGANIZATION_ID, null);
