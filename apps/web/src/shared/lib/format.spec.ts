@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { formatAmount, formatDate } from './format';
 import { setCurrency } from './currency';
 
@@ -56,6 +56,19 @@ describe('formatDate', () => {
   it('formats an ISO date for the reading language', () => {
     expect(formatDate('2026-03-15', 'fr')).toMatch(/15/);
     expect(formatDate('2026-03-15', 'fr')).toMatch(/2026/);
+  });
+
+  it.each(['America/Los_Angeles', 'Africa/Tunis', 'Pacific/Kiritimati'])('says the day itself, whatever the browser’s zone: %s', (zone) => {
+    vi.stubEnv('TZ', zone);
+    try {
+      expect(new Date('2026-12-05T12:00:00Z').getTimezoneOffset()).toBe({ 'America/Los_Angeles': 480, 'Africa/Tunis': -60, 'Pacific/Kiritimati': -840 }[zone]);
+      expect(formatDate('2026-12-05', 'fr')).toBe('5 déc. 2026');
+      // An instant: its day in Tunis, half past midnight there.
+      expect(formatDate('2026-12-04T23:30:00.000Z', 'fr')).toBe('5 déc. 2026');
+      expect(formatDate('2026-12-05T22:30:00.000Z', 'fr')).toBe('5 déc. 2026');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('keeps Latin digits in Arabic here too', () => {
