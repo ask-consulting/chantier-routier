@@ -15,6 +15,16 @@ import { alreadyThere, sameAction, type ActionTry } from '../model/action-try';
 import { BY_CODE, refusalKey, refused, refusedField } from '../model/refusal';
 import { useAddHseAction, useHseOwners, useRereadHseEvents } from '../queries';
 
+/** The last sending not settled yet, held by the report: it outlives the form. */
+export type LastTry = [ActionTry | null, (attempt: ActionTry | null) => void];
+interface ActionProps {
+  event: IHseEvent;
+  accountId: string;
+  worksiteId: string;
+  onTyped: SayTyped;
+  lastTry: LastTry;
+}
+
 /** For when: a few days ahead, no calendar to open with gloves on. */
 const DUE = [
   ['today', 0],
@@ -33,17 +43,17 @@ const DUE = [
  * never recorded twice. Changed meanwhile, the report is read again first: the
  * first one may be there already, and is said so before another is added.
  */
-export function AddAction({ event, accountId, worksiteId, onTyped }: { event: IHseEvent; accountId: string; worksiteId: string; onTyped: SayTyped }) {
+export function AddAction(report: ActionProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   return open ? (
-    <ActionForm event={event} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} onClose={() => setOpen(false)} />
+    <ActionForm {...report} onClose={() => setOpen(false)} />
   ) : (
     <Button onPress={() => setOpen(true)}>{t('hse.actionForm.open')}</Button>
   );
 }
 
-function ActionForm({ event, accountId, worksiteId, onTyped, onClose }: { event: IHseEvent; accountId: string; worksiteId: string; onTyped: SayTyped; onClose: () => void }) {
+function ActionForm({ event, accountId, worksiteId, onTyped, lastTry: [last, setLast], onClose }: ActionProps & { onClose: () => void }) {
   const { t, locale } = useI18n();
   const colors = useColors();
   const owners = useHseOwners(accountId, worksiteId);
@@ -53,7 +63,6 @@ function ActionForm({ event, accountId, worksiteId, onTyped, onClose }: { event:
   const [ownerId, setOwnerId] = useState<string | null>(null);
   const [dueOn, setDueOn] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [last, setLast] = useState<ActionTry | null>(null);
   const { busy: sending, once } = useOneEntry();
   const mounted = useMounted();
   useSayTyped(text.trim() !== '' || ownerId !== null || dueOn !== null, onTyped);
@@ -90,6 +99,7 @@ function ActionForm({ event, accountId, worksiteId, onTyped, onClose }: { event:
     setLast(attempt);
     try {
       await add.mutateAsync({ action: { requestId: attempt.requestId, ...content }, session });
+      setLast(null);
       onClose();
     } catch (error) {
       // Refused on the second sending: that says nothing of the first, which may be recorded.

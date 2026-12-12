@@ -13,7 +13,7 @@ import { goOnline } from '@/test/network';
 import { dayOf } from '@/shared/lib/site-day';
 import { pressTwice } from '@/test/press-twice';
 import { addHseAction } from './api';
-import { hseOwnersKey } from './queries';
+import { hseEventsKey, hseOwnersKey } from './queries';
 import { EventsScreen } from './ui/events-screen';
 
 let mockKeys = 0;
@@ -299,6 +299,8 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
         api.onGet(URL).reply(200, [{ ...bare, actions: [{ ...todo, text: 'Baliser' }] }]);
         await send();
         expect(await screen.findByText(/^La première suite est bien enregistrée/)).toBeTruthy();
+        // Read again for this, the reports still leave the memory a minute after the screen.
+        expect(queries.getQueryCache().find({ queryKey: [...hseEventsKey(ME.id, WS), 'all'] })!.gcTime).toBe(60_000);
         // « Dans la liste »: the one on the screen, read again.
         expect(screen.getByText('Baliser')).toBeTruthy();
         expect(posted()).toHaveLength(1);
@@ -355,6 +357,32 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
         expect(await screen.findByText(/^La première suite est peut-être déjà enregistrée/)).toBeTruthy();
         expect(posted()).toHaveLength(1);
       });
+    });
+
+    it('no answer, then closed and opened again: the same content goes under the same key — once recorded, another one under its own', async () => {
+      api.onPost(ACTIONS).networkErrorOnce();
+      api.onPost(ACTIONS).reply(201, {});
+      await startAdding();
+      await type('Baliser');
+      await send();
+      await screen.findByText(/^Pas de réponse/);
+      const again = async () => {
+        await fireEvent.press(await screen.findByText('Ajouter une suite'));
+        await screen.findByText('\u2068Karim Chef\u2069');
+        await type('Baliser');
+        await send();
+      };
+      await fireEvent.press(screen.getByText('Fermer'));
+      // The report folded too, then unfolded.
+      await unfold();
+      expect(screen.queryByText('Ajouter une suite')).toBeNull();
+      await unfold();
+      await again();
+      await waitFor(() => expect(posted()).toHaveLength(2));
+      expect(posted()[1]!.body).toEqual(posted()[0]!.body);
+      await again();
+      await waitFor(() => expect(posted()).toHaveLength(3));
+      expect(posted()[2]!.body!.requestId).not.toBe(posted()[0]!.body!.requestId);
     });
 
     it('one saying the same was there before the sending: never taken for it', async () => {
