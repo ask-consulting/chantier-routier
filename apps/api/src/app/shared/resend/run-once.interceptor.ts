@@ -12,6 +12,9 @@ export const RUN_ONCE_KEY = 'resend:runOnce';
 /**
  * A creation with no key of its own: sent once and arrived several times
  * (`SEND_ID_HEADER`), it runs once. A creation that has its key needs none.
+ *
+ * Only on a route where a 4xx means that nothing was written: after one, the
+ * next arrival runs.
  */
 export const RunOnce = (): MethodDecorator => SetMetadata(RUN_ONCE_KEY, true);
 

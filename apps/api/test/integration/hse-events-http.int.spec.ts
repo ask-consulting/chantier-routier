@@ -762,6 +762,17 @@ describe('the safety reports of a worksite, through HTTP', () => {
         }
       }
       expect((await one(safety.token, c.first.id, event.id)).json()).toMatchObject({ cancelled: null, corrections: [] });
+      // Managing here and reading on the other worksite: two halves make no whole.
+      const halves = await c.holding(2, [Permission.HSE_MANAGE]);
+      const reads = await h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.HSE_READ] } });
+      await h.base.userAccess.create({
+        data: { organizationId: c.organizationId, userId: halves.id, profileId: reads.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId: c.second.id }] } },
+      });
+      h.access.changed();
+      expect((await send(halves.token, 'GET', `/worksites/${c.second.id}/hse-events`)).statusCode).toBe(200);
+      expect((await correct(halves.token, c.first.id, event.id, again(event))).statusCode).toBe(403);
+      expect((await cancel(halves.token, c.first.id, event.id, { reason: 'Doublon' })).statusCode).toBe(403);
+      expect((await one(safety.token, c.first.id, event.id)).json()).toMatchObject({ cancelled: null, corrections: [] });
       // Both, held on another worksite only: the report's is out of reach.
       const elsewhere = await c.holding(2, both, [c.second.id]);
       expect((await cancel(elsewhere.token, c.first.id, event.id, { reason: 'Doublon' })).statusCode).toBe(404);

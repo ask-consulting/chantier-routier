@@ -1,3 +1,4 @@
+import multipart from '@fastify/multipart';
 import { randomUUID } from 'node:crypto';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -20,8 +21,10 @@ import {
 import { EXPENSE_PORT } from '../../src/app/expense/domain/expense.port';
 import { ExpenseRepository } from '../../src/app/expense/infrastructure/expense.repository';
 import { ExpenseController } from '../../src/app/expense/presentation/expense.controller';
-import { FILE_STORE } from '../../src/app/files/domain/file.ports';
+import { UploadFileHandler } from '../../src/app/files/application/file.handlers';
+import { BLOB_STORE, FILE_REPOSITORY, FILE_STORE } from '../../src/app/files/domain/file.ports';
 import { FileRepository } from '../../src/app/files/infrastructure/file.repository';
+import { FilesController } from '../../src/app/files/presentation/files.controller';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
@@ -58,20 +61,26 @@ describe('the expenses, through HTTP', () => {
     signedLink: async (fileId: string) => ({ url: `https://files.test/${fileId}`, expiresAt: '2026-12-06T10:05:00.000Z' }),
   };
 
+  /** The bytes' keys an upload wrote. */
+  const stored: string[] = [];
+
   beforeAll(async () => {
     @Module({
       imports: [
         CqrsModule,
-        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } })] }),
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER }, storage: { quotaBytes: 1_000_000 } })] }),
         JwtModule.register({}),
       ],
-      controllers: [ExpenseController],
+      controllers: [ExpenseController, FilesController],
       providers: [
         { provide: TenantContext, useValue: h.tenant },
         { provide: ACCESS_GRANTS, useValue: h.access },
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: EXPENSE_PORT, useValue: repository },
         { provide: FILE_STORE, useValue: files },
+        { provide: FILE_REPOSITORY, useValue: fileRows },
+        { provide: BLOB_STORE, useValue: { available: true, put: async (key: string) => void stored.push(key) } },
+        UploadFileHandler,
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: ACCOUNT_DIRECTORY, useValue: new PrismaAccountDirectory(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
@@ -93,6 +102,7 @@ describe('the expenses, through HTTP', () => {
     const moduleRef = await Test.createTestingModule({ imports: [HttpModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     // As main.ts: the DTOs refuse what they do not take.
+    await app.register(multipart);
     app.useGlobalPipes(validationPipe());
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
@@ -208,6 +218,37 @@ describe('the expenses, through HTTP', () => {
     expect(await h.as(mine.organizationId, async () => await h.prisma.expense.findFirst({ where: { id: recorded.id } }))).toBeNull();
     expect(await h.as(theirs.organizationId, async () => await h.prisma.expense.findFirst({ where: { id: recorded.id } }))).not.toBeNull();
     expect(await h.base.expense.findUniqueOrThrow({ where: { id: recorded.id } })).toMatchObject({ cancelledAt: null });
+  });
+
+  it('writes nothing on another company’s worksite, even for an administrator: no expense, no photo', async () => {
+    const [mine, theirs] = [await aCompany(), await aCompany()];
+    // One white pixel.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==', 'base64');
+    const photo = (worksiteId: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/worksites/${worksiteId}/files`,
+        headers: { authorization: `Bearer ${mine.admin.token}`, 'content-type': 'multipart/form-data; boundary=int' },
+        payload: Buffer.concat([
+          Buffer.from('--int\r\nContent-Disposition: form-data; name="kind"\r\n\r\nsite_photo\r\n--int\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n'),
+          png,
+          Buffer.from('\r\n--int--\r\n'),
+        ]),
+      });
+    const expense = (worksiteId: string) => call(mine.admin.token, 'POST', `/worksites/${worksiteId}/expenses`, FUEL);
+    const rows = async (worksiteId: string) => [await h.base.expense.count({ where: { worksiteId } }), await h.base.storedFile.count({ where: { worksiteId } })];
+
+    for (const write of [expense, photo]) {
+      const [refused, nothing] = [await write(theirs.first.id), await write(randomUUID())];
+      expect([refused.statusCode, nothing.statusCode]).toEqual([404, 404]);
+    }
+    expect(await rows(theirs.first.id)).toEqual([0, 0]);
+    expect(stored).toEqual([]);
+
+    // The same two requests on a worksite of theirs: written.
+    expect([(await expense(mine.first.id)).statusCode, (await photo(mine.first.id)).statusCode]).toEqual([201, 201]);
+    expect(await rows(mine.first.id)).toEqual([1, 1]);
+    expect(stored).toHaveLength(1);
   });
 
   it('gives back the expense sent again under its key, refuses other content under it — and records one when two sends meet', async () => {

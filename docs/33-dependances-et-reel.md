@@ -88,6 +88,8 @@ l'engagement, il ne bouge que par une action du conducteur. Le retard propagé e
   départ réel de chaque ligne, à côté du prévu, est un choix commercial : facile à ouvrir plus
   tard, difficile à retirer. La fin prévue, l'avancement et les alertes restent calculés de la
   même façon pour tous.
+  - Limite connue : la fin prévue par ligne et l'avancement laissent deviner à peu près le
+    départ réel. Si le PO veut le garder interne, la fin prévue par ligne se décide avec.
 - Lues dans la requête du planning, par **une requête groupée par source**
   (`MIN(date) … GROUP BY task_id`), jamais ligne par ligne.
   - **Chaque requête est bornée au chantier** (`WHERE organization_id = … AND worksite_id =
