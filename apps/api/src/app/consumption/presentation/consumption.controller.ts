@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, Param, Post, Query, Res } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
@@ -20,7 +20,7 @@ const one = (value: unknown): string => (typeof value === 'string' ? value : '')
 /**
  * What each task used of the materials, day by day (docs/25): recorded,
  * cancelled and corrected under `consumption:record` on the worksite, read
- * under `worksite:read`. Never a price.
+ * under `worksite:read` by the company's own accounts. Never a price.
  */
 @ApiTags('Material consumptions')
 @ApiBearerAuth()
@@ -38,13 +38,19 @@ export class ConsumptionController {
   @ApiQuery({ name: 'to', example: '2026-12-07' })
   @ApiQuery({ name: 'taskId', required: false })
   @ApiResponse({ status: 400, description: 'A bound not a day, `from` after `to`, more than 31 days, or `taskId` not a uuid' })
+  @ApiResponse({ status: 403, description: 'An outside party: what the company uses is not theirs to see' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
   list(
+    @CurrentUser('external') external: boolean,
     @Param('worksiteId', UuidPipe) worksiteId: string,
     @Query('from') from: unknown,
     @Query('to') to: unknown,
     @Query('taskId') taskId: unknown,
   ): Promise<IMaterialConsumption[]> {
+    // As the team of the tasks: the company's business, who recorded it included.
+    if (external) {
+      throw new ForbiddenException('The materials used are not shown to an outside party');
+    }
     if (taskId !== undefined && !(typeof taskId === 'string' && isUUID(taskId))) {
       throw new BadRequestException('taskId must be a uuid');
     }

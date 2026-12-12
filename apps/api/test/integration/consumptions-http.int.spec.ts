@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CONSUMPTION_ERRORS, IMaterialConsumption, IRecordConsumption, Permission, siteToday, UserRole } from '@chantia/shared';
+import { CONSUMPTION_ERRORS, ExternalRole, IMaterialConsumption, IRecordConsumption, Permission, siteToday, UserRole } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { CONSUMPTION_HANDLERS } from '../../src/app/consumption/application/consumption.handlers';
 import { CONSUMPTION_PORT } from '../../src/app/consumption/domain/consumption.port';
@@ -24,6 +24,7 @@ import { IdentityPrismaService } from '../../src/identity/infrastructure/persist
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
+import { User } from '../../src/identity/domain/entities/user.entity';
 import { atOnce, harness, ROUNDS } from './harness';
 
 const SECRET = 'test-only-secret-for-the-consumptions-http-spec-7c21';
@@ -267,6 +268,36 @@ describe('the consumptions, through HTTP', () => {
       expect((await list(query)).statusCode).toBe(400);
     }
     expect((await list(`from=${addDays(today(), -30)}&to=${today()}`)).statusCode).toBe(200);
+  });
+
+  it('is not read by an outside party, whatever its role and its profile: 403 on its worksite, 404 elsewhere', async () => {
+    const c = await aCompany();
+    await record(c, c.recorder.token, asked(c));
+    const read = (token: string, worksiteId: string) => call(token, 'GET', `/worksites/${worksiteId}/material-consumptions?from=${today()}&to=${today()}`);
+    for (const externalRole of Object.values(ExternalRole)) {
+      const outside = await h.as(c.organizationId, () =>
+        h.users.save(
+          User.create({ id: randomUUID(), organizationId: c.organizationId, email: `${randomUUID().slice(0, 8)}@ext.int.test`, passwordHash: 'scrypt$test', firstName: 'Nadia', lastName: 'Gharbi', role: UserRole.WORKER, active: true, joinedAt: new Date(), externalRole }),
+        ),
+      );
+      // Its profile may name more than it can hold: the boundary is the account's, not the profile's.
+      const profile = await h.base.accessProfile.create({
+        data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.CONSUMPTION_RECORD, Permission.MATERIAL_READ] },
+      });
+      await h.base.userAccess.create({
+        data: { organizationId: c.organizationId, userId: outside.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId: c.first.id }] } },
+      });
+      h.access.changed();
+      const token = await jwt.signAsync({ sub: outside.id, org: c.organizationId, role: UserRole.WORKER, email: outside.email }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
+      const refused = await read(token, c.first.id);
+      expect(refused.statusCode, externalRole).toBe(403);
+      expect(refused.body).not.toContain(c.catalog.id);
+      expect((await read(token, c.second.id)).statusCode, externalRole).toBe(404);
+    }
+    // The company's own reader, with nothing but the worksite, still reads it.
+    const own = await read(c.reader.token, c.first.id);
+    expect(own.statusCode).toBe(200);
+    expect(own.json()).toHaveLength(1);
   });
 
   it('keeps a task that holds a line, cancelled or not, in the planning', async () => {
