@@ -3,6 +3,7 @@
 import { useState, type ComponentType } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { MAX_QUANTITY, purchaseLineTotal, purchaseOrderTotal, type ICreatePurchaseOrder, type MaterialUnit } from '@chantia/shared';
+import { pickerLabels, supplierDetail } from '@/shared/lib/naming';
 import { Alert, Button, ConfirmDialog, Drawer, Field, Select } from '@/shared/ui';
 import { ApiError } from '@/shared/api/http-client';
 import { savedNothing } from '@/shared/lib/request-id';
@@ -53,6 +54,7 @@ export function PurchaseOrderDrawer({
   const tForm = useTranslations('form.errors');
   const locale = useLocale() as Locale;
   const suppliers = useSupplierOptions();
+  const supplierNames = pickerLabels(suppliers.data ?? [], (supplier) => supplier.name, supplierDetail);
   const issue = useIssuePurchaseOrder(worksiteId);
   const refresh = useRefreshPurchases();
   // What was sent and may be issued: the very same body goes again, whatever the later refusals say.
@@ -183,7 +185,7 @@ export function PurchaseOrderDrawer({
                 required
                 options={[
                   { value: '', label: t('pickSupplier') },
-                  ...(suppliers.data ?? []).map((supplier) => ({ value: supplier.id, label: supplier.name })),
+                  ...(suppliers.data ?? []).map((supplier, index) => ({ value: supplier.id, label: supplierNames[index]! })),
                 ]}
                 value={supplierId}
                 onChange={(event) => setSupplierId(event.target.value)}

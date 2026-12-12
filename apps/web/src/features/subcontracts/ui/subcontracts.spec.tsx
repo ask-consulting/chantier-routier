@@ -56,7 +56,7 @@ beforeEach(() => {
   api.onGet('/subcontracts/sc-1/amendments').reply(200, [
     { id: 'am-1', previousAmount: 80_000_000, amount: 85_000_000, reason: 'Plus-value bordures', at: '2026-11-20T10:00:00.000Z', byLabel: 'Leila Ben Ali' },
   ]);
-  api.onGet(/\/suppliers/).reply(200, { items: [{ id: 's-1', name: 'Société Bordures du Sahel' }], total: 1, page: 1, limit: 1 });
+  api.onGet(/\/suppliers/).reply(200, { items: [{ id: 's-1', name: 'Société Bordures du Sahel' }, { id: 's-8', name: 'Béton Sud', taxId: '1234567A' }, { id: 's-9', name: 'Béton Sud', taxId: null, phone: '74 000 000' }], total: 3, page: 1, limit: 1 });
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.open = true;
   };
@@ -118,6 +118,7 @@ describe('Subcontracts', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Nouveau contrat' }));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByRole('option', { name: 'Société Bordures du Sahel' });
+    expect(screen.getAllByRole('option', { name: /Béton/ }).map((option) => option.textContent)).toEqual(['Béton Sud · 1234567A', 'Béton Sud · 74 000 000']);
     expect(within(dialog).queryByLabelText('Chaussée')).toBeNull();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le contrat' }));

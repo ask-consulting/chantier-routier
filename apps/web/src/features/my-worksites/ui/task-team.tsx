@@ -25,7 +25,8 @@ import {
   useToast,
 } from '@/shared/ui';
 import { CloseIcon, RollerIcon, WorkerIcon } from '@/shared/lib/icons';
-import { formatAmount } from '@/shared/lib/format';
+import { formatAmount, formatDate } from '@/shared/lib/format';
+import { machineName } from '@/shared/lib/naming';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
@@ -84,6 +85,7 @@ function AssignDialog({
   onDone: (message: string) => void;
 }) {
   const t = useTranslations('myWorksites');
+  const locale = useLocale() as Locale;
   // A rate on this worksite is its money; the worker's own rate, the company's.
   const seesMoney = usePermission(Permission.BUDGET_READ, worksiteId);
   // The worker's own rate is pay (docs/21): proposed as a default only to one who reads the pay.
@@ -127,7 +129,8 @@ function AssignDialog({
       return;
     }
     // Named as it was chosen: the list may refresh before the answer comes.
-    const machine = bookings.data?.find((booking) => booking.id === bookingId)?.equipment.designation ?? '';
+    const booked = bookings.data?.find((booking) => booking.id === bookingId);
+    const machine = booked ? machineName(booked.equipment) : '';
     changes.linkEquipment.mutate(
       { taskId: task.id, bookingId },
       {
@@ -162,7 +165,7 @@ function AssignDialog({
             value={workerId}
             onChange={(event) => setWorkerId(event.target.value)}
           />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Select
               label={t('payMode')}
               options={(task ? PAY_MODES : CREW_PAY_MODES).map((mode) => ({ value: mode, label: t(`pay.${mode}`) }))}
@@ -220,7 +223,12 @@ function AssignDialog({
                   { value: '', label: t('chooseMachine') },
                   ...(bookings.data ?? []).map((booking) => ({
                     value: booking.id,
-                    label: booking.equipment.designation,
+                    // One machine may be booked twice: its days tell which.
+                    label: t('bookedMachine', {
+                      name: isolate(machineName(booking.equipment)),
+                      from: formatDate(booking.startDate, locale),
+                      to: formatDate(booking.endDate, locale),
+                    }),
                   })),
                 ]}
                 value={bookingId}

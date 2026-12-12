@@ -75,7 +75,7 @@ beforeEach(() => {
   asked = [];
   mock = new MockAdapter(apiClient);
   mock.onGet('/worksites/ws-1/purchase-orders').reply(200, [order]);
-  mock.onGet(/\/suppliers/).reply(200, { items: [{ id: 's-1', name: 'Carrière Ben Arous' }], total: 1, page: 1, limit: 1 });
+  mock.onGet(/\/suppliers/).reply(200, { items: [{ id: 's-1', name: 'Carrière Ben Arous' }, { id: 's-8', name: 'Béton Sud', taxId: '1234567A' }, { id: 's-9', name: 'Béton Sud', taxId: null, phone: '74 000 000' }], total: 3, page: 1, limit: 1 });
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.open = true;
   };
@@ -109,6 +109,7 @@ describe('PurchaseOrders', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Nouvelle commande' }));
 
     await screen.findByRole('option', { name: 'Carrière Ben Arous' });
+    expect(screen.getAllByRole('option', { name: /Béton/ }).map((option) => option.textContent)).toEqual(['Béton Sud · 1234567A', 'Béton Sud · 74 000 000']);
     fireEvent.change(screen.getByLabelText('Fournisseur'), { target: { value: 's-1' } });
     fireEvent.change(screen.getByLabelText('Matière'), { target: { value: 'gravel' } });
     fireEvent.change(screen.getByLabelText('Quantité (t)'), { target: { value: '12,5' } });

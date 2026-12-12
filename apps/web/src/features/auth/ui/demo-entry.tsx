@@ -33,7 +33,15 @@ export function DemoEntry() {
   /** The tries asked for, and the last one made. */
   const [round, setRound] = useState(1);
   const asked = useRef(0);
+  /** A session found already open, read once: not there still, the sign-in page rather than round again. */
+  const readOpened = useRef(false);
   const [unanswered, setUnanswered] = useState<Unanswered | null>(null);
+
+  const again = useCallback(async () => {
+    setUnanswered((was) => was && { ...was, asking: true });
+    await retrySession();
+    setRound((times) => times + 1);
+  }, [retrySession]);
 
   useEffect(() => {
     // No answer yet: someone may be signed in here, and their session must not be crossed.
@@ -46,6 +54,12 @@ export function DemoEntry() {
       return;
     }
     enterDemo().catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 409 && !readOpened.current) {
+        // Opened meanwhile, in another tab: it is read, then the app — never the sign-in page.
+        readOpened.current = true;
+        void again();
+        return;
+      }
       const limited = error instanceof ApiError && error.status === 429;
       if (savedNothing(error) && !limited) {
         router.replace('/login');
@@ -53,13 +67,7 @@ export function DemoEntry() {
       }
       setUnanswered((was) => ({ tries: (was?.tries ?? 0) + 1, limited, asking: false }));
     });
-  }, [loading, silence, user, enterDemo, router, round]);
-
-  const again = useCallback(async () => {
-    setUnanswered((was) => was && { ...was, asking: true });
-    await retrySession();
-    setRound((times) => times + 1);
-  }, [retrySession]);
+  }, [loading, silence, user, enterDemo, router, round, again]);
 
   useEffect(() => {
     if (!unanswered || unanswered.asking) {
