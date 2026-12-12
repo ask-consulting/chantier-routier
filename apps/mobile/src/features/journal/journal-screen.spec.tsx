@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AccessibilityInfo, PixelRatio } from 'react-native';
 import { largeTextProblems } from '@/test/large-text';
-import { Permission, type IMyWorksite } from '@chantia/shared';
+import { Permission, STORAGE_QUOTA_EXCEEDED, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
@@ -252,6 +252,35 @@ describe('the site journal, a note', () => {
     await fireEvent.press(screen.getByText('Envoyer sans les photos'));
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0].photoFileIds).toEqual([]);
+  });
+
+  it.each([
+    ['none sent yet', [], 'Envoyer sans les photos', []],
+    ['one already sent', [{ id: 'f1' }], 'Envoyer avec la photo qui reste', ['f1']],
+  ])('the company’s space full, %s: said, tried again, or sent with what was sent', async (_what, sent, button, ids) => {
+    const FILES = /\/worksites\/00000000-0000-4000-8000-0000000007a7\/files$/;
+    sent.forEach((file) => api.onPost(FILES).replyOnce(201, file));
+    api.onPost(FILES).reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'file', code: STORAGE_QUOTA_EXCEEDED, message: 'x' }] });
+    api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
+    await open();
+    await fireEvent.press(await screen.findByText('Travaux faits'));
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Couche de base, 120 m.');
+    for (const number of [1, 2]) {
+      picked.photos = [{ uri: `file:///camera/${number}.jpg`, name: `${number}.jpg` }];
+      files.set(`file:///camera/${number}.jpg`, { modificationTime: 0 });
+      await fireEvent.press(screen.getByText('Ajouter une photo'));
+      await screen.findByLabelText(`Photo ${number}`);
+    }
+    await fireEvent.press(screen.getByText('Garder la note'));
+    expect(await screen.findByText(/l’espace de l’entreprise pour les fichiers est plein/)).toBeTruthy();
+    const uploads = () => api.history.post.filter((request) => FILES.test(request.url ?? '')).length;
+    const before = uploads();
+    await fireEvent.press(screen.getByText('Réessayer'));
+    await waitFor(() => expect(uploads()).toBe(before + 1));
+    expect(posted()).toHaveLength(0);
+    await fireEvent.press(await screen.findByText(button));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0].photoFileIds).toEqual(ids);
   });
 
   it('deletes the camera’s original even when it could not be prepared', async () => {

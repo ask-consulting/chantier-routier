@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { ControlResult, Permission, PlanNodeLevel, type IMyWorksite, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
+import { ControlResult, Permission, PlanNodeLevel, STORAGE_QUOTA_EXCEEDED, type IMyWorksite, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
@@ -459,6 +459,26 @@ describe('a control, checked on the site', () => {
     await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
     await screen.unmount();
     await act(async () => finish());
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('the company’s space full: the check and its photo stay, sent again on demand only — never offered without its proof', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'file', code: STORAGE_QUOTA_EXCEEDED, message: 'x' }] }).onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    api.onPost(CHECK_URL).reply(201, { id: 'c1' });
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText(/l’espace de l’entreprise pour les fichiers est plein/)).toBeTruthy();
+    expect(screen.queryByText(/[Ss]ans/)).toBeNull();
+    expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/u1/controls-')]);
+    const { key } = (await readChecks('u1')).queue[0]!;
+    await later();
+    expect([uploads().length, checks().length]).toEqual([1, 0]);
+
+    await fireEvent.press(screen.getByText('Réessayer'));
+    await waitFor(() => expect(checks()).toEqual([expect.objectContaining({ clientId: key, photoFileIds: ['11111111-1111-4111-8111-111111111111'] })]));
     await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 

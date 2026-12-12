@@ -14,6 +14,7 @@ import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
+import { STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
@@ -396,7 +397,7 @@ function WaitingChecks({ worksiteId }: { worksiteId: string }) {
   const { t, locale } = useI18n();
   const words = useKeptWords('controls');
   const colors = useColors();
-  const { checks, dropped, acknowledgeDropped, discard } = useControlQueue();
+  const { checks, dropped, acknowledgeDropped, discard, retry } = useControlQueue();
   const here = checks.filter((check) => check.worksiteId === worksiteId);
   if (here.length === 0 && dropped === 0) {
     return null;
@@ -418,6 +419,8 @@ function WaitingChecks({ worksiteId }: { worksiteId: string }) {
           <AppText variant="small" style={check.refused || check.photoLost ? { color: colors.danger } : undefined}>
             {t(check.refused ?? (check.photoLost ? 'controls.photoLost' : words('controls.keptCheck')))}
           </AppText>
+          {/* Never sent without its photos: they are its proof. */}
+          {check.refused === STORAGE_FULL_NOTE && <Button onPress={() => retry(check.key)}>{t('storageFull.retry')}</Button>}
           <Button onPress={() => discard(check.key)}>{t('controls.discard')}</Button>
         </View>
       ))}

@@ -18,6 +18,7 @@ import { formatDay, siteTime } from '@/features/journal/model/day';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { useFormPhotos } from '@/shared/lib/use-form-photos';
 import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
+import { STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
@@ -390,7 +391,7 @@ function Waiting() {
   const colors = useColors();
   const { takePhoto } = usePhotoPicker();
   const prepare = usePreparePhoto();
-  const { expenses, discard, restart, retakePhoto, sendWithoutPhoto, sendWithoutMachine } = useExpenseQueue();
+  const { expenses, discard, restart, retry, retakePhoto, sendWithoutPhoto, sendWithoutMachine } = useExpenseQueue();
   if (expenses.length === 0) {
     return null;
   }
@@ -412,6 +413,12 @@ function Waiting() {
             {/* The key names another entry: the same expense, sent as a new one. */}
             {expense.refused === 'expense.errors.clientIdTaken' && <Button onPress={() => void restart(expense.key)}>{t('expense.restart')}</Button>}
             {expense.refused === 'expense.errors.equipmentId' && <Button onPress={() => sendWithoutMachine(expense.key)}>{t('expense.sendWithoutMachine')}</Button>}
+            {expense.refused === STORAGE_FULL_NOTE && (
+              <>
+                <Button onPress={() => retry(expense.key)}>{t('storageFull.retry')}</Button>
+                <Button onPress={() => sendWithoutPhoto(expense.key)}>{t('expense.sendWithoutPhoto')}</Button>
+              </>
+            )}
             {expense.photoLost && !expense.refused && (
               <>
                 <Button

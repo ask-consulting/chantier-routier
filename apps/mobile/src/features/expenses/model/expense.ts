@@ -1,10 +1,12 @@
 import { ApiError, EXPENSE_ERRORS } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
+import { isStorageFull, STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
 
 /** Every refusal a row may carry: a value read from the phone is checked against it. */
-export const EXPENSE_REFUSALS: ReadonlySet<string> = new Set(
-  ['network', 'failed', 'app', 'clientIdTaken', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'workerId', 'workerRequired', 'equipmentId', 'invalid'].map((key) => `expense.errors.${key}`),
-);
+export const EXPENSE_REFUSALS: ReadonlySet<string> = new Set([
+  STORAGE_FULL_NOTE,
+  ...['network', 'failed', 'app', 'clientIdTaken', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'workerId', 'workerRequired', 'equipmentId', 'invalid'].map((key) => `expense.errors.${key}`),
+]);
 
 /** What went wrong, as a message key — never the API's own words. */
 export function expenseError(error: unknown): string {
@@ -13,6 +15,9 @@ export function expenseError(error: unknown): string {
   }
   if (!(error instanceof ApiError)) {
     return 'expense.errors.failed';
+  }
+  if (isStorageFull(error)) {
+    return STORAGE_FULL_NOTE;
   }
   const fields = error.fields ?? [];
   if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.clientIdTaken)) {

@@ -36,7 +36,7 @@ import {
   type ReceivableOrder,
 } from '../model/delivery';
 import { useDeliveryQueue } from '../offline/queue-provider';
-import type { QueuedReception } from '../offline/queue';
+import { refusalKey, type QueuedReception } from '../offline/queue';
 import { isGone, useLastWorksite, useNoteLink, useReceivableOrders, useRecentDeliveries } from '../queries';
 
 /**
@@ -426,7 +426,7 @@ function OrderForm({
 /** Where a reception waiting on the phone stands, in words. */
 function stateOf(reception: QueuedReception, words: (key: string) => string): string {
   if (reception.refused) {
-    return `deliveries.send.${reception.refused}`;
+    return refusalKey(reception.refused);
   }
   return reception.photoLost ? 'deliveries.state.photoLost' : words('deliveries.state.waiting');
 }
@@ -437,7 +437,7 @@ function Waiting() {
   const { takePhoto } = usePhotoPicker();
   const prepare = usePreparePhoto();
   const words = useKeptWords('deliveries');
-  const { receptions, discard, retakePhoto, sendWithoutPhoto } = useDeliveryQueue();
+  const { receptions, discard, retry, retakePhoto, sendWithoutPhoto } = useDeliveryQueue();
   if (receptions.length === 0) {
     return null;
   }
@@ -449,6 +449,12 @@ function Waiting() {
           <AppText style={{ fontWeight: '600' }}>{`${reception.deliveredOn} · ${reception.orderReference} · ${reception.supplierName}`}</AppText>
           <AppText variant="muted">{t(stateOf(reception, words))}</AppText>
           <View style={styles.wrap}>
+            {reception.refused === 'space' && (
+              <>
+                <Button onPress={() => retry(reception.key)}>{t('storageFull.retry')}</Button>
+                <Button onPress={() => sendWithoutPhoto(reception.key)}>{t('deliveries.sendWithoutPhoto')}</Button>
+              </>
+            )}
             {reception.photoLost && (
               <>
                 <Button
