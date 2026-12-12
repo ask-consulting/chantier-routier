@@ -267,6 +267,7 @@ describe('the statements, for the client’s engineer', () => {
       await signNow();
       await settle();
       await act(async () => client.cancelQueries());
+      await settle();
       expect(screen.getByText('Réessayer de lire')).toBeTruthy();
       expect(offered()).toBe(0);
     });
