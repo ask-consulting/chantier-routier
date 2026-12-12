@@ -208,11 +208,11 @@ describe('WorksiteExpenses', () => {
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
 
     const list = await cards();
-    expect(screen.getByRole('list').closest('.lg\\:hidden')).toBeTruthy();
-    expect(screen.getByRole('table').closest('.hidden')?.className).toBe('hidden lg:block');
+    expect(screen.getByRole('list').closest('.xl\\:hidden')).toBeTruthy();
+    expect(screen.getByRole('table').closest('.hidden')?.className).toBe('hidden xl:block');
     // The table's buttons stay side by side: wrapped, their column shrinks to one and every row doubles.
     const inTable = within(screen.getByRole('table')).getAllByRole('button')[0]!.parentElement!;
-    expect(inTable.className.split(' ')).toContain('lg:flex-nowrap');
+    expect(inTable.className.split(' ')).toContain('xl:flex-nowrap');
     const [first, second] = list.getAllByRole('listitem').map((item) => within(item));
     expect(first!.getByText('Gasoil pelle')).toBeTruthy();
     expect(first!.getByText(/120,5/)).toBeTruthy();
