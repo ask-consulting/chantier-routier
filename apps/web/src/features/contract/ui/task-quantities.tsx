@@ -318,52 +318,55 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
           </Alert>
         )}
         {record.isSuccess && <Alert tone="success">{t('recorded')}</Alert>}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Select
-            label={t('item')}
-            options={shares.map((share) => ({ value: share.id, label: share.ownMeasure ? t('ownMeasure') : `${share.number} · ${share.label}` }))}
-            value={shareId}
-            onChange={(event) => setShareId(event.target.value)}
-          />
-          <Field
-            label={t('doneOn')}
-            type="date"
-            required
-            max={latest}
-            value={doneOn}
-            error={future ? tForm('dayInFuture') : undefined}
-            onChange={(event) => setDoneOn(event.target.value)}
-          />
-          <Field
-            label={t('quantityIn', { unit })}
-            required
-            inputMode="decimal"
-            value={amount}
-            error={amount.trim() && (quantity === null || quantity === 0) ? t('invalidQuantity') : undefined}
-            onChange={(event) => setAmount(event.target.value)}
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <Field
-              label={t('pkStart')}
-              placeholder="1+200"
-              dir="ltr"
-              value={start}
-              error={badStart ? t('invalidPk') : oneEnd && start.trim() === '' ? tForm('pkBothEnds') : undefined}
-              onChange={(event) => setStart(event.target.value)}
+        {/* Closed while it goes: what is typed then would be cleared with what was recorded. */}
+        <fieldset disabled={record.isPending} className="flex min-w-0 flex-col gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Select
+              label={t('item')}
+              options={shares.map((share) => ({ value: share.id, label: share.ownMeasure ? t('ownMeasure') : `${share.number} · ${share.label}` }))}
+              value={shareId}
+              onChange={(event) => setShareId(event.target.value)}
             />
             <Field
-              label={t('pkEnd')}
-              placeholder="1+650"
-              dir="ltr"
-              value={end}
-              error={
-                badEnd ? t('invalidPk') : reversed ? tForm('pkOrder') : oneEnd && end.trim() === '' ? tForm('pkBothEnds') : undefined
-              }
-              onChange={(event) => setEnd(event.target.value)}
+              label={t('doneOn')}
+              type="date"
+              required
+              max={latest}
+              value={doneOn}
+              error={future ? tForm('dayInFuture') : undefined}
+              onChange={(event) => setDoneOn(event.target.value)}
             />
+            <Field
+              label={t('quantityIn', { unit })}
+              required
+              inputMode="decimal"
+              value={amount}
+              error={amount.trim() && (quantity === null || quantity === 0) ? t('invalidQuantity') : undefined}
+              onChange={(event) => setAmount(event.target.value)}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                label={t('pkStart')}
+                placeholder="1+200"
+                dir="ltr"
+                value={start}
+                error={badStart ? t('invalidPk') : oneEnd && start.trim() === '' ? tForm('pkBothEnds') : undefined}
+                onChange={(event) => setStart(event.target.value)}
+              />
+              <Field
+                label={t('pkEnd')}
+                placeholder="1+650"
+                dir="ltr"
+                value={end}
+                error={
+                  badEnd ? t('invalidPk') : reversed ? tForm('pkOrder') : oneEnd && end.trim() === '' ? tForm('pkBothEnds') : undefined
+                }
+                onChange={(event) => setEnd(event.target.value)}
+              />
+            </div>
           </div>
-        </div>
-        <Field label={t('note')} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} />
+          <Field label={t('note')} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} />
+        </fieldset>
         <div className="flex justify-end">
           <Button variant="primary" loading={record.isPending} disabled={!ok} onClick={submit}>
             {t('record')}

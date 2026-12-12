@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -409,6 +409,20 @@ describe('TaskQuantities', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
     expect(await screen.findByText(/enregistrement a échoué/)).toBeTruthy();
     expect(screen.queryByText(/peut-être été enregistrée/)).toBeNull();
+  });
+
+  it('closes the entry while it goes, and opens it again', async () => {
+    let answer = () => {};
+    mock.onPost('/task-contract-items/s-1/quantities').reply(() => new Promise((resolve) => (answer = () => resolve([201, entry]))));
+    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+    const amount = await screen.findByLabelText(/Quantité \(m3\)/);
+    fireEvent.change(amount, { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect([amount, screen.getByLabelText('PK début'), screen.getByLabelText('Note')].map((field) => field.matches(':disabled'))).toEqual([true, true, true]);
+    await act(async () => answer());
+    await screen.findByText('Quantité enregistrée.');
+    expect(amount.matches(':disabled')).toBe(false);
   });
 
   it('gives a changed entry a new key, and says a key refused (409) — sent again under a new one', async () => {

@@ -2,13 +2,15 @@
 
 import { useState, type ComponentType } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { purchaseLineTotal, purchaseOrderTotal, type MaterialUnit } from '@chantia/shared';
-import { Alert, Button, Drawer, Field, Select } from '@/shared/ui';
+import { purchaseLineTotal, purchaseOrderTotal, type ICreatePurchaseOrder, type MaterialUnit } from '@chantia/shared';
+import { Alert, Button, ConfirmDialog, Drawer, Field, Select } from '@/shared/ui';
+import { ApiError } from '@/shared/api/http-client';
+import { savedNothing } from '@/shared/lib/request-id';
 import { CreateIcon, DeleteIcon } from '@/shared/lib/icons';
 import { toStoredAmount } from '@/shared/lib/currency';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
-import { useIssuePurchaseOrder, useSupplierOptions } from '../api/purchase.queries';
+import { useIssuePurchaseOrder, useRefreshPurchases, useSupplierOptions } from '../api/purchase.queries';
 import { today, typed } from '@/shared/lib/typed';
 
 export type MaterialPickerComponent = ComponentType<{
@@ -32,6 +34,10 @@ const emptyLine = (): Line => ({ key: ++nextKey, materialId: '', unit: null, qua
  * A new order: a supplier, dates, and its lines. Each line's total is
  * previewed with the very function the API stores it with, so what is shown
  * here is what the order will say.
+ *
+ * A send left without an answer may have issued it: from then on what was sent
+ * is held as it is, key included — sent again, the API issues it once. The
+ * only other way out is to give it up, after a question that says so.
  */
 export function PurchaseOrderDrawer({
   worksiteId,
@@ -44,9 +50,16 @@ export function PurchaseOrderDrawer({
   MaterialPicker: MaterialPickerComponent;
 }) {
   const t = useTranslations('purchases');
+  const tForm = useTranslations('form.errors');
   const locale = useLocale() as Locale;
   const suppliers = useSupplierOptions();
   const issue = useIssuePurchaseOrder(worksiteId);
+  const refresh = useRefreshPurchases();
+  // What was sent and may be issued: the very same body goes again, whatever the later refusals say.
+  const [held, setHeld] = useState<ICreatePurchaseOrder | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  // Closed from the press: what is shown while it goes is what went.
+  const fixed = held !== null || issue.isPending;
   const [supplierId, setSupplierId] = useState('');
   const [orderedOn, setOrderedOn] = useState(today);
   const [expectedOn, setExpectedOn] = useState('');
@@ -71,129 +84,169 @@ export function PurchaseOrderDrawer({
   const change = (key: number, patch: Partial<Line>) =>
     setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
 
+  // Why the API refused, in the words of this form: its key, one of its lines, its supplier.
+  const refused = issue.error instanceof ApiError ? issue.error.fields?.[0] : undefined;
+  const line = /^lines\.(\d+)/.exec(refused?.field ?? '')?.[1];
+  const why =
+    refused?.code === 'purchases.errors.clientIdTaken'
+      ? t('errors.orderClientIdTaken')
+      : line !== undefined
+        ? t('errors.orderedLine', { n: Number(line) + 1 })
+        : refused?.field === 'supplierId'
+          ? tForm('unknownSupplier')
+          : t('issueFailed');
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!valid) {
+    if (!held && !valid) {
       return;
     }
-    issue.mutate(
-      {
-        supplierId,
-        orderedOn,
-        expectedOn: expectedOn || null,
-        notes: notes.trim() || null,
-        lines: parsed.map((entry) => ({
-          materialId: entry.line.materialId,
-          quantity: entry.quantity as number,
-          unitPrice: entry.unitPrice as number,
-        })),
+    const data: ICreatePurchaseOrder = held ?? {
+      clientId: crypto.randomUUID(),
+      supplierId,
+      orderedOn,
+      expectedOn: expectedOn || null,
+      notes: notes.trim() || null,
+      lines: parsed.map((entry) => ({
+        materialId: entry.line.materialId,
+        quantity: entry.quantity as number,
+        unitPrice: entry.unitPrice as number,
+      })),
+    };
+    issue.mutate(data, {
+      onSuccess: onClose,
+      onError: (error) => {
+        if (!savedNothing(error)) {
+          setHeld(data);
+        }
       },
-      { onSuccess: onClose },
-    );
+    });
+  };
+  const leave = () => (held ? setLeaving(true) : onClose());
+  const giveUp = () => {
+    // It may be there: the list says so before anyone types it again.
+    refresh();
+    onClose();
   };
 
   return (
-    <Drawer
-      open
-      title={t('createTitle')}
-      closeLabel={t('close')}
-      onClose={onClose}
-      busy={issue.isPending}
-      footer={
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
-          {total !== null && (
-            <span className="text-sm text-fg-muted sm:me-auto">
-              {t('total')} <span className="font-semibold tabular-nums text-fg">{formatAmount(total, locale)}</span>
-            </span>
-          )}
-          <Button variant="secondary" onClick={onClose} disabled={issue.isPending}>
-            {t('cancel')}
-          </Button>
-          <Button variant="primary" type="submit" form="purchase-order-form" loading={issue.isPending} disabled={!valid}>
-            {t('issue')}
-          </Button>
-        </div>
-      }
-    >
-      <form id="purchase-order-form" onSubmit={submit} className="flex flex-col gap-section">
-        {issue.isError && <Alert tone="danger">{t('issueFailed')}</Alert>}
-
-        <fieldset className="flex flex-col gap-stack">
-          <Select
-            label={t('supplier')}
-            required
-            options={[
-              { value: '', label: t('pickSupplier') },
-              ...(suppliers.data ?? []).map((supplier) => ({ value: supplier.id, label: supplier.name })),
-            ]}
-            value={supplierId}
-            onChange={(event) => setSupplierId(event.target.value)}
-            hint={suppliers.data?.length === 0 ? t('noSupplier') : undefined}
-          />
-          <div className="grid gap-stack sm:grid-cols-2">
-            <Field label={t('orderedOn')} type="date" required value={orderedOn} onChange={(event) => setOrderedOn(event.target.value)} />
-            <Field
-              label={t('expectedOn')}
-              type="date"
-              min={orderedOn}
-              value={expectedOn}
-              onChange={(event) => setExpectedOn(event.target.value)}
-            />
-          </div>
-        </fieldset>
-
-        <fieldset className="flex flex-col gap-stack">
-          <legend className="mb-2 text-sm font-semibold">{t('lines')}</legend>
-          {parsed.map(({ line, lineTotal }, index) => (
-            <div key={line.key} className="flex flex-col gap-3 rounded-lg border border-border p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium">{t('lineN', { n: index + 1 })}</span>
-                {lines.length > 1 && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="text-danger"
-                    aria-label={t('removeLine', { n: index + 1 })}
-                    onClick={() => setLines((current) => current.filter((candidate) => candidate.key !== line.key))}
-                  >
-                    <DeleteIcon className="size-4 shrink-0" aria-hidden />
-                  </Button>
-                )}
-              </div>
-              <MaterialPicker
-                value={line.materialId}
-                onChange={(picked) => change(line.key, { materialId: picked?.id ?? '', unit: picked?.unit ?? null })}
-              />
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Field
-                  label={line.unit ? t('quantityIn', { unit: line.unit }) : t('quantity')}
-                  inputMode="decimal"
-                  value={line.quantity}
-                  onChange={(event) => change(line.key, { quantity: event.target.value })}
-                />
-                <Field
-                  label={t('unitPrice')}
-                  inputMode="decimal"
-                  value={line.price}
-                  onChange={(event) => change(line.key, { price: event.target.value })}
-                />
-                <p className="self-end pb-2 text-sm tabular-nums text-fg-muted">
-                  {lineTotal === null ? '—' : formatAmount(lineTotal, locale)}
-                </p>
-              </div>
-            </div>
-          ))}
-          <div>
-            <Button variant="secondary" onClick={() => setLines((current) => [...current, emptyLine()])}>
-              <CreateIcon className="size-4 shrink-0" aria-hidden />
-              {t('addLine')}
+    <>
+      <Drawer
+        open
+        title={t('createTitle')}
+        closeLabel={t('close')}
+        onClose={leave}
+        busy={issue.isPending}
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+            {total !== null && (
+              <span className="text-sm text-fg-muted sm:me-auto">
+                {t('total')} <span className="font-semibold tabular-nums text-fg">{formatAmount(total, locale)}</span>
+              </span>
+            )}
+            <Button variant="secondary" onClick={leave} disabled={issue.isPending}>
+              {t(held ? 'giveUp' : 'cancel')}
+            </Button>
+            <Button variant="primary" type="submit" form="purchase-order-form" loading={issue.isPending} disabled={!held && !valid}>
+              {t(held ? 'sendAgain' : 'issue')}
             </Button>
           </div>
-        </fieldset>
+        }
+      >
+        <form id="purchase-order-form" onSubmit={submit} className="flex flex-col gap-section">
+          {held && <Alert tone="signal">{t('mayBeIssued')}</Alert>}
+          {/* Held, a refusal of the second send is said too: it tells nothing of the first. */}
+          {issue.isError && savedNothing(issue.error) && <Alert tone="danger">{why}</Alert>}
 
-        <Field label={t('notes')} maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} />
-      </form>
-    </Drawer>
+          <fieldset disabled={fixed} className="flex min-w-0 flex-col gap-section">
+
+            <fieldset className="flex flex-col gap-stack">
+              <Select
+                label={t('supplier')}
+                required
+                options={[
+                  { value: '', label: t('pickSupplier') },
+                  ...(suppliers.data ?? []).map((supplier) => ({ value: supplier.id, label: supplier.name })),
+                ]}
+                value={supplierId}
+                onChange={(event) => setSupplierId(event.target.value)}
+                hint={suppliers.data?.length === 0 ? t('noSupplier') : undefined}
+              />
+              <div className="grid gap-stack sm:grid-cols-2">
+                <Field label={t('orderedOn')} type="date" required value={orderedOn} onChange={(event) => setOrderedOn(event.target.value)} />
+                <Field
+                  label={t('expectedOn')}
+                  type="date"
+                  min={orderedOn}
+                  value={expectedOn}
+                  onChange={(event) => setExpectedOn(event.target.value)}
+                />
+              </div>
+            </fieldset>
+
+            <fieldset className="flex flex-col gap-stack">
+              <legend className="mb-2 text-sm font-semibold">{t('lines')}</legend>
+              {parsed.map(({ line, lineTotal }, index) => (
+                <div key={line.key} className="flex flex-col gap-3 rounded-lg border border-border p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">{t('lineN', { n: index + 1 })}</span>
+                    {lines.length > 1 && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-danger"
+                        aria-label={t('removeLine', { n: index + 1 })}
+                        onClick={() => setLines((current) => current.filter((candidate) => candidate.key !== line.key))}
+                      >
+                        <DeleteIcon className="size-4 shrink-0" aria-hidden />
+                      </Button>
+                    )}
+                  </div>
+                  <MaterialPicker
+                    value={line.materialId}
+                    onChange={(picked) => change(line.key, { materialId: picked?.id ?? '', unit: picked?.unit ?? null })}
+                  />
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <Field
+                      label={line.unit ? t('quantityIn', { unit: line.unit }) : t('quantity')}
+                      inputMode="decimal"
+                      value={line.quantity}
+                      onChange={(event) => change(line.key, { quantity: event.target.value })}
+                    />
+                    <Field
+                      label={t('unitPrice')}
+                      inputMode="decimal"
+                      value={line.price}
+                      onChange={(event) => change(line.key, { price: event.target.value })}
+                    />
+                    <p className="self-end pb-2 text-sm tabular-nums text-fg-muted">
+                      {lineTotal === null ? '—' : formatAmount(lineTotal, locale)}
+                    </p>
+                  </div>
+                </div>
+              ))}
+              <div>
+                <Button variant="secondary" onClick={() => setLines((current) => [...current, emptyLine()])}>
+                  <CreateIcon className="size-4 shrink-0" aria-hidden />
+                  {t('addLine')}
+                </Button>
+              </div>
+            </fieldset>
+
+            <Field label={t('notes')} maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} />
+          </fieldset>
+        </form>
+      </Drawer>
+      <ConfirmDialog
+        open={leaving}
+        tone="danger"
+        title={t('giveUpOrderTitle')}
+        description={t('giveUpOrderDescription')}
+        confirmLabel={t('giveUpConfirm')}
+        cancelLabel={t('giveUpOrderBack')}
+        onConfirm={giveUp}
+        onCancel={() => setLeaving(false)}
+      />
+    </>
   );
 }

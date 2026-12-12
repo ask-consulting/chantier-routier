@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, Ref } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { SpinnerIcon } from '@/shared/lib/icons';
+import { WaitingLabel } from './waiting-label';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'icon';
@@ -84,7 +85,7 @@ export function Button({
       {...props}
     >
       {loading && <SpinnerIcon className="size-4 shrink-0 animate-spin" aria-hidden />}
-      {children}
+      {loading ? <WaitingLabel>{children}</WaitingLabel> : children}
     </button>
   );
 }
