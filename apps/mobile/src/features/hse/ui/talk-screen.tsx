@@ -5,6 +5,7 @@ import { formatDay } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useKeptWords } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
@@ -64,6 +65,7 @@ export function TalkScreen({
   onWorksite?: (id: string) => void;
 }) {
   const { t, locale } = useI18n();
+  const words = useKeptWords('hse');
   const colors = useColors();
   const { user } = useSession();
   const allows = useAllows();
@@ -115,7 +117,7 @@ export function TalkScreen({
   if (done) {
     return (
       <Screen>
-        <AppText>{t('hse.talk.kept')}</AppText>
+        <AppText>{t(words('hse.talk.kept'))}</AppText>
       </Screen>
     );
   }

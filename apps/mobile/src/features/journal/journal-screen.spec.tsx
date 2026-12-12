@@ -9,9 +9,10 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { pendingWrites, resumeWrites } from '@/shared/offline/outbox';
-import { files } from '@/test/file-system';
-import { manipulator, picked, resetMocks } from '@/test/mocks';
+import { files, File, holdMoves } from '@/test/file-system';
+import { holdPreparation, manipulator, picked, resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { fillPhone } from '@/test/phone-full';
 import { JournalQueueProvider } from './offline/queue-provider';
 import { keepDay } from './offline/kept-day';
 import { readQueue } from './offline/storage';
@@ -116,6 +117,24 @@ describe('the site journal, a note', () => {
     expect([...files.keys()]).toEqual([]);
   });
 
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    await open();
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByText('Garder la note'));
+      expect(await screen.findByText('1 note pas encore envoyée')).toBeTruthy();
+      // Under the form, and on the note's own row.
+      expect(await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).toHaveLength(2);
+      expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/ardée sur le téléphone/)).toBeNull();
+    } finally {
+      free();
+    }
+  });
+
   it('keeps nothing made of punctuation only: the API would refuse it, as the web does', async () => {
     await open();
     await screen.findByText('Incident');
@@ -185,6 +204,53 @@ describe('the site journal, a note', () => {
     await fireEvent.press(screen.getByText('Ajouter une photo'));
     expect(await screen.findByText('La photo n’a pas pu être préparée. Reprenez-la.')).toBeTruthy();
     expect(files.has('file:///camera/a.jpg')).toBe(false);
+  });
+
+  it('left right after it is saved, its photo still being moved: the photo stays with it', async () => {
+    await open();
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await screen.unmount();
+    letGo();
+    await waitFor(() => expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/')]));
+  });
+
+  it('not saved for its photo: said, and the photo goes when the form is left', async () => {
+    await open();
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    const move = jest.spyOn(File.prototype, 'move').mockRejectedValue(new Error('disk is full'));
+    await fireEvent.press(screen.getByText('Garder la note'));
+    expect(await screen.findByText(/^La note n’a pas pu être gardée/)).toBeTruthy();
+    move.mockRestore();
+    expect([...files.keys()]).toHaveLength(1);
+    await screen.unmount();
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('left while its photo is made ready: no copy stays on the phone', async () => {
+    await open();
+    await screen.findByText('Incident');
+    const finish = holdPreparation();
+    files.set('file:///camera/late.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///camera/late.jpg', name: 'late.jpg' }];
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await screen.unmount();
+    await act(async () => finish());
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 
   it('leaves no photo behind when the form is left without keeping the note', async () => {

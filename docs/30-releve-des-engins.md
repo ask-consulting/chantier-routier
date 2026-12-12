@@ -38,6 +38,11 @@ Aujourd'hui, on sait **quel engin est sur quel chantier et quels jours** (`IEqui
 
 **Le `PATCH` revérifie toutes ces bornes** : corriger un horomètre peut casser le relevé du lendemain.
 
+**Corriger ou supprimer un vieux relevé** (décision provisoire du tech lead, 12 décembre 2026). La limite de 7 jours (`dayTooOld`, §2) vaut pour la **création** seulement : elle vient de la file du téléphone, alors qu'une correction se fait en ligne. Une erreur vue en fin de mois doit pouvoir se corriger.
+- **Un motif** est obligatoire dès que le relevé a plus de 7 jours, parce que la correction change un coût déjà lu. Plus récent, il est facultatif. C'est un texte simple de 500 caractères au plus. Refus : 400 `reasonRequired` et `reasonTooLong`, champ `reason`. La même fonction de shared (`logChangeNeedsReason`) compte les jours pour l'écran et pour l'API.
+- **Une trace** est gardée à chaque correction et à chaque suppression : les anciennes valeurs, l'auteur, la date et le motif. La table est figée, sans aucun nom : `by_id` est nullable, en `ON DELETE SET NULL`. Deux exceptions seulement : la purge de la démonstration et l'auteur mis à NULL.
+- **Supprimer un relevé de plus de 7 jours est sans retour** : il ne peut plus être refait. L'écran le dit, et propose de corriger.
+
 **Une décision par engin à la fois** (back) : deux chantiers peuvent relever le même engin au même moment. L'API lit les voisins et écrit dans **une même transaction, verrouillée par engin** (`pg_advisory_xact_lock` sur l'id de l'engin), pour le `POST`, le `PATCH` et le `DELETE`. Sans ce verrou, deux relevés concurrents passent chacun la borne de l'autre.
 
 Le **changement d'horomètre** (compteur remplacé, remis à zéro) est le seul cas où un horomètre recule. **Décidé** (back) : il ne se saisit pas sur le téléphone. Il se déclare côté web, sous `equipment:manage`, comme un relevé de remise à zéro daté, qui sert de nouveau « précédent ». Ce sera une PR à part. D'ici là, un horomètre remplacé bloque la saisie de cet engin, et `meterBackwards` le dit.
@@ -62,8 +67,8 @@ L'écart entre les heures de marche et la différence d'horomètre n'est **pas u
 |---|---|---|
 | `GET /worksites/:id/equipment-day?date=YYYY-MM-DD` | `equipment:log` ou `worksite:read` sur le chantier | Les engins affectés ce jour-là, chacun avec son relevé s'il existe, son **dernier horomètre avant ce jour** et son **premier après** (`previousMeter`, `nextMeter` : les deux bornes, vérifiées hors réseau). Sans prix. |
 | `POST /equipment-logs` | `equipment:log` sur le chantier | Crée le relevé du jour. **Idempotente par `clientId`** : le même corps renvoyé donne 200 et le même relevé. |
-| `PATCH /equipment-logs/:id` | `equipment:log` sur le chantier | Corrige les quatre valeurs et la note, **en ligne seulement**, avec `expectedUpdatedAt`. Ni l'engin, ni le jour, ni le chantier ne changent. Un relevé changé entre-temps donne 409 `form.errors.stale`. |
-| `DELETE /equipment-logs/:id` | `equipment:log` sur le chantier | Supprime un relevé, **en ligne seulement**, avec `expectedUpdatedAt`. Un relevé fait sous le mauvais jour se supprime, puis se refait. |
+| `PATCH /equipment-logs/:id` | `equipment:log` sur le chantier | Corrige les quatre valeurs et la note, **en ligne seulement**, avec `expectedUpdatedAt`. Ni l'engin, ni le jour, ni le chantier ne changent. Un relevé changé entre-temps donne 409 `form.errors.stale`. Un `reason` au-delà de 7 jours (§3). |
+| `DELETE /equipment-logs/:id` | `equipment:log` sur le chantier | Supprime un relevé, **en ligne seulement**, avec `expectedUpdatedAt`. Un relevé fait sous le mauvais jour se supprime, puis se refait, dans les 7 jours. Un `reason` au-delà (§3). |
 | `GET /worksites/:id/equipment-logs?from&to` | `worksite:read` | Les relevés d'une période, pour le web (§8), sur 92 jours au plus (400 au-delà). |
 
 Un engin d'une autre entreprise, ou un chantier sans droit, donne 404, jamais 403.

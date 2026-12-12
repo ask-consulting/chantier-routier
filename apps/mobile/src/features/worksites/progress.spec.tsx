@@ -6,10 +6,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { files } from '@/test/file-system';
-import { picked, resetMocks, router } from '@/test/mocks';
+import { files, File, holdMoves } from '@/test/file-system';
+import { holdPreparation, manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { stopWrites, resumeWrites } from '@/shared/offline/outbox';
 import { goOffline, goOnline } from '@/test/network';
+import { fillPhone } from '@/test/phone-full';
 import { progressLines, stepped } from './model/progress';
 import { isQueuedCheck, type QueuedCheck } from './offline/control-queue';
 import { ControlQueueProvider } from './offline/control-queue-provider';
@@ -360,6 +361,47 @@ describe('a control, checked on the site', () => {
     await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 
+  it('left right after it is saved, its photo still being moved: the photo stays with it', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await screen.unmount();
+    letGo();
+    await waitFor(() => expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/')]));
+  });
+
+  it('not saved for its photo: said, and the photo goes when the form is left', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    const move = jest.spyOn(File.prototype, 'move').mockRejectedValue(new Error('disk is full'));
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText(/^Le contrôle n’a pas pu être gardé/)).toBeTruthy();
+    move.mockRestore();
+    expect([...files.keys()]).toHaveLength(1);
+    await screen.unmount();
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('left while its photo is made ready: no copy stays on the phone', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    const finish = holdPreparation();
+    files.set('file:///camera/late.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///camera/late.jpg', name: 'late.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await screen.unmount();
+    await act(async () => finish());
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
   it('refuses only with a reason that says something', async () => {
     api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
     api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
@@ -395,6 +437,24 @@ describe('a control, checked on the site', () => {
     await act(async () => goOnline());
     await waitFor(() => expect(checks()).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText(/pas encore envoyé/)).toBeNull());
+  });
+
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+      // Above the lines, and on the check's own row.
+      await waitFor(() => expect(screen.getAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).toHaveLength(2));
+      expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/ardé sur le téléphone/)).toBeNull();
+    } finally {
+      free();
+    }
   });
 
   it('sends the same check under the same key after a server error, its photo not sent twice', async () => {

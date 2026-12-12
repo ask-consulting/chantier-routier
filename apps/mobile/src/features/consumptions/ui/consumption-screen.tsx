@@ -9,6 +9,7 @@ import { formatDay, siteTime } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { RightsPending } from '@/features/session/rights-pending';
 import { useAccessKnown, usePermission } from '@/features/session/use-permission';
+import { useKeptWords } from '@/shared/offline/not-kept';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
@@ -137,6 +138,7 @@ function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: E
   // « Kept on the phone » says the entry waits: once it has left the queue — sent, or refused and said in
   // the list below — it no longer does, and the words go.
   const shown = said?.entry !== undefined && !queue.entries.some((entry) => entry.key === said.entry && entry.refused === undefined) ? null : said;
+  const words = useKeptWords('consumptions');
   const chosen = choices.find((choice) => choice.materialId === materialId);
   const unit = chosen ? t(`units.${chosen.unit}`) : '';
 
@@ -218,7 +220,7 @@ function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: E
       </View>
       {shown && (
         <View accessibilityRole={shown.error ? 'alert' : undefined}>
-          <AppText style={shown.error ? { color: colors.danger } : undefined}>{t(shown.key)}</AppText>
+          <AppText style={shown.error ? { color: colors.danger } : undefined}>{t(shown.error ? shown.key : words(shown.key))}</AppText>
         </View>
       )}
       <Button variant="primary" onPress={() => void send()} disabled={busy}>

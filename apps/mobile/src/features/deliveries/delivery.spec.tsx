@@ -21,8 +21,9 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { preparePhoto } from '@/shared/lib/prepare-photo';
-import { manipulator, picked, resetMocks, router, searchParams } from '@/test/mocks';
-import { files , File as PhoneFile } from '@/test/file-system';
+import { fillPhone } from '@/test/phone-full';
+import { holdPreparation, manipulator, picked, resetMocks, router, searchParams } from '@/test/mocks';
+import { files, File as PhoneFile, holdMoves } from '@/test/file-system';
 import { goOffline, goOnline } from '@/test/network';
 import { forgetAccount, forgetExpired, reopen } from '@/shared/offline/device-store';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
@@ -217,7 +218,7 @@ async function networkBack() {
   await act(async () => goOnline());
 }
 
-async function receiveOffline(photo = true) {
+async function receiveOffline(photo = true, said: string | RegExp = WAITING) {
   await screen.findByLabelText(GRAVEL_FIELD);
   goOffline();
   await fireEvent.changeText(screen.getByLabelText(GRAVEL_FIELD), '40');
@@ -227,7 +228,7 @@ async function receiveOffline(photo = true) {
     await screen.findByText('Bon photographié');
   }
   await fireEvent.press(screen.getByText('Enregistrer la livraison'));
-  await waitFor(() => expect(screen.getAllByText(WAITING).length).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.getAllByText(said).length).toBeGreaterThan(0));
 }
 
 const GRAVEL_FIELD = 'Quantité reçue : Grave concassée 0/31,5';
@@ -486,6 +487,67 @@ describe('DeliveryScreen, on the API', () => {
     return { answer: () => answer() };
   }
 
+  it('left while its photo is made ready: no copy stays on the phone', async () => {
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    const finish = holdPreparation();
+    files.set('file:///camera/late.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///camera/late.jpg', name: 'late.jpg' }];
+    // Not awaited: the press ends with the photo, held until `finish`.
+    const pressed = fireEvent.press(screen.getByText('Prendre'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await screen.unmount();
+    finish();
+    await pressed;
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('left with its photo ready, the reception not recorded: the photo goes too', async () => {
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    files.set('file:///note.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+    expect([...files.keys()]).toHaveLength(1);
+    await screen.unmount();
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('not recorded for its photo, then left: the photo the form still holds goes too', async () => {
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    goOffline();
+    await fireEvent.changeText(screen.getByLabelText(GRAVEL_FIELD), '40');
+    files.set('file:///note.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+    const move = jest.spyOn(PhoneFile.prototype, 'move').mockRejectedValue(new Error('disk is full'));
+    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
+    expect(await screen.findByText('La réception n’a pas pu être gardée sur le téléphone. Réessayez.')).toBeTruthy();
+    move.mockRestore();
+    expect([...files.keys()]).toHaveLength(1);
+    await screen.unmount();
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('left right after « Enregistrer », its photo still being moved: the photo stays with the reception', async () => {
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    goOffline();
+    await fireEvent.changeText(screen.getByLabelText(GRAVEL_FIELD), '40');
+    files.set('file:///note.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
+    await screen.unmount();
+    letGo();
+    await waitFor(() => expect(files.has(PHOTO_1)).toBe(true));
+  });
+
   it('records nothing of a reception given up while its photo was on its way', async () => {
     const upload = heldUpload();
     api.onPost(RECORD_URL).reply(201, delivered('d-new'));
@@ -537,6 +599,18 @@ describe('DeliveryScreen, on the API', () => {
     expect(JSON.parse(posts(RECORD_URL)[0]!.data as string)).toEqual(expect.objectContaining({ clientId: 'key-1', noteFileId: 'file-1' }));
     expect(files.has(PHOTO_1)).toBe(false);
     expect(pendingWrites()).toBe(0);
+  });
+
+  it('the phone full: never « kept » — said to be in memory only, on the form and on its row', async () => {
+    await open();
+    const free = fillPhone();
+    try {
+      await receiveOffline(false, /^Le téléphone n’a pas pu garder cette saisie/);
+      await waitFor(() => expect(screen.getAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).toHaveLength(2));
+      expect(screen.queryByText(WAITING)).toBeNull();
+    } finally {
+      free();
+    }
   });
 
   it('says the day the orders were read when it was not today', async () => {

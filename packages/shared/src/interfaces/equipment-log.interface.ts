@@ -20,10 +20,16 @@ export const EQUIPMENT_LOG_LIMITS = {
   /** Fuel given to the machine in a day, in litres, one decimal: the fleet's largest tank — for each source, and for both together. */
   fuelMax: 2000,
   fuelDecimals: 1,
-  /** How many days back a log is made, on Tunis's clock — today being day 0: the offline queue's life. */
+  /**
+   * How many days back a log is made, on Tunis's clock — today being day 0:
+   * the offline queue's life. Correcting or deleting one has no such limit, but
+   * says why past it (`logChangeNeedsReason`).
+   */
   daysBack: 7,
   /** The note's length, at most. */
   noteMax: 200,
+  /** Why a log is corrected or deleted: its length, at most. */
+  reasonMax: 500,
   /** The longest period `GET /worksites/:id/equipment-logs` reads, in days. */
   periodMaxDays: 92,
 } as const;
@@ -62,7 +68,9 @@ export interface ICreateEquipmentLog {
 /**
  * `PATCH /equipment-logs/:id`, online only: the values and the note — never
  * the machine, the day nor the worksite (a log under the wrong day is deleted,
- * then made again). The meter bounds are checked again.
+ * then made again). Every bound is checked again but the day's: a log is
+ * corrected however old (`equipmentLogCorrectionProblems`). The API keeps what
+ * it said before, by whom and when it was changed, and why.
  */
 export interface IUpdateEquipmentLog {
   meterReading: number | null;
@@ -73,11 +81,18 @@ export interface IUpdateEquipmentLog {
   note: string | null;
   /** The `updatedAt` read: another change in between is `form.errors.stale`. */
   expectedUpdatedAt: string;
+  /** Why: plain text, required past `daysBack` (`logChangeNeedsReason`) — a cost already read changes with it. */
+  reason?: string | null;
 }
 
-/** `DELETE /equipment-logs/:id`, online only. */
+/**
+ * `DELETE /equipment-logs/:id`, online only. What the log said is kept by the
+ * API. Past `daysBack`, it cannot be made again: `dayTooOld` holds for a creation.
+ */
 export interface IDeleteEquipmentLog {
   expectedUpdatedAt: string;
+  /** As `IUpdateEquipmentLog.reason`. */
+  reason?: string | null;
 }
 
 /** A log as read. */
@@ -92,8 +107,8 @@ export interface IEquipmentLog {
   tankLiters: number | null;
   stationLiters: number | null;
   note: string | null;
-  /** « Prénom N. », never the id. */
-  byLabel: string;
+  /** « Prénom N. », as the directory names them when it is read — never the id. Null: an account deleted. */
+  byLabel: string | null;
   /** The day was brought back to Tunis's: the phone's clock ran a day ahead. */
   clockAdjusted: boolean;
   updatedAt: string;
@@ -119,6 +134,40 @@ export interface IEquipmentDayMachine {
 export interface IEquipmentDay {
   date: string;
   machines: IEquipmentDayMachine[];
+}
+
+/** Days a machine was assigned to a worksite, both included, `YYYY-MM-DD`. */
+export interface IEquipmentStay {
+  from: string;
+  to: string;
+}
+
+/**
+ * One machine of `GET /worksites/:id/equipment-logs?from&to`: assigned to the
+ * worksite in the period, or logged there. Named as `IEquipmentDayMachine`:
+ * no price, no acquisition, no supplier.
+ */
+export interface IEquipmentPeriodMachine {
+  equipmentId: string;
+  designation: string;
+  fleetNumber: string | null;
+  /** Its assignments to this worksite alone, cut to the period, by day: a day in one with no log is a log missing. */
+  stays: IEquipmentStay[];
+  /** The last meter read before `from`, any worksite, its name unsaid: where the first gap starts (`meterGaps`). */
+  previousMeter: IMeterReading | null;
+  /** By day. */
+  logs: IEquipmentLog[];
+}
+
+/**
+ * `GET /worksites/:id/equipment-logs?from&to`, under `worksite:read`: both
+ * days included, `periodMaxDays` at most. Never an amount.
+ */
+export interface IEquipmentLogPeriod {
+  from: string;
+  to: string;
+  /** By designation, then fleet number. */
+  machines: IEquipmentPeriodMachine[];
 }
 
 /** The codes the log routes answer with, in `errors[].code` — and the phone's check before sending. All final on the phone. */
@@ -147,10 +196,14 @@ export const EQUIPMENT_LOG_ERRORS = {
   dayTooOld: 'equipmentLog.errors.dayTooOld',
   /** 409: the machine is not assigned to that worksite that day. */
   notAssigned: 'equipmentLog.errors.notAssigned',
-  /** 409: the machine has its log that day, under another key — `@@unique([equipmentId, date])` decides. `params: { byLabel }`. */
+  /** 409: the machine has its log that day, under another key — `@@unique([equipmentId, date])` decides. `params: { byLabel }`, left out once that account is deleted. */
   alreadyLogged: 'equipmentLog.errors.alreadyLogged',
   /** 409: the key was used for another body. */
   clientIdTaken: 'equipmentLog.errors.clientIdTaken',
+  /** 400, on `reason`: a log older than `daysBack` corrected or deleted without saying why. */
+  reasonRequired: 'equipmentLog.errors.reasonRequired',
+  /** 400, on `reason`: longer than `reasonMax`. `params: { max }`. */
+  reasonTooLong: 'equipmentLog.errors.reasonTooLong',
 } as const;
 
 export type EquipmentLogError = (typeof EQUIPMENT_LOG_ERRORS)[keyof typeof EQUIPMENT_LOG_ERRORS];

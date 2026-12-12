@@ -133,8 +133,8 @@ describe('what is kept under a right goes with the right — as the API asks it'
     await expect(keep(ME.id, 'x.y', 1)).rejects.toThrow('Kept under a name no purge knows of: x.y');
     // Under a shelf's prefix, without a worksite's id after it: what the purge would never read.
     await expect(keep(ME.id, `${SHELVES.plan}queue`, 1)).rejects.toThrow(`no purge knows of: ${SHELVES.plan}queue`);
-    await expect(keep(ME.id, `${SHELVES.plan}${A}.queue`, 1)).resolves.toBeUndefined();
-    await expect(keep(ME.id, `${SHELVES.plan}${A}`, 1)).resolves.toBeUndefined();
+    await expect(keep(ME.id, `${SHELVES.plan}${A}.queue`, 1)).resolves.toBe('kept');
+    await expect(keep(ME.id, `${SHELVES.plan}${A}`, 1)).resolves.toBe('kept');
   });
 
   it('test/kept-raw writes the key keep would: keptNames sees it', async () => {

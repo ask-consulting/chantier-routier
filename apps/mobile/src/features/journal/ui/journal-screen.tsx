@@ -7,8 +7,10 @@ import { Image, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useKeptWords } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { dayOf } from '@/shared/lib/site-day';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { discardFile } from '@/shared/offline/photo-store';
@@ -35,6 +37,7 @@ export function JournalScreen() {
   const allows = useAllows();
   const queue = useJournalQueue();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const worksites = (useWorksites(user?.id ?? '').data?.value ?? []).filter((worksite) => allows(Permission.JOURNAL_WRITE, worksite.id));
 
   const [chosen, setChosen] = useState<string | null>(null);
@@ -42,6 +45,7 @@ export function JournalScreen() {
   const [words, setWords] = useState('');
   const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
   const [said, setSaid] = useState<string | null>(null);
+  const keptWords = useKeptWords('journal');
   const [busy, setBusy] = useState(false);
   // Leaving the form: its prepared photos go too.
   const kept = useRef<PreparedPhoto[]>([]);
@@ -83,13 +87,12 @@ export function JournalScreen() {
       return;
     }
     try {
-      const prepared = await preparePhoto(taken);
-      setPhotos((current) => [...current, prepared]);
+      const prepared = await prepare(taken);
+      if (prepared) {
+        setPhotos((current) => [...current, prepared]);
+      }
     } catch {
-      setSaid(t('journal.photoFailed'));
-    } finally {
-      // The camera's original carries its EXIF and GPS: gone, prepared or not.
-      discardFile(taken.uri);
+      setSaid('journal.photoFailed');
     }
   }
 
@@ -98,21 +101,23 @@ export function JournalScreen() {
       return;
     }
     setBusy(true);
+    // Moved to the queue from here on: no longer this form's to discard, even left meanwhile.
+    kept.current = [];
     try {
       const now = new Date();
       await queue.record(
         { key: randomUUID(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId, notedAt: now.toISOString() },
         photos.map((photo) => photo.uri),
       );
-      // Moved to the queue: no longer this form's.
       setPhotos([]);
       setWords('');
       setKind(null);
       setTask(null);
-      setSaid(t('journal.kept'));
+      setSaid('journal.kept');
     } catch (error) {
+      kept.current = photos;
       // Refused as written, or the phone could not write it: not the same thing to tell.
-      setSaid(t(error instanceof InvalidNote ? 'journal.errors.invalid' : 'journal.notKept'));
+      setSaid(error instanceof InvalidNote ? 'journal.errors.invalid' : 'journal.notKept');
     } finally {
       setBusy(false);
     }
@@ -129,7 +134,7 @@ export function JournalScreen() {
     <Screen>
       <Waiting />
       <TasksDropped />
-      {said && <AppText>{said}</AppText>}
+      {said && <AppText>{t(said === 'journal.kept' ? keptWords(said) : said)}</AppText>}
       <View style={styles.wrap}>
         {worksites.length > 1 && worksites.map((worksite) => <Chip key={worksite.id} on={worksite.id === worksiteId} label={worksite.name} onPress={() => setChosen(worksite.id)} />)}
       </View>
@@ -200,6 +205,7 @@ function TasksDropped() {
 /** The notes on the phone not yet taken by the API: waiting, held for their photos, or refused. */
 function Waiting() {
   const { t, locale } = useI18n();
+  const keptWords = useKeptWords('journal');
   const colors = useColors();
   const { notes, discard, restart, sendWithoutHeldPhotos } = useJournalQueue();
   if (notes.length === 0) {
@@ -216,7 +222,7 @@ function Waiting() {
               {JOURNAL_ENTRY_KIND_LABELS[note.kind][locale]} · {note.text}
             </AppText>
             <AppText variant="small" style={note.refused || holding ? { color: colors.danger } : undefined}>
-              {t(note.refused ?? (holding ? 'journal.held' : 'journal.keptNote'))}
+              {t(note.refused ?? (holding ? 'journal.held' : keptWords('journal.keptNote')))}
             </AppText>
             <View style={styles.wrap}>
               {note.refused === 'journal.errors.clientIdTaken' && <Button onPress={() => restart(note.key)}>{t('journal.restart')}</Button>}

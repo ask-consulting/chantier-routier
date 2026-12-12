@@ -14,6 +14,7 @@ import { dayOf } from '@/shared/lib/site-day';
 import { resetMocks, searchParams } from '@/test/mocks';
 import SafetyTalkRoute from '@/app/safety-talk';
 import { goOnline } from '@/test/network';
+import { fillPhone } from '@/test/phone-full';
 import { isQueued } from './offline/queue';
 import { HseQueueProvider } from './offline/queue-provider';
 import { TalkFromPlus, TalkScreen } from './ui/talk-screen';
@@ -144,6 +145,21 @@ describe('the day’s safety talk (docs/36 §3)', () => {
     const raw = await rawStorage();
     expect(raw).toContain(W1);
     expect(raw).not.toMatch(/Hedi|Sami|Nabil|attendance/);
+    await view.unmount();
+  });
+
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    api.onPost(TALKS).networkError();
+    const view = await open();
+    await fireEvent.press(await screen.findByText('Ordre et propreté'));
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByText('Enregistrer'));
+      expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Causerie gardée/)).toBeNull();
+    } finally {
+      free();
+    }
     await view.unmount();
   });
 

@@ -75,18 +75,37 @@ export function withinAge(at: unknown, now: number): boolean {
   return typeof at === 'number' && Number.isFinite(at) && now - at <= MAX_AGE_MS;
 }
 
-export async function keep<T>(accountId: string, name: string, value: T, now: number = Date.now()): Promise<void> {
+/** What became of a write: on the phone; not written, the account having been left; or refused by the phone. */
+export type Kept = 'kept' | 'closed' | 'failed';
+
+/** The last write asked of each key: one that failed late undoes nothing written since. */
+const lastWrite = new Map<string, symbol>();
+
+/**
+ * Writes a value whole, over the one before. An empty list the phone refuses
+ * — a queue all sent — has its key removed instead: what was kept before would
+ * stay, and be read again at the next start.
+ */
+export async function keep<T>(accountId: string, name: string, value: T, now: number = Date.now()): Promise<Kept> {
   // A shelf no purge knows of: said at once in development and in the tests, never in a release.
   if (__DEV__ && !isKnownName(name)) {
     throw new Error(`Kept under a name no purge knows of: ${name} — add it to shared/offline/shelf-names.ts`);
   }
   if (closed.has(accountId)) {
-    return;
+    return 'closed';
   }
+  const key = keyOf(accountId, name);
+  const mine = Symbol(key);
+  lastWrite.set(key, mine);
   try {
-    await AsyncStorage.setItem(keyOf(accountId, name), JSON.stringify({ savedAt: now, value } satisfies Stored<T>));
+    await AsyncStorage.setItem(key, JSON.stringify({ savedAt: now, value } satisfies Stored<T>));
+    return 'kept';
   } catch {
-    // Not kept: offline, the screen has nothing to show — nothing worse.
+    // What was read: offline, the screen has nothing to show. What was entered: its queue says so (`not-kept.ts`).
+    if (Array.isArray(value) && value.length === 0 && lastWrite.get(key) === mine) {
+      await forget(accountId, name);
+    }
+    return 'failed';
   }
 }
 

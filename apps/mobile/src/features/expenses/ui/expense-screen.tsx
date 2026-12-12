@@ -8,12 +8,14 @@ import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useKeptWords, useNotKept } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
 import { discardFile } from '@/shared/offline/photo-store';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { formatDay, siteTime } from '@/features/journal/model/day';
-import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
@@ -58,12 +60,14 @@ const PAID_FROM = [ExpensePaidFrom.WORKSITE_CASH, ExpensePaidFrom.COMPANY, Expen
  */
 export function ExpenseScreen() {
   const colors = useColors();
+  const notKept = useNotKept('expenses');
   const { t, locale, formatAmount } = useI18n();
   const { user } = useSession();
   const accountId = user?.id ?? '';
   const allows = useAllows();
   const queue = useExpenseQueue();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const worksites = (useWorksites(accountId).data?.value ?? []).filter((worksite) => allows(Permission.EXPENSE_RECORD, worksite.id));
 
   const [amount, setAmount] = useState('');
@@ -104,9 +108,16 @@ export function ExpenseScreen() {
       return;
     }
     const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: dayOf(new Date(), daysBack), label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}) };
-    await queue.record(entry, photo?.uri ?? null);
-    // Moved to the queue: no longer this form's to discard.
+    // Moved to the queue from here on: no longer this form's to discard, even left meanwhile.
     kept.current = null;
+    try {
+      await queue.record(entry, photo?.uri ?? null);
+    } catch {
+      // The phone could not move the receipt: nothing is queued, all typed is still there.
+      kept.current = photo?.uri ?? null;
+      setError('expense.errors.failed');
+      return;
+    }
     setPhoto(null);
     setSaved({ key: entry.key, amount: entry.amount, type: entry.type, worksiteId: entry.worksiteId });
   };
@@ -130,12 +141,16 @@ export function ExpenseScreen() {
     const state = !queued ? 'sent' : queued.refused ? 'refused' : 'kept';
     return (
       <Screen edges={['bottom']}>
-        <View style={[styles.box, { backgroundColor: colors.successSubtle, flexDirection: 'row', gap: space.sm }]}>
-          <CircleCheck size={20} color={colors.successOnSubtle} />
-          <AppText style={{ color: colors.successOnSubtle, fontWeight: '600', flex: 1 }}>
-            {t(`expense.saved.${state}`, { amount: formatAmount(saved.amount), type: EXPENSE_TYPE_LABELS[saved.type][locale] })}
-          </AppText>
-        </View>
+        {state === 'kept' && notKept ? (
+          <AppText style={{ color: colors.danger }}>{t('notKept.entry')}</AppText>
+        ) : (
+          <View style={[styles.box, { backgroundColor: colors.successSubtle, flexDirection: 'row', gap: space.sm }]}>
+            <CircleCheck size={20} color={colors.successOnSubtle} />
+            <AppText style={{ color: colors.successOnSubtle, fontWeight: '600', flex: 1 }}>
+              {t(`expense.saved.${state}`, { amount: formatAmount(saved.amount), type: EXPENSE_TYPE_LABELS[saved.type][locale] })}
+            </AppText>
+          </View>
+        )}
         {queued?.refused && <AppText style={{ color: colors.danger }}>{t(queued.refused)}</AppText>}
         <Button onPress={again}>{t('expense.another')}</Button>
         <Button variant="primary" onPress={() => router.back()}>
@@ -249,14 +264,8 @@ export function ExpenseScreen() {
           <Button
             onPress={async () => {
               const [taken] = await takePhoto();
-              if (taken) {
-                let prepared: PreparedPhoto;
-                try {
-                  prepared = await preparePhoto(taken);
-                } finally {
-                  // The camera's original carries its EXIF: gone, prepared or not.
-                  discardFile(taken.uri);
-                }
+              const prepared = taken && (await prepare(taken));
+              if (prepared) {
                 if (photo) discardFile(photo.uri);
                 setPhoto(prepared);
               }
@@ -336,8 +345,10 @@ function TeamPicker({ team, chosen, onChoose }: { team: ReturnType<typeof useExp
 /** The expenses on the phone not yet taken by the API: waiting for the network, or refused — given up by the person. */
 function Waiting() {
   const { t, locale, formatAmount } = useI18n();
+  const words = useKeptWords('expenses');
   const colors = useColors();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const { expenses, discard, restart, retakePhoto, sendWithoutPhoto } = useExpenseQueue();
   if (expenses.length === 0) {
     return null;
@@ -354,7 +365,7 @@ function Waiting() {
             <AppText style={{ fontWeight: '600' }}>{formatAmount(expense.amount)}</AppText>
           </View>
           <AppText variant="small" style={expense.refused || expense.photoLost ? { color: colors.danger } : undefined}>
-            {t(expense.refused ?? (expense.photoLost ? 'expense.photoLost' : 'expense.keptNote'))}
+            {t(expense.refused ?? (expense.photoLost ? 'expense.photoLost' : words('expense.keptNote')))}
           </AppText>
           <View style={styles.line}>
             {/* The key names another entry: the same expense, sent as a new one. */}
@@ -364,12 +375,9 @@ function Waiting() {
                 <Button
                   onPress={async () => {
                     const [taken] = await takePhoto();
-                    if (taken) {
-                      try {
-                        await retakePhoto(expense.key, (await preparePhoto(taken)).uri);
-                      } finally {
-                        discardFile(taken.uri);
-                      }
+                    const prepared = taken && (await prepare(taken));
+                    if (prepared) {
+                      await retakePhoto(expense.key, prepared.uri);
                     }
                   }}
                 >

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { formatQuantity } from '@/features/deliveries/model/delivery';
+import { useKeptWords } from '@/shared/offline/not-kept';
 import { leftToRight } from '@/shared/i18n/isolate';
 import { formatDay, siteTime } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
@@ -159,6 +160,7 @@ function Entry({ worksiteId, taskId, taskLabel, item }: { worksiteId: string; ta
   const [form, setForm] = useState<QuantityForm>({ doneOn: today, ...EMPTY });
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ key: string; error: boolean } | null>(null);
+  const words = useKeptWords('quantities');
   const set = (field: keyof QuantityForm) => (value: string) => {
     setForm((current) => ({ ...current, [field]: value }));
     setSaid(null);
@@ -225,7 +227,7 @@ function Entry({ worksiteId, taskId, taskLabel, item }: { worksiteId: string; ta
       <TextInput value={form.note} onChangeText={set('note')} placeholder={t('quantities.note')} placeholderTextColor={colors.fgSubtle} accessibilityLabel={t('quantities.note')} style={field} />
       {said && (
         <View accessibilityRole={said.error ? 'alert' : undefined}>
-          <AppText style={said.error ? { color: colors.danger } : undefined}>{t(said.key)}</AppText>
+          <AppText style={said.error ? { color: colors.danger } : undefined}>{t(said.error ? said.key : words(said.key))}</AppText>
         </View>
       )}
       <Button variant="primary" onPress={() => void send()} disabled={busy}>

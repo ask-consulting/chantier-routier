@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useOnline } from '@/shared/api/online';
 import { reopen } from '@/shared/offline/device-store';
+import { forgetNotKept, told } from '@/shared/offline/not-kept';
 import { onWritesResumed, resumeWrites, setPendingWrites, stillOpen, writeTicket } from '@/shared/offline/outbox';
 import { setPendingRows, type PendingRow } from '@/shared/offline/pending-rows';
 import { MAX_RETRY_DELAY_MS } from '@/shared/offline/retry';
@@ -90,7 +91,11 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     current.current.taps = next;
     setTaps(next);
     setPendingWrites('attendance', next.filter((queued) => queued.refused === undefined).length);
-    await keepQueue(owner, next);
+    const outcome = await keepQueue(owner, next);
+    // The last write asked speaks, not the last one answered.
+    if (current.current.accountId === owner && current.current.taps === next) {
+      told('attendance', outcome, next.length);
+    }
   }, []);
 
   /** The queue's taps due now, sent one after the other until one has to wait. */
@@ -181,6 +186,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       // This account is no longer the one in memory: its late sends write nothing.
       mine.accountId = null;
       setPendingRows('attendance', []);
+      forgetNotKept('attendance');
     };
   }, [accountId, commit, flush]);
 

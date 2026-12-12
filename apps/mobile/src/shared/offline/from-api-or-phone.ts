@@ -14,7 +14,7 @@ export interface Read<T> {
  */
 export async function fromApiOrPhone<T, K>(
   fetch: () => Promise<T>,
-  keepIt: (value: T) => Promise<void>,
+  keepIt: (value: T) => Promise<unknown>,
   reduce: (value: T) => K,
   readIt: () => Promise<{ value: K; savedAt: number } | null>,
 ): Promise<Read<K>> {
