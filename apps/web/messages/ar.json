@@ -2257,7 +2257,7 @@
     "cancelNamed": "إلغاء المصروف «{label}»",
     "receipt": "الوصل",
     "receiptFailed": "عاود جرّب",
-    "openReceipt": "فتح الوصل",
+    "openReceipt": "حلّ الوصل",
     "cancelTitle": "إلغاء هذا المصروف؟",
     "cancelDescription": "المصروف متاع {amount} نهار {date} يبقى في القائمة، مشطوب، وما عادش يتحسب. ما يرجعش: عاود دخّلو كان لزم.",
     "reason": "السبب",
@@ -2271,7 +2271,7 @@
     "generalCosts": "المصاريف العامة للحضيرة",
     "recordedBy": "أدخلها {name}",
     "cancelledBy": "من {name}: {reason}",
-    "receiptGone": "الوصل غير موجود",
+    "receiptGone": "الوصل موش موجود",
     "emptyMineTitle": "ما سجّلت حتى مصروف في الحضيرة هذي",
     "workerOf": "لـ {name}"
   },
