@@ -265,10 +265,24 @@ describe('what a worksite costs, against its budget — online only', () => {
     await view.unmount();
   });
 
-  it('the tile without budget:read anywhere: « Bientôt »', async () => {
+  it('the tile without budget:read anywhere: not there', async () => {
     api.onGet(`${BASE}/me/access`).reply(200, grant([]));
     const view = await open(<MenuScreen />);
-    expect(await screen.findByLabelText('Coûts et paie, bientôt')).toBeTruthy();
+    expect(await screen.findByLabelText('Matières')).toBeTruthy();
+    expect(screen.queryByText('Coûts et paie')).toBeNull();
+    expect(screen.queryByText('Bientôt')).toBeNull();
+    await view.unmount();
+  });
+
+  it('the menu with rights that cannot be read: said, with a way to try again — never a menu merely empty', async () => {
+    api.onGet(`${BASE}/me/access`).reply(500);
+    const view = await open(<MenuScreen />);
+    expect(await screen.findByText('Vos droits n’ont pas pu être lus : les rubriques ne sont pas affichées.')).toBeTruthy();
+    expect(screen.queryByLabelText('Matières')).toBeNull();
+    api.onGet(`${BASE}/me/access`).reply(200, grant([WS]));
+    await fireEvent.press(screen.getByText('Réessayer'));
+    expect(await screen.findByLabelText('Coûts et paie')).toBeTruthy();
+    expect(screen.queryByText(/^Vos droits n’ont pas pu/)).toBeNull();
     await view.unmount();
   });
 });

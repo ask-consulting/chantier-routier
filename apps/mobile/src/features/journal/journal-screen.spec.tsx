@@ -177,7 +177,10 @@ describe('the site journal, a note', () => {
 
     await act(async () => goOnline());
     expect(posted()).toHaveLength(0);
-    await fireEvent.press(screen.getByText('Envoyer sans les photos'));
+    // One photo goes: never said to leave without them.
+    expect(screen.queryByText('Envoyer sans les photos')).toBeNull();
+    expect(screen.getByText(/la note peut partir avec le reste/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Envoyer avec la photo qui reste'));
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0].photoFileIds).toEqual(['f1']);
   });

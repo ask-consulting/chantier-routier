@@ -20,7 +20,7 @@ import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { fetchPlan } from '../api';
-import { held } from '../offline/queue';
+import { held, heldPhoto } from '../offline/queue';
 import { readDay } from '../offline/kept-day';
 import { InvalidNote, useJournalQueue } from '../offline/queue-provider';
 
@@ -212,17 +212,19 @@ function Waiting() {
       <AppText variant="title">{t('journal.waiting', { count: notes.length })}</AppText>
       {notes.map((note) => {
         const holding = note.refused === undefined && held(note);
+        // What goes when the person sends it as it is: said, never « without the photos » when some do.
+        const remaining = note.photos.filter((photo) => !heldPhoto(photo)).length;
         return (
           <View key={note.key} style={{ gap: 4 }}>
             <AppText numberOfLines={2}>
               {JOURNAL_ENTRY_KIND_LABELS[note.kind][locale]} · {note.text}
             </AppText>
             <AppText variant="small" style={note.refused || holding ? { color: colors.danger } : undefined}>
-              {t(note.refused ?? (holding ? 'journal.held' : keptWords('journal.keptNote')))}
+              {t(note.refused ?? (holding ? (remaining > 0 ? 'journal.heldSome' : 'journal.held') : keptWords('journal.keptNote')))}
             </AppText>
             <View style={styles.wrap}>
               {note.refused === 'journal.errors.clientIdTaken' && <Button onPress={() => restart(note.key)}>{t('journal.restart')}</Button>}
-              {holding && <Button onPress={() => sendWithoutHeldPhotos(note.key)}>{t('journal.sendWithoutPhotos')}</Button>}
+              {holding && <Button onPress={() => sendWithoutHeldPhotos(note.key)}>{remaining > 0 ? t('journal.sendWithRemaining', { count: remaining }) : t('journal.sendWithoutPhotos')}</Button>}
               <Button onPress={() => discard(note.key)}>{t('journal.discard')}</Button>
             </View>
           </View>
