@@ -76,7 +76,8 @@ function WorkerForm({
   const tCommon = useTranslations('common');
   const locale = useLocale();
   const form = useWorkerForm(worker, current);
-  const nameTaken = useNameTaken(form.values.name, worker?.id ?? null, open && !form.pending);
+  // Nor under « it may be recorded already »: the name found could be this very worker's, and the advice would add them twice.
+  const nameTaken = useNameTaken(form.values.name, worker?.id ?? null, open && !form.pending && form.error !== 'maybeSaved');
   const payErrorOn = (field: (typeof PAY_FIELD)[PayProblemKey]): string | undefined =>
     form.payError !== null && PAY_FIELD[form.payError] === field ? t(`payErrors.${form.payError}`, { max: PAYROLL_REASON_MAX, amountMax: formatAmount(PAYROLL_AMOUNT_MAX, locale as Locale) }) : undefined;
 

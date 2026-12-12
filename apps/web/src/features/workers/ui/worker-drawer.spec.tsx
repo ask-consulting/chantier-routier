@@ -102,6 +102,21 @@ describe('a name another active worker already has (docs/21)', () => {
     expect(asked()).toHaveLength(1);
   });
 
+  it('gives way to « it may be recorded already »: the name found may be this very worker’s', async () => {
+    listed(['w-9', 'Amina Cherif']);
+    mock.onPost('/workers').networkError();
+    renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
+    fillCreate();
+    await screen.findByText(advice);
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await screen.findByText(/c’est peut-être déjà enregistré/);
+    expect(screen.queryByText(advice)).toBeNull();
+    // Another field changed: still not known whether it was recorded.
+    fireEvent.change(screen.getByLabelText('Qualification'), { target: { value: 'Grutière' } });
+    expect(screen.getByText(/c’est peut-être déjà enregistré/)).toBeTruthy();
+    expect(screen.queryByText(advice)).toBeNull();
+  });
+
   it('goes as soon as the name changes, and says nothing of one that only contains it', async () => {
     listed(['w-7', 'Amina Cherif']);
     renderWithProviders(<WorkerDrawer open onClose={() => {}} />);

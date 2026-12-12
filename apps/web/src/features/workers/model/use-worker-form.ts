@@ -84,8 +84,9 @@ export function useWorkerForm(worker: IWorker | null = null, current?: CurrentPa
   ) => {
     setValues((previous) => ({ ...previous, [field]: value }));
     // The refusal was about what was in the boxes; the moment one changes, it
-    // is stale.
-    setError(null);
+    // is stale. A send with no answer is not about them: the worker may be
+    // there already, whatever is typed next.
+    setError((said) => (said === 'maybeSaved' ? said : null));
     setPayError(null);
   }, []);
 
