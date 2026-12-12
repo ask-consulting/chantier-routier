@@ -144,7 +144,8 @@ describe('a correction of a leave, under the row', () => {
   it('in the question of a correction too: the leave kept before, gone after', async () => {
     mock.granted.add(Permission.TIMESHEET_CORRECT);
     fireEvent.click(await open(entry({}), 'fr', { validatedAt: READ, validatedBy: 'Amel' }));
-    expect(question()!.textContent).toContain('Absent · Congé payé · Journée → Au chantier');
+    expect(question()!.textContent).toContain('Absent · Congé payé · Journée → Au chantier (sans tâche)');
+    expect(question()!.textContent).not.toContain('(sans tâche) · Congé');
   });
 });
 
