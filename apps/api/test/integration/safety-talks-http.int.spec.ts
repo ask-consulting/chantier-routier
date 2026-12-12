@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
@@ -7,7 +10,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ExternalRole, HSE_ERRORS, HSE_LIMITS, Permission, siteToday, UserRole, type IActivityPage, type ISafetyTalk, type ISafetyTalkCreated, type ISafetyTalkPage } from '@chantia/shared';
+import { ExternalRole, HSE_ERRORS, HSE_LIMITS, Permission, siteToday, UserRole, type IActivityPage, type ISafetyTalk, type ISafetyTalkCreated, type ISafetyTalkPage, type ISafetyTalkSheetLink } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetWorksiteActivityHandler } from '../../src/app/activity/application/activity.handlers';
 import { ACTIVITY_PORT } from '../../src/app/activity/domain/activity.port';
@@ -21,7 +24,13 @@ import { HseRepository } from '../../src/app/hse/infrastructure/hse.repository';
 import { SafetyTalkRepository } from '../../src/app/hse/infrastructure/safety-talk.repository';
 import { HseController } from '../../src/app/hse/presentation/hse.controller';
 import { SafetyTalkController } from '../../src/app/hse/presentation/safety-talk.controller';
-import { FILE_STORE } from '../../src/app/files/domain/file.ports';
+import { storageConfigFrom } from '../../src/config/storage.config';
+import { FileStoreService } from '../../src/app/files/application/file-store.service';
+import { GetFileLinkHandler } from '../../src/app/files/application/file.handlers';
+import { BLOB_STORE, FILE_REPOSITORY, FILE_STORE } from '../../src/app/files/domain/file.ports';
+import { LocalBlobStore } from '../../src/app/files/infrastructure/blob-stores';
+import { FileRepository } from '../../src/app/files/infrastructure/file.repository';
+import { FilesController } from '../../src/app/files/presentation/files.controller';
 import { DetachWorksiteWorkerHandler } from '../../src/app/planning/application/task-team.handlers';
 import { TASK_TEAM_PORT } from '../../src/app/planning/domain/ports/task-team.port';
 import { TaskTeamRepository } from '../../src/app/planning/infrastructure/repositories/task-team.repository';
@@ -49,19 +58,23 @@ describe('the safety talks of a worksite, through HTTP', () => {
   const h = harness();
   let app: NestFastifyApplication;
   const jwt = new JwtService();
+  const storage = storageConfigFrom({ FILE_STORAGE_DRIVER: 'local', FILE_STORAGE_LOCAL_DIR: mkdtempSync(join(tmpdir(), 'talk-sheets-')) } as NodeJS.ProcessEnv);
   const identity = () => new IdentityPrismaService(h.prisma, h.tenant);
 
   beforeAll(async () => {
     @Module({
-      imports: [CqrsModule, ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } })] }), JwtModule.register({})],
-      controllers: [HseController, SafetyTalkController, ActivityController, TaskTeamController],
+      imports: [CqrsModule, ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER }, storage })] }), JwtModule.register({})],
+      controllers: [HseController, SafetyTalkController, ActivityController, TaskTeamController, FilesController],
       providers: [
         { provide: TenantContext, useValue: h.tenant },
         { provide: ACCESS_GRANTS, useValue: h.access },
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: HSE_PORT, useValue: new HseRepository(h.prisma) },
         { provide: SAFETY_TALK_PORT, useValue: new SafetyTalkRepository(h.prisma) },
-        { provide: FILE_STORE, useValue: {} },
+        { provide: FILE_REPOSITORY, useValue: new FileRepository(h.prisma) },
+        { provide: BLOB_STORE, useValue: new LocalBlobStore(storage.local) },
+        { provide: FILE_STORE, useClass: FileStoreService },
+        GetFileLinkHandler,
         { provide: ACCOUNT_NAMES, useValue: new PrismaAccountDirectory(identity()) },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(identity()) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
@@ -139,7 +152,8 @@ describe('the safety talks of a worksite, through HTTP', () => {
     expect(await items(c.foreman.token, c.first.id)).toMatchObject([{ id: made.id, participants: null, participantCount: 2 }]);
     const [full] = await items(c.safety.token, c.first.id);
     expect(full!.participants).toEqual([{ workerId: ali.id, name: 'Ali Trabelsi' }, { workerId: sami.id, name: 'Sami Ben Ali' }]);
-    // Its signed sheet is kept, and served by no route yet: nothing read says it.
+    // Its signed sheet is kept: that there is one is said under hse:read only, its file to nobody here.
+    expect([full!.hasSheet, 'hasSheet' in made, 'hasSheet' in (await items(c.foreman.token, c.first.id))[0]!]).toEqual([true, false, false]);
     expect((await h.base.safetyTalk.findUniqueOrThrow({ where: { id: made.id } })).photoFileId).toBe(sheet.id);
     expect(JSON.stringify([made, full])).not.toContain(sheet.id);
     // Nothing is written to the roll call.
@@ -172,6 +186,9 @@ describe('the safety talks of a worksite, through HTTP', () => {
     expect((await hold(outside.token, c.first.id, talk([sami.id]))).statusCode).toBe(403);
     expect((await page(outside.token, c.first.id)).statusCode).toBe(403);
     expect(await count(c.organizationId)).toBe(0);
+    const sheet = await c.photo(c.foreman.id);
+    const held = (await hold(c.foreman.token, c.first.id, talk([sami.id], { photoId: sheet.id }))).json() as ISafetyTalkCreated;
+    expect((await send(outside.token, 'GET', `/worksites/${c.first.id}/safety-talks/${held.id}/sheet`)).statusCode).toBe(403);
   });
 
   it('never reaches another company’s worksite, workers, photos or keys', async () => {
@@ -283,6 +300,44 @@ describe('the safety talks of a worksite, through HTTP', () => {
     expect(refused.statusCode).toBe(400);
     expect(fields(refused.json())).toEqual([`photoIds:${HSE_ERRORS.invalid}`]);
     expect(await count(c.organizationId)).toBe(1);
+  });
+
+  it('serves a talk’s signed sheet under hse:read only, for a few minutes, never stored — and as a talk with none once emptied', async () => {
+    const c = await aCompany();
+    const sami = await c.worker('Sami');
+    const sheet = await c.photo(c.foreman.id);
+    const held = (await hold(c.foreman.token, c.first.id, talk([sami.id], { photoId: sheet.id }))).json() as ISafetyTalkCreated;
+    const bare = (await hold(c.foreman.token, c.first.id, talk([sami.id]))).json() as ISafetyTalkCreated;
+    const read = (token: string, worksiteId: string, talkId: string) => send(token, 'GET', `/worksites/${worksiteId}/safety-talks/${talkId}/sheet`);
+    const served = await read(c.safety.token, c.first.id, held.id);
+    expect(served.statusCode, served.body).toBe(200);
+    expect(served.headers['cache-control']).toBe('no-store');
+    const link = served.json() as ISafetyTalkSheetLink;
+    expect(link).toEqual({ id: sheet.id, url: expect.stringContaining('/files/raw?'), expiresAt: expect.any(String) });
+    expect(new Date(link.expiresAt).getTime() - Date.now()).toBeLessThanOrEqual(storage.urlTtlSeconds * 1000);
+    expect(Object.fromEntries((await items(c.safety.token, c.first.id)).map((one) => [one.id, one.hasSheet]))).toEqual({ [held.id]: true, [bare.id]: false });
+
+    // Who led it, and who reads the roll call: not theirs to see.
+    for (const token of [c.foreman.token, c.other.token, c.reader.token]) {
+      expect((await read(token, c.first.id, held.id)).statusCode).toBe(403);
+    }
+    // hse:read on both worksites: the talk is the first's only.
+    const both = await c.giving(c.safety.id, [Permission.HSE_READ], [c.first.id, c.second.id]);
+    const b = await aCompany();
+    for (const [token, worksiteId, talkId] of [[both.token, c.second.id, held.id], [both.token, c.first.id, bare.id], [both.token, c.first.id, randomUUID()], [b.safety.token, b.first.id, held.id], [b.safety.token, c.first.id, held.id]] as const) {
+      const refused = await read(token, worksiteId, talkId);
+      expect(refused.statusCode).toBe(404);
+      expect(refused.body).not.toContain(sheet.id);
+    }
+    // Never through the files' own route.
+    expect((await send(both.token, 'GET', `/files/${sheet.id}`)).statusCode).toBe(404);
+
+    await h.base.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('chantia.anonymise_safety_talk', ${held.id}, true)`;
+      await tx.$executeRaw`UPDATE "public"."safety_talks" SET "topic_text" = NULL, "notes" = NULL, "photo_file_id" = NULL WHERE "id" = ${held.id}::uuid`;
+    });
+    expect((await read(both.token, c.first.id, held.id)).statusCode).toBe(404);
+    expect((await items(both.token, c.first.id)).map((one) => one.hasSheet)).toEqual([false, false]);
   });
 
   it('pages by day, making, then id, losing nothing of a day a page ends in', async () => {

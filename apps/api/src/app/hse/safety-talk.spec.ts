@@ -5,7 +5,9 @@ import { HSE_ERRORS, HSE_LIMITS, Permission, type IAccessGrant, type ICreateSafe
 import type { AccountNames } from '@shared/accounts/account-names.port';
 import type { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import type { HseCaller } from './application/hse.handlers';
-import { GetSafetyTalksHandler, GetSafetyTalksQuery, HoldSafetyTalkCommand, HoldSafetyTalkHandler } from './application/safety-talk.handlers';
+import { GetSafetyTalkSheetHandler, GetSafetyTalkSheetQuery, GetSafetyTalksHandler, GetSafetyTalksQuery, HoldSafetyTalkCommand, HoldSafetyTalkHandler } from './application/safety-talk.handlers';
+import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
+import type { FileStore } from '../files/domain/file.ports';
 import { HseRequestIdTakenException, SafetyTalkRefusedException } from './domain/hse.exceptions';
 import { decodeTalkCursor, encodeTalkCursor } from './domain/safety-talk-cursor';
 import type { NewSafetyTalk, SafetyTalkPort, SafetyTalkRow } from './domain/safety-talk.port';
@@ -24,6 +26,7 @@ const row = (over: Partial<SafetyTalkRow> = {}): SafetyTalkRow => ({
 const port = (over: Partial<SafetyTalkPort> = {}): SafetyTalkPort => ({
   byRequestId: vi.fn(async () => null),
   page: vi.fn(async () => [row()]),
+  sheetOf: vi.fn(async () => null),
   create: vi.fn(async (talk: NewSafetyTalk) => row({ topicCode: talk.topicCode, topicText: talk.topicText, notes: talk.notes })),
   ...over,
 });
@@ -182,5 +185,35 @@ describe('the talks’ repository', () => {
     expect((await repository.page(SITE, { before: { heldOn: '2026-12-12', createdAt: NOW, id: ID }, take: 3 }))[0]).toMatchObject({ heldOn: '2026-12-12' });
     const day = new Date('2026-12-12T00:00:00Z');
     expect(db.client.safetyTalk.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 3, where: { worksiteId: SITE, OR: [{ heldOn: { lt: day } }, { heldOn: day, createdAt: { lt: NOW } }, { heldOn: day, createdAt: NOW, id: { lt: ID } }] } }));
+  });
+});
+
+describe('the signed sheet of a talk', () => {
+  const SAFETY = caller('safety', Permission.HSE_READ);
+  const LINK = { url: 'https://files.test/raw', expiresAt: '2026-12-11T23:35:00.000Z' };
+  const store = (link: typeof LINK | null = LINK) => ({ signedLink: vi.fn(async () => link) }) as unknown as FileStore;
+  const read = (talks: SafetyTalkPort, files: FileStore, who: HseCaller = SAFETY) => new GetSafetyTalkSheetHandler(talks, files).execute(new GetSafetyTalkSheetQuery(who, SITE, ID));
+
+  it('gives a link to the sheet of this talk, of this worksite, as a safety photo', async () => {
+    const talks = port({ sheetOf: vi.fn(async () => 'f-1') });
+    const files = store();
+    expect(await read(talks, files)).toEqual({ id: 'f-1', ...LINK });
+    expect(talks.sheetOf).toHaveBeenCalledWith(SITE, ID);
+    expect(files.signedLink).toHaveBeenCalledWith('f-1', SITE, 'hse_photo');
+  });
+
+  it('refuses whoever has not hse:read, who led it included, and an outside party holding it — before reading', async () => {
+    const talks = port({ sheetOf: vi.fn(async () => 'f-1') });
+    for (const who of [FOREMAN, { ...SAFETY, external: true }]) {
+      await expect(read(talks, store(), who)).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    expect(talks.sheetOf).not.toHaveBeenCalled();
+  });
+
+  it('answers the same 404 for no sheet and for a file gone', async () => {
+    const files = store();
+    await expect(read(port(), files)).rejects.toBeInstanceOf(ResourceNotFoundException);
+    expect(files.signedLink).not.toHaveBeenCalled();
+    await expect(read(port({ sheetOf: vi.fn(async () => 'f-1') }), store(null))).rejects.toBeInstanceOf(ResourceNotFoundException);
   });
 });
