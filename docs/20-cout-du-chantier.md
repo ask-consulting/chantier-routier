@@ -159,7 +159,7 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
   - `plan`, toujours présent, comme le planning lui-même (`GET /worksites/:id/plan` est sous `worksite:read`) : avancement, dates prévues, retards, contrôles manquants ;
   - `materials`, sous `purchase:read` sur le chantier : quantités reçues contre besoins, surconsommation. Ce qu'on a reçu, ce sont des achats ;
   - pourquoi pas `plan:read` ni `material:read` (décision provisoire du tech lead, 2026-12-07) : ce sont des permissions d'**entreprise**, celles des catalogues (bibliothèque de plans, catalogue de matières), pas des droits sur un chantier. Un chef sans accès aux catalogues aurait perdu les blocs ;
-  - `gaps`, toujours présent, en nombres (décision provisoire du tech lead) :
+  - `gaps`, en nombres, **absent pour un intervenant extérieur** : ce qui reste à saisir ne regarde que l'entreprise (décision provisoire du tech lead) :
     - `unvalidatedDays` compte des **dates** : une journée de douze ouvriers non validée est **un** jour à valider ;
     - `unassignedDays` compte des **journées-ouvrier** travaillées sans tâche ;
     - `unassignedExpenses` compte les dépenses non annulées sans tâche (une tâche qui a des dépenses ne peut pas être supprimée).

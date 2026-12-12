@@ -25,11 +25,15 @@ export class CostReportController {
   @RequirePermissions(Permission.WORKSITE_READ)
   @ApiOperation({
     summary: 'Progress, delays, controls, quantities against needs, what was not entered — no amount',
-    description: '`plan` always; `materials` only with `purchase:read` on the worksite — absent without it.',
+    description: '`plan` always; `materials` only with `purchase:read` on the worksite, `gaps` never for an outside party — absent otherwise.',
   })
   @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
-  figures(@Param('worksiteId', UuidPipe) worksiteId: string, @CurrentUser('grant') grant: IAccessGrant): Promise<IWorksiteFigures> {
-    return this.queryBus.execute(new GetWorksiteFiguresQuery(worksiteId, grant));
+  figures(
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @CurrentUser('external') external: boolean,
+  ): Promise<IWorksiteFigures> {
+    return this.queryBus.execute(new GetWorksiteFiguresQuery(worksiteId, grant, external));
   }
 
   @Get('worksites/:worksiteId/finances')
