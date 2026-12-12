@@ -1495,6 +1495,10 @@ export const fr = {
       who: 'Qui était là : {names}',
       ledBy: 'Faite par {name}',
       notes: 'Remarques : {text}',
+      sheet: 'Feuille signée',
+      openSheet: 'Ouvrir la feuille signée',
+      sheetFailed: 'Feuille signée indisponible, réessayer',
+      sheetGone: 'Feuille signée introuvable',
     },
     talk: {
       title: 'Causerie sécurité',
