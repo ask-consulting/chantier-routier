@@ -1,5 +1,5 @@
-import type { ICancelHseEvent, ICloseHseEvent, ICorrectHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseEventCreated, IHsePhotoLink, IHseTeamMember, ISafetyTalk, ISafetyTalkPage, ISafetyTalkSheetLink, IWithdrawHseAction } from '@chantia/shared';
-import { apiClient } from '@/shared/api/http-client';
+import type { ICancelHseEvent, ICloseHseEvent, ICorrectHseEvent, ICreateHseAction, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseEventCreated, IHseOwner, IHsePhotoLink, IHseTeamMember, ISafetyTalk, ISafetyTalkPage, ISafetyTalkSheetLink, IWithdrawHseAction } from '@chantia/shared';
+import { apiClient, type underThisSession } from '@/shared/api/http-client';
 import { saidApart } from '@/shared/lib/same-names';
 
 const eventsPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/hse-events`;
@@ -54,6 +54,17 @@ export async function cancelHseEvent(worksiteId: string, eventId: string, body: 
 /** Under `hse:manage`: the whole report again, with why; what it said before stays readable. Online only. */
 export async function correctHseEvent(worksiteId: string, eventId: string, body: ICorrectHseEvent): Promise<void> {
   await apiClient.put(`${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}`, body);
+}
+
+/** Under `hse:manage`: who may take an action on this worksite, by name. The id only says whom was chosen: never shown, never kept. */
+export async function fetchHseOwners(worksiteId: string, signal?: AbortSignal): Promise<IHseOwner[]> {
+  return (await apiClient.get<IHseOwner[]>(`${eventsPath(worksiteId)}/owners`, { signal })).data.map(({ id, label }) => ({ id, label }));
+}
+
+/** Under `hse:manage`. Sent again with the same `requestId`, the same action — never a second one. Online only, as the three below.
+ * `session`: the one the person pressed under — the report may be read again in between. */
+export async function addHseAction(worksiteId: string, eventId: string, body: ICreateHseAction, session: ReturnType<typeof underThisSession>): Promise<void> {
+  await apiClient.post(`${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}/actions`, body, session);
 }
 
 const actionPath = (worksiteId: string, eventId: string, actionId: string) => `${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}/actions/${encodeURIComponent(actionId)}`;

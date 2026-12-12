@@ -1,8 +1,8 @@
-import { ApiError, HseEventKind, type ICancelHseEvent, type ICloseHseEvent, type ICorrectHseEvent, type IHseEvent, type IWithdrawHseAction } from '@chantia/shared';
+import { ApiError, HseEventKind, type ICancelHseEvent, type ICloseHseEvent, type ICorrectHseEvent, type ICreateHseAction, type IHseEvent, type IWithdrawHseAction } from '@chantia/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { useOnlyThisScope, type HseScope } from './rights';
-import { cancelHseEvent, closeHseEvent, correctHseEvent, fetchHseEvents, fetchSafetyTalks, markHseActionDone, withdrawHseAction } from './api';
+import { addHseAction, cancelHseEvent, closeHseEvent, correctHseEvent, fetchHseEvents, fetchHseOwners, fetchSafetyTalks, markHseActionDone, withdrawHseAction } from './api';
 
 const KINDS: readonly string[] = Object.values(HseEventKind);
 
@@ -67,7 +67,21 @@ export const useCorrectHseEvent = (accountId: string, worksiteId: string, eventI
   useHseWrite<ICorrectHseEvent>(accountId, worksiteId, (body) => correctHseEvent(worksiteId, eventId, body));
 export const useCloseHseEvent = (accountId: string, worksiteId: string, eventId: string) =>
   useHseWrite<ICloseHseEvent>(accountId, worksiteId, (body) => closeHseEvent(worksiteId, eventId, body));
+export const useAddHseAction = (accountId: string, worksiteId: string, eventId: string) =>
+  useHseWrite<{ action: ICreateHseAction; session: Parameters<typeof addHseAction>[3] }>(accountId, worksiteId, ({ action, session }) => addHseAction(worksiteId, eventId, action, session));
 export const useHseActionDone = (accountId: string, worksiteId: string, eventId: string, actionId: string) =>
   useHseWrite<void>(accountId, worksiteId, () => markHseActionDone(worksiteId, eventId, actionId));
 export const useWithdrawHseAction = (accountId: string, worksiteId: string, eventId: string, actionId: string) =>
   useHseWrite<IWithdrawHseAction>(accountId, worksiteId, (body) => withdrawHseAction(worksiteId, eventId, actionId, body));
+
+/** The reports as the API has them now, for whoever decides — they read them all; an answer lost is looked up there. Fails with no network. */
+export function useRereadHseEvents(accountId: string, worksiteId: string): () => Promise<IHseEvent[]> {
+  const queries = useQueryClient();
+  return () => queries.fetchQuery({ queryKey: [...hseEventsKey(accountId, worksiteId), 'all' satisfies HseScope], queryFn: async ({ signal }) => knownEvents(await fetchHseEvents(worksiteId, signal)), staleTime: 0, networkMode: 'always' });
+}
+
+/** Who may take an action: read when the form opens, gone from memory with it, never kept. */
+export const hseOwnersKey = (accountId: string, worksiteId: string) => ['hse-owners', accountId, worksiteId] as const;
+export function useHseOwners(accountId: string, worksiteId: string) {
+  return useQuery({ queryKey: hseOwnersKey(accountId, worksiteId), queryFn: ({ signal }) => fetchHseOwners(worksiteId, signal), networkMode: 'always', gcTime: 0 });
+}
