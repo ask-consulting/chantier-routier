@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { HseEventKind, HseSeverity, Permission, type IHseAction, type IHseEvent } from '@chantia/shared';
 import { usePermission } from '@/features/auth';
@@ -8,6 +8,7 @@ import { ApiError } from '@/shared/api/http-client';
 import { formatDate } from '@/shared/lib/format';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton } from '@/shared/ui';
+import { fetchHsePhotoLink } from '../api/hse.api';
 import { useHseEvents, useMarkHseActionDone } from '../api/hse.queries';
 import { closable, correctable, hseRefusals, isolate } from '../model/hse-form';
 import { HseActionForm } from './hse-action-form';
@@ -142,8 +143,17 @@ function HseEventRow({
               {t('immediateActions')} <bdi className="whitespace-pre-wrap">{event.immediateActions}</bdi>
             </p>
           )}
-          {/* The photos are counted for all; opened under hse:read only, on their own route (to come). */}
+          {/* The photos are counted for all; opened under hse:read only (`photos` given), each on its own route (HSE-3). */}
           {event.photoCount > 0 && <p>{t('photos', { count: event.photoCount })}</p>}
+          {event.photos && event.photos.length > 0 && (
+            <ul className="flex flex-wrap gap-2">
+              {event.photos.map((photo, index) => (
+                <li key={photo.id}>
+                  <HsePhotoLink worksiteId={worksiteId} eventId={event.id} fileId={photo.id} number={index + 1} />
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="text-fg-muted">
             {event.reportedByLabel
               ? t('reportedBy', { name: isolate(event.reportedByLabel), date: when(event.reportedAt, locale) })
@@ -271,5 +281,58 @@ function MarkDone({ worksiteId, eventId, action }: { worksiteId: string; eventId
       </Button>
       {done.isError && <span className="text-danger">{key ? t(`form.errors.${key}`) : t('form.failed')}</span>}
     </>
+  );
+}
+
+/**
+ * One of the report's photos, through a link the API signs for a few minutes:
+ * asked for on the click, then offered as a link — opened by the person's own
+ * click, so no popup blocker stands in the way. Never kept: past `expiresAt`
+ * it goes, and the button asks for a new one (as a delivery note's photo).
+ */
+function HsePhotoLink({ worksiteId, eventId, fileId, number }: { worksiteId: string; eventId: string; fileId: string; number: number }) {
+  const t = useTranslations('hse');
+  const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(null);
+  const [failed, setFailed] = useState<'gone' | 'retry' | null>(null);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (!link) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setLink(null), Math.max(0, Date.parse(link.expiresAt) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [link]);
+
+  if (failed === 'gone') {
+    return <span className="text-fg-muted">{t('photoGone', { number })}</span>;
+  }
+  if (link) {
+    return (
+      <a href={link.url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">
+        {t('openPhoto', { number })}
+      </a>
+    );
+  }
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      loading={pending}
+      onClick={async () => {
+        setPending(true);
+        setFailed(null);
+        try {
+          setLink(await fetchHsePhotoLink(worksiteId, eventId, fileId));
+        } catch (error) {
+          // The API's one 404, whatever the reason: never which.
+          setFailed(error instanceof ApiError && error.status === 404 ? 'gone' : 'retry');
+        } finally {
+          setPending(false);
+        }
+      }}
+    >
+      {failed === 'retry' ? t('photoFailed', { number }) : t('photo', { number })}
+    </Button>
   );
 }

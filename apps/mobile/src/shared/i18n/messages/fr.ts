@@ -1315,7 +1315,7 @@ export const fr = {
         occurredInFuture: 'Cette heure n’est pas encore passée.',
         occurredTooLongAgo: 'Plus de 7 jours : trop ancienne pour l’app, donnez-la au conducteur.',
         invalid: 'Un champ n’est pas juste.',
-        tooManyPhotos: '6 photos au plus.',
+        tooManyPhotos: '{max} photos au plus.',
       },
     },
     severity: {

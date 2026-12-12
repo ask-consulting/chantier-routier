@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { createTranslator } from 'next-intl';
+import fr from '../../../../messages/fr.json';
+import ar from '../../../../messages/ar.json';
 import { ApiError, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
 import {
   hseRefusals,
+  problemLimit,
   actionBody,
   actionProblems,
   cancelBody,
@@ -227,5 +231,24 @@ describe('hseRefusals', () => {
   it('nothing for what is not the API’s refusal', () => {
     expect(hseRefusals(new Error('network'))).toEqual([]);
     expect(hseRefusals(null)).toEqual([]);
+  });
+});
+
+describe('the limit a problem speaks of: its own, from shared, never written in', () => {
+  it.each([
+    ['fr', fr],
+    ['ar', ar],
+  ] as const)('%s', (locale, messages) => {
+    const t = createTranslator({ locale, messages, namespace: 'hse.form.errors' });
+    expect(t('tooManyPhotos', problemLimit('tooManyPhotos'))).toContain(String(HSE_LIMITS.photosMax));
+    expect(t('victimsRequired', problemLimit('victimsRequired'))).toContain(String(HSE_LIMITS.victimsMax));
+    // No figure in the words themselves: the limit comes from shared.
+    for (const [key, limit] of [
+      ['tooManyPhotos', HSE_LIMITS.photosMax],
+      ['victimsRequired', HSE_LIMITS.victimsMax],
+    ] as const) {
+      expect(messages.hse.form.errors[key]).toContain('{max}');
+      expect(messages.hse.form.errors[key]).not.toContain(String(limit));
+    }
   });
 });
