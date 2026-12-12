@@ -1034,6 +1034,13 @@ export const fr = {
       corrected: { present: 'Le jour est relu : {name} est bien présent.', absent: 'Le jour est relu : {name} est bien absent.' },
       notCorrected: 'Le jour est relu : la correction n’y est pas. Vous pouvez recommencer.',
     },
+    leave: {
+      word: 'congé',
+      ask: 'Un congé est posé ce jour-là : le retirer ?',
+      keep: 'Garder le congé',
+      remove: 'Retirer le congé',
+      untouched: { one: '{count} personne en congé n’a pas été touchée.', other: '{count} personnes en congé n’ont pas été touchées.' },
+    },
     correction: {
       title: 'Corriger le pointage',
       markPresent: 'Marquer {name} présent.',

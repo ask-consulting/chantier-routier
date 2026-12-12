@@ -3,6 +3,7 @@ import { AbsenceKind, AbsencePart, Locale, Permission, type IAttendanceDay, type
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
+import { Alert } from 'react-native';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -108,6 +109,14 @@ async function launch(count = '1 / 2') {
   await screen.findByText(count);
   return view;
 }
+/** « Present » over a whole day of leave: asked first, here always answered yes (`leave.spec`). */
+const takeOff = async (label: RegExp) => {
+  const asked = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  await fireEvent.press(screen.getByLabelText(label));
+  expect(asked).toHaveBeenCalledTimes(1);
+  await act(async () => asked.mock.lastCall![2]!.find((button) => button.style === 'destructive')!.onPress!());
+  asked.mockRestore();
+};
 const sent = async (count: number) => {
   await waitFor(() => expect(bodies).toHaveLength(count));
   await waitFor(() => expect(pendingWrites()).toBe(0));
@@ -140,7 +149,7 @@ describe('why a worker is absent', () => {
     // Said on the row, and chosen among the reasons.
     expect(screen.getByText(/Manœuvre · Congé sans solde/)).toBeTruthy();
     expect(screen.getByText('Congé sans solde').parent?.props.accessibilityState).toEqual({ selected: true });
-    await fireEvent.press(screen.getByLabelText(/^Hedi Jaziri, /));
+    await takeOff(/^Hedi Jaziri, /);
     expect(await sent(1)).toEqual({ present: true, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' });
     await view.unmount();
 
@@ -161,13 +170,12 @@ describe('why a worker is absent', () => {
     await unjustified.unmount();
   });
 
-  it('« Tous présents » over a whole day of leave: that one with the version read, the others without', async () => {
+  it('« Tous présents » leaves whoever is on leave as they are: the others only', async () => {
     roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL }, updatedAt: '2026-12-11T08:00:00.000Z' }), entry(W2, 'Sami Gharbi', { present: false, updatedAt: '2026-12-11T09:00:00.000Z' })];
     const view = await launch('0 / 2');
     await fireEvent.press(screen.getByText('Tous présents'));
-    await sent(2);
-    expect(bodies).toEqual(expect.arrayContaining([{ present: true, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' }, { present: true }]));
-    expect(bodies).toHaveLength(2);
+    expect(await sent(1)).toEqual({ present: true });
+    expect(roster.map((one) => one.present)).toEqual([false, true]);
     await view.unmount();
   });
 
@@ -253,7 +261,7 @@ describe('why a worker is absent', () => {
       return [409, { statusCode: 409, message: 'Stale', errors: [{ field: 'absence', code: 'form.errors.stale', message: 'Stale' }] }];
     });
     const view = await launch();
-    await fireEvent.press(screen.getByLabelText(/^Hedi Jaziri, /));
+    await takeOff(/^Hedi Jaziri, /);
     expect(await screen.findByText(/Le bureau a posé un congé ce jour-là : voyez avec lui/)).toBeTruthy();
     expect((await readQueue(ME.id)).queue.map((one) => one.refused)).toEqual(['attendance.errors.leaveAtOffice']);
     // Never sent again.
@@ -266,12 +274,12 @@ describe('why a worker is absent', () => {
     expect(translate(Locale.ARABIC, 'attendance.errors.leaveAtOffice')).toMatch(/^البيرو حطّ كونجي/);
   });
 
-  it('closed: nothing shown, and a tap sent as before — with the version the API asks over a whole day of leave', async () => {
+  it('closed: no reason shown, and a tap sent as before — with the version the API asks over a whole day of leave', async () => {
     mockReady = false;
     roster = [entry(W1, 'Hedi Jaziri', { present: false, absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL }, updatedAt: '2026-12-11T08:00:00.000Z' }), roster[1]!];
     const view = await launch();
     expect(screen.queryByText(/Congé payé/)).toBeNull();
-    await fireEvent.press(screen.getByLabelText(/^Hedi Jaziri, /));
+    await takeOff(/^Hedi Jaziri, /);
     expect(await sent(1)).toEqual({ present: true, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' });
     await view.unmount();
   });
