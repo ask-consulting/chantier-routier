@@ -135,9 +135,10 @@ describe('a day’s page of the journal', () => {
     api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/journal\/2026-12-05$/).reply(200, DAY);
     await open();
     const photo = await screen.findByLabelText('Photo 1');
-    await fireEvent(photo, 'error');
+    expect(photo.props.cachePolicy).toBe('none');
+    await fireEvent(photo, 'error', { nativeEvent: { error: 'gone' } });
     await waitFor(() => expect(days()).toHaveLength(2));
-    await fireEvent(await screen.findByLabelText('Photo 1'), 'error');
+    await fireEvent(await screen.findByLabelText('Photo 1'), 'error', { nativeEvent: { error: 'gone' } });
     await new Promise((done) => setTimeout(done, 50));
     expect(days()).toHaveLength(2);
   });
@@ -209,11 +210,11 @@ describe('a day’s page of the journal', () => {
   it('reads the page again for fresh photo links once per day shown — another day starts afresh', async () => {
     api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/journal\/2026-12-0\d$/).reply((config) => [200, { ...DAY, date: config.url!.slice(-10) }]);
     await walk('2026-12-05');
-    await fireEvent(await screen.findByLabelText('Photo 1'), 'error');
+    await fireEvent(await screen.findByLabelText('Photo 1'), 'error', { nativeEvent: { error: 'gone' } });
     await waitFor(() => expect(days()).toHaveLength(2));
     await fireEvent.press(screen.getByText('Jour d’avant'));
     await waitFor(() => expect(days()).toHaveLength(3));
-    await fireEvent(await screen.findByLabelText('Photo 1'), 'error');
+    await fireEvent(await screen.findByLabelText('Photo 1'), 'error', { nativeEvent: { error: 'gone' } });
     await waitFor(() => expect(days()).toHaveLength(4));
     expect(days().at(-1)).toMatch(/2026-12-04$/);
   });

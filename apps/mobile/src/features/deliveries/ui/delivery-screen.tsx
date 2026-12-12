@@ -1,6 +1,5 @@
 import { Permission, type IDelivery, type IMyWorksite } from '@chantia/shared';
 import { randomUUID } from 'expo-crypto';
-import { Image as RemoteImage } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
 import { useState } from 'react';
@@ -22,6 +21,7 @@ import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Chip, Notice, Screen } from '@/shared/ui/kit';
+import { RemotePhoto } from '@/shared/ui/remote-photo';
 import {
   deliveryOf,
   amountOf,
@@ -440,11 +440,10 @@ function NotePhoto({ accountId, delivery }: { accountId: string; delivery: IDeli
     return <AppText variant="muted">{t('deliveries.noteLoading')}</AppText>;
   }
   return (
-    <RemoteImage
-      source={{ uri: link.data }}
-      cachePolicy="none"
+    <RemotePhoto
+      url={link.data}
       contentFit="contain"
-      accessibilityLabel={t('deliveries.noteAlt', { reference: delivery.orderReference })}
+      label={t('deliveries.noteAlt', { reference: delivery.orderReference })}
       style={[styles.notePhoto, { backgroundColor: colors.surfaceMuted }]}
     />
   );

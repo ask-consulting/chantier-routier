@@ -1,11 +1,11 @@
 import { ApiError, type IHsePhotoLink } from '@chantia/shared';
-import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button } from '@/shared/ui/kit';
+import { RemotePhoto } from '@/shared/ui/remote-photo';
 import { fetchHsePhotoLink } from '../api';
 
 /**
@@ -53,11 +53,10 @@ export function EventPhoto({ worksiteId, eventId, fileId, number }: { worksiteId
   }
   if (link) {
     return (
-      <Image
-        source={{ uri: link.url }}
-        cachePolicy="none"
+      <RemotePhoto
+        url={link.url}
         contentFit="contain"
-        accessibilityLabel={t('hse.form.photo', { number })}
+        label={t('hse.form.photo', { number })}
         onError={() => {
           setLink(null);
           setFailed('retry');
