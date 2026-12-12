@@ -218,6 +218,16 @@ Le PATCH n'accepte pas `null` sur `amount` ni sur `taskIds`.
 entreprise ou d'un chantier hors de portée reçoit **la même réponse**, comme `/worksite-tasks/:id`.
 Tests : inconnu, A/B et X/Y, dont un PATCH avec des `taskIds` d'un autre chantier.
 
+**Une création rejouée** (contrat ou constat) suit cet ordre, comme une déclaration HSE :
+1. le droit, par le garde ; un rejeu sans le droit reçoit la même réponse qu'un premier envoi
+   sans le droit ;
+2. `request_id` : le même auteur, sur le même chantier (et pour un constat, le même contrat),
+   avec **le même contenu**, reçoit 200 et la ligne gardée, `replayed: true` ; sinon 409
+   `requestIdTaken`, sans id. Un montant corrigé puis renvoyé sous la même clé est donc refusé,
+   jamais annoncé comme enregistré. Un contrat change ensuite (avenant, intitulé, lignes) :
+   c'est l'empreinte de la demande (`request_digest`) qui est comparée, pas le contrat ;
+3. les règles du métier.
+
 **Les courses, sous le verrou du contrat.** Un constat (`basedOn`), un avenant (`version`,
 `amountBelowCertified`) et la suppression d'un contrat sans rien commencent par
 `SELECT … FROM subcontracts … FOR UPDATE`, puis vérifient leurs conditions **dans la
@@ -265,7 +275,8 @@ CREATE TABLE subcontracts (
   amount             bigint NOT NULL,
   retention_rate_bp  integer NOT NULL DEFAULT 0,
   version            integer NOT NULL DEFAULT 1,
-  client_id          uuid NULL,
+  request_id         uuid NOT NULL,
+  request_digest     text NOT NULL, -- l'empreinte de la demande, jamais modifiée ensuite
   created_by_id      uuid NULL,
   created_at         TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at         TIMESTAMP(3) NOT NULL,
@@ -277,10 +288,11 @@ CREATE TABLE subcontracts (
     REFERENCES identity.app_users (id) ON DELETE SET NULL,
   CONSTRAINT ck_subcontracts_amount CHECK (amount BETWEEN 1 AND 1000000000000),
   CONSTRAINT ck_subcontracts_retention CHECK (retention_rate_bp BETWEEN 0 AND 10000),
-  CONSTRAINT ck_subcontracts_label CHECK (char_length(btrim(label)) BETWEEN 1 AND 200)
+  CONSTRAINT ck_subcontracts_label CHECK (char_length(btrim(label)) BETWEEN 1 AND 200),
+  CONSTRAINT ck_subcontracts_request_digest CHECK (request_digest ~ '^[0-9a-f]{64}$')
 );
 CREATE UNIQUE INDEX uq_subcontracts_id_organization_id_worksite_id ON subcontracts (id, organization_id, worksite_id);
-CREATE UNIQUE INDEX uq_subcontracts_organization_id_client_id ON subcontracts (organization_id, client_id);
+CREATE UNIQUE INDEX uq_subcontracts_organization_id_request_id ON subcontracts (organization_id, request_id);
 
 CREATE TABLE subcontract_tasks (
   subcontract_id   uuid NOT NULL,
@@ -304,7 +316,7 @@ CREATE TABLE subcontract_statements (
   stated_on         date NOT NULL,
   reason            text NULL,
   by_id             uuid NULL,
-  client_id         uuid NULL,
+  request_id        uuid NOT NULL,
   received_at       TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_subcontract_statements PRIMARY KEY (id),
   CONSTRAINT fk_subcontract_statements_subcontracts FOREIGN KEY (subcontract_id, organization_id, worksite_id)
@@ -316,7 +328,7 @@ CREATE TABLE subcontract_statements (
   CONSTRAINT ck_subcontract_statements_reason CHECK (reason IS NULL OR char_length(btrim(reason)) BETWEEN 1 AND 500)
 );
 CREATE INDEX ix_subcontract_statements_subcontract_id_received_at ON subcontract_statements (subcontract_id, received_at);
-CREATE UNIQUE INDEX uq_subcontract_statements_organization_id_client_id ON subcontract_statements (organization_id, client_id);
+CREATE UNIQUE INDEX uq_subcontract_statements_organization_id_request_id ON subcontract_statements (organization_id, request_id);
 
 CREATE TABLE subcontract_amendments (
   id                uuid NOT NULL,
@@ -327,7 +339,9 @@ CREATE TABLE subcontract_amendments (
   amount            bigint NOT NULL,
   reason            text NOT NULL,
   by_id             uuid NULL,
-  client_id         uuid NULL,
+  -- Nullable tant que la création d'un avenant n'a pas de requestId dans shared.
+  -- Elle passe en NOT NULL dans la migration qui l'y introduit (tech lead).
+  request_id        uuid NULL,
   at                TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_subcontract_amendments PRIMARY KEY (id),
   CONSTRAINT fk_subcontract_amendments_subcontracts FOREIGN KEY (subcontract_id, organization_id, worksite_id)
@@ -338,7 +352,7 @@ CREATE TABLE subcontract_amendments (
   CONSTRAINT ck_subcontract_amendments_reason CHECK (char_length(btrim(reason)) BETWEEN 1 AND 500)
 );
 CREATE INDEX ix_subcontract_amendments_subcontract_id_at ON subcontract_amendments (subcontract_id, at);
-CREATE UNIQUE INDEX uq_subcontract_amendments_organization_id_client_id ON subcontract_amendments (organization_id, client_id);
+CREATE UNIQUE INDEX uq_subcontract_amendments_organization_id_request_id ON subcontract_amendments (organization_id, request_id);
 
 ALTER TABLE expenses ADD COLUMN subcontract_id uuid NULL;
 ALTER TABLE expenses ADD CONSTRAINT fk_expenses_subcontracts FOREIGN KEY (subcontract_id, organization_id, worksite_id)
