@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useRequestId } from '@/shared/lib/request-id';
 import { HseEventKind, HseSeverity, Permission, siteToday, type IHseEvent } from '@chantia/shared';
 import { cn } from '@/shared/lib/cn';
+import { toldApart } from '@/shared/lib/told-apart';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { Alert, Button, Checkbox, Field, Select, Skeleton } from '@/shared/ui';
 import { usePermission } from '@/features/auth';
@@ -13,9 +14,9 @@ import {
   correctionBody,
   correctionProblems,
   correctionTeam,
-  isolate,
   draftOf,
   hseBody,
+  isolate,
   hseDraftProblems,
   hseRefusals,
   siteInputValue,
@@ -88,6 +89,7 @@ export function HseReportForm({
   correcting?: IHseEvent;
 }) {
   const t = useTranslations('hse.form');
+  const tCommon = useTranslations('common');
   const locale = useLocale() as Locale;
   const kinds = useTranslations('hse.kind');
   const severities = useTranslations('hse.severity');
@@ -184,7 +186,7 @@ export function HseReportForm({
               team.map((member) => (
                 <Checkbox
                   key={member.workerId}
-                  label={isolate(member.name)}
+                  label={member.qualification ? toldApart(member) : isolate(member.name)}
                   checked={draft.victims.includes(member.workerId)}
                   onChange={(event) =>
                     set({ victims: event.target.checked ? [...draft.victims, member.workerId] : draft.victims.filter((id) => id !== member.workerId) })
@@ -192,6 +194,7 @@ export function HseReportForm({
                 />
               ))
             )}
+            {team?.some((member) => member.alike && draft.victims.includes(member.workerId)) && <p className="text-xs">{tCommon('workerAlike')}</p>}
             {/* The team unread, or not this account's to read: the report's own stay, nobody else can be picked. */}
             {correcting && teamRead === null && (
               <p id={nobodyToPick ? 'hse-victims-nobody' : undefined} className={cn('text-xs', nobodyToPick && errorOf('victims') ? 'text-danger' : 'text-fg-muted')}>

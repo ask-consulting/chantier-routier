@@ -68,6 +68,69 @@ afterEach(() => {
   cleanup();
 });
 
+describe('a name another active worker already has (docs/21)', () => {
+  const advice = /^Un ouvrier porte déjà ce nom/;
+  const asked = () => mock.history.get.filter((request) => request.url?.startsWith('/workers?'));
+  const listed = (...names: [string, string][]) => {
+    mock.reset();
+    mock.onGet('/payroll/rates').reply(200, [{ workerId: 'worker-1', hourlyRate: 18500 }]);
+    mock.onGet(/^\/workers\?/).reply(200, { items: names.map(([id, name]) => ({ ...existing, id, name })), total: names.length, page: 1, limit: 100 });
+    mock.onPost('/workers').reply(201, { id: 'worker-9' });
+  };
+
+  it('is said, once the typing stops, whatever the case and the spaces — and the worker is recorded all the same', async () => {
+    listed(['w-7', 'amina  CHERIF']);
+    const onClose = vi.fn();
+    renderWithProviders(<WorkerDrawer open onClose={onClose} />);
+    fillCreate();
+    expect(screen.queryByText(advice)).toBeNull();
+    expect((await screen.findByText(advice)).getAttribute('role')).toBe('status');
+    expect(asked().map((request) => request.url)).toEqual(['/workers?limit=100&search=Amina+Cherif&active=true']);
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('is not looked for again once recorded: the list would hold the one just added', async () => {
+    listed();
+    const onClose = vi.fn();
+    renderWithProviders(<WorkerDrawer open onClose={onClose} />);
+    fillCreate();
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(asked()).toHaveLength(1);
+  });
+
+  it('goes as soon as the name changes, and says nothing of one that only contains it', async () => {
+    listed(['w-7', 'Amina Cherif']);
+    renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
+    fillCreate();
+    await screen.findByText(advice);
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Amina' } });
+    expect(screen.queryByText(advice)).toBeNull();
+    await waitFor(() => expect(asked()).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText(advice)).toBeNull());
+  });
+
+  it('says nothing of the worker being edited, nor when the list cannot be read', async () => {
+    listed(['worker-1', existing.name]);
+    renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} />);
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText(advice)).toBeNull();
+    cleanup();
+
+    mock.reset();
+    mock.onGet(/^\/workers\?/).reply(403);
+    renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
+    fillCreate();
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    expect(screen.queryByText(advice)).toBeNull();
+    expect((screen.getByRole('button', { name: 'Enregistrer' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
 describe('WorkerDrawer, creating', () => {
   it('cannot be saved while the name or the rate is empty', () => {
     renderWithProviders(<WorkerDrawer open onClose={() => {}} />);

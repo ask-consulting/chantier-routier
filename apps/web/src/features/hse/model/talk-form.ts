@@ -1,11 +1,17 @@
-import { HSE_ERRORS, HSE_LIMITS, isSafetyTalkTopic, siteToday, talkDateInRange, type ICreateSafetyTalk, type ISafetyTalk, type SafetyTalkTopic } from '@chantia/shared';
+import { HSE_ERRORS, HSE_LIMITS, isSafetyTalkTopic, siteToday, talkDateInRange, tellApart, type IAttendanceEntry, type ICreateSafetyTalk, type ISafetyTalk, type ITellsApart, type SafetyTalkTopic } from '@chantia/shared';
 
 /** A worker the talk may name: the day's roll call — `present` ticks them at the start, never more. */
-export interface TalkTeamMember {
+export interface TalkTeamMember extends ITellsApart {
   workerId: string;
   name: string;
   /** `true`: marked present that day; `false` or `null`: on the worksite, not marked present. */
   present: boolean | null;
+}
+
+/** The day's roll call as the talk's team: the trade said of two of the same name only, as the other pickers do. */
+export function talkMembers(entries: readonly Pick<IAttendanceEntry, 'workerId' | 'workerName' | 'qualification' | 'present'>[]): TalkTeamMember[] {
+  const apart = tellApart(entries.map(({ workerName, qualification }) => ({ name: workerName, qualification })));
+  return entries.map(({ workerId, workerName, present }, index) => ({ workerId, name: workerName, present, ...apart[index] }));
 }
 
 /** The talk as typed: the topic's code, `other` with a text of one's own, or nothing chosen yet. */
