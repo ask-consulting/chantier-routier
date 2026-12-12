@@ -4,7 +4,6 @@ import { ArrowLeft, HardHat } from 'lucide-react-native';
 import { useState } from 'react';
 import { I18nManager, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ACTIVITY_FEED_READY } from '@/features/activity/ready';
 import { ActivityFeed } from '@/features/activity/ui/activity-feed';
 import { rememberWorksite } from '@/features/attendance/last-worksite';
 import { formatDay, keptSaid } from '@/features/journal/model/day';
@@ -83,7 +82,7 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const logsMachines = usePermission(Permission.EQUIPMENT_LOG, worksite.id);
   const [chosen, setChosen] = useState<Tab>('phases');
   // A tab that is not offered is never shown, even if it was chosen.
-  const tabs: Tab[] = [...(ACTIVITY_FEED_READY && readsWorksite ? (['activity'] as const) : []), 'phases', 'next', 'figures', ...(seesCosts ? (['costs'] as const) : [])];
+  const tabs: Tab[] = [...(readsWorksite ? (['activity'] as const) : []), 'phases', 'next', 'figures', ...(seesCosts ? (['costs'] as const) : [])];
   const tab: Tab = tabs.includes(chosen) ? chosen : 'phases';
 
   const tone = toneFor(worksite.id);

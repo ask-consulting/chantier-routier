@@ -70,11 +70,6 @@ function relativeTimeAr(minutes: number): string {
   return days === 1 ? 'أمس' : `منذ ${days}\u00a0ي`;
 }
 
-/** A share, 0–100, rounded and capped. */
-export function percent(part: number, whole: number): number {
-  return whole <= 0 ? 0 : Math.min(100, Math.round((part / whole) * 100));
-}
-
 /**
  * Millimes → « 1 230,000 DT », « 350,500 د.ت »: shared's `formatMoney`, the
  * same on the web and the phone (PO, 2026-12-11) — the millimes always

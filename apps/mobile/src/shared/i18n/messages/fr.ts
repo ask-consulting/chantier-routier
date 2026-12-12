@@ -12,7 +12,6 @@ export const fr = {
     add: 'Ajouter',
     team: 'Équipe',
     menu: 'Menu',
-    notifications: { one: 'Notifications, {count} nouvelle', other: 'Notifications, {count} nouvelles' },
   },
   screens: {
     myReimbursements: 'Ce qu’on me doit',
@@ -26,13 +25,10 @@ export const fr = {
     privacy: 'Confidentialité',
     settings: 'Mon compte',
     password: 'Mot de passe',
-    publish: 'Nouvelle publication',
     pending: 'Envois en attente',
     planning: 'Planning',
     expense: 'Nouvelle dépense',
     delivery: 'Réception',
-    comments: 'Commentaires',
-    notifications: 'Notifications',
     member: 'Fiche ouvrier',
     invitation: 'Invitation',
     back: 'Retour',
@@ -122,7 +118,6 @@ export const fr = {
   menu: {
     pending: { one: 'Envois en attente : {count} saisie', other: 'Envois en attente : {count} saisies' },
     settingsMe: 'Mon compte',
-    notifications: 'Notifications',
     clients: 'Clients',
     equipment: 'Parc matériel',
     materials: 'Matières',
@@ -1108,7 +1103,6 @@ export const fr = {
   compose: {
     title: 'Ajouter',
     attendance: { label: 'Pointer l’équipe', hint: 'Qui est là ce matin' },
-    photo: { label: 'Photo du chantier', hint: 'Montrer où en sont les travaux' },
     expense: { label: 'Dépense', hint: 'Un achat, une facture' },
     delivery: { label: 'Livraison de matières', hint: 'Ce qui est arrivé sur le chantier' },
     journal: { label: 'Journal de chantier', hint: 'Travaux faits, incident, visite' },

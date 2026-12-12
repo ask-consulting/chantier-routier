@@ -11,7 +11,7 @@ export interface PickedPhoto {
 }
 
 /**
- * The camera or the gallery, behind two calls that return photos or nothing.
+ * The camera, behind a call that returns photos or nothing.
  *
  * Permission is asked at the moment it is needed, never at launch: a worker
  * opening the app for the roll call has no reason to be asked about his camera.
@@ -38,14 +38,5 @@ export function usePhotoPicker() {
     return toPhotos(await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 }));
   };
 
-  const pickPhotos = async (multiple = true): Promise<PickedPhoto[]> =>
-    toPhotos(
-      await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsMultipleSelection: multiple,
-        quality: 0.7,
-      }),
-    );
-
-  return { takePhoto, pickPhotos };
+  return { takePhoto };
 }

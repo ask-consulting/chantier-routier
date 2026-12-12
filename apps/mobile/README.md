@@ -1,22 +1,14 @@
 # Chantia — application mobile
 
-L'application de terrain : le fil des chantiers, le pointage, les dépenses, sur le
+L'application de terrain : la journée du chef, le pointage, les dépenses, sur le
 téléphone. Expo (SDK 58) et Expo Router, en TypeScript.
 
 ## Ce qui parle à l'API
 
-| Branché sur l'API | Encore en aperçu (`src/preview/`, dit en haut de l'écran) |
-|---|---|
-| Connexion, démonstration, bascule d'entreprise | Fil, publication, commentaires |
-| Invitation (`chantia://invitation#<jeton>`) | Notifications |
-| Pointage du jour, en ligne et hors réseau | Dépense (en cours) |
-| Chantiers : liste et fiche, coûts en ligne seulement | Fiche ouvrier (en cours) |
-| Réception des livraisons, commandes sans prix | |
-| Mon compte : profil, langue, mot de passe | |
-| Mes appareils | |
-
-Quand un écran passe à l'API, il quitte `src/preview/` ; le jour où ce dossier
-est vide, il est supprimé et le compilateur liste ce qui s'en servait encore.
+Tout : connexion, invitation (`chantia://invitation#<jeton>`), pointage, chantiers,
+dépenses, réceptions, journal, quantités, planning, sécurité, mon compte et mes
+appareils. Aucun écran ne montre de données fictives. Un écran qui attend sa route
+reste fermé derrière son drapeau (`…_READY`).
 
 ## Lancer
 

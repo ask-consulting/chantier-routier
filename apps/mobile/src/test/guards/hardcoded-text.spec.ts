@@ -6,8 +6,7 @@
  * The JSX is read by the TypeScript compiler, not by patterns: a text between
  * two tags, and a string given to a prop that is shown or said aloud.
  *
- * Exceptions are by file, each with why, and each must still hold such a
- * text — emptied PR after PR, never added to lightly.
+ * No file is excepted: the last ones were the demo's screens, now gone.
  */
 // Node's and TypeScript's own modules, typed here only: the app's tsconfig leaves Node's types out.
 const { readdirSync, readFileSync, statSync } = jest.requireActual<{
@@ -76,15 +75,6 @@ const SHOWN_ENTRIES = new Set(['title', 'headerTitle', 'headerBackTitle', 'tabBa
 const COMPARING = new Set(['===', '!==', '==', '!=']);
 /** What goes through a list to give JSX: its items are data. */
 const ITERATING = new Set(['map', 'flatMap', 'forEach']);
-
-const ALLOWED: { file: string; why: string }[] = [
-  // The feed's screens are mockups, made-up data in French, until their API (ui-redesign-social-style).
-  { file: 'features/feed/ui/feed-screen.tsx', why: 'Mockup of the feed, before its API.' },
-  { file: 'features/feed/ui/post-card.tsx', why: 'Mockup of the feed, before its API.' },
-  { file: 'features/feed/ui/post-screen.tsx', why: 'Mockup of the feed, before its API.' },
-  { file: 'features/feed/ui/publish-screen.tsx', why: 'Mockup of the feed, before its API.' },
-  { file: 'features/notifications/ui/notifications-screen.tsx', why: 'Mockup of the notifications, before their API.' },
-];
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -181,15 +171,9 @@ describe('hard-coded text (the guard)', () => {
   it('writes no word in the JSX: every one goes through t()', () => {
     const found = sources(SRC).flatMap((path) => {
       const file = relative(SRC, path);
-      return ALLOWED.some((allowed) => allowed.file === file) ? [] : hardcoded(readFileSync(path, 'utf8'), file).map(({ line, text }) => `${file}:${line}  ${text}`);
+      return hardcoded(readFileSync(path, 'utf8'), file).map(({ line, text }) => `${file}:${line}  ${text}`);
     });
     expect(found).toEqual([]);
-  });
-
-  it('keeps every allowed file in use: one with no such text left leaves the list', () => {
-    for (const allowed of ALLOWED) {
-      expect({ file: allowed.file, texts: hardcoded(readFileSync(join(SRC, allowed.file), 'utf8')).length > 0 }).toEqual({ file: allowed.file, texts: true });
-    }
   });
 
   it('sees what it is meant to see', () => {
@@ -201,7 +185,7 @@ describe('hard-coded text (the guard)', () => {
     // Through t(), a value, a sign: nothing.
     expect(hardcoded("const a = <AppText>{t('attendance.everybody')}</AppText>;")).toEqual([]);
     expect(hardcoded('const a = <AppText>{present} / {total} · {name}</AppText>;')).toEqual([]);
-    expect(hardcoded('const a = <View testID="preview-banner" style={s} />;')).toEqual([]);
+    expect(hardcoded('const a = <View testID="notice" style={s} />;')).toEqual([]);
     // The product's name, as is.
     expect(hardcoded('const a = <AppText variant="display">Chantia</AppText>;')).toEqual([]);
     // In braces, as a child or a prop: a literal, a branch, a template.

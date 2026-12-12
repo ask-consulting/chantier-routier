@@ -111,12 +111,11 @@ const keptText = async () => JSON.stringify(await AsyncStorage.multiGet(await As
 const ltr = (text: string) => `\u2066${text}\u2069`;
 
 describe('the worksites, on the API', () => {
-  it('lists the person’s worksites, the late ones first, with no banner of made-up data', async () => {
+  it('lists the person’s worksites, the late ones first', async () => {
     api.onGet(`${BASE}/my-worksites`).reply(200, [VILLA, RN7]);
     await open(<WorksitesScreen />);
 
     expect(await screen.findByText('RN7 nord')).toBeTruthy();
-    expect(screen.queryByTestId('preview-banner')).toBeNull();
     const names = screen.getAllByText(/^(RN7 nord|Villa Gammarth)$/).map((node) => node.props.children);
     expect(names).toEqual(['RN7 nord', 'Villa Gammarth']);
     expect(screen.getByText('En retard')).toBeTruthy();
