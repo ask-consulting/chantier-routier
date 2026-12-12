@@ -73,8 +73,8 @@ beforeEach(() => {
   grant = PAY;
   mock = new MockAdapter(apiClient);
   rates = [
-    { workerId: 'worker-1', hourlyRate: 18.5 },
-    { workerId: 'worker-2', hourlyRate: 22 },
+    { workerId: 'worker-1', hourlyRate: 18_500 },
+    { workerId: 'worker-2', hourlyRate: 22_000 },
   ];
   mock.onGet('/payroll/rates').reply(() => [200, rates]);
   mockReply(200, listBody([karim, amina]));

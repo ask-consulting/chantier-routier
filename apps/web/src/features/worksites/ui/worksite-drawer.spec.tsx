@@ -116,7 +116,11 @@ describe('WorksiteDrawer, creating', () => {
     renderWithProviders(<WorksiteDrawer open onClose={() => {}} />);
     fillCreate();
     fireEvent.change(screen.getByLabelText('Nom'), { target: { value: '  Réfection RN7  ' } });
-    fireEvent.change(screen.getByLabelText('Budget'), { target: { value: '250000' } });
+    // « 250.000 » is not guessed: closed until one of the two is pressed.
+    fireEvent.change(screen.getByLabelText('Budget'), { target: { value: '250.000' } });
+    expect(save().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /250\s000\sdinars/ }));
+    expect(save().disabled).toBe(false);
 
     fireEvent.click(save());
 
@@ -183,7 +187,7 @@ describe('WorksiteDrawer, editing', () => {
     expect((screen.getByLabelText('Statut') as HTMLSelectElement).value).toBe(
       WorksiteStatus.IN_PROGRESS,
     );
-    expect((screen.getByLabelText('Budget') as HTMLInputElement).value).toBe('250000');
+    expect((screen.getByLabelText('Budget') as HTMLInputElement).value).toBe('250\u202f000');
     expect(screen.getByText('Modifier le chantier')).toBeTruthy();
   });
 

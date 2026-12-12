@@ -5,7 +5,6 @@ import { COST_ERRORS, CostPost, type ITaskFinance } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
-import { budgetField, parseBudgetAmount, readBudgetAmount } from '../model/budget-entry';
 import { TaskBudgets } from './task-budgets';
 
 const rights = vi.hoisted(() => ({ held: new Set<string>() }));
@@ -54,24 +53,6 @@ afterEach(() => {
   cleanup();
 });
 
-describe('a budget amount, as typed', () => {
-  it('reads dinars with at most three decimals, an empty field as no budget, anything else as not an amount', () => {
-    expect(parseBudgetAmount('12500')).toBe(12_500_000);
-    expect(parseBudgetAmount(' 12500,5 ')).toBe(12_500_500);
-    expect(parseBudgetAmount('')).toBeNull();
-    expect(parseBudgetAmount('12 500')).toBeUndefined();
-    expect(parseBudgetAmount('1,2345')).toBeUndefined();
-    // The API's bound: a billion dinars per post, and not a millime more.
-    expect(parseBudgetAmount('1000000000')).toBe(1_000_000_000_000);
-    expect(parseBudgetAmount('1000000000,001')).toBeUndefined();
-    expect(readBudgetAmount('1000000000,001')).toBe('tooLarge');
-    expect(readBudgetAmount('12 500')).toBe('notAnAmount');
-    expect(budgetField(12_500_500)).toBe('12500,5');
-    expect(budgetField(12_000_000)).toBe('12000');
-    expect(budgetField(null)).toBe('');
-  });
-});
-
 describe('budget against actual, task by task', () => {
   it('asks nothing of one without budget:read on this worksite', async () => {
     rights.held = new Set();
@@ -102,8 +83,11 @@ describe('budget against actual, task by task', () => {
     api.onPut('/worksite-tasks/t-1/budget').reply(200, LINES[1]);
     renderWithProviders(<TaskBudgets worksiteId="w-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Budget de Couche de base' }));
-    expect((screen.getByLabelText('Main-d’œuvre') as HTMLInputElement).value).toBe('50000');
-    fireEvent.change(screen.getByLabelText('Main-d’œuvre'), { target: { value: '12 500' } });
+    expect((screen.getByLabelText('Main-d’œuvre') as HTMLInputElement).value).toBe('50\u202f000');
+    fireEvent.change(screen.getByLabelText('Main-d’œuvre'), { target: { value: '12 50' } });
+    expect(screen.getByText(/Montant non compris/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Enregistrer le budget' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Main-d’œuvre'), { target: { value: '55.000' } });
     expect((screen.getByRole('button', { name: 'Enregistrer le budget' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Main-d’œuvre'), { target: { value: '55000,25' } });
     fireEvent.change(screen.getByLabelText('Matières'), { target: { value: '' } });

@@ -96,7 +96,7 @@ describe('« À rembourser » (docs/21, step E)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Rembourser' }));
     const dialog = await screen.findByRole('dialog');
     // What is owed by default.
-    expect((within(dialog).getByLabelText(/Montant/) as HTMLInputElement).value).toBe('35.000');
+    expect((within(dialog).getByLabelText(/Montant/) as HTMLInputElement).value).toBe('35');
     fireEvent.click(within(dialog).getByLabelText('Sur la paie du mois'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le remboursement' }));
     expect(await within(dialog).findByText(/n’a pas pu être enregistré/)).toBeTruthy();

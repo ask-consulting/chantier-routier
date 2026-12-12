@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { PayBasis, Permission, PAYROLL_AMOUNT_MAX, PAYROLL_REASON_MAX, type IWorker } from '@chantia/shared';
-import { Alert, Button, Checkbox, CreationNotice, Drawer, Field, Select, Skeleton } from '@/shared/ui';
+import { Alert, Button, Checkbox, CreationNotice, Drawer, Field, MoneyField, Select, Skeleton } from '@/shared/ui';
 import { isolate } from '@/shared/lib/told-apart';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
@@ -174,18 +174,15 @@ function WorkerForm({
           />
         )}
 
-        <Field
+        <MoneyField
           label={WORKER_PAY_READY ? t(`rateLabel.${form.values.payBasis}`) : t('hourlyRate')}
-          type="number"
-          inputMode="decimal"
-          min="0"
-          step="0.001"
+          live
           required={form.maySetRate && !form.isEditing}
           disabled={!form.maySetRate}
           hint={form.paidOtherwise ? t('paidOtherwise') : form.maySetRate ? t(WORKER_PAY_READY ? `rateHint.${form.values.payBasis}` : 'hourlyRateHint') : t('hourlyRateHidden')}
           error={payErrorOn('rate')}
           value={form.values.rate}
-          onChange={(event) => form.setValue('rate', event.target.value)}
+          onValue={(typed) => form.setValue('rate', typed)}
         />
 
         {/* A change of a pay that exists: from which day, and why — a first pay starts today, with no reason. */}

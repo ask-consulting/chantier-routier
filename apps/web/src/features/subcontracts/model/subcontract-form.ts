@@ -14,7 +14,7 @@ import {
   type IUpdateSubcontract,
   type IWorksiteTask,
 } from '@chantia/shared';
-import { toStoredAmount } from '@/shared/lib/currency';
+import { typedAmount } from '@/shared/lib/currency';
 import { typed } from '@/shared/lib/typed';
 
 /** A problem said under its field: a message key of the `subcontracts.errors` namespace. */
@@ -31,29 +31,18 @@ const CODE_KEYS: Record<string, string> = Object.fromEntries(
 /** A refusal's code as a message key; one this screen does not know says the form is wrong, never the raw code. */
 export const subcontractErrorKey = (code: string): string => CODE_KEYS[code] ?? 'invalid';
 
-/** The spaces the app itself writes between thousands, and the marks it isolates an amount with: both come along when one is copied. */
-const THOUSANDS = /^\d{1,3}([ \u00a0\u202f]\d{3})+([.,]\d{1,3})?$/;
-const MARKS = /[\u2066-\u2069\u200e\u200f]/g;
-/** « 10.000 »: ten dinars to this app, ten thousand to whoever groups by points. Neither is guessed on a contract. */
-const TWO_READINGS = /^\d{1,3}\.\d{3}$/;
-
-/** An amount as typed or as the app shows it (« 10 000,500 »), in the API's minor units — or why it was not read. */
-export function readAmount(typedAmount: string): { stored: number } | { key: 'amountUnclear' | 'amountUnread' | 'amountRange' } {
-  const said = typedAmount.replace(MARKS, '').trim();
-  if (TWO_READINGS.test(said)) {
-    return { key: 'amountUnclear' };
+/** An amount as typed, in the API's minor units — or why there is none to send. « 10.000 », not chosen yet, is said by its field. */
+function readAmount(typed: string): { stored: number } | { key: 'amountUnread' | 'amountRange' } {
+  const stored = typedAmount(typed);
+  if (stored === null) {
+    return { key: typed.trim() === '' ? 'amountRange' : 'amountUnread' };
   }
-  const amount = typed(THOUSANDS.test(said) ? said.replace(/[ \u00a0\u202f]/g, '') : said, 0);
-  if (amount === null) {
-    return { key: said === '' ? 'amountRange' : 'amountUnread' };
-  }
-  const stored = toStoredAmount(amount);
   return isSubcontractAmount(stored) ? { stored } : { key: 'amountRange' };
 }
 
-/** That amount, or `null`: shown back before it is sent. */
-export function storedAmount(typedAmount: string): number | null {
-  const read = readAmount(typedAmount);
+/** That amount, or `null`. */
+export function storedAmount(typed: string): number | null {
+  const read = readAmount(typed);
   return 'stored' in read ? read.stored : null;
 }
 

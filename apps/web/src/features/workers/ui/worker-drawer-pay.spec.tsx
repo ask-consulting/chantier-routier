@@ -80,7 +80,7 @@ describe('the pay on a worker’s file', () => {
     answer({ workerId: 'worker-1', hourlyRate: null, payBasis: PayBasis.MONTH, rate: 1_300_000 });
     renderWithProviders(<WorkerDrawer open worker={existing} onClose={() => {}} onOpen={() => {}} />);
     expect(((await screen.findByLabelText('Mode de paie')) as HTMLSelectElement).value).toBe(PayBasis.MONTH);
-    expect((screen.getByLabelText('Salaire mensuel') as HTMLInputElement).value).toBe('1300');
+    expect((screen.getByLabelText('Salaire mensuel') as HTMLInputElement).value).toBe('1\u202f300');
   });
 
   it('sends no pay when only the name changed', async () => {

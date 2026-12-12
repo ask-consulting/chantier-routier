@@ -132,9 +132,9 @@ describe('Subcontracts', () => {
     fireEvent.change(within(dialog).getByLabelText(/Intitulé/), { target: { value: ' Bordures ' } });
     fireEvent.change(within(dialog).getByLabelText(/Montant du contrat/), { target: { value: '85.000' } });
     expect(within(dialog).queryByText(/Compris :/)).toBeNull();
-    expect(within(dialog).getByText(/se lit de deux façons/)).toBeTruthy();
+    expect(within(dialog).getByText('Quel montant voulez-vous dire ?')).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(/Montant du contrat/), { target: { value: '85 000,5' } });
-    expect(within(dialog).getByText(/Compris : .*85.000,500/)).toBeTruthy();
+    expect(within(dialog).getByText(/Compris : \W*85\s000\sdinars 500\smillimes/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(/Retenue de garantie/), { target: { value: '2,5' } });
     fireEvent.click(within(dialog).getByLabelText('Chaussée › Trottoirs'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le contrat' }));
@@ -351,7 +351,7 @@ describe('Subcontracts', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer l’avenant' }));
     expect(await within(dialog).findByText('Le montant ne peut pas descendre sous le constaté.')).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(/Nouveau montant/), { target: { value: '90 000' } });
-    expect(within(dialog).getByText(/Compris : .*90.000,000/)).toBeTruthy();
+    expect(within(dialog).getByText(/Compris : \W*90\s000\sdinars/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(/Motif de l’avenant/), { target: { value: 'Plus-value' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer l’avenant' }));
     await waitFor(() => expect(api.history.patch).toHaveLength(1));

@@ -123,7 +123,7 @@ describe('validating a line', () => {
     render();
     await openValidate();
     expect(within(dialog()).getByText('Montant calculé : 700,000 DT', BARE)).toBeTruthy();
-    expect((within(dialog()).getByLabelText(/Montant retenu/) as HTMLInputElement).value).toBe('700.000');
+    expect((within(dialog()).getByLabelText(/Montant retenu/) as HTMLInputElement).value).toBe('700');
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Valider' }));
     await screen.findByText('Validée');
     expect(JSON.parse(api.history.post[0]!.data as string)).toEqual({ computedAmount: 700_000, retainedAmount: 700_000 });
@@ -152,7 +152,7 @@ describe('validating a line', () => {
     api.onPost(validateUrl('k-1')).reply(204);
     render();
     await openValidate();
-    expect((within(dialog()).getByLabelText(/Montant retenu/) as HTMLInputElement).value).toBe('-60.500');
+    expect((within(dialog()).getByLabelText(/Montant retenu/) as HTMLInputElement).value).toBe('-60,5');
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Valider' }));
     await waitFor(() => expect(api.history.post).toHaveLength(1));
     expect(JSON.parse(api.history.post[0]!.data as string)).toEqual({ computedAmount: -60_500, retainedAmount: -60_500 });
@@ -194,7 +194,7 @@ describe('validating a line', () => {
     await openValidate();
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Valider' }));
     expect(await within(dialog()).findByText('Le calcul a changé entre-temps : il vaut maintenant 740,000 DT. Vérifiez le montant avant de valider.', BARE)).toBeTruthy();
-    await waitFor(() => expect((within(dialog()).getByLabelText(/Montant retenu/) as HTMLInputElement).value).toBe('740.000'));
+    await waitFor(() => expect((within(dialog()).getByLabelText(/Montant retenu/) as HTMLInputElement).value).toBe('740'));
     expect(gets()).toBe(2);
   });
 

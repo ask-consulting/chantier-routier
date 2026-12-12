@@ -4,11 +4,11 @@ import { useState, type ComponentType } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { MAX_QUANTITY, purchaseLineTotal, purchaseOrderTotal, type ICreatePurchaseOrder, type MaterialUnit } from '@chantia/shared';
 import { pickerLabels, supplierDetail } from '@/shared/lib/naming';
-import { Alert, Button, ConfirmDialog, Drawer, Field, Select } from '@/shared/ui';
+import { Alert, Button, ConfirmDialog, Drawer, Field, MoneyField, Select } from '@/shared/ui';
 import { ApiError } from '@/shared/api/http-client';
 import { savedNothing } from '@/shared/lib/request-id';
 import { CreateIcon, DeleteIcon } from '@/shared/lib/icons';
-import { toStoredAmount } from '@/shared/lib/currency';
+import { typedAmount } from '@/shared/lib/currency';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useIssuePurchaseOrder, useRefreshPurchases, useSupplierOptions } from '../api/purchase.queries';
@@ -70,8 +70,7 @@ export function PurchaseOrderDrawer({
 
   const parsed = lines.map((line) => {
     const quantity = typed(line.quantity, 0.001, MAX_QUANTITY);
-    const price = typed(line.price, 0);
-    const unitPrice = price === null ? null : toStoredAmount(price);
+    const unitPrice = typedAmount(line.price);
     return {
       line,
       quantity,
@@ -205,7 +204,7 @@ export function PurchaseOrderDrawer({
 
             <fieldset className="flex min-w-0 flex-col gap-stack">
               <legend className="mb-2 text-sm font-semibold">{t('lines')}</legend>
-              {parsed.map(({ line, quantity, unitPrice, lineTotal }, index) => (
+              {parsed.map(({ line, quantity, lineTotal }, index) => (
                 <div key={line.key} className="flex flex-col gap-3 rounded-lg border border-border p-3">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium">{t('lineN', { n: index + 1 })}</span>
@@ -233,12 +232,11 @@ export function PurchaseOrderDrawer({
                       onChange={(event) => change(line.key, { quantity: event.target.value })}
                       error={line.quantity.trim() !== '' && quantity === null ? t('errors.quantityInvalid') : undefined}
                     />
-                    <Field
+                    <MoneyField
                       label={t('unitPrice')}
-                      inputMode="decimal"
+                      live
                       value={line.price}
-                      onChange={(event) => change(line.key, { price: event.target.value })}
-                      error={line.price.trim() !== '' && unitPrice === null ? t('errors.priceInvalid') : undefined}
+                      onValue={(price) => change(line.key, { price })}
                     />
                     <p className="self-end pb-2 text-sm tabular-nums text-fg-muted">
                       {lineTotal === null ? '—' : formatAmount(lineTotal, locale)}

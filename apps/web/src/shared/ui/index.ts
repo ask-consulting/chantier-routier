@@ -12,6 +12,7 @@ export * from './cover';
 export * from './creation-notice';
 export * from './dialog';
 export * from './field';
+export * from './money-field';
 export * from './see-more';
 export * from './select';
 export * from './sidebar';

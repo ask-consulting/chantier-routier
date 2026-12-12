@@ -480,6 +480,13 @@ describe('PurchaseOrders', () => {
       expect(line.quantity * line.unitPrice).toBe(Number.MAX_SAFE_INTEGER);
 
       await waitFor(() => expect(closed('Quantité (t)')).toBe(false));
+      // A price read two ways: nothing goes until one of them is pressed.
+      type('2', '10.000');
+      expect(button().disabled).toBe(true);
+      fireEvent.click(drawer().getByRole('button', { name: /10\s000\sdinars/ }));
+      expect(button().disabled).toBe(false);
+      expect(drawer().getAllByText(/20\s000,000/).length).toBeGreaterThan(0);
+
       type('6362', '1416003655,831');
       expect(drawer().getAllByText('montant trop grand').length).toBeGreaterThan(0);
       expect(drawer().getByText(/Le total est trop grand/)).toBeTruthy();

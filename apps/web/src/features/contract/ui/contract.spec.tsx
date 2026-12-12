@@ -205,7 +205,9 @@ describe('ContractItems', () => {
     fireEvent.change(screen.getByLabelText(/^Unité/), { target: { value: 'm2' } });
     fireEvent.change(screen.getByLabelText(/Qté au marché/), { target: { value: '12,5' } });
     fireEvent.change(screen.getByLabelText(/^Désignation/), { target: { value: 'Imprégnation' } });
-    fireEvent.change(screen.getByLabelText(/Prix unitaire/), { target: { value: '1,250' } });
+    fireEvent.change(screen.getByLabelText(/Prix unitaire/), { target: { value: '1.250' } });
+    expect((screen.getByRole('button', { name: 'Enregistrer' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /1\sdinar 250\smillimes/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
 
     await waitFor(() => expect(mock.history.post).toHaveLength(1));
