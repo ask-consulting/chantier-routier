@@ -1,5 +1,5 @@
 import { HSE_LIMITS } from '@chantia/shared';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
@@ -22,15 +22,32 @@ export function ReportPhotos({ photos, onChange }: { photos: readonly PreparedPh
   useEffect(() => {
     held.current = photos;
   }, [photos]);
-  useEffect(() => () => held.current.forEach((photo) => discardFile(photo.uri)), []);
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      held.current.forEach((photo) => discardFile(photo.uri));
+    };
+  }, []);
+  const [failed, setFailed] = useState(false);
 
   async function add() {
     const [taken] = await takePhoto();
     if (!taken) {
       return;
     }
+    setFailed(false);
     try {
-      onChange([...held.current, await preparePhoto(taken)].slice(0, HSE_LIMITS.photosMax));
+      const ready = await preparePhoto(taken);
+      if (left.current) {
+        // The screen left while it was made ready: nobody holds it any more.
+        discardFile(ready.uri);
+        return;
+      }
+      onChange([...held.current, ready].slice(0, HSE_LIMITS.photosMax));
+    } catch {
+      setFailed(true);
     } finally {
       discardFile(taken.uri);
     }
@@ -52,6 +69,11 @@ export function ReportPhotos({ photos, onChange }: { photos: readonly PreparedPh
           </View>
         ))}
       </View>
+      {failed && (
+        <View accessibilityRole="alert">
+          <AppText>{t('journal.photoFailed')}</AppText>
+        </View>
+      )}
       {photos.length < HSE_LIMITS.photosMax && <Button onPress={() => void add()}>{t('hse.form.addPhoto')}</Button>}
     </View>
   );

@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { HSE_ERRORS, Permission, type IAttendanceDay, type IMyWorksite } from '@chantia/shared';
+import { HSE_ERRORS, HSE_LIMITS, Permission, type IAttendanceDay, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
@@ -7,9 +7,11 @@ import { siteDay } from '@/features/attendance/model/attendance';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { fr } from '@/shared/i18n/messages/fr';
 import { dayOf } from '@/shared/lib/site-day';
 import { resumeWrites } from '@/shared/offline/outbox';
-import { resetMocks, router } from '@/test/mocks';
+import { files } from '@/test/file-system';
+import { manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOnline } from '@/test/network';
 import { keepDay } from '@/features/attendance/offline/storage';
 import { formatDay } from '@/features/journal/model/day';
@@ -418,5 +420,81 @@ describe('the « + » entry', () => {
     expect(router.push).toHaveBeenLastCalledWith('/safety-talk');
     await open.unmount();
     mockReady = false;
+  });
+});
+
+describe('the photos of a report, from the screen (HSE-3)', () => {
+  const FILES = `${BASE}/worksites/${WS}/files`;
+  const PHOTO_ID = '00000000-0000-4000-8000-00000000f001';
+  /** One more photo taken: the camera writes its original, the button is pressed, the count says so. */
+  const take = async (n: number) => {
+    const uri = `file:///camera/${n}.jpg`;
+    files.set(uri, { modificationTime: Date.now() });
+    picked.photos = [{ uri, name: `${n}.jpg` }];
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    await screen.findByText(new RegExp(`^Photos? : ${n} sur ${HSE_LIMITS.photosMax}$`));
+  };
+
+  it('taken, made ready — the camera’s original gone — and sent with the report; none left on the phone', async () => {
+    api.onPost(FILES).reply(201, { id: PHOTO_ID });
+    const view = await open();
+    await fireEvent.press(screen.getByText('Presqu’accident'));
+    await describeIt('Une planche tombée.');
+    await take(1);
+    expect(files.has('file:///camera/1.jpg')).toBe(false);
+    expect(screen.getByLabelText('Photo 1')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await waitFor(() => expect(posted()).toEqual([expect.objectContaining({ kind: 'near_miss', photoIds: [PHOTO_ID] })]));
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+    // The next report starts with none.
+    expect(screen.getByText(`Photo : 0 sur ${HSE_LIMITS.photosMax}`)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('six at most, one taken off by hand; leaving without sending deletes the rest', async () => {
+    const view = await open();
+    for (let n = 1; n <= HSE_LIMITS.photosMax; n += 1) {
+      await take(n);
+    }
+    expect(screen.queryByText('Prendre une photo')).toBeNull();
+    await fireEvent.press(screen.getAllByText('Retirer')[0]!);
+    expect(files.has('file:///camera/1.jpg.jpeg')).toBe(false);
+    expect(screen.getByText('Prendre une photo')).toBeTruthy();
+    expect(files.size).toBe(HSE_LIMITS.photosMax - 1);
+    await view.unmount();
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('one that cannot be made ready: said, its original deleted, nothing added', async () => {
+    const view = await open();
+    manipulator.manipulateAsync.mockRejectedValueOnce(new Error('unreadable'));
+    files.set('file:///camera/1.jpg', { modificationTime: Date.now() });
+    picked.photos = [{ uri: 'file:///camera/1.jpg', name: '1.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    expect(await screen.findByText(fr.journal.photoFailed)).toBeTruthy();
+    expect([...files.keys()]).toEqual([]);
+    expect(screen.getByText(`Photo : 0 sur ${HSE_LIMITS.photosMax}`)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('the screen left while one is made ready: the copy goes too', async () => {
+    const view = await open();
+    let finish = () => {};
+    manipulator.manipulateAsync.mockImplementationOnce(
+      (uri: string) =>
+        new Promise((resolve) => {
+          finish = () => {
+            files.set(`${uri}.jpeg`, { modificationTime: Date.now() });
+            resolve({ uri: `${uri}.jpeg`, width: 0, height: 0 });
+          };
+        }),
+    );
+    files.set('file:///camera/1.jpg', { modificationTime: Date.now() });
+    picked.photos = [{ uri: 'file:///camera/1.jpg', name: '1.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await view.unmount();
+    finish();
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 });
