@@ -599,6 +599,40 @@ describe('my companies and the switch (PR3)', () => {
     expect(events).toEqual(['leaving:switch', 'POST /auth/switch', 'stayed']);
   });
 
+  it('signing out of a switch without an answer: the account left is held for no one, its sends stay stopped', async () => {
+    const onStayed = jest.fn();
+    function Leaver() {
+      const { signOut, switchAccount, switchWaiting } = useSession();
+      return (
+        <>
+          <Text testID="waiting">{String(switchWaiting)}</Text>
+          <Text onPress={() => void switchAccount('a2').catch(() => undefined)}>Changer</Text>
+          <Text onPress={() => void signOut()}>Sortir</Text>
+        </>
+      );
+    }
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    renewals.onPost(`${BASE}/auth/switch`).networkError();
+    let answer: () => void = () => undefined;
+    renewals.onPost(`${BASE}/auth/logout/session`).reply(() => new Promise((resolve) => (answer = () => resolve([204]))));
+    await render(
+      <SessionProvider onStayed={onStayed}>
+        <Probe />
+        <Leaver />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+    await fireEvent.press(screen.getByText('Changer'));
+    await waitFor(() => expect(screen.getByTestId('waiting').props.children).toBe('true'));
+    await fireEvent.press(screen.getByText('Sortir'));
+    await waitFor(() => expect(renewals.history.post.some((call) => call.url === '/auth/logout/session')).toBe(true));
+    expect([heldAccount(), onStayed.mock.calls.length]).toEqual([null, 0]);
+    await act(async () => answer());
+    await waitFor(() => expect(probe()).toBe('signed-out||'));
+  });
+
   it('who-am-I answered while signing out: the account left is held for no one', async () => {
     const foreground = backInForeground();
     function SignOut() {
