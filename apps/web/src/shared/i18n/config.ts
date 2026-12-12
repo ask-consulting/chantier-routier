@@ -51,9 +51,12 @@ export function directionOf(locale: Locale): 'ltr' | 'rtl' {
  * are correct for the Middle East but are not what Maghreb business writing
  * uses, and they would make a column of costs unreadable for a French-speaking
  * site manager looking at the same table.
+ *
+ * `ar-TN` for the months as Tunisia names them (« نوفمبر », not « نونبر »);
+ * `-u-hc-h23`, since it would otherwise write the time on 12 hours.
  */
 export function intlLocale(locale: Locale): string {
-  return locale === 'ar' ? 'ar-MA-u-nu-latn' : 'fr-FR';
+  return locale === 'ar' ? 'ar-TN-u-hc-h23-nu-latn' : 'fr-FR';
 }
 
 export function isLocale(value: unknown): value is Locale {

@@ -5,7 +5,7 @@ import { getCurrency } from './currency';
 /**
  * Money and dates, formatted for the reading language.
  *
- * Arabic resolves to `ar-MA-u-nu-latn` — Latin digits. Eastern Arabic numerals
+ * Arabic resolves to `ar-TN` — Latin digits. Eastern Arabic numerals
  * are correct for the Middle East but are not what Maghreb business writing
  * uses, and a French-speaking site manager reading the same table would lose it
  * entirely. See `shared/i18n/config.ts`.

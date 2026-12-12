@@ -313,3 +313,20 @@ describe('too many code requests on a link (#126)', () => {
     expect(result.current.codeRequest).toBe('tooMany');
   });
 });
+
+describe('a code asked for without a network', () => {
+  it('says there is no connection; any answer of the API but « too many » stays the same words', async () => {
+    const { result } = renderHook(() => useInvitationForm('welcome'));
+    await waitFor(() => expect(result.current.preview).toEqual(PREVIEW));
+    for (const [thrown, said] of [
+      [new Error('Network Error'), 'network'],
+      [new ApiError(500, 'x'), 'sent'],
+      [new ApiError(401, 'x'), 'sent'],
+      [new ApiError(404, 'x'), 'sent'],
+    ] as const) {
+      requestInvitationCode.mockRejectedValueOnce(thrown);
+      await act(async () => await result.current.requestCode());
+      expect(result.current.codeRequest).toBe(said);
+    }
+  });
+});

@@ -41,8 +41,15 @@ describe('directionOf', () => {
 
 describe('intlLocale', () => {
   it('forces Latin digits in Arabic', () => {
-    expect(intlLocale('ar')).toBe('ar-MA-u-nu-latn');
+    expect(new Intl.NumberFormat(intlLocale('ar')).format(1234.5)).toBe('1.234,5');
     expect(intlLocale('fr')).toBe('fr-FR');
+  });
+
+  it('names the months as Tunisia does, the time on 24 hours', () => {
+    const say = (month: number, options: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat(intlLocale('ar'), { timeZone: 'UTC', ...options }).format(Date.UTC(2026, month, 3, 15, 4));
+    expect([7, 8, 10, 11].map((month) => say(month, { month: 'long' }))).toEqual(['أوت', 'سبتمبر', 'نوفمبر', 'ديسمبر']);
+    expect(say(10, { dateStyle: 'medium', timeStyle: 'short' })).toMatch(/15:04$/);
   });
 });
 

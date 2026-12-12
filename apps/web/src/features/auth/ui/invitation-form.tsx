@@ -83,10 +83,11 @@ export function InvitationForm({ token }: { token: string }) {
               disabled={!preview || codeRequest === 'sending'}
               onClick={() => void requestCode()}
             >
-              {codeRequest === 'idle' ? t('sendCode') : t('sendCodeAgain')}
+              {codeRequest === 'idle' || codeRequest === 'network' ? t('sendCode') : t('sendCodeAgain')}
             </Button>
             {codeRequest === 'sent' && <p className="text-sm text-fg-muted">{t('codeSent')}</p>}
             {codeRequest === 'tooMany' && <Alert tone="danger">{t('codeTooMany')}</Alert>}
+            {codeRequest === 'network' && <Alert tone="danger">{t('codeNetwork')}</Alert>}
             <Field
               label={t('code')}
               inputMode="numeric"

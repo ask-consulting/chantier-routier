@@ -524,6 +524,37 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
     await waitFor(() => expect(api.history.put).toHaveLength(1));
   });
 
+  it('corrects an old accident asking today’s team, never that day’s: the API takes the last days only', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage', 'hse:report']);
+    api.onGet(URL).reply(200, [whole({ occurredAt: '2026-11-25T08:00:00.000Z', reportedAt: '2026-11-25T09:00:00.000Z' })]);
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Corriger la déclaration' }));
+    expect(await screen.findByLabelText('\u2068Karim Benali\u2069')).toBeTruthy();
+    expect(api.history.get.map((call) => call.url ?? '').filter((url) => TEAM_URL.test(url))).toEqual([`${URL}/team?date=${siteToday(new Date())}`]);
+    expect(screen.queryByText(/pas en choisir d’autres/)).toBeNull();
+  });
+
+  it.each([
+    ['without hse:report: the team is not even asked', ['hse:read', 'hse:manage'], 0],
+    ['its team refused by the API', ['hse:read', 'hse:manage', 'hse:report'], 1],
+  ] as const)('keeps the named, says nobody else can be picked — %s', async (_case, held, asked) => {
+    rights.held = new Set(held);
+    api.onGet(URL).reply(200, [whole()]);
+    api.onPut(`${URL}/e-1`).reply(200, whole());
+    api.onGet(TEAM_URL).reply(403);
+    renderWithProviders(<HseEvents worksiteId="ws-1" />);
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Corriger la déclaration' }));
+    expect(await screen.findByText('Vous pouvez garder ou retirer les personnes déjà nommées, pas en choisir d’autres.')).toBeTruthy();
+    expect((screen.getByLabelText('\u2068Hedi Jaziri\u2069') as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByText(/Aucun ouvrier n’est affecté/)).toBeNull();
+    expect(api.history.get.filter((call) => TEAM_URL.test(call.url ?? ''))).toHaveLength(asked);
+    fireEvent.change(screen.getByLabelText('Pourquoi la corriger'), { target: { value: 'Lieu précisé' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la correction' }));
+    await waitFor(() => expect(puts()[0]).toMatchObject({ victims: ['w-7'] }));
+  });
+
   it('offers no correction of a report read in part — it would take off what was withheld — but cancelling, yes', async () => {
     rights.held = new Set(['hse:report', 'hse:manage']);
     api.onGet(URL).reply(200, [event()]);
