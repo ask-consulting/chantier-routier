@@ -116,7 +116,6 @@ export class FilesController {
       // The web runs on another origin and shows it in an <img>: the signature,
       // not the origin, is what guards it — as with a bucket's signed URL.
       .header('Cross-Origin-Resource-Policy', 'cross-origin')
-      .header('Cache-Control', 'private, max-age=300')
       .send(found.bytes);
   }
 
