@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DEMO_ORGANIZATION_ID, HSE_LIMITS, SAFETY_TALK_TOPICS, UserRole } from '@chantia/shared';
 import { reset } from '../../src/scripts/seed/demo-seeder';
@@ -85,6 +86,8 @@ describe('a safety talk, in the database', () => {
     const talk = await c.talk({ notes: 'Rappel' });
     const sql = (set: string) => h.base.$executeRawUnsafe(`UPDATE "public"."safety_talks" SET ${set} WHERE "id" = '${talk.id}'::uuid`);
     await expect(sql(`"led_by_id" = NULL, "notes" = 'Autre'`)).rejects.toThrow(/never changed/);
+    // Given to somebody else: never — only taken away.
+    await expect(sql(`"led_by_id" = gen_random_uuid()`)).rejects.toThrow(/never changed/);
     await h.base.user.delete({ where: { id: c.leader.id } });
     expect(await h.base.safetyTalk.findUniqueOrThrow({ where: { id: talk.id } })).toMatchObject({ ledById: null, notes: 'Rappel', topicCode: 'heat' });
     await expect(sql(`"led_by_id" = gen_random_uuid()`)).rejects.toThrow(/never changed/);
@@ -132,17 +135,27 @@ describe('a safety talk, in the database', () => {
     await expect(c.talk({ photoFileId: onReport.id })).rejects.toThrow(/on a hse_event already/);
   });
 
-  it('takes the same photo once when a talk and a report want it at the same time', async () => {
+  it('makes the second wait for the first on the same photo, then refuses it — whichever comes first', async () => {
     const c = await aCompany();
-    for (let round = 0; round < 10; round += 1) {
-      const { id } = await c.file();
-      const both = await Promise.allSettled([c.talk({ photoFileId: id }), h.base.hseEvent.create({ data: c.event({ photos: { create: [{ fileId: id, position: 0 }] } }) })]);
-      const refused = both.filter((one) => one.status === 'rejected');
-      expect(refused, `round ${round}`).toHaveLength(1);
-      expect(String((refused[0] as PromiseRejectedResult).reason)).toMatch(/on a (safety talk|hse_event) already/);
-      const held = (await h.base.safetyTalk.count({ where: { photoFileId: id } })) + (await h.base.hseEventPhoto.count({ where: { fileId: id } }));
-      expect(held).toBe(1);
-    }
+    /** The first writing held open while the second starts: without the file's lock, the second would not see it. */
+    const second = async (first: (tx: Prisma.TransactionClient) => Promise<unknown>, then: () => Promise<unknown>) => {
+      let written!: () => void;
+      const open = new Promise<void>((resolve) => (written = resolve));
+      const holding = h.base.$transaction(async (tx) => {
+        await first(tx);
+        written();
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      });
+      await open;
+      const [, outcome] = await Promise.all([holding, then().then(() => 'taken twice', (error: unknown) => String(error))]);
+      return outcome;
+    };
+    const onReport = (fileId: string) => ({ data: c.event({ photos: { create: [{ fileId, position: 0 }] } }) });
+    const onTalk = (photoFileId: string) => ({ data: c.data({ photoFileId }) });
+    const one = await c.file();
+    expect(await second((tx) => tx.hseEvent.create(onReport(one.id)), () => h.base.safetyTalk.create(onTalk(one.id)))).toMatch(/on a hse_event already/);
+    const two = await c.file();
+    expect(await second((tx) => tx.safetyTalk.create(onTalk(two.id)), () => h.base.hseEvent.create(onReport(two.id)))).toMatch(/on a safety talk already/);
   });
 
   it('goes with the demo when it is reset — and with no other company’s', async () => {
