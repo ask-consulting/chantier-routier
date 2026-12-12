@@ -5,6 +5,8 @@ import { ExpensePaidFrom, ExpenseType } from '../enums/expense.enums';
  * - GET  /worksites/:worksiteId/expenses          expense:read   → IExpense[] (cancelled ones included)
  * - GET  /worksites/:worksiteId/expenses/mine     expense:record → IExpense[], the caller's own only
  * - GET  /worksites/:worksiteId/expenses/workers  expense:record → IExpenseWorker[], who an advance may go to
+ * - GET  /worksites/:worksiteId/expenses/equipment?on=  expense:record → IExpenseEquipment[], the machines an
+ *                                                 expense of that day may pay (docs/30 §12.4) — not served yet
  * - POST /worksites/:worksiteId/expenses          expense:record ICreateExpense → 201 IExpense;
  *                                                 200 with the same IExpense when its clientId was already recorded
  * - POST /expenses/:id/cancel                     expense:manage ICancelExpense → 200 IExpense
@@ -52,6 +54,12 @@ export interface IExpense {
   workerName?: string | null;
   /** The machine a `fuel` or `repair` expense pays (docs/30 §11.4); null otherwise. Absent from an API that does not send it yet. */
   equipmentId?: string | null;
+  /**
+   * That machine as one line, « Niveleuse · NIV-2 »: its designation, then its
+   * fleet number if it has one, as they read now — kept once it left the fleet.
+   * Null with equipmentId null; absent from an API that does not send it yet.
+   */
+  equipmentLabel?: string | null;
   cancelledAt: string | null;
   /** Who cancelled it, named as then; null while it counts. */
   cancelledByLabel: string | null;
@@ -133,6 +141,17 @@ export interface ICancelExpense {
 export interface IExpenseWorker {
   id: string;
   name: string;
+}
+
+/**
+ * A machine a `fuel` or `repair` expense may pay, for the form's picker: those
+ * assigned to the worksite on the day asked (`on`, `YYYY-MM-DD`) — the rule the
+ * writing checks. By designation, then fleet number. No price, no supplier.
+ */
+export interface IExpenseEquipment {
+  id: string;
+  designation: string;
+  fleetNumber: string | null;
 }
 
 /** A short-lived link to the receipt's file. */
