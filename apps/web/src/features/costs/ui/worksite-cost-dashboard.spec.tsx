@@ -129,6 +129,15 @@ describe('a worksite’s cost dashboard', () => {
     expect(screen.queryByRole('listitem')).toBeNull();
   });
 
+  it('says nothing of what is left to enter when the response has none of it — the rest still there', async () => {
+    const { gaps: _gaps, ...without } = FIGURES;
+    api.onGet(FIGURES_URL).reply(200, without);
+    renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);
+    expect(await screen.findByText(/Grave 0\/20 : reçu 42 t, prévu 35 t/)).toBeTruthy();
+    expect(screen.queryByText('2 journées sans tâche')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Compléter' })).toBeNull();
+  });
+
   it('shows the money to one with budget:read: each post against its budget, the committed apart, the gravest alert first, a task named by the alert', async () => {
     rights.budgetOn = new Set(['w-1']);
     renderWithProviders(<WorksiteCostDashboard worksiteId="w-1" />);

@@ -117,7 +117,11 @@ export interface IWorksiteFigures {
   worksiteId: string;
   /** The day it was worked out, in Tunis. */
   asOf: string;
-  gaps: IFigureGaps;
+  /**
+   * What the company has left to enter. Absent: not for the one who reads — a
+   * screen shows nothing of it, never « nothing missing » nor 0.
+   */
+  gaps?: IFigureGaps;
   /** Always there. Optional in the type for the screens written before; to be made required. */
   plan?: IPlanFigures;
   /** Only with `purchase:read` on the worksite. */
