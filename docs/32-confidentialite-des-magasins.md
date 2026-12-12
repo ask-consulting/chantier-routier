@@ -15,7 +15,7 @@ Dans l'app, l'écran « Confidentialité » de « Mon compte » dit la même cho
 | `CAMERA` | `expo-image-picker` | L'appareil photo, au premier plan, seulement quand on prend une photo |
 | `WRITE_EXTERNAL_STORAGE`, jusqu'à Android 12 (`maxSdkVersion` 32) | `expo-image-picker`, `expo-file-system` | Exigée par `expo-image-picker` pour l'appareil photo sous Android 10 (#562) |
 | `ACCESS_NETWORK_STATE` | `@react-native-community/netinfo`, `expo-image`, `expo-updates` | Savoir si le réseau est là (la file hors ligne), sans donnée |
-| `ACCESS_WIFI_STATE` | `@react-native-community/netinfo` | Le type de connexion, sans donnée |
+| `ACCESS_WIFI_STATE` | `@react-native-community/netinfo` | Le type de connexion, sans donnée. Déclarée par le manifeste de la bibliothèque (12.0.1), à confirmer sur l'APK |
 | `VIBRATE` | Le gabarit de l'app | Sans donnée |
 
 **Retirées du manifeste** (`tools:node="remove"`) : `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE_LOCATION`, `READ_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_VISUAL_USER_SELECTED`, `SYSTEM_ALERT_WINDOW` et `RECORD_AUDIO`. `allowBackup` vaut `false`.
@@ -75,4 +75,4 @@ Rien n'est collecté dans **Usage Data** ni dans **Diagnostics**.
 6. **Les photos gardées avant le nettoyage des métadonnées** : aucune photo stockée avant le retrait des métadonnées (PO, 2026-12-11), rien à nettoyer. Le script `normalize-stored-images` n'a pas à être lancé.
 7. **Au premier build, contrôler le binaire lui-même** :
    - sur l'APK, la liste des permissions (`aapt dump permissions`), qui doit être celle du §1 ;
-   - sur l'`.ipa`, l'`Info.plist` : les trois textes du §1, pas de `NSFaceIDUsageDescription`, et `NSAppTransportSecurity` sans `NSAllowsArbitraryLoads` à vrai (l'introspection l'affiche à vrai, mais cela ne vient que de son gabarit de développement).
+   - sur l'`.ipa`, l'`Info.plist` : les deux textes du §1 (appareil photo, position), ni `NSPhotoLibraryUsageDescription` ni `NSFaceIDUsageDescription`, et dans `NSAppTransportSecurity`, `NSAllowsArbitraryLoads` absent ou à `false` (l'introspection l'affiche à vrai, mais cela ne vient que de son gabarit de développement).
