@@ -22,6 +22,16 @@ export class DaoImportForbiddenException extends DomainException {
   }
 }
 
+/** Deleting a draft while it is read: 409, nothing changed. */
+export class DaoImportUnderReadingException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'A draft is not deleted while it is read';
+    super(message, [{ field: 'id', code: DAO_IMPORT_ERRORS.notReady, message }]);
+  }
+}
+
 /** « Relire » a draft that did not fail: 409, nothing changed. */
 export class DaoImportNotFailedException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';

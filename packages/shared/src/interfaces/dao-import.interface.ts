@@ -24,6 +24,13 @@ import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite
  * - `POST /dao-imports/:id/read` (« Relire »): a `failed` draft back to
  *   `reading`, its attempts from 0. 409 `daoImport.errors.notFailed`
  *   otherwise.
+ * - `DELETE /dao-imports/:id` (`contract:manage` and `worksite:manage` on
+ *   every worksite): 204, the draft, its files and its corrected proposal gone
+ *   for good. Only a `ready` or `failed` one: 409
+ *   `daoImport.errors.notReady` while it is `reading`,
+ *   `daoImport.errors.alreadyValidated` once it made its worksite, which keeps
+ *   its files. 404 out of reach, unknown — or deleted already: sent twice, the
+ *   second says 404, and the screen reads it as done.
  *
  * What is found only while reading ends the draft `failed`, with a
  * `DAO_IMPORT_FAILURES` key: a PDF past its pages is `tooManyPages`, never
@@ -88,9 +95,9 @@ export const DAO_IMPORT_ERRORS = {
   readAgainSpent: 'daoImport.errors.readAgainSpent',
   /** 400 on `PUT …/proposal`: another number of items or of chapters — a line is never added nor taken out, its position is its identity. */
   linesChanged: 'daoImport.errors.linesChanged',
-  /** 409 on `PUT …/proposal` and `…/validate`: the draft is not `ready`. */
+  /** 409 on `PUT …/proposal` and `…/validate`: the draft is not `ready`. On `DELETE`: it is being read. */
   notReady: 'daoImport.errors.notReady',
-  /** 409 on `PUT …/proposal` and `…/validate`: the draft made its worksite already. */
+  /** 409 on `PUT …/proposal`, `…/validate` and `DELETE`: the draft made its worksite already. */
   alreadyValidated: 'daoImport.errors.alreadyValidated',
   /** 409 on `…/validate`, field `items`: a line number twice (`duplicateItemNumbers`), `params: { indexes }`, the lines' positions. */
   duplicateNumber: 'daoImport.errors.duplicateNumber',

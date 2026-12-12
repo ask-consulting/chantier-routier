@@ -5,7 +5,7 @@ import { DAO_IMPORT_QUEUE, DaoImportQueue } from '../domain/dao-import.port';
 
 /**
  * Once a day, and at start-up as the daily purge: the drafts left
- * `uploading` — a request cut, a server gone, a delete that failed — go,
+ * `uploading` — a request cut, a server gone, a deleted one whose files would not go — go,
  * their bytes first, their row only once every byte went. A delete failing
  * again is tried again the next day: nothing in the store is ever without
  * a row naming it, and the store is never listed. Logged by count only.

@@ -3,14 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { baseGrant, DAO_IMPORT_LIMITS, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
 import { StorageQuotaExceededException } from '../../files/domain/file.exceptions';
 import type { BlobStore, FileStore } from '../../files/domain/file.ports';
-import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException } from '../domain/dao-import.exceptions';
+import { DaoImportAlreadyValidatedException, DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException, DaoImportUnderReadingException } from '../domain/dao-import.exceptions';
 import { ContractImportGate, IMPORT_RATE } from '../../contract/application/contract-import.gate';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import type { DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { randomBytes } from 'node:crypto';
 import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from './dao-upload.gate';
-import { ArrivingFile, GetDaoImportHandler, GetDaoImportQuery, ListDaoImportsHandler, ListDaoImportsQuery, ReadDaoImportAgainCommand, ReadDaoImportAgainHandler, UploadDaoImportCommand, UploadDaoImportHandler } from './dao-import.handlers';
+import { ArrivingFile, DeleteDaoImportCommand, DeleteDaoImportHandler, GetDaoImportHandler, GetDaoImportQuery, ListDaoImportsHandler, ListDaoImportsQuery, ReadDaoImportAgainCommand, ReadDaoImportAgainHandler, UploadDaoImportCommand, UploadDaoImportHandler } from './dao-import.handlers';
 
 const ORG = '00000000-0000-4000-8000-000000000001';
 const ADMIN = { id: 'u-admin', organizationId: ORG, grant: baseGrant(UserRole.ADMIN, 'all') };
@@ -62,6 +62,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
     validate: async () => null,
     authorName: async () => 'Amel Test',
     putProposal: async () => null,
+    withdraw: async () => null,
     begin: async (draft) => void sending.set(draft.id, { ...draft, files: [] }),
     addFile: async (id, file) => void sending.get(id)!.files.push(file),
     open: async (id) => {
@@ -509,6 +510,57 @@ describe('« Relire » a failed draft', () => {
     const { drafts } = setUp();
     const oneSite = { ...ADMIN, grant: ONE_SITE };
     await expect(new ReadDaoImportAgainHandler(drafts, new ContractImportGate()).execute(new ReadDaoImportAgainCommand(oneSite, 'x'))).rejects.toBeInstanceOf(DaoImportForbiddenException);
+  });
+});
+
+describe('deleting a draft', () => {
+  function deleting(answer: Awaited<ReturnType<DaoImportPort['withdraw']>>, store: Partial<BlobStore> = {}, remove: () => Promise<void> = async () => undefined) {
+    const steps: string[] = [];
+    const { drafts } = setUp();
+    const handler = new DeleteDaoImportHandler(
+      {
+        ...drafts,
+        withdraw: async (id, author) => {
+          steps.push(`withdraw ${id} ${author}`);
+          return answer;
+        },
+        remove: async () => {
+          steps.push('row');
+          await remove();
+        },
+      },
+      { available: true, put: async () => undefined, get: async () => null, signedUrl: async () => '', delete: async (key) => void steps.push(key), ...store },
+    );
+    return { steps, run: (caller = ADMIN) => handler.execute(new DeleteDaoImportCommand(caller, 'd')) };
+  }
+
+  it('takes it out of reach, then its bytes, then its row', async () => {
+    const { steps, run } = deleting({ storageKeys: ['a', 'b'] });
+    await run();
+    expect(steps).toEqual(['withdraw d null', 'a', 'b', 'row']);
+  });
+
+  it('keeps the row when a byte would not go, and says deleted all the same — as when the row would not', async () => {
+    const stuck = deleting({ storageKeys: ['a'] }, { delete: async () => Promise.reject(new Error('store unavailable')) });
+    await expect(stuck.run()).resolves.toBeUndefined();
+    expect(stuck.steps).toEqual(['withdraw d null']);
+    const rowStays = deleting({ storageKeys: ['a'] }, {}, async () => Promise.reject(new Error('database unavailable')));
+    await expect(rowStays.run()).resolves.toBeUndefined();
+  });
+
+  it('refuses one read, validated or out of reach, and whoever may not send — no byte touched', async () => {
+    for (const [answer, refusal] of [
+      ['notReady', DaoImportUnderReadingException],
+      ['alreadyValidated', DaoImportAlreadyValidatedException],
+      [null, ResourceNotFoundException],
+    ] as const) {
+      const { steps, run } = deleting(answer);
+      await expect(run()).rejects.toBeInstanceOf(refusal);
+      expect(steps).toEqual(['withdraw d null']);
+    }
+    const { steps, run } = deleting({ storageKeys: ['a'] });
+    await expect(run({ ...ADMIN, grant: ONE_SITE })).rejects.toBeInstanceOf(DaoImportForbiddenException);
+    expect(steps).toEqual([]);
   });
 });
 

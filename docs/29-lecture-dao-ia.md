@@ -40,6 +40,10 @@ Le brouillon d'initialisation : un par dépôt.
 Tant qu'il n'est rattaché à aucun chantier, un brouillon est visible par **son auteur** et par les personnes qui ont **`contract:manage` sur tous les chantiers** (provisoire, comme dans docs/28). Une fois validé, il suit les droits du chantier : `contract:read` dessus.
 
 - **Déposer et valider** demandent `contract:manage` et `worksite:manage` sur tous les chantiers, puisque la validation crée un chantier (provisoire).
+- **Supprimer** (`DELETE /dao-imports/:id`) demande le même droit que déposer, sur un brouillon qu'on voit. C'est définitif : les fichiers et la proposition corrigée partent ensemble.
+  - Refusé (409) pendant la lecture, et une fois le brouillon validé : ses fichiers sont alors au chantier. Déjà supprimé : 404.
+  - Le brouillon repasse d'abord à `uploading`, l'état que personne ne voit et que rien ne valide, puis ses fichiers sont effacés, puis sa ligne. Si un fichier ne part pas, la ligne reste et la purge de chaque nuit finit. Sa place n'est comptée libre qu'une fois la ligne partie.
+  - Un envoi n'ouvre jamais un brouillon qui a déjà été lu : un brouillon en cours de suppression ne revient donc pas.
 - Une permission propre à la fonction (`assistant:dao`), comme LIA le prévoit, est **proposée pour plus tard**, pour ne pas toucher au catalogue dans le socle.
 
 ## Les fichiers du brouillon
@@ -53,7 +57,7 @@ Tant qu'il n'est rattaché à aucun chantier, un brouillon est visible par **son
 **Fichiers rattachés, le point UNCLAIMED de la #470** :
 - `dao_document` n'est pas un type purgé (`CLAIMED_FILE_KINDS`) : il appartient au chantier dès sa création.
 - Par précaution, la condition `UNCLAIMED` de `file.repository.ts` est étendue à tous les types : **un fichier cité par une source de la fiche n'est jamais purgé**. Aujourd'hui, une source peut citer un fichier `report` envoyé à la main.
-- Un brouillon jamais validé **sera** supprimé 30 jours après sa dernière modification, ses blobs avec lui (provisoire). **Cette purge n'est pas encore écrite** : aujourd'hui, seuls les envois coupés sont effacés chaque nuit, et un brouillon reste sans limite. Elle sera livrée éteinte, en comptant seulement ce qu'elle effacerait, et ne s'allumera qu'avec l'accord du PO.
+- Un brouillon jamais validé **sera** supprimé 30 jours après sa dernière modification, ses blobs avec lui (provisoire). **Cette purge n'est pas encore écrite** : aujourd'hui, seuls les envois coupés sont effacés chaque nuit, et un brouillon reste tant que personne ne le supprime. Elle sera livrée éteinte, en comptant seulement ce qu'elle effacerait, et ne s'allumera qu'avec l'accord du PO.
 
 ### Le dépôt
 
