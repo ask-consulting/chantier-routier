@@ -369,6 +369,37 @@ describe('a report’s photos (docs/36 §4, HSE-3)', () => {
     await view.unmount();
   });
 
+  it.each([
+    [400, 'form.errors.unsupportedFile'],
+    [400, 'form.errors.fileTooLarge'],
+    [409, 'form.errors.storageQuotaExceeded'],
+  ])('a photo the API does not take (%s %s): the report held, not refused — sent without it on demand, the other with it', async (status, code) => {
+    api.onPost(FILES).replyOnce(status, { statusCode: status, message: 'x', errors: [{ field: 'file', code, message: 'x' }] }).onPost(FILES).reply(201, { id: F2 });
+    api.onPost(URL).reply(answer(201));
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg', 'file:///ready/b.jpg']));
+    await waitFor(() => expect(view.result.current.reports[0]?.photoLost).toBe(true));
+    expect(view.result.current.reports[0]?.refused).toBeUndefined();
+    expect(bodies).toEqual([]);
+    // Read back as written: never taken for a value the app did not make.
+    expect((await readQueue(ME.id)).queue).toHaveLength(1);
+    await act(() => view.result.current.sendWithoutPhotos(view.result.current.reports[0]!.key));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ photoIds: [F2] });
+    expect(uploads()).toHaveLength(2);
+    await waitFor(() => expect(shelf()).toEqual([]));
+    await view.unmount();
+  });
+
+  it('an upload refused for another reason keeps its own words', async () => {
+    api.onPost(FILES).reply(403, { statusCode: 403, message: 'x' });
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg']));
+    await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.forbidden'));
+    expect(view.result.current.reports[0]?.photoLost).toBeUndefined();
+    await view.unmount();
+  });
+
   it('too many photos: refused, never sent again', () => {
     expect(outcomeOf(new ApiError(400, 'x', [{ field: 'photoIds', code: HSE_ERRORS.tooManyPhotos, message: 'x' }]), 0)).toEqual({ kind: 'refused', reason: 'hse.refused.photos' });
   });

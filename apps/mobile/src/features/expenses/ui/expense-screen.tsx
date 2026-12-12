@@ -8,6 +8,7 @@ import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useKeptWords, useNotKept } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
 import { discardFile } from '@/shared/offline/photo-store';
@@ -58,6 +59,7 @@ const PAID_FROM = [ExpensePaidFrom.WORKSITE_CASH, ExpensePaidFrom.COMPANY, Expen
  */
 export function ExpenseScreen() {
   const colors = useColors();
+  const notKept = useNotKept('expenses');
   const { t, locale, formatAmount } = useI18n();
   const { user } = useSession();
   const accountId = user?.id ?? '';
@@ -130,12 +132,16 @@ export function ExpenseScreen() {
     const state = !queued ? 'sent' : queued.refused ? 'refused' : 'kept';
     return (
       <Screen edges={['bottom']}>
-        <View style={[styles.box, { backgroundColor: colors.successSubtle, flexDirection: 'row', gap: space.sm }]}>
-          <CircleCheck size={20} color={colors.successOnSubtle} />
-          <AppText style={{ color: colors.successOnSubtle, fontWeight: '600', flex: 1 }}>
-            {t(`expense.saved.${state}`, { amount: formatAmount(saved.amount), type: EXPENSE_TYPE_LABELS[saved.type][locale] })}
-          </AppText>
-        </View>
+        {state === 'kept' && notKept ? (
+          <AppText style={{ color: colors.danger }}>{t('notKept.entry')}</AppText>
+        ) : (
+          <View style={[styles.box, { backgroundColor: colors.successSubtle, flexDirection: 'row', gap: space.sm }]}>
+            <CircleCheck size={20} color={colors.successOnSubtle} />
+            <AppText style={{ color: colors.successOnSubtle, fontWeight: '600', flex: 1 }}>
+              {t(`expense.saved.${state}`, { amount: formatAmount(saved.amount), type: EXPENSE_TYPE_LABELS[saved.type][locale] })}
+            </AppText>
+          </View>
+        )}
         {queued?.refused && <AppText style={{ color: colors.danger }}>{t(queued.refused)}</AppText>}
         <Button onPress={again}>{t('expense.another')}</Button>
         <Button variant="primary" onPress={() => router.back()}>
@@ -336,6 +342,7 @@ function TeamPicker({ team, chosen, onChoose }: { team: ReturnType<typeof useExp
 /** The expenses on the phone not yet taken by the API: waiting for the network, or refused — given up by the person. */
 function Waiting() {
   const { t, locale, formatAmount } = useI18n();
+  const words = useKeptWords('expenses');
   const colors = useColors();
   const { takePhoto } = usePhotoPicker();
   const { expenses, discard, restart, retakePhoto, sendWithoutPhoto } = useExpenseQueue();
@@ -354,7 +361,7 @@ function Waiting() {
             <AppText style={{ fontWeight: '600' }}>{formatAmount(expense.amount)}</AppText>
           </View>
           <AppText variant="small" style={expense.refused || expense.photoLost ? { color: colors.danger } : undefined}>
-            {t(expense.refused ?? (expense.photoLost ? 'expense.photoLost' : 'expense.keptNote'))}
+            {t(expense.refused ?? (expense.photoLost ? 'expense.photoLost' : words('expense.keptNote')))}
           </AppText>
           <View style={styles.line}>
             {/* The key names another entry: the same expense, sent as a new one. */}

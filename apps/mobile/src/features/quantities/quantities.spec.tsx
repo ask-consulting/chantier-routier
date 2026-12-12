@@ -11,6 +11,7 @@ import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { fillPhone } from '@/test/phone-full';
 import { byChapter, dayBefore, entryOf, quantityError, type QuantityForm } from './model/quantity';
 import { bodyOf, isQueuedQuantity, nextDue, outcomeOf, type QueuedQuantity } from './offline/queue';
 import { PlanningScreen } from '@/features/planning/ui/planning-screen';
@@ -416,6 +417,21 @@ describe('the quantities of the day, on the phone', () => {
     await act(async () => goOnline());
     await waitFor(() => expect(posts()).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText(/pas encore envoyée/)).toBeNull());
+  });
+
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    api.onGet(ITEMS_URL).reply(200, [share('s1')]);
+    await open();
+    await fireEvent.changeText(await screen.findByLabelText('Quantité réalisée, en ml'), '5');
+    await act(async () => goOffline());
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByText('Enregistrer la quantité'));
+      expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/^Quantité gardée/)).toBeNull();
+    } finally {
+      free();
+    }
   });
 
   it('enters without network on the items read last, and says when they were read', async () => {

@@ -11,6 +11,7 @@ import { useSession } from '@/features/session/session-provider';
 import { RightsPending } from '@/features/session/rights-pending';
 import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
@@ -150,6 +151,7 @@ function OrderForm({
   onAnother: () => void;
 }) {
   const colors = useColors();
+  const words = useKeptWords('deliveries');
   const { t, locale } = useI18n();
   const { takePhoto } = usePhotoPicker();
   const queue = useDeliveryQueue();
@@ -209,7 +211,7 @@ function OrderForm({
             {sent
               ? t('deliveries.done', { supplier: order.supplierName, reference: order.reference })
               : held
-                ? t(stateOf(held))
+                ? t(stateOf(held, words))
                 : t('deliveries.state.waiting')}
           </AppText>
         </View>
@@ -329,17 +331,18 @@ function OrderForm({
 }
 
 /** Where a reception waiting on the phone stands, in words. */
-function stateOf(reception: QueuedReception): string {
+function stateOf(reception: QueuedReception, words: (key: string) => string): string {
   if (reception.refused) {
     return `deliveries.send.${reception.refused}`;
   }
-  return reception.photoLost ? 'deliveries.state.photoLost' : 'deliveries.state.waiting';
+  return reception.photoLost ? 'deliveries.state.photoLost' : words('deliveries.state.waiting');
 }
 
 /** The receptions waiting on the phone, every worksite's: each with what can be done about it. */
 function Waiting() {
   const { t } = useI18n();
   const { takePhoto } = usePhotoPicker();
+  const words = useKeptWords('deliveries');
   const { receptions, discard, retakePhoto, sendWithoutPhoto } = useDeliveryQueue();
   if (receptions.length === 0) {
     return null;
@@ -350,7 +353,7 @@ function Waiting() {
       {receptions.map((reception) => (
         <View key={reception.key} style={{ gap: space.xs }}>
           <AppText style={{ fontWeight: '600' }}>{`${reception.deliveredOn} · ${reception.orderReference} · ${reception.supplierName}`}</AppText>
-          <AppText variant="muted">{t(stateOf(reception))}</AppText>
+          <AppText variant="muted">{t(stateOf(reception, words))}</AppText>
           <View style={styles.wrap}>
             {reception.photoLost && (
               <>

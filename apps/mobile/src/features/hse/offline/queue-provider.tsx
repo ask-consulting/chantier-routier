@@ -7,7 +7,7 @@ import { HSE_READY } from '../hse-ready';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordSafetyTalk, reportHseEvent } from '../api';
-import { bodyOf, isTalk, LOCAL_ERROR_TRIES, nextDue, outcomeOf, photosOf, waiting, type Queued, type QueuedReport } from './queue';
+import { bodyOf, fileRejected, isTalk, LOCAL_ERROR_TRIES, nextDue, outcomeOf, photosOf, waiting, type Queued, type QueuedReport } from './queue';
 import { talkBody, type QueuedTalk } from './talk';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue, SHELF } from './storage';
 
@@ -34,7 +34,7 @@ interface QueueValue {
    * under a new one otherwise, or when the key is another's (`requestIdTaken`).
    */
   restart(key: string): Promise<void>;
-  /** The person's choice for a report held by its photos: sent without those lost — or, refused for them, without any. */
+  /** The person's choice for a report held by its photos: sent without those lost or rejected — or, refused for them, without any. */
   sendWithoutPhotos(key: string): Promise<void>;
 }
 
@@ -99,7 +99,17 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
           await update(next.key, (item) => ({ ...item, photoLost: true }));
           return 'next';
         }
-        const fileId = await uploadWorksitePhoto(next.worksiteId, 'hse_photo', { uri: photoUri(owner, photo.id, SHELF), name: `${photo.id}.jpg` }, signal);
+        let fileId: string;
+        try {
+          fileId = await uploadWorksitePhoto(next.worksiteId, 'hse_photo', { uri: photoUri(owner, photo.id, SHELF), name: `${photo.id}.jpg` }, signal);
+        } catch (error) {
+          if (!fileRejected(error)) {
+            throw error;
+          }
+          // Its photo refused never costs the report: the person says whether it goes without.
+          await update(next.key, (item) => (isTalk(item) ? item : { ...item, photoLost: true, photos: (item.photos ?? []).map((one) => (one.id === photo.id ? { ...one, rejected: true } : one)) }));
+          return 'next';
+        }
         await update(next.key, (item) => (isTalk(item) ? item : { ...item, photos: (item.photos ?? []).map((one) => (one.id === photo.id ? { ...one, fileId } : one)) }));
       }
       const ready = find(next.key);
@@ -218,8 +228,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       if (!who || !held || isTalk(held)) {
         return;
       }
-      // Refused for its photos: none goes. Held by a lost one: those sent or still here stay.
-      const kept = held.refused ? [] : (held.photos ?? []).filter((photo) => photo.fileId || hasPhoto(who, photo.id, SHELF));
+      // Refused for its photos: none goes. Held by some: the others, sent or still here, stay.
+      const kept = held.refused ? [] : (held.photos ?? []).filter((photo) => !photo.rejected && (photo.fileId || hasPhoto(who, photo.id, SHELF)));
       (held.photos ?? []).filter((photo) => !kept.includes(photo)).forEach((photo) => forgetPhoto(who, photo.id, SHELF));
       const { photos: _photos, photoLost: _lost, resent: _resent, refused: _refused, ...rest } = held;
       await update(who, key, () => ({ ...rest, ...(kept.length > 0 ? { photos: kept } : {}), attempts: 0, nextTryAt: Date.now() }));

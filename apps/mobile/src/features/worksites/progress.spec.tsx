@@ -10,6 +10,7 @@ import { files } from '@/test/file-system';
 import { picked, resetMocks, router } from '@/test/mocks';
 import { stopWrites, resumeWrites } from '@/shared/offline/outbox';
 import { goOffline, goOnline } from '@/test/network';
+import { fillPhone } from '@/test/phone-full';
 import { progressLines, stepped } from './model/progress';
 import { isQueuedCheck, type QueuedCheck } from './offline/control-queue';
 import { ControlQueueProvider } from './offline/control-queue-provider';
@@ -395,6 +396,24 @@ describe('a control, checked on the site', () => {
     await act(async () => goOnline());
     await waitFor(() => expect(checks()).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText(/pas encore envoyé/)).toBeNull());
+  });
+
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+      // Above the lines, and on the check's own row.
+      await waitFor(() => expect(screen.getAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).toHaveLength(2));
+      expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/ardé sur le téléphone/)).toBeNull();
+    } finally {
+      free();
+    }
   });
 
   it('sends the same check under the same key after a server error, its photo not sent twice', async () => {

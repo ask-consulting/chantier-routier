@@ -30,6 +30,7 @@ import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { dark, light } from '@/shared/theme/tokens';
 import { Notice } from '@/shared/ui/kit';
+import { NotKeptBanner } from '@/shared/offline/not-kept-banner';
 import { TopBanners } from '@/shared/ui/top-banners';
 import { OfflineBanner } from '@/features/pending/offline-banner';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -139,6 +140,8 @@ function Screens() {
         {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
         {/* The network lost, the writes waiting or to take up again: said above every screen of the account. */}
         {signedIn && <OfflineBanner />}
+        {/* Entries the phone could not keep: in memory only, until sent. */}
+        {signedIn && <NotKeptBanner />}
         {/* Writes given up past seven days — taps of the roll call, receptions: said on every screen until read. */}
         {signedIn && <DroppedTapsBanner />}
         {signedIn && <DroppedReceptionsBanner />}

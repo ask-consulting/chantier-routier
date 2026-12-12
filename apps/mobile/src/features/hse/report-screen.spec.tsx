@@ -13,6 +13,7 @@ import { resumeWrites } from '@/shared/offline/outbox';
 import { File, files } from '@/test/file-system';
 import { manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { fillPhone } from '@/test/phone-full';
 import { hasPhoto } from '@/shared/offline/photo-store';
 import type { QueuedReport } from './offline/queue';
 import { readQueue } from './offline/storage';
@@ -141,6 +142,22 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0]).toEqual({ requestId: expect.any(String), kind: 'near_miss', occurredAt: occurredAtOf(siteDay(), siteClock(new Date())), description: 'Une planche tombée, personne dessous.' });
     expect(await screen.findByText(/Déclaration enregistrée/)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    api.onPost(URL).networkError();
+    const view = await open();
+    await fireEvent.press(screen.getByText('Presqu’accident'));
+    await describeIt('Une planche tombée.');
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+      expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Déclaration enregistrée/)).toBeNull();
+    } finally {
+      free();
+    }
     await view.unmount();
   });
 

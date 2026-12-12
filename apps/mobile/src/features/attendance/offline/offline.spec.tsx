@@ -14,6 +14,8 @@ import { fetchMyAccess } from '@/features/session/use-permission';
 import MenuScreen from '@/app/(tabs)/menu';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { NotKeptBanner } from '@/shared/offline/not-kept-banner';
+import { fillPhone } from '@/test/phone-full';
 import { formatDay } from '@/features/journal/model/day';
 import { dayOf as siteDayOf } from '@/shared/lib/site-day';
 import { siteDay } from '../model/attendance';
@@ -271,6 +273,7 @@ async function open() {
       <SessionProvider>
         <AttendanceQueueProvider>
           <I18nProvider accountLocale="fr" known>
+            <NotKeptBanner />
             <RollCallScreen />
           </I18nProvider>
         </AttendanceQueueProvider>
@@ -317,6 +320,44 @@ describe('the roll call without network', () => {
     await waitFor(() => expect(screen.getByLabelText('Hedi Jaziri, présent')).toBeTruthy());
     expect(pendingWrites()).toBe(0);
     expect((await readQueue(ME.id)).queue).toEqual([]);
+  });
+
+  it('the phone full: said above the screen, and gone once a later tap is written', async () => {
+    answers(siteDay(), [entry(W1, 'Hedi Jaziri'), entry(W2, 'Sami Gharbi')]);
+    await open();
+    await screen.findByText('0 / 2');
+    await act(async () => goOffline());
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByLabelText(/^Hedi Jaziri, /));
+      expect(await screen.findByText(/^Le téléphone n’a pas pu garder vos dernières saisies/)).toBeTruthy();
+    } finally {
+      free();
+    }
+    await fireEvent.press(screen.getByLabelText(/^Sami Gharbi, /));
+    await waitFor(() => expect(screen.queryByText(/^Le téléphone n’a pas pu garder/)).toBeNull());
+    expect((await readQueue(ME.id)).queue).toHaveLength(2);
+  });
+
+  it('the phone full, then the account left: nothing said to the next one', async () => {
+    answers(siteDay(), [entry(W1, 'Hedi Jaziri')]);
+    await open();
+    await screen.findByText('0 / 1');
+    await act(async () => goOffline());
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByLabelText(/^Hedi Jaziri, /));
+      expect(await screen.findByText(/^Le téléphone n’a pas pu garder/)).toBeTruthy();
+      await screen.unmount();
+    } finally {
+      free();
+    }
+    await render(
+      <I18nProvider accountLocale="fr" known>
+        <NotKeptBanner />
+      </I18nProvider>,
+    );
+    expect(screen.queryByText(/^Le téléphone n’a pas pu garder/)).toBeNull();
   });
 
   it('says the day the list was read when it was not today', async () => {

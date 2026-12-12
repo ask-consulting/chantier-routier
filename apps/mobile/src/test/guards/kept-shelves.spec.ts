@@ -130,7 +130,7 @@ describe('AsyncStorage is written through device-store only', () => {
   });
 
   it('imported by no other file of the app: every shelf goes through keep, its check and its purge', () => {
-    const allowed = ['shared/offline/device-store.ts', 'test/kept-raw.ts'];
+    const allowed = ['shared/offline/device-store.ts', 'test/kept-raw.ts', 'test/phone-full.ts'];
     expect(users.filter((file) => !allowed.includes(file) && !/\.spec\.tsx?$/.test(file))).toEqual([]);
   });
 

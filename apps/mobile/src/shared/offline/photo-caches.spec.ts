@@ -37,15 +37,25 @@ describe('the camera’s and the manipulator’s caches: no photo left behind', 
     expect(files.size).toBe(0);
   });
 
-  it('never the one being made ready', async () => {
+  it('the account not left meanwhile: the copy stays, for its screen', async () => {
+    put(ORIGINAL);
+    const made = await preparePhoto({ uri: ORIGINAL });
+    expect([...files.keys()]).toEqual([made.uri]);
+  });
+
+  it('never the one being made ready — its copy, made once the account is left, goes', async () => {
     put(ORIGINAL, COPY);
     let finish = () => {};
-    manipulator.manipulateAsync.mockImplementationOnce((uri: string) => new Promise((resolve) => (finish = () => resolve({ uri: `${uri}.jpeg`, width: 0, height: 0 }))));
+    manipulator.manipulateAsync.mockImplementationOnce((uri: string) => new Promise((resolve) => (finish = () => {
+      put(`${uri}.jpeg`);
+      resolve({ uri: `${uri}.jpeg`, width: 0, height: 0 });
+    })));
     const made = preparePhoto({ uri: ORIGINAL });
     sweepPhotoCaches();
     expect([...files.keys()]).toEqual([ORIGINAL]);
     finish();
     await made;
+    expect(files.has(`${ORIGINAL}.jpeg`)).toBe(false);
     // Done: its original goes, and nothing is held from the next sweep.
     put(ORIGINAL);
     sweepPhotoCaches();
