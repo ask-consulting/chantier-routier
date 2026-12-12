@@ -3,7 +3,8 @@ import { leaveChangeNeedsVersion, AbsenceKind, AbsencePart, Permission, type IDa
 import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
 import { keptSaid } from '@/features/journal/model/day';
-import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { I18nManager, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission, useAccessKnown } from '@/features/session/use-permission';
 import { RightsPending } from '@/features/session/rights-pending';
@@ -12,6 +13,8 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Avatar, Button, Card, Chip, Screen } from '@/shared/ui/kit';
+import { FORM_SCROLL } from '@/shared/ui/above-keyboard';
+import { useTextRoom } from '@/shared/ui/text-room';
 import { ABSENCE_KIND_READY } from '../absence-ready';
 import { lastWorksite, rememberWorksite } from '../last-worksite';
 import { attendanceError, dayLabel, MAX_REASON, readError, reasonError } from '../model/attendance';
@@ -166,6 +169,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const { t, locale } = useI18n();
   const colors = useColors();
   const online = useOnline();
+  const room = useTextRoom();
   const day = useAttendanceDay(accountId, worksite.id, date);
   const queue = useAttendanceQueue();
   const correct = useCorrectAttendance(accountId, worksite.id, date);
@@ -265,7 +269,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   return (
     <Card style={styles.card}>
       <View style={styles.between}>
-        <View style={{ flex: 1 }}>
+        <View style={room(120)}>
           <AppText variant="title">{t('attendance.title')}</AppText>
           <AppText variant="muted">
             {isolated(worksite.name)} · {dayLabel(date, locale)}
@@ -345,7 +349,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
               ]}
             >
               <Avatar name={entry.workerName} size="lg" decorative />
-              <View style={{ flex: 1 }}>
+              <View style={room(64)}>
                 {/* The screen's side, not the name's script: a Latin name in Arabic stays against the avatar.
                     `left` is the start in React Native — swapped under RTL (#616, tester). */}
                 <AppText style={{ fontWeight: '700', textAlign: 'left' }}>{entry.workerName}</AppText>
@@ -375,7 +379,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
               onPress={() => router.push({ pathname: '/team/[id]', params: { id: entry.workerId, worksite: worksite.id } })}
               style={styles.sheet}
             >
-              <ChevronRight size={22} color={colors.fgMuted} />
+              <ChevronRight size={22} color={colors.fgMuted} style={{ transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }] }} />
             </Pressable>
             </View>
             {/* Several tasks that day: the foreman says which one the day is costed on. */}
@@ -424,11 +428,11 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
               {untapped > 0 ? `${t('attendance.untappedBecomeAbsent', { count: untapped })} ` : ''}
               {t('attendance.validateFinal')}
             </AppText>
-            <View style={{ flexDirection: 'row', gap: space.sm }}>
-              <Button style={{ flex: 1 }} onPress={() => setConfirming(false)} disabled={validate.isPending}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+              <Button style={{ flexGrow: 1 }} onPress={() => setConfirming(false)} disabled={validate.isPending}>
                 {t('attendance.cancel')}
               </Button>
-              <Button variant="primary" style={{ flex: 1 }} onPress={() => void confirmValidation()} disabled={validate.isPending}>
+              <Button variant="primary" style={{ flexGrow: 1 }} onPress={() => void confirmValidation()} disabled={validate.isPending}>
                 {t('attendance.confirm')}
               </Button>
             </View>
@@ -484,6 +488,7 @@ function CorrectionDialog({
 }) {
   const { t } = useI18n();
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const [reason, setReason] = useState('');
   // A message key, as the day's: said at display.
   const [error, setError] = useState<string | null>(null);
@@ -508,7 +513,8 @@ function CorrectionDialog({
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={[styles.scrim, { backgroundColor: colors.scrim }]}>
+      {/* From the top, and scrolled: the keyboard takes the bottom, where the buttons of a centred window would be. */}
+      <ScrollView {...FORM_SCROLL} style={{ backgroundColor: colors.scrim }} contentContainerStyle={[styles.scrim, { paddingTop: space.lg + insets.top, paddingBottom: space.lg + insets.bottom }]}>
         <Card style={styles.card}>
           <AppText variant="title">{t('attendance.correction.title')}</AppText>
           <AppText>{t(target ? 'attendance.correction.markPresent' : 'attendance.correction.markAbsent', { name: isolated(entry.workerName) })}</AppText>
@@ -526,16 +532,16 @@ function CorrectionDialog({
             style={[styles.input, { color: colors.fg, borderColor: colors.borderStrong }]}
           />
           {error ? <AppText style={{ color: colors.danger }}>{t(error, { max: MAX_REASON })}</AppText> : null}
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
-            <Button style={{ flex: 1 }} onPress={onClose} disabled={sending}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            <Button style={{ flexGrow: 1 }} onPress={onClose} disabled={sending}>
               {t('attendance.cancel')}
             </Button>
-            <Button variant="primary" style={{ flex: 1 }} onPress={() => void submit()} disabled={sending}>
+            <Button variant="primary" style={{ flexGrow: 1 }} onPress={() => void submit()} disabled={sending}>
               {t('attendance.correction.send')}
             </Button>
           </View>
         </Card>
-      </View>
+      </ScrollView>
     </Modal>
   );
 }
@@ -543,12 +549,13 @@ function CorrectionDialog({
 const styles = StyleSheet.create({
   sheet: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   card: { padding: space.lg, gap: space.md },
-  between: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.md },
+  between: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.md },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.surface, borderWidth: 2 },
-  pill: { minHeight: 32, paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, justifyContent: 'center' },
+  // Wraps: on a narrow phone, or with a larger text, the state goes under the name — never over it.
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.surface, borderWidth: 2 },
+  pill: { marginStart: 'auto', minHeight: 32, paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, justifyContent: 'center' },
   notice: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.control },
   confirm: { gap: space.md, padding: space.md, borderRadius: radius.control, borderWidth: StyleSheet.hairlineWidth },
-  scrim: { flex: 1, justifyContent: 'center', padding: space.lg },
+  scrim: { flexGrow: 1, paddingHorizontal: space.lg },
   input: { minHeight: 88, borderWidth: 1, borderRadius: radius.control, padding: space.md, fontSize: text.md, textAlignVertical: 'top' },
 });

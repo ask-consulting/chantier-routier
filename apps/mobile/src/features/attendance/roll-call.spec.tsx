@@ -1,6 +1,6 @@
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { PixelRatio, StyleSheet } from 'react-native';
+import { Dimensions, PixelRatio, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { ApiError, Locale, Permission, type IAttendanceDay, type IAttendanceEntry } from '@chantia/shared';
@@ -476,6 +476,30 @@ describe('the roll call, with a larger text (fontScale 1.3 and 2)', () => {
     await screen.findByText('Valider le pointage');
     expect(largeTextProblems()).toEqual([]);
     await fireEvent.press(screen.getByText('Valider le pointage'));
+    expect(largeTextProblems()).toEqual([]);
+  });
+
+  it.each([1, 2])('at %s: the name keeps a width that grows with the text, and the state goes to the next line rather than over it', async (fontScale) => {
+    const sizes = Dimensions.get('window');
+    await act(async () => Dimensions.set({ window: { ...sizes, fontScale } }));
+    api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
+    await open();
+    const name = await screen.findByText('Hedi Jaziri');
+    expect(StyleSheet.flatten(name.parent!.props.style)).toMatchObject({ flexGrow: 1, flexShrink: 1, flexBasis: 64 * fontScale });
+    expect(StyleSheet.flatten(screen.getByLabelText(/^Hedi Jaziri, /).props.style)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+    await act(async () => Dimensions.set({ window: sizes }));
+  });
+
+  it('a correction is written from the top of the screen, in a window that scrolls and answers at the first press', async () => {
+    api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri', { present: true, hours: 8 })], '2026-12-01T16:00:00.000Z'));
+    await open([...FOREMAN, Permission.TIMESHEET_CORRECT]);
+    await fireEvent.press(await screen.findByLabelText(/^Hedi Jaziri, /));
+    let around = screen.getByLabelText('Motif de la correction').parent;
+    while (around && around.props.keyboardShouldPersistTaps === undefined) {
+      around = around.parent;
+    }
+    expect(around?.props).toMatchObject({ keyboardShouldPersistTaps: 'handled', automaticallyAdjustKeyboardInsets: true });
+    expect(StyleSheet.flatten(around!.props.contentContainerStyle).justifyContent).toBeUndefined();
     expect(largeTextProblems()).toEqual([]);
   });
 });

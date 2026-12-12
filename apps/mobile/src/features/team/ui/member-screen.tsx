@@ -1,7 +1,7 @@
 import { ApiError, monthOf, nextMonth, previousMonth } from '@chantia/shared';
 import { ChevronLeft, ChevronRight, CloudOff } from 'lucide-react-native';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { I18nManager, StyleSheet, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -85,7 +85,7 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
 
       <View style={styles.months}>
         <Button
-          icon={<ChevronLeft size={18} color={colors.fg} />}
+          icon={<ChevronLeft size={18} color={colors.fg} style={{ transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }] }} />}
           accessibilityLabel={t('member.previousLabel', { month: monthLabel(previousMonth(month), t) })}
           onPress={() => setMonth(previousMonth(month))}
         >
@@ -95,7 +95,7 @@ export function MemberScreen({ workerId, worksiteId }: { workerId: string; works
           {label}
         </AppText>
         <Button
-          icon={<ChevronRight size={18} color={colors.fg} />}
+          icon={<ChevronRight size={18} color={colors.fg} style={{ transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }] }} />}
           accessibilityLabel={t('member.nextLabel', { month: monthLabel(nextMonth(month), t) })}
           disabled={month >= current}
           onPress={() => setMonth(nextMonth(month))}

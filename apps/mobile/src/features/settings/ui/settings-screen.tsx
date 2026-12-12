@@ -62,7 +62,7 @@ export function SettingsScreen() {
 
       <Card style={{ padding: space.lg, gap: space.sm }}>
         <AppText variant="title">{t('settings.language')}</AppText>
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
           {LANGUAGES.map((choice) => (
             <Chip
               key={choice.locale}

@@ -87,7 +87,7 @@ export function QuantityScreen({ worksiteId, taskId, taskLabel }: { worksiteId: 
   const { value: list, keptAt } = items.data;
   const item = list.find((one) => one.id === chosen) ?? (list.length === 1 ? list[0] : undefined);
   return (
-    <Screen>
+    <Screen edges={['bottom']}>
       <AppText variant="title">{taskLabel}</AppText>
       {keptAt !== null && <KeptOn at={keptAt} />}
       <Waiting taskId={taskId} />

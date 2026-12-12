@@ -56,8 +56,16 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
       void refetch();
     }
   }, [online, failedOffline, refetch]);
-  const [said, setSaid] = useState<string | null>(null);
+  /** What became of the last gesture, said on the line it was made on. */
+  const [said, setSaid] = useState<{ line: string; key: string } | null>(null);
   const words = useKeptWords('controls');
+  const saidWords = said && t(said.key === 'controls.kept' ? words(said.key) : said.key);
+  // Read aloud from here, once for each gesture: the line is drawn anew when the plan read since has its new progress.
+  useEffect(() => {
+    if (saidWords) {
+      AccessibilityInfo.announceForAccessibility(saidWords);
+    }
+  }, [said, saidWords]);
 
   if (access.state !== 'known') {
     return (
@@ -97,23 +105,24 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
   const lines = progressLines(plan.data.value.lines);
   const keptAt = plan.data.keptAt;
   const readAgain = async () => (await refetch()).data?.keptAt === null;
-  const settled = (key: string) => {
-    setSaid(key);
+  const settled = (line: string, key: string) => {
+    setSaid({ line, key });
     // Read again in every case: saved, it shows; refused, the next try starts from what is there.
     void queryClient.invalidateQueries({ queryKey: planningKey(accountId, worksiteId) });
     void queryClient.invalidateQueries({ queryKey: worksiteKeys.one(accountId, worksiteId) });
     void queryClient.invalidateQueries({ queryKey: worksiteKeys.list(accountId) });
   };
   return (
-    <Screen>
-      {said && <AppText>{t(said === 'controls.kept' ? words(said) : said)}</AppText>}
+    <Screen edges={['bottom']}>
+      {/* Its line gone from the plan read since: still said. */}
+      {said && !lines.some((line) => line.id === said.line) && <AppText>{saidWords}</AppText>}
       {keptAt !== null && <AppText variant="muted">{t('progress.keptAt', { day: formatDay(siteToday(new Date(keptAt)), locale), time: siteTime(new Date(keptAt).toISOString(), locale) })}</AppText>}
       {!online && <AppText variant="muted">{t('progress.offlineChecks')}</AppText>}
       <WaitingChecks worksiteId={worksiteId} />
       {lines.length === 0 ? <AppText variant="muted">{t('progress.noPlan')}</AppText> : null}
       {lines.map((line) => (
         // Keyed by what was read: read again, the line starts from it.
-        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}-${line.completionId ?? ''}`} worksiteId={worksiteId} line={line} online={online} reopen={{ fresh: keptAt === null, readAgain, onSettled: settled }} onSettled={settled} onSaid={setSaid} />
+        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}-${line.completionId ?? ''}`} worksiteId={worksiteId} line={line} online={online} said={said?.line === line.id ? saidWords : null} reopen={{ fresh: keptAt === null, readAgain, onSettled: (key) => settled(line.id, key) }} onSettled={(key) => settled(line.id, key)} onSaid={(key) => setSaid(key === null ? null : { line: line.id, key })} />
       ))}
     </Screen>
   );
@@ -123,6 +132,7 @@ function Line({
   worksiteId,
   line,
   online,
+  said,
   reopen,
   onSettled,
   onSaid,
@@ -130,9 +140,10 @@ function Line({
   worksiteId: string;
   line: ProgressLine;
   online: boolean;
+  said: string | null;
   reopen: Reopening;
   onSettled: (key: string) => void;
-  onSaid: (key: string) => void;
+  onSaid: (key: string | null) => void;
 }) {
   const { t } = useI18n();
   const [checking, setChecking] = useState(false);
@@ -146,6 +157,7 @@ function Line({
 
   async function save() {
     setBusy(true);
+    onSaid(null);
     try {
       // The value read with it: changed meanwhile elsewhere, nothing is written over it (409).
       await recordTaskProgress(line.id, value, line.progress);
@@ -240,6 +252,7 @@ function Line({
           </Button>
         </View>
       )}
+      {said && <AppText>{said}</AppText>}
     </Card>
   );
 }

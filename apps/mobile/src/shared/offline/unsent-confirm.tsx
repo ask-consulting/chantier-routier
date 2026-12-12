@@ -28,11 +28,11 @@ export function UnsentConfirm({
   return (
     <View accessibilityRole="alert" style={{ gap: space.sm, padding: space.md, borderRadius: radius.control, backgroundColor: colors.dangerSubtle }}>
       <AppText style={{ color: colors.dangerOnSubtle }}>{t(`unsent.${reason}`, { count })}</AppText>
-      <View style={{ flexDirection: 'row', gap: space.sm }}>
-        <Button style={{ flex: 1 }} onPress={onCancel}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+        <Button style={{ flexGrow: 1 }} onPress={onCancel}>
           {t('unsent.wait')}
         </Button>
-        <Button variant="primary" style={{ flex: 1 }} onPress={onConfirm}>
+        <Button variant="primary" style={{ flexGrow: 1 }} onPress={onConfirm}>
           {reason === 'signOut' ? t('unsent.signOutAnyway') : t('unsent.switchAnyway', { name: organizationName ?? '' })}
         </Button>
       </View>

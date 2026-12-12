@@ -133,5 +133,5 @@ const styles = StyleSheet.create({
   planned: { position: 'absolute', top: 0, bottom: 0, borderWidth: 2, borderRadius: radius.control },
   done: { position: 'absolute', top: 4, bottom: 4, borderRadius: radius.control },
   ends: { flexDirection: 'row', justifyContent: 'space-between' },
-  pages: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  pages: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
 });

@@ -102,7 +102,7 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
   const withdrawable = (entry: Shown) => open && writes && entry.withdrawnAt === null && (mine(entry) || closes);
 
   return (
-    <Screen>
+    <Screen edges={['bottom']}>
       <View style={styles.row}>
         <Button onPress={() => onDay(nextDay(date, -1))}>{t('journal.dayBefore')}</Button>
         <Button onPress={() => onDay(nextDay(date, 1))} disabled={today}>

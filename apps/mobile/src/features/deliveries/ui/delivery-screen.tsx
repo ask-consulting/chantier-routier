@@ -21,6 +21,7 @@ import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Chip, Notice, Screen } from '@/shared/ui/kit';
+import { useTextRoom } from '@/shared/ui/text-room';
 import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { RemotePhoto } from '@/shared/ui/remote-photo';
 import {
@@ -229,6 +230,7 @@ function OrderForm({
   onStage: (stage: Stage, order: ReceivableOrder) => void;
   onAnother: () => void;
 }) {
+  const room = useTextRoom();
   const colors = useColors();
   const words = useKeptWords('deliveries');
   const { t, locale } = useI18n();
@@ -332,7 +334,7 @@ function OrderForm({
           const name = lineName(line, locale);
           return (
             <View key={line.id} style={[styles.line, { borderTopColor: colors.border }]}>
-              <View style={{ flex: 1, gap: 2 }}>
+              <View style={[room(100), { gap: 2 }]}>
                 <AppText style={{ fontWeight: '600' }}>{name}</AppText>
                 <AppText variant="muted">
                   {t('deliveries.orderedSoFar', {
@@ -385,7 +387,7 @@ function OrderForm({
               <Camera size={24} color={colors.fgMuted} />
             )}
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={room(80)}>
             <AppText style={{ fontWeight: '600' }}>{t('deliveries.notePhoto')}</AppText>
             <AppText variant="muted">{photo ? t('deliveries.notePhotoTaken') : t('deliveries.notePhotoHint')}</AppText>
           </View>
@@ -536,7 +538,7 @@ function NotePhoto({ accountId, delivery }: { accountId: string; delivery: IDeli
 
 const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  line: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
+  line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
   quantity: {
     minWidth: 72,
     borderWidth: StyleSheet.hairlineWidth,
@@ -547,7 +549,7 @@ const styles = StyleSheet.create({
     textAlign: 'auto',
   },
   field: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.control, padding: space.sm, fontSize: 16, textAlign: 'auto' },
-  note: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
+  note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
   preview: { width: 60, height: 60, borderRadius: radius.control, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   notePhoto: { width: '100%', aspectRatio: 3 / 4, borderRadius: radius.control },
   box: { padding: space.md, borderRadius: radius.control },

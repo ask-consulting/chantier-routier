@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { PixelRatio } from 'react-native';
+import { AccessibilityInfo, PixelRatio } from 'react-native';
 import { largeTextProblems } from '@/test/large-text';
 import { Permission, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -100,9 +100,15 @@ describe('the site journal, a note', () => {
     await screen.findByLabelText('Photo 1');
     // The camera's original, with its EXIF, is gone once prepared.
     expect(files.has('file:///camera/a.jpg')).toBe(false);
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
     await fireEvent.press(screen.getByText('Garder la note'));
 
     expect(await screen.findByText('Note gardée sur le téléphone : elle part dès que le réseau le permet.')).toBeTruthy();
+    // Beside the button pressed, not at the top of a long form — and read aloud.
+    const page = JSON.stringify(screen.toJSON());
+    expect(page.indexOf('Note gardée')).toBeGreaterThan(page.indexOf('Ajouter une photo'));
+    expect(announce).toHaveBeenCalledWith('Note gardée sur le téléphone : elle part dès que le réseau le permet.');
+    announce.mockRestore();
     expect(await screen.findByText('1 note pas encore envoyée')).toBeTruthy();
     expect(pendingWrites()).toBe(1);
     expect(posted()).toHaveLength(0);
@@ -115,6 +121,21 @@ describe('the site journal, a note', () => {
     expect(uploads()).toHaveLength(1);
     await waitFor(() => expect(screen.queryByText(/pas encore envoyée/)).toBeNull());
     expect([...files.keys()]).toEqual([]);
+  });
+
+  it('a second note kept is said again: the same words, read aloud each time', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    const kept = 'Note gardée sur le téléphone : elle part dès que le réseau le permet.';
+    await open();
+    await screen.findByText('Incident');
+    await act(async () => goOffline());
+    for (const times of [1, 2]) {
+      await fireEvent.press(screen.getByText('Incident'));
+      await fireEvent.changeText(screen.getByLabelText('Texte de la note'), `Note ${times}`);
+      await fireEvent.press(screen.getByText('Garder la note'));
+      await waitFor(() => expect(announce.mock.calls.filter(([said]) => said === kept)).toHaveLength(times));
+    }
+    announce.mockRestore();
   });
 
   it('the phone full: never « kept » — said to be in memory only', async () => {

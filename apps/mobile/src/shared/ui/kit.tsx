@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text, toneColors, type Tone } from '@/shared/theme/tokens';
 import { initialsOf } from '@/shared/lib/format';
+import { AboveKeyboard, FORM_SCROLL } from './above-keyboard';
 
 /**
  * The few pieces every screen is built from — the mobile twin of the web's
@@ -74,20 +75,22 @@ export function Screen({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   return (
-    <ScrollView
-      style={{ backgroundColor: colors.surface }}
-      contentContainerStyle={[
-        {
-          padding: space.md,
-          gap: space.md,
-          paddingTop: space.md + (edges.includes('top') ? insets.top : 0),
-          paddingBottom: space.xxl + (edges.includes('bottom') ? insets.bottom : 0),
-        },
-        style,
-      ]}
-    >
-      {children}
-    </ScrollView>
+    <AboveKeyboard style={{ backgroundColor: colors.surface }}>
+      <ScrollView
+        {...FORM_SCROLL}
+        contentContainerStyle={[
+          {
+            padding: space.md,
+            gap: space.md,
+            paddingTop: space.md + (edges.includes('top') ? insets.top : 0),
+            paddingBottom: space.xxl + (edges.includes('bottom') ? insets.bottom : 0),
+          },
+          style,
+        ]}
+      >
+        {children}
+      </ScrollView>
+    </AboveKeyboard>
   );
 }
 
@@ -203,7 +206,7 @@ export function Button({
       ]}
     >
       {icon}
-      <Text style={{ color: fg, fontWeight: '600', fontSize: text.md }}>{children}</Text>
+      <Text style={{ color: fg, fontWeight: '600', fontSize: text.md, flexShrink: 1, textAlign: 'center' }}>{children}</Text>
     </Pressable>
   );
 }
