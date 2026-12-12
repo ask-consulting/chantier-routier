@@ -102,7 +102,8 @@
     "costs": "التكاليف",
     "costsError": "ما نجّمناش نحسبو المصاريف متاع الحضيرة.",
     "laborCost": "اليد العاملة",
-    "expensesCost": "المصاريف",
+    "expensesCost": "المصاريف والمناولة",
+    "expensesCostHint": "عقود المناولة تتحسب باللي تعاين من الخدمة، موش باللي تخلّص.",
     "equipmentCost": "الماكينات",
     "purchasesCost": "المشتريات المستلمة",
     "actualCost": "التكلفة الإجمالية",
@@ -981,6 +982,7 @@
     "worker": "العامل",
     "chooseWorker": "اختار عامل…",
     "machine": "ماكينة محجوزة في الحضيرة",
+    "bookedMachine": "{name}، من {from} حتى {to}",
     "chooseMachine": "اختر معدة…",
     "payMode": "طريقة الأجر",
     "pay": {

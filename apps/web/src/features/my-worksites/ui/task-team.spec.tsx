@@ -112,8 +112,12 @@ beforeEach(() => {
     limit: 1,
   });
   mock.onGet(/\/equipment-assignments/).reply(200, {
-    items: [{ id: 'b2', equipment: { designation: 'Niveleuse N-02' } }],
-    total: 1,
+    items: [
+      { id: 'b2', startDate: '2026-12-01', endDate: '2026-12-05', equipment: { designation: 'Niveleuse', fleetNumber: 'N-02' } },
+      { id: 'b3', startDate: '2026-12-08', endDate: '2026-12-10', equipment: { designation: 'Niveleuse', fleetNumber: 'N-02' } },
+      { id: 'b4', startDate: '2026-12-01', endDate: '2026-12-05', equipment: { designation: 'Niveleuse', fleetNumber: null } },
+    ],
+    total: 3,
     page: 1,
     limit: 100,
   });
@@ -283,7 +287,13 @@ describe('TaskTeam', () => {
     renderWithProviders(<TaskTeam worksite={worksite} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Affecter à Coulage' }));
     const dialog = await screen.findByRole('dialog');
-    await within(dialog).findByRole('option', { name: 'Niveleuse N-02' });
+    // The same machine twice, and another that reads alike: told apart by the number and the days.
+    const named = (await within(dialog).findAllByRole('option', { name: /Niveleuse/ })).map((option) => option.textContent);
+    expect(named).toEqual([
+      '\u2068Niveleuse · N-02\u2069, du 1 déc. 2026 au 5 déc. 2026',
+      '\u2068Niveleuse · N-02\u2069, du 8 déc. 2026 au 10 déc. 2026',
+      '\u2068Niveleuse\u2069, du 1 déc. 2026 au 5 déc. 2026',
+    ]);
     fireEvent.change(within(dialog).getByLabelText('Engin réservé sur le chantier'), {
       target: { value: 'b2' },
     });
@@ -292,7 +302,7 @@ describe('TaskTeam', () => {
     expect(JSON.parse(mock.history.post[0]?.data as string)).toEqual({
       equipmentAssignmentId: 'b2',
     });
-    expect((await screen.findByRole('status')).textContent).toBe('Engin \u2068Niveleuse N-02\u2069 ajouté à \u2068Coulage\u2069');
+    expect((await screen.findByRole('status')).textContent).toBe('Engin \u2068Niveleuse · N-02\u2069 ajouté à \u2068Coulage\u2069');
     expect(screen.queryByRole('dialog')).toBeNull();
 
     // A worker: asked first, saying what stays — cancelled, nothing goes.

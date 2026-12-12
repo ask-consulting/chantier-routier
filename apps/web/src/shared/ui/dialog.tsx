@@ -71,6 +71,7 @@ export function Dialog({
 }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const opener = useRef<Element | null>(null);
 
   useEffect(() => {
     const element = dialog.current;
@@ -78,13 +79,27 @@ export function Dialog({
       return;
     }
     if (open && !element.open) {
+      opener.current = document.activeElement;
       element.showModal();
       initialFocus?.current?.focus();
     }
     if (!open && element.open) {
       element.close();
+      opener.current = null;
     }
   }, [open, initialFocus]);
+
+  // Closed, the browser gives the focus back to what opened it. Taken off the
+  // page while open — a form mounted for one line only — it does not, and the
+  // next Tab would start again from the top of the page.
+  useEffect(
+    () => () => {
+      if (opener.current instanceof HTMLElement && document.activeElement === document.body) {
+        opener.current.focus();
+      }
+    },
+    [],
+  );
 
   const close = useCallback(() => {
     if (!busy) {

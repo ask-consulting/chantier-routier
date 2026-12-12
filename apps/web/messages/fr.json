@@ -102,7 +102,8 @@
     "costs": "Coûts",
     "costsError": "Impossible de calculer les coûts du chantier.",
     "laborCost": "Main-d’œuvre",
-    "expensesCost": "Dépenses",
+    "expensesCost": "Dépenses et sous-traitance",
+    "expensesCostHint": "Les contrats comptent au travail constaté, pas aux paiements.",
     "equipmentCost": "Matériel",
     "purchasesCost": "Achats reçus",
     "actualCost": "Coût total",
@@ -981,6 +982,7 @@
     "worker": "Ouvrier",
     "chooseWorker": "Choisir un ouvrier…",
     "machine": "Engin réservé sur le chantier",
+    "bookedMachine": "{name}, du {from} au {to}",
     "chooseMachine": "Choisir un engin…",
     "payMode": "Mode de paie",
     "pay": {
