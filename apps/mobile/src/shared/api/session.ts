@@ -498,9 +498,7 @@ export function retrySwitch(): void {
 
 /** The person goes on in the account they were in, as without network: the answer comes with the next renewal. */
 export function carryOnWithoutAnswer(): void {
-  if (switchWaiting) {
-    stopSwitch?.('carriedOn');
-  }
+  stopSwitch?.('carriedOn');
 }
 
 /** What becomes of a switch without an answer. Returns the unsubscribe. */

@@ -335,6 +335,20 @@ describe('a switch whose answer comes once the session changed', () => {
   });
 });
 
+it('signed out while the renewal before a switch has no answer: it is not asked again', async () => {
+  const phone = await inA();
+  later();
+  let answer: (reply: Reply) => void = () => undefined;
+  phone.replies.push(new Promise<Reply>((resolve) => (answer = resolve)), [204]);
+  const switching = phone.switchTo('b').catch(() => 'left');
+  await tick();
+  const leaving = phone.signOut();
+  answer('cut');
+  await leaving;
+  expect(await switching).toBe('left');
+  expect(phone.sent.map((request) => request.url)).toEqual(['/auth/refresh', '/auth/logout/session']);
+});
+
 describe('the phone locked', () => {
   const before = Object.getOwnPropertyDescriptor(AppState, 'currentState')!;
   let state: AppStateStatus;
