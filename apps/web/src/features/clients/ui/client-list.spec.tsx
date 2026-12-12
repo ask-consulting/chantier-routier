@@ -223,6 +223,17 @@ describe('ClientSelect', () => {
     expect(screen.queryByLabelText('Raison sociale')).toBeNull();
   });
 
+  it('a person goes with both names, as the API asks', async () => {
+    renderWithProviders(<ClientSelect label="Client" value="" onChange={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Nouveau client' }));
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: ClientType.INDIVIDUAL } });
+    const button = screen.getByRole('button', { name: 'Créer et choisir' }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Trabelsi' } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Prénom'), { target: { value: 'Sami' } });
+    expect(button.disabled).toBe(false);
+  });
+
   describe('created, its answer lost', () => {
     const create = async (items: unknown[], reply: [number, unknown?]) => {
       const onChange = vi.fn();

@@ -88,23 +88,24 @@ function AddLine({
 
   return (
     <form className="flex flex-wrap items-end gap-2" onSubmit={submit}>
-      <Field
-        className="min-w-0 flex-1"
-        label={parent ? t(`edit.new.${kind}Under`, { parent: isolated(parent.label) }) : t('edit.new.phase')}
-        value={label}
-        maxLength={PLAN_LABEL_MAX}
-        // A line names the work: its name stays in the activity feed, frozen (docs/26 §1).
-        hint={t('nameHint')}
-        autoFocus={autoFocus}
-        onChange={(event) => setLabel(event.target.value)}
-        error={
-          error && error !== 'gone'
-            ? error === 'taskInUse' && beside
-              ? t('editErrors.taskInUseBeside', { label: isolated(parent?.label ?? ''), parent: isolated(beside.label ?? '') })
-              : t(`editErrors.${error}`, { label: isolated(parent?.label ?? '') })
-            : undefined
-        }
-      />
+      <div className="min-w-0 flex-1">
+        <Field
+          label={parent ? t(`edit.new.${kind}Under`, { parent: isolated(parent.label) }) : t('edit.new.phase')}
+          value={label}
+          maxLength={PLAN_LABEL_MAX}
+          // A line names the work: its name stays in the activity feed, frozen (docs/26 §1).
+          hint={t('nameHint')}
+          autoFocus={autoFocus}
+          onChange={(event) => setLabel(event.target.value)}
+          error={
+            error && error !== 'gone'
+              ? error === 'taskInUse' && beside
+                ? t('editErrors.taskInUseBeside', { label: isolated(parent?.label ?? ''), parent: isolated(beside.label ?? '') })
+                : t(`editErrors.${error}`, { label: isolated(parent?.label ?? '') })
+              : undefined
+          }
+        />
+      </div>
       <Button type="submit" variant="secondary" disabled={label.trim() === '' || add.isPending} loading={add.isPending}>
         {t('edit.add')}
       </Button>
@@ -159,22 +160,23 @@ function Rename({
 
   return (
     <form className="flex flex-wrap items-end gap-2" onSubmit={submit}>
-      <Field
-        className="min-w-0 flex-1"
-        label={t('edit.renameLabel', { label: isolated(task.label) })}
-        hint={t('nameHint')}
-        value={label}
-        maxLength={PLAN_LABEL_MAX}
-        autoFocus
-        onChange={(event) => setLabel(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            onDone();
-          }
-        }}
-        error={error && error !== 'gone' ? t(`editErrors.${error}`, { label: isolated(task.label) }) : undefined}
-      />
+      <div className="min-w-0 flex-1">
+        <Field
+          label={t('edit.renameLabel', { label: isolated(task.label) })}
+          hint={t('nameHint')}
+          value={label}
+          maxLength={PLAN_LABEL_MAX}
+          autoFocus
+          onChange={(event) => setLabel(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              onDone();
+            }
+          }}
+          error={error && error !== 'gone' ? t(`editErrors.${error}`, { label: isolated(task.label) }) : undefined}
+        />
+      </div>
       <Button type="submit" variant="primary" size="sm" loading={update.isPending}>
         {t('save')}
       </Button>

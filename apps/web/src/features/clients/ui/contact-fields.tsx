@@ -51,7 +51,7 @@ export function ContactFields({
           </Button>
         </div>
 
-        <div className="grid gap-stack sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
           <Field
             label={t('contactLastName')}
             required
@@ -75,7 +75,7 @@ export function ContactFields({
           onChange={(event) => onChange('position', event.target.value)}
         />
 
-        <div className="grid gap-stack sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
           <Field
             label={t('mobilePhone')}
             type="tel"

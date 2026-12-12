@@ -134,10 +134,10 @@ function EquipmentForm({
         }}
         className="flex flex-col gap-section"
       >
-        <fieldset className="flex flex-col gap-stack">
+        <fieldset className="flex min-w-0 flex-col gap-stack">
           <legend className="mb-2 text-sm font-semibold">{t('identification')}</legend>
 
-          <div className="grid gap-stack sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
             <Select
               label={t('category')}
               options={catalog.map((category) => ({
@@ -167,7 +167,7 @@ function EquipmentForm({
             {...bound('designation')}
           />
 
-          <div className="grid gap-stack sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
             <Field label={t('fleetNumber')} maxLength={30} {...bound('fleetNumber')} />
             <Field
               label={t('registrationNumber')}
@@ -189,10 +189,10 @@ function EquipmentForm({
           </div>
         </fieldset>
 
-        <fieldset className="flex flex-col gap-stack">
+        <fieldset className="flex min-w-0 flex-col gap-stack">
           <legend className="mb-2 text-sm font-semibold">{t('acquisition')}</legend>
 
-          <div className="grid gap-stack sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
             {maySetMoney && (
               <Select
                 label={t('acquisitionMethod')}
@@ -224,7 +224,7 @@ function EquipmentForm({
           />
 
           {maySetMoney && form.owned && (
-            <div className="grid gap-stack sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
               <Field
                 label={t('purchasePrice')}
                 hint={t('purchasePriceHint')}
@@ -252,7 +252,7 @@ function EquipmentForm({
           )}
 
           {maySetMoney && form.leased && (
-            <div className="grid gap-stack sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
               <Field
                 label={t('monthlyPayment')}
                 hint={form.isEditing ? t('rateChangeHint') : undefined}
@@ -279,7 +279,7 @@ function EquipmentForm({
           )}
 
           {maySetMoney && form.hired && (
-            <div className="grid gap-stack sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
               <Field
                 label={t('dailyRate')}
                 hint={form.isEditing ? t('rateChangeHint') : undefined}
@@ -314,9 +314,9 @@ function EquipmentForm({
           )}
         </fieldset>
 
-        <fieldset className="flex flex-col gap-stack">
+        <fieldset className="flex min-w-0 flex-col gap-stack">
           <legend className="mb-2 text-sm font-semibold">{t('state')}</legend>
-          <div className="grid gap-stack sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
             <Select
               label={t('status')}
               options={EQUIPMENT_STATUSES.map((status) => ({

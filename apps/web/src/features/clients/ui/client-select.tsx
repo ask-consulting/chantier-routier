@@ -2,7 +2,7 @@
 
 import { useState, type KeyboardEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import { ClientType, Permission, type IClientSummary } from '@chantia/shared';
+import { ClientType, Permission, type IClientSummary, clientNameIsComplete } from '@chantia/shared';
 import { usePermission } from '@/features/auth';
 import { Alert, Button, Field, Select } from '@/shared/ui';
 import { savedNothing } from '@/shared/lib/request-id';
@@ -113,7 +113,7 @@ function QuickClient({ onCreated, onCancel }: { /** Null: created, to be picked 
   };
   // Never `required`: these boxes sit inside the worksite's form, and a box
   // left empty here must not stop the worksite from being sent.
-  const ready = isPerson ? lastName.trim() !== '' : legalName.trim() !== '';
+  const ready = clientNameIsComplete({ type, legalName, firstName, lastName });
 
   const send = () => {
     if (!ready || create.isPending) {
@@ -121,7 +121,7 @@ function QuickClient({ onCreated, onCancel }: { /** Null: created, to be picked 
     }
     create.mutate(
       isPerson
-        ? { type, lastName: lastName.trim(), firstName: firstName.trim() || null, legalName: null }
+        ? { type, lastName: lastName.trim(), firstName: firstName.trim(), legalName: null }
         : { type, legalName: legalName.trim(), firstName: null, lastName: null },
       { onSuccess: onCreated },
     );
@@ -142,9 +142,9 @@ function QuickClient({ onCreated, onCancel }: { /** Null: created, to be picked 
         onChange={(event) => setType(event.target.value as ClientType)}
       />
       {isPerson ? (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Field label={t('lastName')} aria-required maxLength={100} value={lastName} onChange={(event) => typed(setLastName, event.target.value)} onKeyDown={onEnter} />
-          <Field label={t('firstName')} maxLength={100} value={firstName} onChange={(event) => typed(setFirstName, event.target.value)} onKeyDown={onEnter} />
+          <Field label={t('firstName')} aria-required maxLength={100} value={firstName} onChange={(event) => typed(setFirstName, event.target.value)} onKeyDown={onEnter} />
         </div>
       ) : (
         <Field label={t('legalName')} aria-required maxLength={200} value={legalName} onChange={(event) => typed(setLegalName, event.target.value)} onKeyDown={onEnter} />

@@ -116,7 +116,7 @@ export function SupplierDrawer({
           onChange={set('taxId')}
           error={fieldError('taxId')}
         />
-        <div className="grid gap-stack sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
           <Field label={t('phone')} type="tel" dir="ltr" maxLength={30} value={values.phone} onChange={set('phone')} error={fieldError('phone')} />
           <Field label={t('email')} type="email" dir="ltr" maxLength={200} value={values.email} onChange={set('email')} error={fieldError('email')} />
         </div>
