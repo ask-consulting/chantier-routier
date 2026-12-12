@@ -197,6 +197,15 @@ describe('ClientListPage', () => {
 });
 
 describe('ClientSelect', () => {
+  it('tells two clients of one name apart by a phone, or the town', async () => {
+    const twin = (id: string, displayName: string, phone: string | null, city: string | null) => ({ id, displayName, contacts: phone ? [{ mobilePhone: null, landlinePhone: phone }] : [], billingAddress: { city } });
+    mock.reset();
+    mock.onGet(/\/clients/).reply(200, { items: [twin('c1', 'Commune', '73 000 000', 'Sousse'), twin('c2', 'Commune', null, 'Sfax'), twin('c3', 'Ministère', '71 000 000', 'Tunis')], total: 3, page: 1, limit: 0 });
+    renderWithProviders(<ClientSelect label="Client" value="" onChange={vi.fn()} />);
+    await screen.findByRole('option', { name: 'Commune · 73 000 000' });
+    expect(screen.getAllByRole('option').slice(1).map((option) => option.textContent)).toEqual(['Commune · 73 000 000', 'Commune · Sfax', 'Ministère']);
+  });
+
   it('creates a client by its name without leaving the form, and picks it at once', async () => {
     const onChange = vi.fn();
     mock.reset();

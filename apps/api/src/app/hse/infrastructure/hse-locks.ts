@@ -15,9 +15,9 @@ export async function assignedWorkers(
   worksiteId: string,
   only: readonly string[] | null,
   hold: boolean,
-): Promise<{ worker_id: string; name: string }[]> {
-  return client.$queryRaw<{ worker_id: string; name: string }[]>`
-    SELECT ww."worker_id", w."name" FROM "public"."worksite_workers" ww
+): Promise<{ worker_id: string; name: string; qualification: string | null }[]> {
+  return client.$queryRaw<{ worker_id: string; name: string; qualification: string | null }[]>`
+    SELECT ww."worker_id", w."name", w."qualification" FROM "public"."worksite_workers" ww
     JOIN "public"."workers" w ON w."id" = ww."worker_id" AND w."organization_id" = ww."organization_id" AND w."deleted_at" IS NULL
     WHERE ww."organization_id" = ${organizationId}::uuid AND ww."worksite_id" = ${worksiteId}::uuid
       ${only === null ? Prisma.empty : Prisma.sql`AND ww."worker_id" = ANY(${[...only]}::uuid[])`}

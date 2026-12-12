@@ -21,7 +21,8 @@ import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { Said } from '@/shared/ui/said';
 import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { fetchPlan } from '../api';
-import { held, heldPhoto } from '../offline/queue';
+import { STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
+import { held, leftBehind } from '../offline/queue';
 import { readDay } from '../offline/kept-day';
 import { InvalidNote, useJournalQueue } from '../offline/queue-provider';
 
@@ -206,7 +207,7 @@ function Waiting() {
   const { t, locale } = useI18n();
   const keptWords = useKeptWords('journal');
   const colors = useColors();
-  const { notes, discard, restart, sendWithoutHeldPhotos } = useJournalQueue();
+  const { notes, discard, restart, retry, sendWithoutHeldPhotos } = useJournalQueue();
   if (notes.length === 0) {
     return null;
   }
@@ -214,9 +215,10 @@ function Waiting() {
     <Card style={{ padding: space.lg, gap: space.sm }}>
       <AppText variant="title">{t('journal.waiting', { count: notes.length })}</AppText>
       {notes.map((note) => {
+        const full = note.refused === STORAGE_FULL_NOTE;
         const holding = note.refused === undefined && held(note);
         // What goes when the person sends it as it is: said, never « without the photos » when some do.
-        const remaining = note.photos.filter((photo) => !heldPhoto(photo)).length;
+        const remaining = note.photos.filter((photo) => !leftBehind(note, photo)).length;
         return (
           <View key={note.key} style={{ gap: 4 }}>
             <AppText numberOfLines={2}>
@@ -227,7 +229,8 @@ function Waiting() {
             </AppText>
             <View style={styles.wrap}>
               {note.refused === 'journal.errors.clientIdTaken' && <Button onPress={() => restart(note.key)}>{t('journal.restart')}</Button>}
-              {holding && <Button onPress={() => sendWithoutHeldPhotos(note.key)}>{remaining > 0 ? t('journal.sendWithRemaining', { count: remaining }) : t('journal.sendWithoutPhotos')}</Button>}
+              {full && <Button onPress={() => retry(note.key)}>{t('storageFull.retry')}</Button>}
+              {(holding || full) && <Button onPress={() => sendWithoutHeldPhotos(note.key)}>{remaining > 0 ? t('journal.sendWithRemaining', { count: remaining }) : t('journal.sendWithoutPhotos')}</Button>}
               <Button onPress={() => discard(note.key)}>{t('journal.discard')}</Button>
             </View>
           </View>

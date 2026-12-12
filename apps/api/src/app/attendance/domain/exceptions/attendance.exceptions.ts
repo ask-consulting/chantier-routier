@@ -1,3 +1,4 @@
+import { ATTENDANCE_ABSENCE_ERRORS } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 /** A validated day is locked: only `timesheet:correct` may change it (docs/02 §6). */
@@ -55,5 +56,15 @@ export class CorrectionReasonRequiredException extends DomainException {
   constructor() {
     const message = 'This day was validated: say why it is being corrected';
     super(message, [{ field: 'reason', code: 'form.errors.correctionReasonRequired', message }]);
+  }
+}
+
+/** A whole day of absence sent with `present: true` (docs/21): the day cannot say both. */
+export class AbsenceWhilePresentException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'A whole day of absence goes with an absent day only';
+    super(message, [{ field: 'absence', code: ATTENDANCE_ABSENCE_ERRORS.whilePresent, message }]);
   }
 }

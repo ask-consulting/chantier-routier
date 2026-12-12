@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { pickerLabels, supplierDetail } from '@/shared/lib/naming';
 import { useTranslations } from 'next-intl';
 import { SUBCONTRACT_LABEL_MAX, SUBCONTRACT_REASON_MAX } from '@chantia/shared';
 import { Checkbox, Field, Select } from '@/shared/ui';
@@ -22,6 +23,7 @@ const ALIASES = { retentionRateBp: 'retention' } as const;
 export function ContractDrawer({ worksiteId, leaves, onClose }: { worksiteId: string; leaves: readonly LeafLine[]; onClose: () => void }) {
   const t = useTranslations('subcontracts');
   const suppliers = useSupplierOptions();
+  const supplierNames = pickerLabels(suppliers.data ?? [], (supplier) => supplier.name, supplierDetail);
   const create = useCreateSubcontract(worksiteId);
   const sending = useHeldSend(create, onClose);
   const [tried, setTried] = useState(false);
@@ -51,7 +53,7 @@ export function ContractDrawer({ worksiteId, leaves, onClose }: { worksiteId: st
         required
         options={[
           { value: '', label: t('pickSupplier') },
-          ...(suppliers.data ?? []).map((supplier) => ({ value: supplier.id, label: supplier.name })),
+          ...(suppliers.data ?? []).map((supplier, index) => ({ value: supplier.id, label: supplierNames[index]! })),
         ]}
         value={draft.supplierId}
         onChange={(event) => set({ supplierId: event.target.value })}

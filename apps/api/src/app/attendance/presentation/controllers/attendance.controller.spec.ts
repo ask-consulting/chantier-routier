@@ -42,7 +42,9 @@ describe('the attendance routes', () => {
   });
 
   it('records, then answers with the whole day — correcting only for those who may', async () => {
-    await controller.record(user(UserRole.FOREMAN), 'ws', 'w', '2026-11-20', { present: true });
+    command.mockResolvedValue(new Date('2026-11-20T09:00:00.000Z'));
+    const day = await controller.record(user(UserRole.FOREMAN), 'ws', 'w', '2026-11-20', { present: true });
+    expect(day).toEqual({ entries: [], recordedUpdatedAt: '2026-11-20T09:00:00.000Z' });
     await controller.record(user(UserRole.SITE_MANAGER), 'ws', 'w', '2026-11-20', { present: false });
 
     expect(command.mock.calls.map((call) => (call[0] as RecordAttendanceCommand).mayCorrect)).toEqual([

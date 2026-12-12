@@ -40,6 +40,12 @@ describe('the app’s addresses', () => {
     expect(found.filter(({ address }) => !ROUTES.has(address))).toEqual([]);
   });
 
+  it('no list of the app’s screens is served: expo-router’s own is off', () => {
+    const { plugins } = (JSON.parse(readFileSync(join(SRC, '..', 'app.json'), 'utf8')) as { expo: { plugins: unknown[] } }).expo;
+    expect(plugins).toContainEqual(['expo-router', { sitemap: false }]);
+    expect(plugins).not.toContain('expo-router');
+  });
+
   it('the demo’s are gone: the feed’s posts, « Publier », the notifications', () => {
     for (const gone of ['/posts/*', '/publish', '/notifications']) {
       expect(ROUTES.has(gone)).toBe(false);

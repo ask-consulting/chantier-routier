@@ -2,12 +2,17 @@
 
 import { useState, type KeyboardEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import { ClientType, Permission, type IClientSummary, clientNameIsComplete } from '@chantia/shared';
+import { ClientType, Permission, type IClient, type IClientSummary, clientNameIsComplete } from '@chantia/shared';
 import { usePermission } from '@/features/auth';
 import { Alert, Button, Field, Select } from '@/shared/ui';
+import { pickerLabels } from '@/shared/lib/naming';
 import { savedNothing } from '@/shared/lib/request-id';
 import { useClientOptions, useCreateClientToPick } from '../api/client.queries';
 import { CLIENT_TYPES } from '../model/client-display';
+
+/** What tells two clients of the same name apart here: a contact's phone, or the town billed. */
+const phoneOrCity = ({ contacts, billingAddress }: IClient): string | null =>
+  contacts.map((contact) => contact.mobilePhone ?? contact.landlinePhone).find(Boolean) ?? billingAddress.city;
 
 /**
  * A picker over every client of the organization, for another screen to
@@ -39,10 +44,9 @@ export function ClientSelect({
   const t = useTranslations('clients');
   const { data, isPending } = useClientOptions();
 
-  const listed = (data?.items ?? []).map((client) => ({
-    value: client.id,
-    label: client.displayName,
-  }));
+  const clients = data?.items ?? [];
+  const names = pickerLabels(clients, (client) => client.displayName, phoneOrCity);
+  const listed = clients.map((client, index) => ({ value: client.id, label: names[index]! }));
   const options = [
     { value: '', label: t('noClientOption') },
     ...(current && !listed.some((option) => option.value === current.id)

@@ -88,9 +88,9 @@ describe('a queued note', () => {
 
   it('has words for every refusal a row may carry, in French and in Arabic', () => {
     for (const reason of JOURNAL_REFUSALS) {
-      const key = reason.replace('journal.errors.', '') as keyof typeof fr.journal.errors;
-      expect(fr.journal.errors[key]).toEqual(expect.any(String));
-      expect(ar.journal.errors[key]).toEqual(expect.any(String));
+      for (const words of [fr, ar]) {
+        expect(reason.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown>)[key], words)).toEqual(expect.any(String));
+      }
     }
   });
 

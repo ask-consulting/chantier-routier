@@ -83,9 +83,9 @@ export class HseRepository implements HsePort {
     return (await this.prisma.hseEventPhoto.count({ where: { fileId, eventId, worksiteId } })) > 0;
   }
 
-  async team(organizationId: string, worksiteId: string): Promise<{ workerId: string; name: string }[]> {
-    const byId = new Map((await assignedWorkers(this.prisma, organizationId, worksiteId, null, false)).map((row) => [row.worker_id, row.name]));
-    return [...byId].map(([workerId, name]) => ({ workerId, name }));
+  async team(organizationId: string, worksiteId: string): Promise<{ workerId: string; name: string; qualification: string | null }[]> {
+    const byId = new Map((await assignedWorkers(this.prisma, organizationId, worksiteId, null, false)).map((row) => [row.worker_id, row]));
+    return [...byId.values()].map((row) => ({ workerId: row.worker_id, name: row.name, qualification: row.qualification }));
   }
 
   async taskOnWorksite(taskId: string, worksiteId: string): Promise<boolean> {

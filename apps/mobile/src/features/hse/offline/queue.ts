@@ -1,4 +1,4 @@
-import { ApiError, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, type ICreateHseEvent } from '@chantia/shared';
+import { ApiError, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, STORAGE_QUOTA_EXCEEDED, type ICreateHseEvent } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
 import { isDue, settled } from '@/shared/offline/retry';
@@ -135,11 +135,8 @@ export function splitByAge(queue: readonly Queued[], now: number): { fresh: Queu
   return { fresh, dropped };
 }
 
-/** No space left for the company's files: not the photo's fault, sent again when the person asks. */
-const SPACE_FULL = 'form.errors.storageQuotaExceeded';
-
 /** An upload refused for good, for the file itself — its type, its size: the API names its `file` field, whatever the status. */
-export const fileRejected = (error: unknown) => error instanceof ApiError && (error.fields ?? []).some((field) => field.field === 'file' && field.code !== SPACE_FULL);
+export const fileRejected = (error: unknown) => error instanceof ApiError && (error.fields ?? []).some((field) => field.field === 'file' && field.code !== STORAGE_QUOTA_EXCEEDED);
 
 /** A report's photos on the shelf, by name. */
 export const photosOf = (queue: readonly Queued[]) => queue.flatMap((item) => (isTalk(item) ? [] : (item.photos ?? []).map((photo) => photo.id)));
@@ -173,7 +170,7 @@ const REFUSALS: Record<string, string> = {
   [HSE_ERRORS.occurredInFuture]: 'hse.refused.inFuture',
   [HSE_ERRORS.participantNotOnWorksite]: 'hse.refused.participantNotOnWorksite',
   [HSE_ERRORS.talkDateOutOfRange]: 'hse.refused.talkDay',
-  [SPACE_FULL]: 'hse.refused.space',
+  [STORAGE_QUOTA_EXCEEDED]: 'hse.refused.space',
 };
 
 /** The keys a refusal is kept under. */

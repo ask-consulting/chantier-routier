@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
+import { STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
 import { discardFile, forgetPhoto, hasPhoto, keepPhotos, photoUri } from '@/shared/offline/photo-store';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
@@ -21,6 +22,8 @@ interface QueueValue {
   record(check: NewCheck, photos: readonly string[]): Promise<void>;
   /** Gives it up: the check and its photos leave the phone, nothing is sent. */
   discard(key: string): void;
+  /** One held because the company's space was full, sent again as it is, under its key. */
+  retry(key: string): void;
 }
 
 export class InvalidCheck extends Error {
@@ -120,7 +123,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       };
     },
   });
-  const { items: checks, dropped, owner, current, add, update } = queue;
+  const { items: checks, dropped, owner, current, add, update, flush } = queue;
 
   const record = useCallback(
     async (check: NewCheck, uris: readonly string[]) => {
@@ -155,9 +158,26 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [owner, current, update],
   );
 
+  const retry = useCallback(
+    (key: string) => {
+      const who = owner();
+      if (who) {
+        const now = Date.now();
+        void update(who, key, (check) => {
+          if (check.refused !== STORAGE_FULL_NOTE) {
+            return check;
+          }
+          const { refused: _refused, ...rest } = check;
+          return { ...rest, attempts: 0, nextTryAt: now };
+        }).then(() => flush());
+      }
+    },
+    [owner, flush, update],
+  );
+
   const { acknowledgeDropped } = queue;
 
-  const value = useMemo<QueueValue>(() => ({ checks, dropped, acknowledgeDropped, record, discard }), [checks, dropped, acknowledgeDropped, record, discard]);
+  const value = useMemo<QueueValue>(() => ({ checks, dropped, acknowledgeDropped, record, discard, retry }), [checks, dropped, acknowledgeDropped, record, discard, retry]);
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
 

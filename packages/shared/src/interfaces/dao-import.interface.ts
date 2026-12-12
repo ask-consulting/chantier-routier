@@ -1,3 +1,4 @@
+import type { StorageLevel } from '../files/storage-usage';
 import type { IContractTotals } from './contract-import.interface';
 import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite-contract.interface';
 
@@ -24,6 +25,13 @@ import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite
  * - `POST /dao-imports/:id/read` (« Relire »): a `failed` draft back to
  *   `reading`, its attempts from 0. 409 `daoImport.errors.notFailed`
  *   otherwise.
+ * - `DELETE /dao-imports/:id` (`contract:manage` and `worksite:manage` on
+ *   every worksite): 204, the draft, its files and its corrected proposal gone
+ *   for good. Only a `ready` or `failed` one: 409
+ *   `daoImport.errors.notReady` while it is `reading`,
+ *   `daoImport.errors.alreadyValidated` once it made its worksite, which keeps
+ *   its files. 404 out of reach, unknown — or deleted already: sent twice, the
+ *   second says 404, and the screen reads it as done.
  *
  * What is found only while reading ends the draft `failed`, with a
  * `DAO_IMPORT_FAILURES` key: a PDF past its pages is `tooManyPages`, never
@@ -57,6 +65,8 @@ export const DAO_IMPORT_LIMITS = {
   pdfPages: 600,
   /** Every file of a draft together. */
   draftBytes: 60 * 1024 * 1024,
+  /** Every draft of a company not validated yet, together: past it, one goes before another comes (provisional). */
+  companyDraftsBytes: 200 * 1024 * 1024,
   /** A file's name as shown, once cleaned. */
   originalName: 255,
   /** The tender's lots a draft lists. */
@@ -82,15 +92,17 @@ export const DAO_IMPORT_ERRORS = {
   tooManyFiles: 'daoImport.errors.tooManyFiles',
   busy: 'daoImport.errors.busy', // 429: another upload of the company, or two in all, under way
   tooLarge: 'daoImport.errors.tooLarge',
+  /** 409 at the upload, field `files`: the company's drafts take all `companyDraftsBytes` gives them — one is deleted or validated first. */
+  draftsFull: 'daoImport.errors.draftsFull',
   /** 409 on `…/read`: only a failed draft is read again. */
   notFailed: 'daoImport.errors.notFailed',
   /** 409 on `…/read`: read again `DAO_IMPORT_LIMITS.readAgains` times already. */
   readAgainSpent: 'daoImport.errors.readAgainSpent',
   /** 400 on `PUT …/proposal`: another number of items or of chapters — a line is never added nor taken out, its position is its identity. */
   linesChanged: 'daoImport.errors.linesChanged',
-  /** 409 on `PUT …/proposal` and `…/validate`: the draft is not `ready`. */
+  /** 409 on `PUT …/proposal` and `…/validate`: the draft is not `ready`. On `DELETE`: it is being read. */
   notReady: 'daoImport.errors.notReady',
-  /** 409 on `PUT …/proposal` and `…/validate`: the draft made its worksite already. */
+  /** 409 on `PUT …/proposal`, `…/validate` and `DELETE`: the draft made its worksite already. */
   alreadyValidated: 'daoImport.errors.alreadyValidated',
   /** 409 on `…/validate`, field `items`: a line number twice (`duplicateItemNumbers`), `params: { indexes }`, the lines' positions. */
   duplicateNumber: 'daoImport.errors.duplicateNumber',
@@ -166,10 +178,18 @@ export interface IDaoImport {
    * the screen makes it required with its fixtures.
    */
   version?: number;
+  /**
+   * How full the company's files will be once this draft is validated — its
+   * own files are theirs from then on, and a photo may be refused. A level
+   * alone, never bytes; the other drafts are left out. Nothing is refused for
+   * it: said before « Valider ». Null unless `ready` and not validated yet;
+   * missing from an API that does not say it.
+   */
+  storageAfter?: StorageLevel | null;
 }
 
-/** A draft in the list: what `IDaoImport` holds but its proposal. */
-export type IDaoImportSummary = Omit<IDaoImport, 'proposal'> & {
+/** A draft in the list: what `IDaoImport` holds but its proposal and what its validation would fill. */
+export type IDaoImportSummary = Omit<IDaoImport, 'proposal' | 'storageAfter'> & {
   /** The lines proposed, once `ready`; null before. */
   itemCount: number | null;
 };

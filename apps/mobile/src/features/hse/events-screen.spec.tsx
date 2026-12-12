@@ -1,10 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { HseEventKind, HseSeverity, Permission, type IHseEvent } from '@chantia/shared';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, type DefaultOptions } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider } from '@/features/session/session-provider';
 import { MY_ACCESS_KEY } from '@/features/session/use-permission';
+import { queryClient } from '@/shared/api/query-client';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks } from '@/test/mocks';
@@ -73,8 +74,8 @@ afterEach(() => {
 });
 
 let client: QueryClient;
-async function open() {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+async function open(options: DefaultOptions = { queries: { retry: false } }) {
+  client = new QueryClient({ defaultOptions: options });
   return render(
     <QueryClientProvider client={client}>
       <SessionProvider>
@@ -325,6 +326,22 @@ describe('cancelling a report, under hse:manage (docs/36 §5)', () => {
     await view.unmount();
   });
 
+  it('refused: the rights are read again, and what was typed leaves the memory with the form', async () => {
+    manager();
+    api.onPost(CANCEL).reply(() => {
+      api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_READ]));
+      return [403, {}];
+    });
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Annuler la déclaration'));
+    await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), 'Doublon de la veille');
+    await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
+    await waitFor(() => expect(screen.queryByLabelText('Pourquoi l’annuler')).toBeNull());
+    await waitFor(() => expect(client.getMutationCache().getAll()).toEqual([]));
+    await view.unmount();
+  });
+
   it('says why first: nothing sent without a reason', async () => {
     manager();
     const view = await open();
@@ -516,6 +533,33 @@ describe('rights read again while the reports are open', () => {
     await waitFor(() => expect(held()).toEqual([[]]));
     expect(screen.queryByText('Accident')).toBeNull();
     await view.unmount();
+  });
+
+  it('hse:read taken away, a photo open: it goes too', async () => {
+    api.onGet(`${URL}/e1/photos/f2`).reply(200, { id: 'f2', url: 'https://store.test/f2', expiresAt: new Date(Date.now() + 300_000).toISOString() });
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Ouvrir la photo 2'));
+    await screen.findByLabelText('Photo 2');
+    // Still its own to read, its photos no more.
+    await rightsAre([Permission.HSE_REPORT]);
+    await waitFor(() => expect(screen.queryByLabelText('Photo 2')).toBeNull());
+    await view.unmount();
+  });
+
+  it('under the app’s own rule, read again and refused: asked once, and left at once, what was read never comes back', async () => {
+    const view = await open(queryClient.getDefaultOptions());
+    await screen.findByText('Accident');
+    api.onGet(URL).reply(403, {});
+    const asked = () => api.history.get.filter((call) => call.url?.endsWith('/hse-events')).length;
+    const before = asked();
+    await act(async () => void client.invalidateQueries({ queryKey: ['hse'] }));
+    await waitFor(() => expect(asked()).toBe(before + 1));
+    await waitFor(() => expect(held()).toEqual([]));
+    await view.unmount();
+    expect(held()).toEqual([]);
+    expect(asked()).toBe(before + 1);
+    client.clear();
   });
 
   it('read again and refused: the reports go, the rights are read again', async () => {

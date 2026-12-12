@@ -4,7 +4,7 @@ import { IWorksiteCosts } from '@chantia/shared';
 export class WorksiteCostsResponseDto implements IWorksiteCosts {
   @ApiProperty() worksiteId: string;
   @ApiProperty({ description: 'Σ hoursWorked × hourlyRate' }) laborCost: number;
-  @ApiProperty({ description: 'Σ expense amounts' }) expensesCost: number;
+  @ApiProperty({ description: 'Σ expenses of no subcontract, plus what each subcontract’s last statement certifies (docs/35)' }) expensesCost: number;
   @ApiProperty({
     description: 'Σ each assigned machine’s daily cost over its whole period, future days included',
   })

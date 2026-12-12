@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
+import { useEffect } from 'react';
 import { Alert, I18nManager, Platform, type AlertButton } from 'react-native';
 import {
   ApiError,
@@ -8,6 +9,7 @@ import {
   MaterialUnit,
   Permission,
   PurchaseOrderStatus,
+  STORAGE_QUOTA_EXCEEDED,
   type IDelivery,
   type IMyWorksite,
   type IPurchaseOrder,
@@ -30,7 +32,8 @@ import { forgetAccount, forgetExpired, reopen } from '@/shared/offline/device-st
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { pendingWrites, resumeWrites, stopWrites, writeTicket } from '@/shared/offline/outbox';
 import { forgetAccountPhotos, forgetExpiredPhotos, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
-import { DeliveryQueueProvider } from './offline/queue-provider';
+import { DeliveryQueueProvider, useDeliveryQueue } from './offline/queue-provider';
+import { readQueue } from './offline/storage';
 import { isQueuedReception, nextDue, outcomeOf, splitByAge, type QueuedReception } from './offline/queue';
 import {
   deliveryOf,
@@ -188,6 +191,16 @@ afterEach(() => {
   renewals.restore();
 });
 
+/** The queue as the app holds it now. */
+const probe: { queue?: ReturnType<typeof useDeliveryQueue> } = {};
+function Probe() {
+  const value = useDeliveryQueue();
+  useEffect(() => {
+    probe.queue = value;
+  }, [value]);
+  return null;
+}
+
 async function open(access: object = RECEIVER, locale: string | null = null) {
   api.onGet(`${BASE}/me/access`).reply(200, access);
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -197,6 +210,7 @@ async function open(access: object = RECEIVER, locale: string | null = null) {
       <SessionProvider>
         <DeliveryQueueProvider>
           <I18nProvider accountLocale={locale} known>
+            <Probe />
             <DroppedReceptionsBanner />
             <DeliveryScreen />
           </I18nProvider>
@@ -733,6 +747,64 @@ describe('DeliveryScreen, on the API', () => {
     const body = JSON.parse(posts(RECORD_URL)[0]!.data as string);
     expect(body.clientId).toBe('key-1');
     expect(body).not.toHaveProperty('noteFileId');
+  });
+
+  describe('the company’s space full (409 storageQuotaExceeded)', () => {
+    const full = { statusCode: 409, message: 'x', errors: [{ field: 'file', code: STORAGE_QUOTA_EXCEEDED, message: 'x' }] };
+    const bodies = () => posts(RECORD_URL).map((call) => JSON.parse(call.data as string));
+    const held = async () => {
+      api.onPost(RECORD_URL).reply(201, delivered('d-new'));
+      await open();
+      await receiveOffline();
+      await networkBack();
+      await screen.findAllByText(/l’espace de l’entreprise pour les fichiers est plein/);
+      expect(screen.queryByText(/annulée/)).toBeNull();
+    };
+
+    it('its photo stays on the phone, nothing is sent on its own; tried again on demand, whole, under the same key', async () => {
+      api.onPost(FILES_URL).replyOnce(409, full).onPost(FILES_URL).reply(201, { id: 'file-1' });
+      await held();
+      expect(files.has(PHOTO_1)).toBe(true);
+      expect((await readQueue('u1')).queue).toEqual([expect.objectContaining({ key: 'key-1', refused: 'space' })]);
+      later(10 * 60_000);
+      await networkBack();
+      expect([posts(FILES_URL).length, bodies().length]).toEqual([1, 0]);
+
+      await fireEvent.press(screen.getByText('Réessayer'));
+      await waitFor(() => expect(bodies()).toEqual([expect.objectContaining({ clientId: 'key-1', noteFileId: 'file-1' })]));
+      await waitFor(() => expect(files.has(PHOTO_1)).toBe(false));
+    });
+
+    it('sent without its photo on demand only, under the same key: nothing was recorded under it', async () => {
+      api.onPost(FILES_URL).reply(409, full);
+      await held();
+      await fireEvent.press(screen.getByText('Envoyer sans photo'));
+      await waitFor(() => expect(bodies()).toHaveLength(1));
+      expect(bodies()[0]).toMatchObject({ clientId: 'key-1' });
+      expect(bodies()[0]).not.toHaveProperty('noteFileId');
+      expect(posts(FILES_URL)).toHaveLength(1);
+      await waitFor(() => expect(files.has(PHOTO_1)).toBe(false));
+    });
+
+    it('sent without an answer: never offered without its photo, never changed under its key', async () => {
+      api.onPost(FILES_URL).reply(201, { id: 'file-1' });
+      api.onPost(RECORD_URL).networkErrorOnce();
+      await open();
+      await receiveOffline();
+      api.onPost(RECORD_URL).reply(201, delivered('d-new'));
+      await networkBack();
+      await waitFor(() => expect(bodies()).toHaveLength(1));
+      expect(screen.queryByText('Envoyer sans photo')).toBeNull();
+      await act(async () => {
+        probe.queue!.sendWithoutPhoto('key-1');
+        probe.queue!.retry('key-1');
+      });
+      expect(bodies()).toHaveLength(1);
+      later(6_000);
+      await networkBack();
+      await waitFor(() => expect(bodies()).toHaveLength(2));
+      expect(bodies()[1]).toEqual(bodies()[0]);
+    });
   });
 
   it('says when the reception was already recorded with other content, never sends it again, and lets it go', async () => {

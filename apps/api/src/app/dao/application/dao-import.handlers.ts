@@ -17,12 +17,13 @@ import {
   IDaoProposal,
   Permission,
   sniffFileType,
+  StorageLevel,
 } from '@chantia/shared';
 import { StorageConfig } from '@config/storage.config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { StorageQuotaExceededException, StorageUnavailableException } from '../../files/domain/file.exceptions';
 import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain/file.ports';
-import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException } from '../domain/dao-import.exceptions';
+import { DaoImportAlreadyValidatedException, DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException, DaoImportUnderReadingException, DaoImportDraftsFullException } from '../domain/dao-import.exceptions';
 import { ContractImportGate } from '../../contract/application/contract-import.gate';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { isWordDocument } from '../domain/cfb.cjs';
@@ -53,6 +54,14 @@ export class UploadDaoImportCommand {
 
 /** « Relire »: a failed draft read again, from its first attempt. */
 export class ReadDaoImportAgainCommand {
+  constructor(
+    readonly caller: DaoCaller,
+    readonly id: string,
+  ) {}
+}
+
+/** A draft deleted for good, its files with it. */
+export class DeleteDaoImportCommand {
   constructor(
     readonly caller: DaoCaller,
     readonly id: string,
@@ -120,14 +129,20 @@ function toSummary(record: Omit<DaoImportRecord, 'proposal'>): IDaoImportSummary
   };
 }
 
-export function toDraft(record: DaoImportRecord, grant: IAccessGrant): IDaoImport {
+export function toDraft(record: DaoImportRecord, grant: IAccessGrant, storageAfter: StorageLevel | null = null): IDaoImport {
   const { itemCount: _count, ...summary } = toSummary(record);
   const proposal = record.status === 'ready' ? (record.proposal as IDaoProposal | null) : null;
   return {
     ...summary,
     version: record.version,
     proposal: proposal && !grantAllowsCompanyWide(grant, Permission.BUDGET_READ) ? daoProposalWithoutAmounts(proposal) : proposal,
+    storageAfter,
   };
+}
+
+/** Where the company's files will stand once this draft, read and not validated yet, brings them its own. */
+export async function storageAfterOf(record: DaoImportRecord, files: FileStore): Promise<StorageLevel | null> {
+  return record.status === 'ready' && record.validatedAt === null ? files.levelWith(record.files.reduce((total, { size }) => total + size, 0)) : null;
 }
 
 /**
@@ -169,7 +184,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
   private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>, { cut, serverSide }: UploadWatch): Promise<IDaoImport> {
     const id = randomUUID();
     const kept: DaoImportFileRecord[] = [];
-    const used = await serverSide(async () => (await this.fileStore.usedBytes()) + (await this.drafts.draftBytes()));
+    const used = await serverSide(() => this.fileStore.spaceUsed());
     const createdByName = await serverSide(() => this.drafts.authorName(caller.id));
     // Its row first, `uploading`, and each file's before its bytes: no object is ever put without a row naming it.
     await serverSide(() => this.drafts.begin({ id, organizationId: caller.organizationId, createdById: caller.id, createdByName }));
@@ -186,7 +201,10 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
         if (file.bytes.length > maxBytes || total > DAO_IMPORT_LIMITS.draftBytes) {
           throw new DaoImportFileException('tooLarge');
         }
-        if (used + total > this.quotaBytes) {
+        if (used.drafts + total > DAO_IMPORT_LIMITS.companyDraftsBytes) {
+          throw new DaoImportDraftsFullException();
+        }
+        if (used.files + used.drafts + total > this.quotaBytes) {
           throw new StorageQuotaExceededException();
         }
         cut.throwIfAborted();
@@ -221,13 +239,17 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
 
   /** Its bytes, then its row — left `uploading` should one not go: the daily purge tries again. */
   private async takeBack(id: string, kept: readonly DaoImportFileRecord[]): Promise<void> {
-    const gone = await Promise.all(kept.map(({ storageKey }) => this.blobs.delete(storageKey).then(() => true, () => false)));
-    if (!gone.every(Boolean) || !(await this.drafts.remove(id).then(() => true, () => false))) {
+    if (!(await dropped(id, kept.map(({ storageKey }) => storageKey), this.drafts, this.blobs))) {
       // Still `uploading`, seen by no one: the daily purge takes it. The id alone.
       this.logger.warn(`Draft ${id}: left to the purge after the upload failed`);
     }
   }
+}
 
+/** The bytes of a draft no one sees, then its row. False when one would not go: the row stays, and names what is left. Never throws. */
+async function dropped(id: string, storageKeys: readonly string[], drafts: DaoImportPort, blobs: BlobStore): Promise<boolean> {
+  const gone = await Promise.all(storageKeys.map((key) => blobs.delete(key).then(() => true, () => false)));
+  return gone.every(Boolean) && drafts.remove(id).then(() => true, () => false);
 }
 
 /** Who may send a tender file may have one read again: a reading will cost, once there is AI. */
@@ -265,6 +287,41 @@ export class ReadDaoImportAgainHandler implements ICommandHandler<ReadDaoImportA
   }
 }
 
+@CommandHandler(DeleteDaoImportCommand)
+export class DeleteDaoImportHandler implements ICommandHandler<DeleteDaoImportCommand> {
+  private readonly logger = new Logger(DeleteDaoImportHandler.name);
+
+  constructor(
+    @Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort,
+    @Inject(BLOB_STORE) private readonly blobs: BlobStore,
+  ) {}
+
+  /**
+   * Out of everyone's reach first, then its bytes, then its row: what would
+   * not go is the daily purge's, and the draft is deleted all the same. 404
+   * out of reach or deleted already, 409 while it is read or once it made its
+   * worksite.
+   */
+  async execute({ caller, id }: DeleteDaoImportCommand): Promise<void> {
+    if (!maySend(caller.grant)) {
+      throw new DaoImportForbiddenException();
+    }
+    const withdrawn = await this.drafts.withdraw(id, authorFilter(caller));
+    if (withdrawn === null) {
+      throw new ResourceNotFoundException('DaoImport', id);
+    }
+    if (withdrawn === 'alreadyValidated') {
+      throw new DaoImportAlreadyValidatedException();
+    }
+    if (withdrawn === 'notReady') {
+      throw new DaoImportUnderReadingException();
+    }
+    if (!(await dropped(id, withdrawn.storageKeys, this.drafts, this.blobs))) {
+      this.logger.warn(`Draft ${id}: deleted, its last files left to the purge`);
+    }
+  }
+}
+
 @QueryHandler(ListDaoImportsQuery)
 export class ListDaoImportsHandler implements IQueryHandler<ListDaoImportsQuery> {
   constructor(@Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort) {}
@@ -277,7 +334,10 @@ export class ListDaoImportsHandler implements IQueryHandler<ListDaoImportsQuery>
 
 @QueryHandler(GetDaoImportQuery)
 export class GetDaoImportHandler implements IQueryHandler<GetDaoImportQuery> {
-  constructor(@Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort) {}
+  constructor(
+    @Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort,
+    @Inject(FILE_STORE) private readonly files: FileStore,
+  ) {}
 
   /** Out of reach — another's draft, another company's: 404, as an unknown id. */
   async execute({ caller, id }: GetDaoImportQuery): Promise<IDaoImport> {
@@ -285,6 +345,6 @@ export class GetDaoImportHandler implements IQueryHandler<GetDaoImportQuery> {
     if (!record) {
       throw new ResourceNotFoundException('DaoImport', id);
     }
-    return toDraft(record, caller.grant);
+    return toDraft(record, caller.grant, await storageAfterOf(record, this.files));
   }
 }

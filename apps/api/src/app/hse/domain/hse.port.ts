@@ -61,7 +61,7 @@ export interface HsePort {
    * The workers assigned to the worksite as it is read, not deleted — the very
    * source the writing checks its victims against (`VictimNotOnWorksiteException`).
    */
-  team(organizationId: string, worksiteId: string): Promise<{ workerId: string; name: string }[]>;
+  team(organizationId: string, worksiteId: string): Promise<{ workerId: string; name: string; qualification: string | null }[]>;
   /** Whether the plan line is one of this worksite's. */
   taskOnWorksite(taskId: string, worksiteId: string): Promise<boolean>;
   /**

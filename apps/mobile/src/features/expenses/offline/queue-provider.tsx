@@ -6,6 +6,7 @@ import { discardFile, forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/share
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordExpense, uploadReceipt } from '../api';
+import { STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
 import { bodyOf, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedExpense } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue } from './storage';
 
@@ -24,6 +25,8 @@ interface QueueValue {
   /** Its key named another entry at the API: sent again as a new one, under a new key, its receipt with it. */
   restart(key: string): Promise<void>;
   /** A new photo for one whose photo was lost. */
+  /** One held because the company's space was full, sent again as it is, under its key. */
+  retry(key: string): void;
   retakePhoto(key: string, uri: string): Promise<void>;
   /** Sends one whose photo was lost without it, as the person chose. */
   sendWithoutPhoto(key: string): void;
@@ -194,12 +197,36 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [owner, flush, update],
   );
 
+  const retry = useCallback(
+    (key: string) => {
+      const who = owner();
+      if (who) {
+        const now = Date.now();
+        void update(who, key, (expense) => {
+          if (expense.refused !== STORAGE_FULL_NOTE) {
+            return expense;
+          }
+          const { refused: _refused, ...rest } = expense;
+          return { ...rest, attempts: 0, nextTryAt: now };
+        }).then(() => flush());
+      }
+    },
+    [owner, flush, update],
+  );
+
   const sendWithoutPhoto = useCallback(
     (key: string) => {
       const who = owner();
       if (who) {
         const now = Date.now();
-        void update(who, key, ({ fileId: _gone, photoLost: _lost, ...expense }) => ({ ...expense, withPhoto: false, attempts: 0, nextTryAt: now })).then(() => flush());
+        void update(who, key, (expense) => {
+          // Nothing recorded under its key: its photo never left, or was refused. After a send without an answer, never changed.
+          if (!expense.photoLost && expense.refused !== STORAGE_FULL_NOTE) {
+            return expense;
+          }
+          const { fileId: _gone, photoLost: _lost, refused: _refused, ...rest } = expense;
+          return { ...rest, withPhoto: false, attempts: 0, nextTryAt: now };
+        }).then(() => flush());
       }
     },
     [owner, flush, update],
@@ -224,8 +251,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   );
 
   const value = useMemo<QueueValue>(
-    () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto, sendWithoutMachine }),
-    [expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto, sendWithoutMachine],
+    () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart, retry, retakePhoto, sendWithoutPhoto, sendWithoutMachine }),
+    [expenses, dropped, acknowledgeDropped, record, discard, restart, retry, retakePhoto, sendWithoutPhoto, sendWithoutMachine],
   );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }

@@ -1,8 +1,6 @@
-import { ALL_READY } from '@/shared/config/readiness';
-
 /**
- * Whether an expense may name the machine it pays (docs/30 §12.4). Closed
- * until the API serves `…/expenses/equipment` and takes `equipmentId`: it
- * refuses a field it does not know. Closed, nothing is asked nor sent.
+ * Whether an expense may name the machine it pays (docs/30 §12.4): the API
+ * serves `…/expenses/equipment` and takes `equipmentId` since #830. Kept as a
+ * switch for one version, then it goes.
  */
-export const EXPENSE_EQUIPMENT_READY: boolean = ALL_READY || false;
+export const EXPENSE_EQUIPMENT_READY = true as boolean;

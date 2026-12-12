@@ -1,4 +1,4 @@
-import { IExpense, IExpenseEquipment, IExpenseWorker } from '@chantia/shared';
+import { IExpense, IExpenseEquipment } from '@chantia/shared';
 import { NewExpense, RecordedExpense } from './expense';
 
 /** What the receipt's route and the cancellation read of an expense. */
@@ -30,8 +30,8 @@ export interface ExpensePort {
    * out of the fleet too: its bill may come after it. `equipmentId`: that one only.
    */
   machinesOn(worksiteId: string, day: string, equipmentId?: string): Promise<IExpenseEquipment[]>;
-  /** The active workers of the worksite's team — attached to it or to one of its tasks — by name. */
-  teamOf(worksiteId: string): Promise<IExpenseWorker[]>;
+  /** The active workers of the worksite's team — attached to it or to one of its tasks — by name, with the trade on their file. */
+  teamOf(worksiteId: string): Promise<{ id: string; name: string; qualification: string | null }[]>;
   /** Newest first, cancelled ones included. */
   listForWorksite(worksiteId: string): Promise<IExpense[]>;
   /** Newest first: what that one person entered on the worksite. */

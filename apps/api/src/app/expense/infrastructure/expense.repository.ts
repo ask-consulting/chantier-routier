@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { ExpensePaidFrom, ExpenseType, IExpense, IExpenseEquipment, IExpenseWorker } from '@chantia/shared';
+import { ExpensePaidFrom, ExpenseType, IExpense, IExpenseEquipment } from '@chantia/shared';
 import { ActivityLog } from '@shared/activity/activity-log';
 import { TENANT_PRISMA, TenantPrismaClient, type TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { EQUIPMENT_REFUSED, NewExpense, RecordedExpense, WORKER_REFUSED } from '../domain/expense';
@@ -227,14 +227,14 @@ export class ExpenseRepository implements ExpensePort {
     return rows.map((row) => row.equipment);
   }
 
-  async teamOf(worksiteId: string): Promise<IExpenseWorker[]> {
+  async teamOf(worksiteId: string): Promise<{ id: string; name: string; qualification: string | null }[]> {
     return this.prisma.worker.findMany({
       where: {
         active: true,
         deletedAt: null,
         OR: [{ worksiteWorkers: { some: { worksiteId } } }, { taskWorkers: { some: { task: { worksiteId } } } }],
       },
-      select: { id: true, name: true },
+      select: { id: true, name: true, qualification: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
   }

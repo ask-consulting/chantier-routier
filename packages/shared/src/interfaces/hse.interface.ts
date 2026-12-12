@@ -1,5 +1,6 @@
 import { HseEventKind, HseSeverity, type HseEventState, type SafetyTalkTopic } from '../enums/hse.enums';
 import { plainTextLength } from '../text/plain-text-length';
+import type { ITellsApart } from '../text/tell-apart';
 import { saysSomething } from '../text/says-something';
 
 /**
@@ -221,9 +222,11 @@ export interface IHseOwner {
  *   assignment is deleted for good, with no history: who was assigned on a
  *   past day cannot be told, and nothing here claims it. Not the roll call
  *   either: one assigned but absent is listed, nothing says who was there.
- * - **Content**: `IHseTeamMember[]`, ordered by name — those two fields and
- *   no other: no rate, no position, no phone, no presence. The API builds
- *   each item field by field, never by spreading a row. Served with
+ * - **Content**: `IHseTeamMember[]`, ordered by name — the id and the name,
+ *   and no rate, no phone, no presence. The trade is said of two who have
+ *   the same name only (`tellApart`), so that the one hurt is the one named;
+ *   for the choice alone, never copied into the report. The API builds each
+ *   item field by field, never by spreading a row. Served with
  *   `Cache-Control: no-store`.
  * - **`date`**: the site's day — in practice today: the date only bounds
  *   the asking, as a report is bounded (`reportDateInRange`), and picks no
@@ -237,7 +240,7 @@ export interface IHseOwner {
  * A screen keeping it offline adds it to the phone's rights table under
  * `hse:report` on the worksite, like any shelf kept under a right.
  */
-export interface IHseTeamMember {
+export interface IHseTeamMember extends ITellsApart {
   workerId: string;
   name: string;
 }

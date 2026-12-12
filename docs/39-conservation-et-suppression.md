@@ -210,6 +210,9 @@ Un déclencheur interdit de modifier ces lignes. L'exception suit le modèle de 
    là où elle s'est arrêtée.
 5. Le journal technique dit des nombres, jamais un nom.
 
+**À faire avant elle** : l'API refuse aussi de corriger ou d'annuler une déclaration anonymisée. Une
+correction y remettrait un texte et des noms après l'effacement.
+
 Elle est livrée **éteinte** : elle liste ce qu'elle ferait. Le PO l'allume après avoir lu un premier
 essai sur une entreprise fictive.
 

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Req, Res } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -6,7 +6,7 @@ import { DAO_IMPORT_LIMITS, IAccessGrant, IDaoImport, IDaoImportSummary, IDaoImp
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import { type DaoExport, type DaoExportFormat, ExportDaoImportQuery } from '../application/dao-export.handlers';
-import { ArrivingFile, DaoCaller, GetDaoImportQuery, ListDaoImportsQuery, ReadDaoImportAgainCommand, UploadDaoImportCommand } from '../application/dao-import.handlers';
+import { ArrivingFile, DaoCaller, DeleteDaoImportCommand, GetDaoImportQuery, ListDaoImportsQuery, ReadDaoImportAgainCommand, UploadDaoImportCommand } from '../application/dao-import.handlers';
 import { DaoImportFileException } from '../domain/dao-import.exceptions';
 import { PutDaoProposalCommand } from '../application/dao-proposal.handlers';
 import { PutDaoProposalDto } from './dao-proposal.dto';
@@ -83,6 +83,7 @@ export class DaoImportController {
   @ApiResponse({ status: 201, description: 'The draft, `reading`' })
   @ApiResponse({ status: 400, description: 'No file, another type, too many files, or past the bytes: 22 MB a PDF, 2 MB the .xlsx, 60 MB in all' })
   @ApiResponse({ status: 403, description: 'Not on every worksite' })
+  @ApiResponse({ status: 409, description: 'No room left: among the drafts of the company, `daoImport.errors.draftsFull`, or in its space, `form.errors.storageQuotaExceeded`' })
   @ApiResponse({ status: 429, description: 'Another upload of the company, or two in all, under way' })
   upload(
     @CurrentUser('id') id: string,
@@ -162,6 +163,23 @@ export class DaoImportController {
       .header('X-Content-Type-Options', 'nosniff')
       .header('Cache-Control', 'no-store')
       .send(file.body);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @RequirePermissions(Permission.CONTRACT_MANAGE, Permission.WORKSITE_MANAGE)
+  @ApiOperation({ summary: 'A draft deleted for good, its files and its corrected proposal with it' })
+  @ApiResponse({ status: 204, description: 'Deleted' })
+  @ApiResponse({ status: 403, description: 'Not on every worksite' })
+  @ApiResponse({ status: 404, description: 'Unknown, out of reach, or deleted already' })
+  @ApiResponse({ status: 409, description: 'Being read: `daoImport.errors.notReady`; it made its worksite: `daoImport.errors.alreadyValidated`' })
+  async remove(
+    @CurrentUser('id') id: string,
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) draftId: string,
+  ): Promise<void> {
+    await this.commandBus.execute(new DeleteDaoImportCommand(callerOf(id, organizationId, grant), draftId));
   }
 
   @Post(':id/read')

@@ -9,6 +9,7 @@ import {
   type Locale,
 } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
+import { isStorageFull } from '@/shared/api/storage-full';
 
 /** An order line as the delivery reads it: what it is, its unit, where it stands — never a price. */
 export type ReceivableLine = Pick<IPurchaseOrderLine, 'id' | 'labels' | 'label' | 'unit' | 'receipt'>;
@@ -110,7 +111,7 @@ export function deliveryOf(
   return { clientId, deliveredOn, lines, ...(number ? { noteNumber: number } : {}), ...(noteFileId ? { noteFileId } : {}) };
 }
 
-export type SendFailure = 'offline' | 'cancelled' | 'taken' | 'gone' | 'refused' | 'failed';
+export type SendFailure = 'offline' | 'cancelled' | 'taken' | 'gone' | 'refused' | 'space' | 'failed';
 
 /** The API's word for a key already used by a delivery with other content. */
 export const CLIENT_ID_TAKEN = 'purchases.errors.clientIdTaken';
@@ -119,6 +120,9 @@ export const CLIENT_ID_TAKEN = 'purchases.errors.clientIdTaken';
 export function sendFailure(error: unknown): SendFailure {
   if (error instanceof NetworkError) {
     return 'offline';
+  }
+  if (isStorageFull(error)) {
+    return 'space';
   }
   if (error instanceof ApiError) {
     if (error.status === 409) {

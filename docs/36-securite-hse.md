@@ -217,8 +217,11 @@ Les règles qui comptent :
      source que le contrôle `victimNotOnWorksite`, et pas le pointage. Les affectations sont
      supprimées sans historique : on ne peut pas savoir qui était affecté un jour passé, et la
      route ne le prétend pas. La date sert seulement à borner la demande.
-   - Chaque ligne ne contient que `{ workerId, name }` : ni taux, ni fonction, ni téléphone,
-     ni présence.
+   - Chaque ligne contient `{ workerId, name }` : ni taux, ni téléphone, ni présence. Le métier
+     de la fiche (`qualification`) n'est ajouté que pour des ouvriers **de même nom** dans la
+     liste, pour déclarer le bon blessé. `alike: true` dit, personne par personne, que rien ici
+     ne la distingue : pas de métier sur sa fiche, ou le même qu'un autre. Le métier sert au
+     choix seulement : il n'est jamais recopié dans la déclaration.
    - La date est bornée comme la déclaration (`reportDateInRange`). Hors de la plage, la
      route répond 400 `reportDateOutOfRange`.
    - **Corriger un accident ancien** : l'écran demande l'équipe avec la date du jour, pas celle

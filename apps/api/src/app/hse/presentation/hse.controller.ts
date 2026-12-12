@@ -59,7 +59,7 @@ export class HseController {
   @Get('team')
   @RequirePermissions(Permission.HSE_REPORT)
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Whom an accident may name: the workers assigned as it is read — `{ workerId, name }` only' })
+  @ApiOperation({ summary: 'Whom an accident may name: the workers assigned as it is read — `{ workerId, name }`, and `qualification` or `alike` for two of the same name only' })
   @ApiResponse({ status: 400, description: '`date` missing or no day (`form.errors.invalid`), or out of range (`reportDateOutOfRange`)' })
   team(
     @CurrentUser('organizationId') organizationId: string,
