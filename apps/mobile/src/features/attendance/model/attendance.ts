@@ -58,10 +58,12 @@ const BY_CODE: Record<string, string> = {
  * What a refused or failed roll-call request is, as a message key — never a
  * sentence, so that a refusal kept in the queue is said in the language of
  * the day it is read. Never the API's own message: it is not for the screen.
+ * « Nothing is recorded » without network is said of what never left; what may
+ * have been done (`perhapsDone`) is the screen's to settle, by reading the day.
  */
 export function attendanceError(error: unknown): string {
   if (error instanceof NetworkError) {
-    return error.timedOut ? 'attendance.errors.timeout' : 'attendance.errors.offline';
+    return 'attendance.errors.offline';
   }
   if (error instanceof ApiError) {
     // A leave the office set on the day, changed with an old copy: said as such, so the foreman asks the office.

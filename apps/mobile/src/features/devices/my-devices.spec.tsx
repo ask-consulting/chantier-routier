@@ -144,6 +144,18 @@ describe('my devices on the phone', () => {
     expect(mockSignOut).not.toHaveBeenCalled();
   });
 
+  it('no answer: perhaps done, never « failed » — the list is read again', async () => {
+    api.onGet('/auth/sessions').reply(200, [here, laptop]);
+    api.onPost('/auth/sessions/revoke-others').timeout();
+    await open();
+
+    await fireEvent.press(await screen.findByText('Déconnecter tous les autres appareils'));
+    await fireEvent.press(screen.getByText('Oui, déconnecter'));
+
+    expect(await screen.findByText('Pas de réponse : c’est peut-être fait. La liste est relue : vérifiez avant de recommencer.')).toBeTruthy();
+    await waitFor(() => expect(api.history.get).toHaveLength(2));
+  });
+
   it('keeps nothing of it outside memory', async () => {
     api.onGet('/auth/sessions').reply(200, [here, laptop]);
     await open();
