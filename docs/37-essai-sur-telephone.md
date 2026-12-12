@@ -16,6 +16,7 @@ Ce document sert au premier build de test Android. Une personne seule le suit, a
 ## À préparer le jour même
 
 - Le téléphone chargé, l'application installée, un papier à photographier, et un ordinateur avec le web ouvert.
+- Sur l'ordinateur, choisissez **en haut de l'écran le même chantier** que sur le téléphone. Le web n'en montre qu'un à la fois : sur un autre, tout semblerait manquer.
 - Sur le web, au pointage du jour : **un congé payé, journée entière**, pour l'un des ouvriers. Il ne se pose pas la veille : on ne pointe pas à l'avance. Laissez les autres ouvriers « À pointer ». Si le web ne propose pas encore de motif sous « Absent », sautez les étapes 2.4 et 2.5.
 
 ## Comment noter
@@ -40,7 +41,7 @@ Ouvrez une note sur papier. Pour chaque étape, écrivez son numéro et « bon �
 | 2.3 | Touchez-le encore. | « Absent ». Le nombre de présents redescend. | Ce que dit la ligne. |
 | 2.4 | Cherchez l'ouvrier en congé. | Sa ligne dit qu'il est en congé. | Ce que dit la ligne. |
 | 2.5 | Touchez-le. | Une question sous son nom : « Un congé est posé ce jour-là : le retirer ? » Touchez « Garder le congé » : la ligne n'a pas changé. | **Important** : s'il passe « Présent » sans question. |
-| 2.6 | Sur l'ordinateur, ouvrez le pointage du jour et rechargez la page. | Les mêmes présents et absents. Le congé est toujours là. | Le nom qui diffère, et ce que dit chaque écran. |
+| 2.6 | Sur l'ordinateur, sur le même chantier, ouvrez « Équipe et pointage », puis rechargez la page. | Les mêmes présents et absents. Le congé est toujours là. | Le nom qui diffère, et ce que dit chaque écran. |
 
 Ne touchez pas « Valider le pointage » : la journée serait verrouillée pour la suite.
 
@@ -53,7 +54,7 @@ Ne touchez pas « Valider le pointage » : la journée serait verrouillée pour 
 | 3.3 | Sous « Photo du justificatif », touchez « Prendre ». | Le téléphone demande l'accès à l'**appareil photo**. Acceptez. | S'il demande l'accès à vos photos ou à votre position. |
 | 3.4 | Photographiez le papier et gardez la photo. | La photo dans la dépense, droite. | Si elle est couchée, noire ou absente. |
 | 3.5 | « Enregistrer la dépense ». | « Dépense de 12,500 DT enregistrée : Carburant. » | Le message exact. |
-| 3.6 | Sur l'ordinateur, ouvrez les dépenses du chantier. | La dépense **une seule fois**, 12,500 DT, avec sa photo. | Le montant, le nombre de fois, la photo. |
+| 3.6 | Sur l'ordinateur, ouvrez « Dépenses ». Sur la ligne, touchez « Justificatif », puis « Ouvrir le justificatif ». | La dépense **une seule fois**, 12,500 DT. Sa photo n'est pas dans la liste : elle s'ouvre avec ces deux boutons. | Le montant, le nombre de fois, la photo. |
 
 ## 4. Réception d'une livraison (5 minutes)
 
@@ -85,7 +86,7 @@ C'est la partie la plus importante. Mettez le téléphone en **mode avion**, et 
 | 6.4 | Écrivez une note courte. | Elle est gardée sur le téléphone. | Le message exact. |
 | 6.5 | Fermez l'application depuis la liste des applications récentes, puis rouvrez-la. | L'application s'ouvre. « Menu » dit « Envois en attente : 4 saisies ». | **Important** : le nombre affiché, s'il n'est pas 4. |
 | 6.6 | Coupez le mode avion, gardez l'application ouverte et attendez une minute. | Dans « Envois en attente » : « Rien en attente ». | Les saisies qui restent, et ce que dit chacune. |
-| 6.7 | Sur l'ordinateur, rechargez le pointage, les dépenses, la commande et le journal. | Chacune des quatre saisies **une seule fois**, avec ses photos. | **Important** : ce qui manque, ou ce qui est là deux fois. |
+| 6.7 | Sur l'ordinateur, toujours sur le même chantier, rechargez « Équipe et pointage », « Dépenses », « Achats » (la commande) et « Journal de chantier ». Pour les photos : « Justificatif », puis « Ouvrir le justificatif » ; « Photo du bon », puis « Ouvrir la photo du bon ». | Chacune des quatre saisies **une seule fois**. Les photos de la dépense et du bon s'ouvrent. | **Important** : ce qui manque, ou ce qui est là deux fois. |
 
 ## Pour finir
 
