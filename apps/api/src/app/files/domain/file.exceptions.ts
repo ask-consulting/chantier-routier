@@ -1,3 +1,4 @@
+import { STORAGE_QUOTA_EXCEEDED } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 export class UnsupportedFileException extends DomainException {
@@ -34,7 +35,7 @@ export class StorageQuotaExceededException extends DomainException {
 
   constructor() {
     const message = 'The company has used all of its file storage';
-    super(message, [{ field: 'file', code: 'form.errors.storageQuotaExceeded', message }]);
+    super(message, [{ field: 'file', code: STORAGE_QUOTA_EXCEEDED, message }]);
   }
 }
 

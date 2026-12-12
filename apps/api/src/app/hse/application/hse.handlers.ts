@@ -7,6 +7,7 @@ import {
   HSE_ERRORS,
   HSE_LIMITS,
   HseEventKind,
+  hseEventState,
   type IAccessGrant,
   type ICancelHseEvent,
   type ICorrectHseEvent,
@@ -19,13 +20,13 @@ import {
   type IHseEvent,
   type IHseEventCreated,
   Permission,
-  saysSomething,
 } from '@chantia/shared';
 import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
 import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port';
 import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { HseEventRefusedException, HsePhotosRefusedException, HseReasonRefusedException, HseRequestIdTakenException, HseTeamDateRefusedException } from '../domain/hse.exceptions';
+import { HseEventRefusedException, HsePhotosRefusedException, HseRequestIdTakenException, HseTeamDateRefusedException } from '../domain/hse.exceptions';
+import { reasonOf } from '../domain/follow-up';
 import { contentOf, sameContent, text } from '../domain/report-content';
 import { HSE_PORT, HsePort, HseEventRow } from '../domain/hse.port';
 
@@ -56,7 +57,7 @@ export function reachOf(caller: HseCaller, worksiteId: string): Reach {
 }
 
 /** Correcting and cancelling ask both (docs/36 §2.3), so what comes back is whole. Said as the guard says it. */
-const NOT_A_MANAGER = `Missing permission: ${Permission.HSE_MANAGE}, ${Permission.HSE_READ}`;
+export const NOT_A_MANAGER = `Missing permission: ${Permission.HSE_MANAGE}, ${Permission.HSE_READ}`;
 
 /** The accounts' names by id, for the labels shown: an id unknown has none. */
 export async function accountLabels(names: AccountNames, ids: readonly (string | null)[]): Promise<Map<string, string>> {
@@ -73,10 +74,15 @@ export async function accountLabels(names: AccountNames, ids: readonly (string |
  * victim's name, no photo, no reason of a change: counts and days only.
  */
 export async function hseEventViews(names: AccountNames, rows: readonly HseEventRow[], reach: Reach): Promise<IHseEvent[]> {
-  const named = await accountLabels(names, rows.flatMap((row) => [row.reportedById, row.cancelledById, ...row.corrections.map((one) => one.byId)]));
+  const named = await accountLabels(names, rows.flatMap((row) => [row.reportedById, row.cancelledById, row.closing?.byId ?? null, ...row.corrections.map((one) => one.byId), ...row.actions.flatMap((one) => [one.ownerId, one.doneById, one.withdrawnById])]));
   const label = (id: string | null): string | null => (id === null ? null : (named.get(id) ?? null));
   const full = reach === 'all';
-  return rows.map((row) => ({
+  return rows.map((row) => toView(row, label, full));
+}
+
+function toView(row: HseEventRow, label: (id: string | null) => string | null, full: boolean): IHseEvent {
+  const change = (at: Date, byId: string | null, reason: string | null) => ({ at: at.toISOString(), byLabel: label(byId), reason: full ? reason : null });
+  const said = {
     id: row.id,
     worksiteId: row.worksiteId,
     kind: row.kind,
@@ -91,14 +97,22 @@ export async function hseEventViews(names: AccountNames, rows: readonly HseEvent
     photoCount: row.photoIds.length,
     reportedByLabel: label(row.reportedById),
     reportedAt: row.reportedAt.toISOString(),
-    cancelled: row.cancelledAt ? { at: row.cancelledAt.toISOString(), byLabel: label(row.cancelledById), reason: full ? row.cancelReason : null } : null,
-    closing: null,
-    corrections: row.corrections.map((one) => ({ at: one.at.toISOString(), byLabel: label(one.byId), reason: full ? one.reason : null })),
-    actions: [],
-    // No action is decided before HSE-4: an accident is open, a near miss has nothing waiting.
-    state: row.kind === HseEventKind.ACCIDENT ? 'open' : 'closed',
+    cancelled: row.cancelledAt ? change(row.cancelledAt, row.cancelledById, row.cancelReason) : null,
+    closing: row.closing ? change(row.closing.at, row.closing.byId, row.closing.reason) : null,
+    corrections: row.corrections.map((one) => change(one.at, one.byId, one.reason)),
+    // What is to be done may name a person or a care: its words under `hse:read` only, as a reason's.
+    actions: row.actions.map((one) => ({
+      id: one.id,
+      text: full ? one.text : null,
+      dueOn: one.dueOn,
+      ownerLabel: label(one.ownerId),
+      doneAt: one.doneAt?.toISOString() ?? null,
+      doneByLabel: label(one.doneById),
+      withdrawn: one.withdrawnAt ? change(one.withdrawnAt, one.withdrawnById, one.withdrawReason) : null,
+    })),
     updatedAt: row.updatedAt.toISOString(),
-  }));
+  };
+  return { ...said, state: hseEventState(said) };
 }
 
 /** Whether a list names one id twice. */
@@ -232,21 +246,6 @@ export class GetHseEventHandler implements IQueryHandler<GetHseEventQuery> {
     const [view] = await hseEventViews(this.names, [row], reach);
     return view!;
   }
-}
-
-/**
- * What a correction or a cancelling must say: something, within `reasonMax` —
- * kept and counted trimmed, as the screens send it.
- */
-function reasonOf(sent: string, missing: string): string {
-  const reason = sent.trim();
-  if (!saysSomething(reason)) {
-    throw new HseReasonRefusedException(missing);
-  }
-  if ([...reason].length > HSE_LIMITS.reasonMax) {
-    throw new HseReasonRefusedException(HSE_ERRORS.reasonTooLong, { max: HSE_LIMITS.reasonMax });
-  }
-  return reason;
 }
 
 export class CorrectHseEventCommand {

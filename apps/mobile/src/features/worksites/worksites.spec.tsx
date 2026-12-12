@@ -225,6 +225,8 @@ describe('a worksite, on the API', () => {
     await screen.findByText('RN7 nord');
 
     await fireEvent.press(await screen.findByText('Coûts'));
+    expect(await screen.findByText('Dépenses et sous-traitance')).toBeTruthy();
+    expect(screen.getByText('Les contrats comptent au travail constaté, pas aux paiements.')).toBeTruthy();
     // Millimes: 2 000 000 is 2 000 DT.
     expect(await screen.findByText(dt('2 000,000 DT'))).toBeTruthy();
     expect(screen.getByText(`sur un budget de ${dt('10 000,000 DT')}`)).toBeTruthy();

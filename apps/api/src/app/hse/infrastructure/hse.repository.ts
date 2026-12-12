@@ -7,19 +7,26 @@ import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.
 import { HsePhotosRefusedException, HseRequestIdTakenException, HseStaleException, VictimNotOnWorksiteException } from '../domain/hse.exceptions';
 import type { HseReportContent } from '../domain/report-content';
 import { HseCancelling, HseCorrection, HseEventRow, HsePort, NewHseEvent } from '../domain/hse.port';
-import { assignedWorkers, holdOnWorksite, holdPhotos } from './hse-locks';
+import { assignedWorkers, holdOnWorksite, holdPhotos, lockReport } from './hse-locks';
 import type { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 
-const WITH_VICTIMS = {
+/** A report with all that goes with it. */
+export const WHOLE_REPORT = {
   victims: { select: { workerId: true, worker: { select: { name: true } } } },
   versions: { select: { at: true, byId: true, reason: true }, orderBy: { version: 'asc' } },
   photos: { select: { fileId: true }, orderBy: { position: 'asc' } },
+  actions: {
+    select: { id: true, requestId: true, text: true, dueOn: true, ownerId: true, createdById: true, doneAt: true, doneById: true, withdrawnAt: true, withdrawnById: true, withdrawReason: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  },
+  closing: { select: { at: true, byId: true, reason: true } },
 } as const satisfies Prisma.HseEventInclude;
-type Stored = Prisma.HseEventGetPayload<{ include: typeof WITH_VICTIMS }>;
+type Stored = Prisma.HseEventGetPayload<{ include: typeof WHOLE_REPORT }>;
 
-const toRow = ({ victims, versions, photos, organizationId: _organizationId, ...row }: Stored): HseEventRow => ({
+export const toRow = ({ victims, versions, photos, actions, organizationId: _organizationId, ...row }: Stored): HseEventRow => ({
   ...row,
   corrections: versions,
+  actions: actions.map((action) => ({ ...action, dueOn: action.dueOn?.toISOString().slice(0, 10) ?? null })),
   photoIds: photos.map((photo) => photo.fileId),
   kind: row.kind as HseEventKind,
   severity: row.severity as HseSeverity | null,
@@ -28,11 +35,7 @@ const toRow = ({ victims, versions, photos, organizationId: _organizationId, ...
 
 /** The report locked for a change, with what a version keeps of it; null: none of this company and worksite. */
 async function lockEvent(tx: TenantTransaction, organizationId: string, worksiteId: string, eventId: string) {
-  const locked = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "public"."hse_events"
-    WHERE "id" = ${eventId}::uuid AND "organization_id" = ${organizationId}::uuid AND "worksite_id" = ${worksiteId}::uuid
-    FOR UPDATE`;
-  if (locked.length === 0) {
+  if (!(await lockReport(tx, organizationId, worksiteId, eventId))) {
     return null;
   }
   return tx.hseEvent.findUniqueOrThrow({
@@ -46,7 +49,7 @@ export class HseRepository implements HsePort {
   constructor(@Inject(TENANT_PRISMA) private readonly prisma: TenantPrismaClient) {}
 
   async byRequestId(requestId: string): Promise<HseEventRow | null> {
-    const row = await this.prisma.hseEvent.findFirst({ where: { requestId }, include: WITH_VICTIMS });
+    const row = await this.prisma.hseEvent.findFirst({ where: { requestId }, include: WHOLE_REPORT });
     return row ? toRow(row) : null;
   }
 
@@ -63,7 +66,7 @@ export class HseRepository implements HsePort {
   }
 
   async event(worksiteId: string, eventId: string): Promise<HseEventRow | null> {
-    const row = await this.prisma.hseEvent.findFirst({ where: { id: eventId, worksiteId }, include: WITH_VICTIMS });
+    const row = await this.prisma.hseEvent.findFirst({ where: { id: eventId, worksiteId }, include: WHOLE_REPORT });
     return row ? toRow(row) : null;
   }
 
@@ -71,7 +74,7 @@ export class HseRepository implements HsePort {
     const rows = await this.prisma.hseEvent.findMany({
       where: { worksiteId, ...(reportedById ? { reportedById } : {}) },
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
-      include: WITH_VICTIMS,
+      include: WHOLE_REPORT,
     });
     return rows.map(toRow);
   }
@@ -105,7 +108,7 @@ export class HseRepository implements HsePort {
             victims: { create: victims.map((workerId) => ({ workerId })) },
             photos: { create: photoIds.map((fileId, position) => ({ fileId, position })) },
           },
-          include: WITH_VICTIMS,
+          include: WHOLE_REPORT,
         });
         // Told in the feed with it (docs/36 §5.3): its kind alone — no severity, no victim, no text.
         const task = created.taskId ? await tx.worksiteTask.findUniqueOrThrow({ where: { id: created.taskId }, select: { id: true, label: true } }) : null;
@@ -196,7 +199,7 @@ export class HseRepository implements HsePort {
           data: addedPhotos.map((fileId, index) => ({ fileId, eventId: before.id, organizationId: before.organizationId, worksiteId: before.worksiteId, position: had.length + index })),
         });
       }
-      return toRow(await tx.hseEvent.findUniqueOrThrow({ where: { id: before.id }, include: WITH_VICTIMS }));
+      return toRow(await tx.hseEvent.findUniqueOrThrow({ where: { id: before.id }, include: WHOLE_REPORT }));
     });
   }
 
@@ -212,7 +215,7 @@ export class HseRepository implements HsePort {
       const cancelled = await tx.hseEvent.update({
         where: { id: before.id },
         data: { cancelledAt: new Date(), cancelledById: cancelling.byId, cancelReason: cancelling.reason },
-        include: WITH_VICTIMS,
+        include: WHOLE_REPORT,
       });
       return toRow(cancelled);
     });
