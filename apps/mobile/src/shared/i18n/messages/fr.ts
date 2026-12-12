@@ -692,6 +692,7 @@ export const fr = {
     empty: 'Aucun autre appareil connecté.',
     error: 'La liste n’a pas pu être chargée.',
     actionFailed: 'La déconnexion a échoué. Réessayez.',
+    noAnswer: 'Pas de réponse : c’est peut-être fait. La liste est relue : vérifiez avant de recommencer.',
     tooMany: 'Trop de tentatives. Réessayez dans une minute.',
   },
   settings: {
@@ -1017,6 +1018,15 @@ export const fr = {
     confirm: 'Confirmer',
     validate: 'Valider le pointage',
     presentOf: { one: '{count} présent sur {total}.', other: '{count} présents sur {total}.' },
+    /** A write without an answer: the day is read again, and says what became of it. */
+    doubt: {
+      noAnswer: 'Pas de réponse : c’est peut-être fait. Relisez le jour avant de recommencer.',
+      readAgain: 'Relire le jour',
+      validated: 'Le jour est relu : le pointage est bien validé.',
+      notValidated: 'Le jour est relu : il n’est pas validé. Vous pouvez recommencer.',
+      corrected: { present: 'Le jour est relu : {name} est bien présent.', absent: 'Le jour est relu : {name} est bien absent.' },
+      notCorrected: 'Le jour est relu : la correction n’y est pas. Vous pouvez recommencer.',
+    },
     correction: {
       title: 'Corriger le pointage',
       markPresent: 'Marquer {name} présent.',
@@ -1033,7 +1043,6 @@ export const fr = {
       inFuture: 'Ce jour n’est pas encore arrivé : on ne pointe pas à l’avance.',
       taskNotForWorker: 'Cette tâche n’est plus celle de l’ouvrier ce jour-là.',
       emptyRollCall: 'Personne n’est prévu sur ce chantier ce jour-là.',
-      timeout: 'Le serveur n’a pas répondu à temps : rien n’est enregistré, réessayez.',
       offline: 'Pas de réseau : rien n’est enregistré, réessayez une fois connecté.',
       notEditable: 'Ce pointage n’est pas modifiable depuis votre compte.',
       worksiteGone: 'Ce chantier n’est plus dans vos chantiers.',

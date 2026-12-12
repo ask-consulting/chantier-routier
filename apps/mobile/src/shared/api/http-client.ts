@@ -11,11 +11,20 @@ import { configureSession, freshAccessToken, hasStoredSession, isRefusal, renewS
  * keeps nothing of the request.
  */
 export class NetworkError extends Error {
-  constructor(readonly timedOut: boolean) {
+  /** `sent`: false only where the request is known never to have left. */
+  constructor(readonly timedOut: boolean, readonly sent = true) {
     super(timedOut ? 'The API did not answer in time' : 'No connection to the API');
     this.name = 'NetworkError';
   }
 }
+
+/**
+ * Whether a write that failed may have been done all the same: sent, and no
+ * answer to it, or a server that broke on the way. « Nothing is recorded » is
+ * said of a refusal, or of a request that never left — never of these.
+ */
+export const perhapsDone = (error: unknown): boolean =>
+  error instanceof NetworkError ? error.sent : error instanceof ApiError && (error.status >= 500 || error.status === 408);
 
 /**
  * The request was not sent: the session it was made under gave way to another
@@ -159,7 +168,7 @@ export function createApiClients(baseURL: string): { client: AxiosInstance; sess
       config.headers.set('Authorization', `Bearer ${token}`);
     } else if (await hasStoredSession()) {
       // The renewal got no answer: nothing leaves without a bearer, no more than without network.
-      throw new NetworkError(false);
+      throw new NetworkError(false, false);
     }
     return config;
   });
