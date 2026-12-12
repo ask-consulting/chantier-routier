@@ -270,6 +270,46 @@ describe('an expense, online', () => {
     expect(api.history.post.filter((request) => request.url?.endsWith('/files'))).toHaveLength(1);
   });
 
+  it('sent, but still on the phone at the next start: the same request again, its receipt not sent twice — and then it goes', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(201, { id: 'f1' });
+    let free = () => {};
+    const { removeItem } = AsyncStorage;
+    // Recorded, and from then on the phone neither writes nor removes: the app is closed with the old queue on it.
+    api.onPost(EXPENSES_URL).replyOnce(() => {
+      free = fillPhone();
+      AsyncStorage.removeItem = async () => {
+        throw new Error('database or disk is full');
+      };
+      return [201, recorded({ hasReceipt: true })];
+    });
+    // The API's answer to a key it has, with the same content.
+    api.onPost(EXPENSES_URL).reply(200, recorded({ hasReceipt: true }));
+    try {
+      const view = await open();
+      await screen.findByText('RN7 nord');
+      await fill('40');
+      await fireEvent.press(screen.getByText('Prendre'));
+      await screen.findByText('Reçu photographié');
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      await screen.findByText(/enregistrée : Carburant/);
+      await view.unmount();
+    } finally {
+      free();
+      AsyncStorage.removeItem = removeItem;
+    }
+    expect((await readQueue('u1')).queue).toHaveLength(1);
+
+    await open();
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    const [first, second] = posted();
+    expect(second).toEqual(first);
+    expect(api.history.post.filter((request) => request.url?.endsWith('/files'))).toHaveLength(1);
+    await waitFor(async () => expect((await readQueue('u1')).queue).toEqual([]));
+    expect(posted()).toHaveLength(2);
+  });
+
   it('leaves no photo behind: the camera’s original once prepared, the one replaced, the one sent', async () => {
     api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(201, { id: 'f1' });
     api.onPost(EXPENSES_URL).reply(201, recorded({ hasReceipt: true }));

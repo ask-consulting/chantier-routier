@@ -81,6 +81,17 @@ describe('an entry the phone could not keep', () => {
     await view.unmount();
   });
 
+  it('all sent, the phone still full: the entries kept before go too — nothing read again at the next start', async () => {
+    const view = await render(app('u1'));
+    await act(async () => queue.add('u1', item('a')));
+    expect(await onPhone()).toEqual(['a']);
+    free = fillPhone();
+    await act(async () => goOnline());
+    await waitFor(() => expect(queue.items).toEqual([]));
+    await waitFor(async () => expect(await AsyncStorage.getAllKeys()).toEqual([]));
+    await view.unmount();
+  });
+
   it('the account left: its writes are closed, not refused — nothing said', async () => {
     const view = await render(app('u1'));
     await act(async () => forgetAccount('u1'));
@@ -112,6 +123,26 @@ describe('an entry the phone could not keep', () => {
     expect(screen.queryByText(BANNER)).toBeNull();
     await view.unmount();
   });
+});
+
+it('an empty queue refused late undoes nothing written since', async () => {
+  const setItem = AsyncStorage.setItem;
+  let refuse!: () => void;
+  AsyncStorage.setItem = () => new Promise((_resolve, reject) => (refuse = () => reject(new Error('full'))));
+  free = () => void (AsyncStorage.setItem = setItem);
+  const late = keep('u1', 'journal.queue', []);
+  free();
+  expect(await keep('u1', 'journal.queue', [item('b')])).toBe('kept');
+  refuse();
+  expect(await late).toBe('failed');
+  expect(await onPhone()).toEqual(['b']);
+});
+
+it('a list still holding something, refused: the one kept before stays', async () => {
+  await keep('u1', 'journal.queue', [item('a'), item('b')]);
+  free = fillPhone();
+  expect(await keep('u1', 'journal.queue', [item('b')])).toBe('failed');
+  expect(await onPhone()).toEqual(['a', 'b']);
 });
 
 it('keep tells its three ends apart', async () => {
