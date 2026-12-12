@@ -37,7 +37,7 @@ export interface LegalPage {
 export type LegalPageId = 'privacy' | 'deletion';
 
 /** The day these texts were last changed: said on both pages. */
-export const LEGAL_UPDATED = '2026-12-11';
+export const LEGAL_UPDATED = '2026-12-12';
 
 export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; footer: { privacy: string; deletion: string; home: string } }> = {
   fr: {
@@ -45,7 +45,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
     privacy: {
       title: 'Politique de confidentialité',
       description: 'Les données que Chantia recueille, pourquoi, où elles vont, combien de temps elles sont gardées, et vos droits.',
-      updated: 'Mise à jour le 11 décembre 2026',
+      updated: 'Mise à jour le 12 décembre 2026',
       intro:
         'Chantia sert aux entreprises à suivre leurs chantiers. Cette page dit quelles données Chantia recueille, pourquoi, où elles vont, combien de temps elles sont gardées, et comment exercer vos droits. Elle vaut pour l’application web, l’application mobile et ce site.',
       sections: [
@@ -63,8 +63,9 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'Les photos',
           items: [
-            'Seulement celles que vous ajoutez (chantier, reçu, contrôle, journal), depuis l’appareil photo ou la galerie, quand vous le demandez.',
-            'Elles sont réduites sur le téléphone avant l’envoi. Le serveur retire leurs métadonnées, comme l’endroit où la photo a été prise, avant de les garder. Il n’en garde que l’orientation et le profil de couleur.',
+            'Seulement celles que vous ajoutez (chantier, reçu, bon de livraison, contrôle, journal) : prises avec l’appareil photo dans l’application sur téléphone, ou choisies dans vos fichiers dans l’application web.',
+            'L’application sur téléphone les réduit avant l’envoi. Le serveur retire leurs métadonnées, comme l’endroit où la photo a été prise, avant de les garder. Il n’en garde que l’orientation et le profil de couleur.',
+            'Un justificatif en PDF est gardé tel quel.',
           ],
         },
         {
@@ -110,7 +111,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
     deletion: {
       title: 'Supprimer son compte Chantia',
       description: 'Demander la suppression de son compte Chantia sans l’application : la démarche, ce qui est supprimé, ce qui est gardé, et le délai.',
-      updated: 'Mise à jour le 11 décembre 2026',
+      updated: 'Mise à jour le 12 décembre 2026',
       intro: 'Vous pouvez demander la suppression de votre compte Chantia sans passer par l’application.',
       sections: [
         {
@@ -147,7 +148,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
     privacy: {
       title: 'الخصوصية',
       description: 'شنوّة المعطيات اللي تلمّها Chantia، علاش، وين تمشي، قدّاش تتحفظ، والحقوق متاعك.',
-      updated: 'آخر تبديل نهار 11 ديسمبر 2026',
+      updated: 'آخر تبديل نهار 12 ديسمبر 2026',
       intro:
         'Chantia تعاون الشركات باش يتبّعو الشانتيات متاعهم. الصفحة هاذي تقلّك شنوّة المعطيات اللي تلمّها Chantia، علاش، وين تمشي، قدّاش تتحفظ، وكيفاش تطلب حقوقك. تخصّ التطبيقة على الويب، التطبيقة على التليفون والسيت هذا.',
       sections: [
@@ -165,8 +166,9 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'التصاور',
           items: [
-            'كان اللي تزيدهم إنت (الشانتي، فاتورة، كونترول، الكرّاس)، من الكاميرا ولا الغاليري، وقت اللي تطلب.',
-            'يتصغّرو على التليفون قبل ما يتبعثو. السيرفور ينحّي منهم المعلومات المخبّية، كيف البلاصة وين تصوّرت التصويرة، قبل ما يحفظهم. ما يخلّي منهم كان كيفاش مدوّرين والألوان متاعهم.',
+            'كان اللي تزيدهم إنت (الشانتي، فاتورة، وصل التسليم، كونترول، الكرّاس): مصوّرين بالكاميرا في التطبيقة على التليفون، ولا مختارين من الفيشيات متاعك في التطبيقة على الويب.',
+            'التطبيقة على التليفون تصغّرهم قبل ما تبعثهم. السيرفور ينحّي منهم المعلومات المخبّية، كيف البلاصة وين تصوّرت التصويرة، قبل ما يحفظهم. ما يخلّي منهم كان كيفاش مدوّرين والألوان متاعهم.',
+            'الوصل كي يبدا PDF يتحفظ كيف ما هو.',
           ],
         },
         {
@@ -212,7 +214,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
     deletion: {
       title: 'فسّخ الكونت متاعك في Chantia',
       description: 'كيفاش تطلب تفسخ الكونت متاعك في Chantia من غير التطبيقة: شنوّة يتفسخ، شنوّة يتحفظ، وقدّاش ياخو وقت.',
-      updated: 'آخر تبديل نهار 11 ديسمبر 2026',
+      updated: 'آخر تبديل نهار 12 ديسمبر 2026',
       intro: 'تنجّم تطلب تفسخ الكونت متاعك في Chantia من غير ما تتعدّى على التطبيقة.',
       sections: [
         {
@@ -249,7 +251,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
     privacy: {
       title: 'Confidentialité',
       description: 'Chnouwa el ma3tayét elli tlemmha Chantia, 3lech, win temchi, 9addech tet7fadh, w el 7ou9ou9 mta3ek.',
-      updated: 'Ekher tabdil nhar 11 décembre 2026',
+      updated: 'Ekher tabdil nhar 12 décembre 2026',
       intro:
         'Chantia t3awen el charikét bech ytab3ou el chantiyét mta3hom. El page hédhi t9ollek chnouwa el ma3tayét elli tlemmha Chantia, 3lech, win temchi, 9addech tet7fadh, w kifech totlob 7ou9ou9ek. Tkhos l\'application 3al web, l\'application 3al téléphone w el site hédha.',
       sections: [
@@ -267,8 +269,9 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'El tsawer',
           items: [
-            'Ken elli tzidhom enti (el chantier, facture, contrôle, el kerrés), mel caméra walla el galerie, wa9t elli totlob.',
-            'Yetsaghrou 3al téléphone 9bal ma yetb3thou. El serveur yna77i menhom el ma3loumét el mkhabya, kima el blassa win tsawret el tsawira, 9bal ma y7fadhhom. Ma ykhalli menhom ken kifech mdawrin w el alwén mta3hom.',
+            'Ken elli tzidhom enti (el chantier, facture, wasl el taslim, contrôle, el kerrés) : msawrin bel caméra fel application 3al téléphone, walla mokhtarin men fichiyétek fel application 3al web.',
+            'El application 3al téléphone tsaghgharhom 9bal ma tab3athhom. El serveur yna77i menhom el ma3loumét el mkhabya, kima el blassa win tsawret el tsawira, 9bal ma y7fadhhom. Ma ykhalli menhom ken kifech mdawrin w el alwén mta3hom.',
+            'El wasl ki yebda PDF yet7fadh kima houwa.',
           ],
         },
         {
@@ -314,7 +317,7 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
     deletion: {
       title: 'Fassakh el compte mta3ek fi Chantia',
       description: 'Kifech totlob tfasakh el compte mta3ek fi Chantia men ghir l\'application : chnouwa yetfasakh, chnouwa yet7fadh, w 9addech yekhou wa9t.',
-      updated: 'Ekher tabdil nhar 11 décembre 2026',
+      updated: 'Ekher tabdil nhar 12 décembre 2026',
       intro: 'Tnajjem totlob tfasakh el compte mta3ek fi Chantia men ghir ma tet3adda 3al application.',
       sections: [
         {
