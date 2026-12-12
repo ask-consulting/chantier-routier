@@ -165,9 +165,9 @@ describe('the day of GET …/hse-events/team: whom an accident may name', () => 
     expect(HSE_ERRORS.reportDateOutOfRange).toBe('hse.errors.reportDateOutOfRange');
   });
 
-  it('a member: the worker’s id and name — no other field, ever', () => {
-    const member: Required<IHseTeamMember> = { workerId: 'w-1', name: 'Karim' };
-    expect(Object.keys(member).sort()).toEqual(['name', 'workerId']);
+  it('a member: the worker’s id and name, and what tells two of the same name apart — no other field, ever', () => {
+    const member: Required<IHseTeamMember> = { workerId: 'w-1', name: 'Karim', qualification: 'Maçon', alike: true };
+    expect(Object.keys(member).sort()).toEqual(['alike', 'name', 'qualification', 'workerId']);
   });
 });
 

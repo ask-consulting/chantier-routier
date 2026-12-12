@@ -20,6 +20,7 @@ import {
   type IHseEvent,
   type IHseEventCreated,
   Permission,
+  tellApart,
 } from '@chantia/shared';
 import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
 import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port';
@@ -402,7 +403,7 @@ export class GetHseTeamQuery {
  * worksite — checked by the guard, again here, an outside party refused. The
  * day only bounds the asking, as a report is bounded: the team is the one
  * assigned as it is read, the writing's own source. Each member built field
- * by field, by name then id.
+ * by field, by name then id — the trade of two of the same name with them.
  */
 @QueryHandler(GetHseTeamQuery)
 export class GetHseTeamHandler implements IQueryHandler<GetHseTeamQuery> {
@@ -419,8 +420,9 @@ export class GetHseTeamHandler implements IQueryHandler<GetHseTeamQuery> {
       throw new HseTeamDateRefusedException(HSE_ERRORS.reportDateOutOfRange, { max: HSE_LIMITS.occurredDaysMax });
     }
     const team = await this.hse.team(organizationId, worksiteId);
+    const apart = tellApart(team);
     return team
-      .map((member): IHseTeamMember => ({ workerId: member.workerId, name: member.name }))
+      .map((member, index): IHseTeamMember => ({ workerId: member.workerId, name: member.name, ...apart[index] }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.workerId.localeCompare(b.workerId));
   }
 }

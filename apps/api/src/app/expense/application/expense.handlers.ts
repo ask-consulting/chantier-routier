@@ -1,7 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { randomUUID } from 'node:crypto';
-import { grantAllows, IExpense, IExpenseEquipment, IExpenseReceipt, IExpenseWorker, Permission } from '@chantia/shared';
+import { grantAllows, IExpense, IExpenseEquipment, IExpenseReceipt, IExpenseWorker, Permission, tellApart } from '@chantia/shared';
 import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
 import { namedAuthor } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -155,13 +155,15 @@ export class GetExpensesHandler implements IQueryHandler<GetExpensesQuery> {
   }
 }
 
-/** The picker of an advance: names only — who records an expense does not read the workers' files. */
+/** The picker of an advance: names, and the trade of two who have the same — who records an expense does not read the workers' files. */
 @QueryHandler(GetExpenseWorkersQuery)
 export class GetExpenseWorkersHandler implements IQueryHandler<GetExpenseWorkersQuery> {
   constructor(@Inject(EXPENSE_PORT) private readonly expenses: ExpensePort) {}
 
-  execute({ worksiteId }: GetExpenseWorkersQuery): Promise<IExpenseWorker[]> {
-    return this.expenses.teamOf(worksiteId);
+  async execute({ worksiteId }: GetExpenseWorkersQuery): Promise<IExpenseWorker[]> {
+    const team = await this.expenses.teamOf(worksiteId);
+    const apart = tellApart(team);
+    return team.map(({ id, name }, index): IExpenseWorker => ({ id, name, ...apart[index] }));
   }
 }
 
