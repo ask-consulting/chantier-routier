@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { ControlResult, ILastControlCheck, IWorksiteTask, PlanNodeLevel, WorksiteStatus } from '@chantia/shared';
+import { ControlResult, ILastControlCheck, IWorksiteTask, PlanNodeLevel, siteToday, WorksiteStatus } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewTask, treeOf } from '../../domain/plan-tree';
+import { firstFactDays } from './actual-dates';
 import { BOX_READ, boxOf, doneByShare, NEW_BOX } from './task-box';
 import {
   AddedLine,
@@ -95,10 +96,11 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         },
       },
     });
-    const done = await doneByShare(
-      this.prisma,
-      rows.flatMap((row) => row.contractItems.map((share) => share.id)),
-    );
+    const taskOfShare = new Map(rows.flatMap((row) => row.contractItems.map((share) => [share.id, row.id] as const)));
+    const [done, firstFacts] = await Promise.all([
+      doneByShare(this.prisma, [...taskOfShare.keys()]),
+      rows.length === 0 ? new Map<string, string>() : firstFactDays(this.prisma, worksiteIds, taskOfShare),
+    ]);
     const byWorksite = new Map<string, typeof rows>();
     for (const row of rows) {
       const lines = byWorksite.get(row.worksiteId) ?? [];
@@ -112,19 +114,26 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           lines,
           (row) => row.id,
           (row) => row.parentId,
-          (row, children) => ({
-            id: row.id,
-            level: row.level as PlanNodeLevel,
-            label: row.label,
-            isControl: row.isControl,
-            plannedStart: day(row.plannedStart),
-            plannedEnd: day(row.plannedEnd),
-            progress: row.progress,
-            progressFromQuantities: row._count.contractItems > 0,
-            ...(row.isControl ? { lastCheck: lastCheckOf(row.controlChecks[0]) } : {}),
-            ...boxOf(row, done),
-            children,
-          }),
+          (row, children) => {
+            const actualEnd = row.completedAt && siteToday(row.completedAt);
+            const started = firstFacts.get(row.id) ?? null;
+            return {
+              id: row.id,
+              level: row.level as PlanNodeLevel,
+              label: row.label,
+              isControl: row.isControl,
+              plannedStart: day(row.plannedStart),
+              plannedEnd: day(row.plannedEnd),
+              progress: row.progress,
+              progressFromQuantities: row._count.contractItems > 0,
+              ...(row.isControl ? { lastCheck: lastCheckOf(row.controlChecks[0]) } : {}),
+              ...boxOf(row, done),
+              // Worked on again after its 100 %: it started no later than it ended.
+              actualStart: started && actualEnd && actualEnd < started ? actualEnd : started,
+              actualEnd,
+              children,
+            };
+          },
         ),
       ]),
     );
@@ -311,6 +320,8 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           progress: 0,
           progressFromQuantities: false,
           ...NEW_BOX,
+          actualStart: null,
+          actualEnd: null,
           children: [],
         },
       };

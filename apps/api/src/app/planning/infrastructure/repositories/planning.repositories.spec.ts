@@ -93,11 +93,16 @@ describe('WorksitePlanRepository', () => {
   };
   const taskContractItem = { count: vi.fn() };
   const quantityEntry = { groupBy: vi.fn() };
+  // The facts' other sources (docs/33): nothing unless a test says so.
+  const [timesheet, controlCheck, taskCompletion] = [{ groupBy: vi.fn() }, { groupBy: vi.fn() }, { groupBy: vi.fn() }];
   const repository = new WorksitePlanRepository({
     worksite,
     worksiteTask,
     taskContractItem,
     quantityEntry,
+    timesheet,
+    controlCheck,
+    taskCompletion,
     $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
   } as unknown as TenantPrismaClient);
   const line: NewTask = {
@@ -114,6 +119,7 @@ describe('WorksitePlanRepository', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    [timesheet, controlCheck, taskCompletion].forEach((source) => source.groupBy.mockResolvedValue([]));
     // The worksite seen, and its lock: in progress unless a test says otherwise.
     worksite.findFirst.mockResolvedValue({ organizationId: 'org' });
     tx.$queryRaw.mockResolvedValue([{ status: 'in_progress' }]);
@@ -198,6 +204,14 @@ describe('WorksitePlanRepository', () => {
     expect([phase?.progressBy, phase?.children[0]?.progressBy, phase?.children[1]?.progressBy]).toEqual(['children', 'control', 'control']);
   });
 
+  it('reads no fact on a worksite without a planning', async () => {
+    worksiteTask.findMany.mockResolvedValue([]);
+    await expect(repository.findTree('ws')).resolves.toEqual([]);
+    for (const source of [quantityEntry, timesheet, controlCheck, taskCompletion]) {
+      expect(source.groupBy).not.toHaveBeenCalled();
+    }
+  });
+
   it('says where each lowest line’s progress comes from, with its figures and its box', async () => {
     const lowest = (id: string, over: object) => ({
       id,
@@ -227,14 +241,18 @@ describe('WorksitePlanRepository', () => {
       lowest('requalify', { requalify: true }),
       lowest('never', {}),
     ]);
-    quantityEntry.groupBy.mockResolvedValue([
-      { taskContractItemId: 's1', _sum: { quantity: new Prisma.Decimal('40') } },
-      { taskContractItemId: 's2', _sum: { quantity: new Prisma.Decimal('10.25') } },
-    ]);
+    // What each share recorded; then the first day of each, for the actual start.
+    quantityEntry.groupBy
+      .mockResolvedValueOnce([
+        { taskContractItemId: 's1', _sum: { quantity: new Prisma.Decimal('40') } },
+        { taskContractItemId: 's2', _sum: { quantity: new Prisma.Decimal('10.25') } },
+      ])
+      .mockResolvedValueOnce([{ taskContractItemId: 's2', _min: { doneOn: new Date('2026-12-03T00:00:00Z') } }]);
 
     const lines = Object.fromEntries((await repository.findTree('ws')).map((task) => [task.id, task]));
 
     expect(quantityEntry.groupBy.mock.calls[0]![0].where).toEqual({ taskContractItemId: { in: ['s1', 's2', 's3', 's4', 's5'] } });
+    expect([lines.measured?.actualStart, lines.never?.actualStart]).toEqual(['2026-12-03', null]);
     expect(lines.measured).toMatchObject({ progressBy: 'quantities', measure: { planned: 150.5, done: 50.25, unit: 't', ownMeasure: false }, completionId: null });
     // Its own quantity (docs/27): said, for whoever plans without reading the schedule.
     expect(lines.own).toMatchObject({ progressBy: 'quantities', measure: { planned: 120, done: 0, unit: 'ml', ownMeasure: true } });

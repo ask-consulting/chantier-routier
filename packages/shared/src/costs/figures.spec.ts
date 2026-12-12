@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FigureAlertKind } from '../enums/cost.enums';
 import { MaterialUnit } from '../enums/material.enums';
 import { PlanNodeLevel } from '../enums/plan.enums';
+import { daysPastContractualEnd, expectedLatePenaltyOf } from '../contract/worksite-contract-rules';
 import type { IWorksiteTask } from '../interfaces/worksite-plan.interface';
 import { moneyKeysIn } from './cost-rules';
 import { materialFigures, planFigures, siteToday } from './figures';
@@ -86,6 +87,37 @@ describe('the forecast from the actual start (docs/33 §3.3) — what moves for 
     expect(lateOf({ progress: 50 })).toBe(false);
     // Really started on 22 November: 19 days for 50 % → 38 days, 29 December: late.
     expect(lateOf({ progress: 50, actualStart: '2026-11-22' })).toBe(true);
+  });
+});
+
+/**
+ * The table of docs/33 §3.3, row by row and to the end of the chain: the
+ * line's forecast, the worksite's, the late alert, and the penalties the
+ * market sheet expects from it. `before`: the same line without its fact.
+ */
+describe('what the actual start moves, as far as the late penalties', () => {
+  const TODAY = '2026-12-10';
+  /** The market ends on 22 December; 100 DT a day, 1 000 DT at most. */
+  const read = (over: Partial<IWorksiteTask>) => {
+    const figures = planFigures([line('t', { plannedEnd: '2026-12-22', ...over })], TODAY);
+    expect(figures.forecastEnd).toBe(figures.tasks[0]!.forecastEnd);
+    const late = expectedLatePenaltyOf(daysPastContractualEnd('2026-12-22', figures.forecastEnd), 100_000, 1_000_000);
+    return { end: figures.forecastEnd, late: figures.alerts.map((alert) => alert.kind), penalty: late?.amount ?? 0 };
+  };
+  const unmoved = { end: '2026-12-25', late: [FigureAlertKind.LATE], penalty: 300_000 };
+
+  it.each([
+    ['not started', { progress: 0 }, null, { end: '2026-12-22', late: [], penalty: 0 }, { end: '2026-12-22', late: [], penalty: 0 }],
+    ['not started, yet with a fact', { progress: 0 }, '2026-12-04', { end: '2026-12-22', late: [], penalty: 0 }, { end: '2026-12-22', late: [], penalty: 0 }],
+    ['progress without any dated fact', { progress: 40 }, null, unmoved, unmoved],
+    ['started on the planned day', { progress: 40 }, '2026-12-01', unmoved, unmoved],
+    ['started late', { progress: 40 }, '2026-12-04', unmoved, { end: '2026-12-21', late: [], penalty: 0 }],
+    ['started early', { progress: 40 }, '2026-11-26', unmoved, { end: '2027-01-02', late: [FigureAlertKind.LATE], penalty: 1_000_000 }],
+    ['started early, on time until then', { progress: 50 }, '2026-11-26', { end: '2026-12-20', late: [], penalty: 0 }, { end: '2026-12-25', late: [FigureAlertKind.LATE], penalty: 300_000 }],
+    ['no planned dates, but facts', { progress: 50, plannedStart: null, plannedEnd: null }, '2026-12-01', { end: null, late: [], penalty: 0 }, { end: '2026-12-20', late: [], penalty: 0 }],
+  ])('%s', (_, over, actualStart, before, after) => {
+    expect(read(over)).toEqual(before);
+    expect(read({ ...over, actualStart })).toEqual(after);
   });
 });
 

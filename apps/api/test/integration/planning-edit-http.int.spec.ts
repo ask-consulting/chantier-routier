@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ControlResult, Permission, PLAN_EDIT_ERRORS, UserRole, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
+import { ControlResult, ExternalRole, Permission, PLAN_EDIT_ERRORS, UserRole, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { ControlCheckRepository } from '../../src/app/control-checks/infrastructure/control-check.repository';
 import { AddWorksiteTaskHandler, DeleteWorksitePlanHandler, DeleteWorksiteTaskHandler, GetWorksitePlanHandler, InitializeWorksitePlanHandler, UpdateWorksiteTaskHandler } from '../../src/app/planning/application/worksite-plan.handlers';
@@ -19,6 +19,7 @@ import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSI
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
+import { User } from '../../src/identity/domain/entities/user.entity';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
@@ -434,5 +435,169 @@ describe('editing a planning by hand, through HTTP', () => {
 
     await h.base.worksite.update({ where: { id: c.first.id }, data: { status: 'in_progress' } });
     expect((await drop(c.first.id)).statusCode).toBe(204);
+  });
+
+  describe('the actual dates (docs/33 §3.3)', () => {
+    const at = (day: string) => new Date(`${day}T00:00:00Z`);
+
+    /** The facts of a line, written as each module keeps them — in the company and the worksite named, which are not always the line's. */
+    function factsOf(c: Awaited<ReturnType<typeof aCompany>>, worksiteId = c.first.id) {
+      const on = { organizationId: c.organizationId, worksiteId };
+      return {
+        task: (label: string, over: { isControl?: boolean; progress?: number; parentId?: string; level?: string } = {}) =>
+          h.base.worksiteTask.create({ data: { ...on, level: 'task', sortOrder: 1, label, ...over } as never }),
+        worked: async (taskId: string, day: string, over: { present?: boolean } = {}) => {
+          const worker = await h.base.worker.create({ data: { organizationId: c.organizationId, name: 'Zied Trabelsi' } });
+          await h.base.timesheet.create({ data: { ...on, workerId: worker.id, taskId, date: at(day), hoursWorked: 8, present: true, payMode: 'day', rate: 47_000n, ...over } });
+        },
+        measured: async (taskId: string, entries: [string, number][]) => {
+          const item = await h.base.contractItem.create({ data: { ...on, number: randomUUID().slice(0, 6), label: 'BB', unit: 't', unitPrice: 0n, contractQuantity: 10, position: 1 } });
+          const share = await h.base.taskContractItem.create({ data: { organizationId: c.organizationId, taskId, contractItemId: item.id, plannedQuantity: 10 } });
+          for (const [day, quantity] of entries) {
+            await h.base.quantityEntry.create({ data: { ...on, taskContractItemId: share.id, doneOn: at(day), quantity, enteredById: randomUUID() } });
+          }
+        },
+        checked: (taskId: string, checkedAt: string) =>
+          h.base.controlCheck.create({ data: { ...on, taskId, result: ControlResult.ACCEPTED, checkedById: randomUUID(), checkedByLabel: 'Sami Gharbi', checkedAt: new Date(checkedAt), clientId: randomUUID(), requestDigest: 'x' } }),
+        marked: (taskId: string, when: string, by: { byId: string; byLabel: string } | null = { byId: randomUUID(), byLabel: 'Sami Gharbi' }) =>
+          h.base.taskCompletion.create({ data: { id: randomUUID(), ...on, taskId, kind: 'done', at: new Date(when), ...by } }),
+      };
+    }
+    const datesOf = async (token: string, worksiteId: string) =>
+      Object.fromEntries((await plan(token, worksiteId)).map((line) => [line.label, [line.actualStart, line.actualEnd]]));
+
+    it('starts a line on the first day of a fact, whichever the source, at the site’s hour', async () => {
+      const c = await aCompany();
+      const facts = factsOf(c);
+      const worked = await facts.task('Pointée');
+      await facts.worked(worked.id, '2026-11-04');
+      await facts.worked(worked.id, '2026-11-03');
+      const measured = await facts.task('Mesurée');
+      await facts.measured(measured.id, [['2026-11-06', 4], ['2026-11-05', 2]]);
+      const control = await facts.task('Contrôlée', { isControl: true });
+      // 23:30 UTC on the 9th: the 10th in Tunis.
+      await facts.checked(control.id, '2026-11-09T23:30:00Z');
+      const marked = await facts.task('Cochée');
+      await facts.marked(marked.id, '2026-11-11T23:30:00Z');
+      const both = await facts.task('Pointée puis cochée');
+      await facts.worked(both.id, '2026-11-07');
+      await facts.marked(both.id, '2026-11-12T09:00:00Z');
+      await facts.task('Jamais commencée');
+
+      const dates = await datesOf(c.reader, c.first.id);
+      expect(Object.fromEntries(Object.entries(dates).map(([label, [start]]) => [label, start]))).toEqual({
+        Pointée: '2026-11-03',
+        Mesurée: '2026-11-05',
+        Contrôlée: '2026-11-10',
+        Cochée: '2026-11-12',
+        'Pointée puis cochée': '2026-11-07',
+        'Jamais commencée': null,
+      });
+    });
+
+    it('does not start a line on what is not a fact: an absence, a quantity corrected to nothing, a percentage taken over', async () => {
+      const c = await aCompany();
+      const facts = factsOf(c);
+      const absent = await facts.task('Absence');
+      await facts.worked(absent.id, '2026-11-03', { present: false });
+      const emptied = await facts.task('Corrigée à 0');
+      await facts.measured(emptied.id, [['2026-11-03', 0]]);
+      const taken = await facts.task('Reprise');
+      await facts.marked(taken.id, '2026-11-03T09:00:00Z', null);
+
+      expect(Object.values(await datesOf(c.reader, c.first.id)).map(([start]) => start)).toEqual([null, null, null]);
+    });
+
+    it('takes the day of what is left when the first fact is corrected away — a quantity to 0, a presence to an absence', async () => {
+      const c = await aCompany();
+      const facts = factsOf(c);
+      const measured = await facts.task('Mesurée');
+      await facts.measured(measured.id, [['2026-11-03', 5], ['2026-11-06', 2]]);
+      const worked = await facts.task('Pointée');
+      await facts.worked(worked.id, '2026-11-04');
+      await facts.worked(worked.id, '2026-11-07');
+      expect(await datesOf(c.reader, c.first.id)).toEqual({ Mesurée: ['2026-11-03', null], Pointée: ['2026-11-04', null] });
+
+      await h.base.quantityEntry.updateMany({ where: { worksiteId: c.first.id, doneOn: at('2026-11-03') }, data: { quantity: 0 } });
+      await h.base.timesheet.updateMany({ where: { taskId: worked.id, date: at('2026-11-04') }, data: { present: false } });
+      expect(await datesOf(c.reader, c.first.id)).toEqual({ Mesurée: ['2026-11-06', null], Pointée: ['2026-11-07', null] });
+    });
+
+    it('ends a line the day it reached 100 %, at the site’s hour, never before it started — and not while it is under', async () => {
+      const c = await aCompany();
+      const facts = factsOf(c);
+      const finished = async (label: string, completedAt: string) => {
+        const task = await facts.task(label, { progress: 100 });
+        // The trigger dates it now, and keeps that: set back past it, in this transaction only.
+        await h.base.$transaction([
+          h.base.$executeRaw`SET LOCAL session_replication_role = replica`,
+          h.base.worksiteTask.update({ where: { id: task.id }, data: { completedAt: new Date(completedAt) } }),
+        ]);
+        return task;
+      };
+      await facts.worked((await finished('Finie', '2026-11-20T23:30:00Z')).id, '2026-11-03');
+      // Taken over at 100 % on the 10th, then worked on again.
+      await facts.worked((await finished('Reprise', '2026-11-10T09:00:00Z')).id, '2026-11-15');
+      await facts.worked((await facts.task('En cours', { progress: 60 })).id, '2026-11-03');
+
+      expect(await datesOf(c.reader, c.first.id)).toEqual({ Finie: ['2026-11-03', '2026-11-21'], Reprise: ['2026-11-10', '2026-11-10'], 'En cours': ['2026-11-03', null] });
+    });
+
+    it('gives no date from another company’s facts, nor another worksite’s, even written on this line’s id', async () => {
+      const [mine, theirs] = [await aCompany(), await aCompany()];
+      const line = await factsOf(mine).task('Couche de base');
+      // The two sources whose key names the line alone: the others cannot even be written so.
+      await factsOf(theirs).worked(line.id, '2026-11-01');
+      await factsOf(mine, mine.second.id).worked(line.id, '2026-11-02');
+      await factsOf(theirs).measured(line.id, [['2026-11-01', 5]]);
+      expect(await h.base.timesheet.count({ where: { taskId: line.id } })).toBe(2);
+      for (const elsewhere of [factsOf(theirs), factsOf(mine, mine.second.id)]) {
+        await expect(elsewhere.checked(line.id, '2026-11-01T09:00:00Z')).rejects.toThrow(/fk_control_checks_worksite_tasks/);
+        await expect(elsewhere.marked(line.id, '2026-11-01T09:00:00Z')).rejects.toThrow(/fk_task_completions_worksite_tasks/);
+      }
+
+      expect(await datesOf(mine.reader, mine.first.id)).toEqual({ 'Couche de base': [null, null] });
+      await factsOf(mine).worked(line.id, '2026-11-08');
+      expect(await datesOf(mine.reader, mine.first.id)).toEqual({ 'Couche de base': ['2026-11-08', null] });
+    });
+
+    it('says a day and nothing else, to a reader of the worksite alone and to an outside party', async () => {
+      const c = await aCompany();
+      const facts = factsOf(c);
+      const line = await facts.task('Couche de base');
+      await facts.worked(line.id, '2026-11-03');
+      await facts.worked(line.id, '2026-11-03');
+      const outside = await h.as(c.organizationId, () =>
+        h.users.save(
+          User.create({
+            id: randomUUID(),
+            organizationId: c.organizationId,
+            email: `${randomUUID().slice(0, 8)}@ext.int.test`,
+            passwordHash: 'scrypt$test',
+            firstName: 'Maître',
+            lastName: 'Ouvrage',
+            role: UserRole.WORKER,
+            active: true,
+            joinedAt: new Date(),
+            externalRole: ExternalRole.OWNER,
+          }),
+        ),
+      );
+      const profile = await h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ] } });
+      await h.base.userAccess.create({
+        data: { organizationId: c.organizationId, userId: outside.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId: c.first.id }] } },
+      });
+      h.access.changed();
+      const outsider = await jwt.signAsync({ sub: outside.id, org: c.organizationId, role: UserRole.WORKER, email: 'ext@int.test' }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
+
+      for (const token of [c.reader, outsider]) {
+        const [read] = await plan(token, c.first.id);
+        expect(read!.actualStart).toBe('2026-11-03');
+        expect(Object.keys(read!).sort()).toEqual(
+          ['actualEnd', 'actualStart', 'children', 'completionId', 'doneAt', 'doneByLabel', 'id', 'isControl', 'label', 'level', 'measure', 'plannedEnd', 'plannedStart', 'progress', 'progressBy', 'progressFromQuantities'],
+        );
+        expect(JSON.stringify(read)).not.toMatch(/Zied|Trabelsi|47000/);
+      }
+    });
   });
 });

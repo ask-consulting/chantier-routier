@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { COST_ERRORS, CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, UserRole, type ITaskFinance, type IWorksiteFigures, type IWorksiteFinanceSummary, type IWorksiteFinances } from '@chantia/shared';
+import { COST_ERRORS, CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, siteToday, UserRole, type ITaskFinance, type IWorksiteFigures, type IWorksiteFinanceSummary, type IWorksiteFinances } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { COST_REPORT_HANDLERS } from '../../src/app/cost-report/application/cost-figures.handlers';
 import { COST_FIGURES_PORT } from '../../src/app/cost-report/domain/cost-figures.port';
@@ -246,6 +246,28 @@ describe('the figures of a worksite, through HTTP', () => {
       expect.objectContaining({ materialId: c.gravelId, received: 42, needed: 35, comparable: true, overconsumed: true }),
     ]);
     expect(figures.materials!.alerts).toEqual([{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: c.gravelId, label: null }]);
+  });
+
+  it('forecasts a line from its first fact, not from its planned start — the worksite’s end and its late alert with it (docs/33 §3.3)', async () => {
+    const c = await aCompany();
+    const ago = (days: number) => new Date(Date.parse(`${siteToday(new Date())}T00:00:00Z`) - days * 86_400_000);
+    const dayOf = (date: Date) => date.toISOString().slice(0, 10);
+    // Planned from 30 days ago to 10 days on; at 50 %, 31 days in: 62 days from its planned start.
+    const line = await h.base.worksiteTask.create({
+      data: { organizationId: c.organizationId, worksiteId: c.second.id, level: 'task', sortOrder: 1, label: 'Enrobé', progress: 50, plannedStart: ago(30), plannedEnd: ago(-10) },
+    });
+    const planOf = async () => ((await get(c.admin, c.second.id)).json() as IWorksiteFigures).plan!;
+    const before = await planOf();
+    expect([before.forecastEnd, before.alerts.map((alert) => alert.kind)]).toEqual([dayOf(ago(-31)), [FigureAlertKind.LATE]]);
+
+    // Really started 4 days ago: 5 days for 50 %, so 10 from there.
+    const worker = await h.base.worker.create({ data: { organizationId: c.organizationId, name: 'Hedi' } });
+    await h.base.timesheet.create({
+      data: { organizationId: c.organizationId, worksiteId: c.second.id, workerId: worker.id, taskId: line.id, date: ago(4), hoursWorked: 8, present: true, payMode: 'day', rate: 50_000n },
+    });
+    const after = await planOf();
+    expect([after.forecastEnd, after.alerts]).toEqual([dayOf(ago(-5)), []]);
+    expect(after.tasks).toEqual([{ ...before.tasks[0], forecastEnd: dayOf(ago(-5)) }]);
   });
 
   it('counts twelve workers left unvalidated on one date as one date to validate — and twelve worker-days on no task', async () => {
