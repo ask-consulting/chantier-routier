@@ -71,6 +71,14 @@ export interface IAttendanceDay {
   validatedAt: string | null;
   validatedBy: string | null;
   entries: IAttendanceEntry[];
+  /**
+   * On the answer of a PUT only: the version that PUT wrote — or the row's,
+   * when the day already said it. The next change queued for the same worker
+   * sends this one, never the `updatedAt` of `entries`: read after the
+   * writing, that one may be somebody else's correction. Absent from an API
+   * that does not send it yet.
+   */
+  recordedUpdatedAt?: string;
 }
 
 /**
@@ -103,8 +111,14 @@ export interface IRecordAttendance {
    * amount: a queue may keep it, and the roll call's answer carries none.
    */
   absence?: IDayAbsence | null;
-  /** The `updatedAt` read: needed to replace a leave (see `absence`), else optional. */
-  expectedUpdatedAt?: string;
+  /**
+   * The `updatedAt` read for this worker; `null`: nothing was recorded when
+   * read. Needed to change a leave (see `absence`). For any other change, one
+   * that is not the row's any more is 409 `form.errors.stale` on this field —
+   * unless the day already says what is sent: 200, nothing written. Left out:
+   * the last one sent wins, as before (docs/21).
+   */
+  expectedUpdatedAt?: string | null;
   /** Defaults to a full day when present, zero when absent. */
   hours?: number;
   /**

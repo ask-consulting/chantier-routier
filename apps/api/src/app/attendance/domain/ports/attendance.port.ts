@@ -54,12 +54,16 @@ export interface HeldDay {
   hours: number;
   taskId: string | null;
   absence: IDayAbsence | null;
+  /** The rate frozen on it. */
+  payMode: PayMode | null;
+  rate: number | null;
   updatedAt: Date;
+  validatedAt: Date | null;
 }
 
-/** What a tap writes: the day, and the correction that goes with it. */
+/** What a tap writes: the day, and the correction that goes with it — `null`, nothing: the day held says it already. */
 export interface DayWrite {
-  row: RecordRow;
+  row: RecordRow | null;
   correction?: CorrectionRow;
 }
 
@@ -133,10 +137,11 @@ export interface AttendancePort {
    * Creates or replaces the worker's row for the day, keeping its validation,
    * in one transaction: the row is locked first (`FOR UPDATE`), `decide` is
    * given it as held — `null` when there is none — and what it returns is
-   * written, with its correction if any. A row created meanwhile by another
-   * request: `StaleEditException`, nothing written.
+   * written, with its correction if any — nothing for a `null` row. The
+   * answer is the row's `updatedAt` as it leaves it. A row created meanwhile
+   * by another request: `StaleEditException`, nothing written.
    */
-  record(day: DayKey, decide: (held: HeldDay | null) => Promise<DayWrite>): Promise<void>;
+  record(day: DayKey, decide: (held: HeldDay | null) => Promise<DayWrite>): Promise<Date>;
   /**
    * Locks the day: records the given workers as absent, then stamps every row
    * of the day with the validator.

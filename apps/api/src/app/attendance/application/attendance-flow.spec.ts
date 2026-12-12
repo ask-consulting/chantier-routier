@@ -42,14 +42,18 @@ const port = {
  * handler's own read of the day returned.
  */
 const recorded = vi.fn();
+/** What the row held says more than the day as read: its frozen rate, a validation come since. */
+let heldAs: Partial<HeldDay> = {};
+const WRITTEN_AT = new Date('2026-11-20T10:00:00.000Z');
 const recordUnderLock = async (key: DayKey, decide: (held: HeldDay | null) => Promise<DayWrite>) => {
   const rows: DayRow[] = (await port.findDay.mock.results.at(-1)?.value) ?? [];
   const row = rows.find((one) => one.workerId === key.workerId);
   const held = row
-    ? { present: row.present, hours: row.hours, taskId: row.taskId, absence: row.absence, updatedAt: row.updatedAt }
+    ? { present: row.present, hours: row.hours, taskId: row.taskId, absence: row.absence, payMode: null, rate: null, updatedAt: row.updatedAt, validatedAt: row.validatedAt, ...heldAs }
     : null;
   const { row: written, correction } = await decide(held);
   recorded(written, correction, held?.updatedAt ?? null);
+  return held?.updatedAt ?? WRITTEN_AT;
 };
 
 const DAY = '2026-11-20';
@@ -106,6 +110,7 @@ const row = (over: Partial<DayRow>): DayRow => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
+  heldAs = {};
   port.worksiteExists.mockResolvedValue(true);
   port.findRoster.mockResolvedValue(ROSTER);
   port.findDay.mockResolvedValue([]);
@@ -405,6 +410,56 @@ describe('tapping a worker', () => {
     expect(recorded.mock.calls[0]?.[1]).toBeUndefined();
   });
 
+  describe('the version read (docs/21)', () => {
+    const READ = new Date('2026-11-20T09:00:00.000Z');
+    const OLD = '2026-11-20T08:00:00.000Z';
+    const staleOn = async (work: Promise<unknown>) =>
+      expect(work).rejects.toMatchObject({ fieldErrors: [{ field: 'expectedUpdatedAt', code: 'form.errors.stale' }] });
+
+    it('refuses a change on a row that is not the one read — another version, none then, or none any more', async () => {
+      port.findDay.mockResolvedValue([row({ updatedAt: READ })]);
+      await staleOn(record('karim', { present: false, expectedUpdatedAt: OLD }));
+      await staleOn(record('karim', { present: false, expectedUpdatedAt: null }));
+      port.findDay.mockResolvedValue([]);
+      await staleOn(record('karim', { present: false, expectedUpdatedAt: OLD }));
+      expect(recorded).not.toHaveBeenCalled();
+    });
+
+    it('writes on the row read, on none when none was, and without a version as before', async () => {
+      await record('karim', { present: false, expectedUpdatedAt: null });
+      port.findDay.mockResolvedValue([row({ updatedAt: READ })]);
+      await record('karim', { present: false, expectedUpdatedAt: READ.toISOString() });
+      await record('karim', { present: false });
+      expect(recorded.mock.calls.map((call) => call[0].present)).toEqual([false, false, false]);
+    });
+
+    it('writes nothing when the day says it already, whatever the version — and answers the row’s', async () => {
+      port.findDay.mockResolvedValue([row({ updatedAt: READ })]);
+      heldAs = { payMode: PayMode.DAY, rate: 128_000 };
+      await expect(record('karim', { present: true, expectedUpdatedAt: OLD })).resolves.toEqual(READ);
+      expect(recorded.mock.calls[0]?.[0]).toBeNull();
+    });
+
+    it('writes a frozen rate that is late, unasked', async () => {
+      port.findDay.mockResolvedValue([row({ updatedAt: READ })]);
+      // Another amount; the same amount, by the hour.
+      for (const late of [{ payMode: PayMode.DAY, rate: 100_000 }, { payMode: PayMode.HOUR, rate: 128_000 }]) {
+        heldAs = late;
+        await record('karim', { present: true, expectedUpdatedAt: OLD });
+        expect(recorded.mock.calls.at(-1)?.[0]).toMatchObject({ present: true, payMode: PayMode.DAY, rate: 128_000 });
+      }
+    });
+
+    it('asks who and why again when the day was validated since it was read', async () => {
+      port.findDay
+        .mockResolvedValueOnce([row({})])
+        .mockResolvedValue([row({ validatedAt: new Date('2026-11-20T17:00:00.000Z') })]);
+      heldAs = { validatedAt: new Date('2026-11-20T17:00:00.000Z') };
+      await expect(record('karim', { present: false })).rejects.toBeInstanceOf(AttendanceDayLockedException);
+      expect(recorded).not.toHaveBeenCalled();
+    });
+  });
+
   describe('the absence of the day (docs/21)', () => {
     const READ = new Date('2026-11-20T09:00:00.000Z');
     const PAID_FULL = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL };
@@ -431,7 +486,8 @@ describe('tapping a worker', () => {
     it('keeps a leave a PUT leaves out, and asks for no version then', async () => {
       kept(PAID_FULL);
       await record('karim', { present: false });
-      expect(recorded.mock.calls[0]?.[0]).toMatchObject({ absence: PAID_FULL });
+      // The day says it already: nothing written, the leave stays.
+      expect(recorded.mock.calls[0]?.[0]).toBeNull();
     });
 
     it('changes a leave in any way only with the version read — sent again the same, without', async () => {
@@ -444,7 +500,8 @@ describe('tapping a worker', () => {
 
       await record('karim', { present: false, absence: PAID_FULL });
       await record('karim', { present: false, absence: null, expectedUpdatedAt: READ.toISOString() });
-      expect(recorded.mock.calls.map((call) => call[0].absence)).toEqual([PAID_FULL, null]);
+      expect(recorded.mock.calls[0]?.[0]).toBeNull();
+      expect(recorded.mock.calls[1]?.[0]).toMatchObject({ absence: null });
     });
 
     it('lets « present » take a whole-day leave off only with the version — traced then', async () => {

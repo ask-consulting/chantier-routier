@@ -216,10 +216,10 @@ export class AttendanceRepository implements AttendancePort {
     }));
   }
 
-  async record(dayKey: DayKey, decide: (held: HeldDay | null) => Promise<DayWrite>): Promise<void> {
+  async record(dayKey: DayKey, decide: (held: HeldDay | null) => Promise<DayWrite>): Promise<Date> {
     const date = asDate(dayKey.date);
     const key = { workerId: dayKey.workerId, worksiteId: dayKey.worksiteId, date };
-    await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       // The row decided on is the row written: no other request changes it in between.
       await tx.$queryRaw`SELECT 1 FROM "public"."timesheets" WHERE "worker_id" = ${dayKey.workerId}::uuid AND "worksite_id" = ${dayKey.worksiteId}::uuid AND "date" = ${date}::date AND "organization_id" = ${dayKey.organizationId}::uuid FOR UPDATE`;
       const found = await tx.timesheet.findUnique({ where: { workerId_worksiteId_date: key } });
@@ -229,10 +229,16 @@ export class AttendanceRepository implements AttendancePort {
             hours: found.hoursWorked.toNumber(),
             taskId: found.taskId,
             absence: absenceOf(found.absence, found.absencePart),
+            payMode: found.payMode as PayMode | null,
+            rate: found.rate === null ? null : Number(found.rate),
             updatedAt: found.updatedAt,
+            validatedAt: found.validatedAt,
           }
         : null;
       const { row, correction } = await decide(held);
+      if (!row) {
+        return held!.updatedAt;
+      }
       const day = {
         present: row.present,
         hoursWorked: row.hours,
@@ -259,7 +265,7 @@ export class AttendanceRepository implements AttendancePort {
         }
       }
       if (!correction) {
-        return;
+        return saved.updatedAt;
       }
       await tx.timesheetCorrection.create({
         data: {
@@ -285,7 +291,7 @@ export class AttendanceRepository implements AttendancePort {
       // A day not validated yet has no correction to tell: its absence taken
       // off by « Present » is the accountant's trace, not the feed's.
       if (!correction.ofValidatedDay) {
-        return;
+        return saved.updatedAt;
       }
       await ActivityLog.record(tx as unknown as TenantTransaction, row.organizationId, {
         worksiteId: row.worksiteId,
@@ -296,6 +302,7 @@ export class AttendanceRepository implements AttendancePort {
         subject: { id: row.workerId, label: null },
         params: { date: row.date },
       });
+      return saved.updatedAt;
     });
   }
 

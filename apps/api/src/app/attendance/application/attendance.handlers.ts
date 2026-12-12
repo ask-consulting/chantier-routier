@@ -120,7 +120,8 @@ export class GetWorkerAttendanceMonthHandler implements IQueryHandler<GetWorkerA
  * day; a task named explicitly must be one of theirs on this worksite; `null`
  * puts the day on the worksite itself, as a general cost. On a validated day,
  * a change is a correction: it needs a reason, and is kept with who made it
- * and what the day said before.
+ * and what the day said before. The version read, when sent, must still be
+ * the row's; the version written is the answer.
  */
 @CommandHandler(RecordAttendanceCommand)
 export class RecordAttendanceHandler implements ICommandHandler<RecordAttendanceCommand> {
@@ -129,7 +130,7 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
     @Inject(ACCOUNT_DIRECTORY) private readonly accounts: AccountDirectory,
   ) {}
 
-  async execute(command: RecordAttendanceCommand): Promise<void> {
+  async execute(command: RecordAttendanceCommand): Promise<Date> {
     const { caller, worksiteId, date, data } = command;
     await reachWorksite(this.port, caller, worksiteId);
     assertNotFuture(date);
@@ -138,10 +139,10 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
     }
     // Decided on the day as read, written only over that very row: changed in
     // between, it is read and decided again — once.
-    await againIfStale(() => this.recordOnce(command));
+    return againIfStale(() => this.recordOnce(command));
   }
 
-  private async recordOnce(command: RecordAttendanceCommand): Promise<void> {
+  private async recordOnce(command: RecordAttendanceCommand): Promise<Date> {
     const { caller, organizationId, worksiteId, date, workerId, data, mayCorrect } = command;
     const [roster, rows] = await Promise.all([
       this.port.findRoster(worksiteId),
@@ -188,15 +189,19 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
 
     // What depends on the worker's own row is decided under its lock, in the
     // transaction that writes it: no other request changes it in between.
-    await this.port.record({ organizationId, worksiteId, workerId, date }, async (held) => {
+    return this.port.record({ organizationId, worksiteId, workerId, date }, async (held) => {
+      // Validated since the day was read above: who may change it, and why, is
+      // asked again on the day as it is.
+      if (held?.validatedAt && !validatedAt) {
+        throw new StaleEditException('day of the roll call');
+      }
       // A leave is not overwritten by the field (docs/21): changed in any way
       // — « Present » taking a whole day off included — it needs the version
       // the caller read, judged on the day as held here, not on what a phone
       // saw. Sent when not needed, the version is ignored.
       const kept = held?.absence ?? null;
       if (leaveChangeNeedsVersion(kept, data)) {
-        const expected = data.expectedUpdatedAt === undefined ? Number.NaN : Date.parse(data.expectedUpdatedAt);
-        if (expected !== held!.updatedAt.getTime()) {
+        if (!data.expectedUpdatedAt || Date.parse(data.expectedUpdatedAt) !== held!.updatedAt.getTime()) {
           // On `absence`: the phone words it « the office set a leave that day ».
           throw new StaleEditException('leave', 'absence');
         }
@@ -207,6 +212,21 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
         : { present: false, hours: 0, taskId: null, absence: null };
       const changed =
         before.present !== data.present || before.hours !== hours || before.taskId !== taskId || !sameAbsence(before.absence, absence);
+      const payMode = rate?.payMode ?? null;
+      const amount = rate?.rate ?? null;
+      if (held && !changed) {
+        // Sent again, its answer lost: the day says it already, whatever the
+        // version. Only its frozen rate may be late, and is written unasked.
+        if (held.payMode === payMode && held.rate === amount) {
+          return { row: null };
+        }
+      } else if (data.expectedUpdatedAt !== undefined) {
+        // Another change came since the caller read the day: theirs to choose.
+        const expected = data.expectedUpdatedAt === null ? null : Date.parse(data.expectedUpdatedAt);
+        if (expected !== (held?.updatedAt.getTime() ?? null)) {
+          throw new StaleEditException('day of the roll call');
+        }
+      }
       // Only a real change to a validated day is a correction; tapping the same
       // value again leaves no trace to explain. A whole day of absence taken
       // off by « Present » is traced on any day, for the accountant to see: the
@@ -223,7 +243,7 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
             }
           : undefined;
       return {
-        row: { organizationId, worksiteId, workerId, date, present: data.present, hours, taskId, absence, payMode: rate?.payMode ?? null, rate: rate?.rate ?? null },
+        row: { organizationId, worksiteId, workerId, date, present: data.present, hours, taskId, absence, payMode, rate: amount },
         correction,
       };
     });

@@ -400,7 +400,7 @@ L'API décide dans cet ordre, sous le verrou de la ligne, dans la transaction qu
 3. La version n'est pas celle de la ligne, ou elle est `null` alors qu'une ligne existe, ou une version est envoyée alors qu'aucune ligne n'existe : 409 `form.errors.stale`, sur `expectedUpdatedAt`.
 4. La version est absente : acceptée, comme aujourd'hui, pour les anciennes applications. Voir « Fin de la tolérance ».
 
-La réponse du PUT porte en plus la version que l'API vient d'écrire, dans un champ optionnel de shared. Si l'état était déjà identique, c'est la version de la ligne, lue sous le même verrou : l'appui suivant en file en a besoin, et c'est sans danger puisque l'état est celui demandé. La journée rendue avec elle est relue après l'écriture : elle peut déjà porter la correction de quelqu'un d'autre.
+La réponse du PUT porte en plus la version que l'API vient d'écrire, dans un champ optionnel de shared, `recordedUpdatedAt`, à côté de `entries`. Si l'état était déjà identique, c'est la version de la ligne, lue sous le même verrou : l'appui suivant en file en a besoin, et c'est sans danger puisque l'état est celui demandé. La journée rendue avec elle est relue après l'écriture : elle peut déjà porter la correction de quelqu'un d'autre.
 
 **Sur le téléphone**
 - La version part seulement si la lecture de la journée a donné `updatedAt`, `null` compris : une API d'avant refuse un champ inconnu (400). Le téléphone garde donc la différence entre `null` et un champ absent.

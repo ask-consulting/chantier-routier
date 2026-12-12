@@ -98,8 +98,14 @@ export class RecordAttendanceDto implements IRecordAttendance {
   @Type(() => DayAbsenceDto)
   absence?: DayAbsenceDto | null;
 
-  @ApiPropertyOptional({ description: 'The day’s `updatedAt` as read: needed to change a leave, else ignored.' })
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      'The worker’s `updatedAt` as read, `null` when nothing was recorded: one that is no more the row’s is refused (409), ' +
+      'unless the day already says what is sent. Needed to change a leave; left out otherwise, the last one sent wins.',
+  })
+  // `IsOptional` lets `null` through untouched: « nothing was recorded ».
   @IsISO8601({ strict: true, strictSeparator: true })
   @IsOptional()
-  expectedUpdatedAt?: string;
+  expectedUpdatedAt?: string | null;
 }

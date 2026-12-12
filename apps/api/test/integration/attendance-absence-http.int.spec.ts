@@ -22,7 +22,7 @@ import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-cont
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
-import { harness } from './harness';
+import { atOnce, harness, ROUNDS } from './harness';
 
 const SECRET = 'test-only-secret-for-the-attendance-absence-spec-4d1b';
 const ISSUER = 'chantia-identity';
@@ -244,5 +244,76 @@ describe('the absence on the roll call, through HTTP', () => {
     // The second decided on the first's leave, not on the day both had read.
     expect(seen).toEqual(['first decides', 'second sees paid_leave']);
     expect(await c.read()).toMatchObject({ absence: PAID_FULL });
+  });
+
+  describe('the version read', () => {
+    const staleOnVersion = (response: { statusCode: number; json(): unknown }) => {
+      expect(response.statusCode).toBe(409);
+      expect((response.json() as { errors: unknown }).errors).toEqual([{ field: 'expectedUpdatedAt', code: 'form.errors.stale', message: expect.any(String) }]);
+    };
+    const written = (response: { statusCode: number; json(): unknown }) => {
+      expect(response.statusCode).toBe(200);
+      return (response.json() as IAttendanceDay).recordedUpdatedAt!;
+    };
+
+    it('lets an old tap replace nothing: refused, then taken with the version the API wrote', async () => {
+      const c = await aCompany();
+      const first = written(await c.put({ present: true, expectedUpdatedAt: null }));
+      expect((await c.read()).updatedAt).toBe(first);
+      const second = written(await c.put({ present: true, hours: 5, expectedUpdatedAt: first }));
+      expect(second).not.toBe(first);
+      for (const expectedUpdatedAt of [first, null]) {
+        staleOnVersion(await c.put({ present: false, expectedUpdatedAt }));
+      }
+      expect(await c.read()).toMatchObject({ present: true, hours: 5, updatedAt: second });
+      // « Replace », after one more correction: refused again.
+      const third = written(await c.put({ present: true, hours: 6 }));
+      staleOnVersion(await c.put({ present: false, expectedUpdatedAt: second }));
+      written(await c.put({ present: false, expectedUpdatedAt: third }));
+      expect(await c.read()).toMatchObject({ present: false });
+    });
+
+    it('refuses a version where nothing is recorded, and one that is not a time', async () => {
+      const c = await aCompany();
+      staleOnVersion(await c.put({ present: true, expectedUpdatedAt: '2026-11-20T09:00:00.000Z' }));
+      expect((await c.put({ present: true, expectedUpdatedAt: 'hier' })).statusCode).toBe(400);
+      expect(await c.read()).toMatchObject({ present: null, updatedAt: null });
+    });
+
+    it('writes nothing for the same sent again, its answer lost: 200, the row’s version', async () => {
+      const c = await aCompany();
+      const tap = { present: true, hours: 5, expectedUpdatedAt: null };
+      const first = written(await c.put(tap));
+      expect(written(await c.put(tap))).toBe(first);
+      expect(written(await c.put({ present: true, hours: 5 }))).toBe(first);
+      expect((await c.read()).updatedAt).toBe(first);
+      expect(await h.base.timesheet.count({ where: { workerId: c.hedi.id } })).toBe(1);
+    });
+
+    it('writes one of two sent at once on the same version, when they differ; both answer 200 when they agree', async () => {
+      const c = await aCompany();
+      const sent = async (expectedUpdatedAt: string | null, hours: readonly [number, number]) => {
+        const replies = await atOnce(hours.map((one) => () => c.put({ present: true, hours: one, expectedUpdatedAt })));
+        return replies.map((settled, index) => {
+          if (settled.status === 'rejected') {
+            throw settled.reason;
+          }
+          return { reply: settled.value, hours: hours[index]! };
+        });
+      };
+      let version: string | null = null;
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const replies = await sent(version, round % 2 === 0 ? [4, 5] : [6, 7]);
+        expect(replies.map((one) => one.reply.statusCode).sort()).toEqual([200, 409]);
+        const won = replies.find((one) => one.reply.statusCode === 200)!;
+        staleOnVersion(replies.find((one) => one.reply.statusCode === 409)!.reply);
+        version = written(won.reply);
+        expect(await c.read()).toMatchObject({ hours: won.hours, updatedAt: version });
+      }
+      const same = await sent(version, [3, 3]);
+      const versions = same.map((one) => written(one.reply));
+      expect(new Set(versions).size).toBe(1);
+      expect(await c.read()).toMatchObject({ hours: 3, updatedAt: versions[0] });
+    });
   });
 });

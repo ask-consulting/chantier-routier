@@ -213,6 +213,9 @@ describe('AttendanceRepository', () => {
     present: false,
     hoursWorked: new Prisma.Decimal('0'),
     taskId: null,
+    payMode: null,
+    rate: null,
+    validatedAt: null,
     absence: 'paid_leave',
     absencePart: 'full',
     updatedAt: new Date('2026-11-20T09:00:00.000Z'),
@@ -237,7 +240,10 @@ describe('AttendanceRepository', () => {
       hours: 0,
       taskId: null,
       absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL },
+      payMode: null,
+      rate: null,
       updatedAt: STORED.updatedAt,
+      validatedAt: null,
     });
     expect(prisma.timesheet.update.mock.calls[0]?.[0]).toEqual({ where: { id: 'ts' }, data: WRITTEN, select: { id: true, updatedAt: true } });
   });
@@ -387,6 +393,16 @@ describe('AttendanceRepository', () => {
       subject: { id: 'karim', label: null },
       params: { date: '2026-11-20' },
     });
+  });
+
+  it('answers the version written, or the row’s own when nothing is', async () => {
+    const at = new Date('2026-11-21T08:00:00Z');
+    prisma.timesheet.findUnique.mockResolvedValue(STORED);
+    prisma.timesheet.update.mockResolvedValue({ id: 'ts', updatedAt: at });
+    await expect(repository.record(DAY_KEY, async () => ({ row: DAY_ROW }))).resolves.toBe(at);
+    prisma.timesheet.update.mockClear();
+    await expect(repository.record(DAY_KEY, async () => ({ row: null }))).resolves.toBe(STORED.updatedAt);
+    expect(prisma.timesheet.update).not.toHaveBeenCalled();
   });
 
   it('keeps an absence taken off a day not validated out of the feed — its trace only', async () => {

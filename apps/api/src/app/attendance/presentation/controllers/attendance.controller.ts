@@ -52,6 +52,7 @@ export class AttendanceController {
     description: 'A day to come, a task that is not the worker’s, or a correction with no reason',
   })
   @ApiResponse({ status: 403, description: 'The day is validated and the caller may not correct it' })
+  @ApiResponse({ status: 409, description: '`form.errors.stale`: on `absence`, a leave changed without its version; on `expectedUpdatedAt`, the row changed since it was read' })
   async record(
     @CurrentUser() user: AuthenticatedUser,
     @Param('worksiteId', UuidPipe) worksiteId: string,
@@ -59,7 +60,7 @@ export class AttendanceController {
     @Param('date', ParseDayPipe) date: string,
     @Body() dto: RecordAttendanceDto,
   ): Promise<IAttendanceDay> {
-    await this.commandBus.execute(
+    const recordedAt = await this.commandBus.execute<RecordAttendanceCommand, Date>(
       new RecordAttendanceCommand(
         { id: user.id, grant: user.grant, email: user.email },
         user.organizationId,
@@ -70,7 +71,9 @@ export class AttendanceController {
         grantAllows(user.grant, Permission.TIMESHEET_CORRECT, worksiteId),
       ),
     );
-    return this.day(user, worksiteId, date);
+    // The day is read after the writing: its own version of this row may be a
+    // later correction. The one this request wrote is said apart.
+    return { ...(await this.day(user, worksiteId, date)), recordedUpdatedAt: recordedAt.toISOString() };
   }
 
   @Post('validate')
