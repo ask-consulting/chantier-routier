@@ -7,7 +7,11 @@ export interface Caller {
 }
 
 export class GetWorksitePlanQuery {
-  constructor(public readonly worksiteId: string) {}
+  constructor(
+    public readonly worksiteId: string,
+    /** An outside party reads: the planning without the actual dates. */
+    public readonly external: boolean,
+  ) {}
 }
 
 export class InitializeWorksitePlanCommand {

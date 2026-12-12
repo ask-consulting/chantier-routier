@@ -52,13 +52,18 @@ export class GetWorksitePlanHandler implements IQueryHandler<GetWorksitePlanQuer
     private readonly repository: WorksitePlanRepositoryPort,
   ) {}
 
-  async execute({ worksiteId }: GetWorksitePlanQuery): Promise<IWorksitePlan> {
+  async execute({ worksiteId, external }: GetWorksitePlanQuery): Promise<IWorksitePlan> {
     if (!(await this.repository.findPeriod(worksiteId))) {
       throw new ResourceNotFoundException('Worksite', worksiteId);
     }
-    return { tasks: rollUpProgress(rollUpSchedule(await this.repository.findTree(worksiteId))) };
+    const tasks = rollUpProgress(rollUpSchedule(await this.repository.findTree(worksiteId)));
+    return { tasks: external ? withoutActualDates(tasks) : tasks };
   }
 }
+
+/** What an outside party reads (docs/33 §3.3): when each line really started and ended is the company's to show, for now. */
+const withoutActualDates = (lines: readonly IWorksiteTask[]): IWorksiteTask[] =>
+  lines.map((line) => ({ ...line, actualStart: null, actualEnd: null, children: withoutActualDates(line.children) }));
 
 function flatten(
   nodes: readonly SourceNode[],

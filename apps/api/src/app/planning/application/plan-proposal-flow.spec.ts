@@ -40,7 +40,7 @@ describe('the planning proposed, created', () => {
     port.createFromProposal.mockResolvedValueOnce('created');
     expect(await handler.execute(sent())).toEqual({ tasks: [] });
     expect(port.createFromProposal).toHaveBeenCalledWith('ws', version, { phases: [{ label: 'Trottoirs', tasks: [{ contractItemId: items[0]!.id, label: 'Bordures' }] }] });
-    expect(queryBus.execute).toHaveBeenCalledWith(new GetWorksitePlanQuery('ws'));
+    expect(queryBus.execute).toHaveBeenCalledWith(new GetWorksitePlanQuery('ws', false));
   });
 
   it('refuses before writing: an unknown worksite, another schedule, a line at fault by its key', async () => {

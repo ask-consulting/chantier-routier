@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { COST_ERRORS, CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, UserRole, type ITaskFinance, type IWorksiteFigures, type IWorksiteFinanceSummary, type IWorksiteFinances } from '@chantia/shared';
+import { COST_ERRORS, CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, siteToday, UserRole, type ITaskFinance, type IWorksiteFigures, type IWorksiteFinanceSummary, type IWorksiteFinances } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { COST_REPORT_HANDLERS } from '../../src/app/cost-report/application/cost-figures.handlers';
 import { COST_FIGURES_PORT } from '../../src/app/cost-report/domain/cost-figures.port';
@@ -248,6 +248,28 @@ describe('the figures of a worksite, through HTTP', () => {
     expect(figures.materials!.alerts).toEqual([{ kind: FigureAlertKind.OVERCONSUMPTION, taskId: null, materialId: c.gravelId, label: null }]);
   });
 
+  it('forecasts a line from its first fact, not from its planned start — the worksite’s end and its late alert with it (docs/33 §3.3)', async () => {
+    const c = await aCompany();
+    const ago = (days: number) => new Date(Date.parse(`${siteToday(new Date())}T00:00:00Z`) - days * 86_400_000);
+    const dayOf = (date: Date) => date.toISOString().slice(0, 10);
+    // Planned from 30 days ago to 10 days on; at 50 %, 31 days in: 62 days from its planned start.
+    const line = await h.base.worksiteTask.create({
+      data: { organizationId: c.organizationId, worksiteId: c.second.id, level: 'task', sortOrder: 1, label: 'Enrobé', progress: 50, plannedStart: ago(30), plannedEnd: ago(-10) },
+    });
+    const planOf = async () => ((await get(c.admin, c.second.id)).json() as IWorksiteFigures).plan!;
+    const before = await planOf();
+    expect([before.forecastEnd, before.alerts.map((alert) => alert.kind)]).toEqual([dayOf(ago(-31)), [FigureAlertKind.LATE]]);
+
+    // Really started 4 days ago: 5 days for 50 %, so 10 from there.
+    const worker = await h.base.worker.create({ data: { organizationId: c.organizationId, name: 'Hedi' } });
+    await h.base.timesheet.create({
+      data: { organizationId: c.organizationId, worksiteId: c.second.id, workerId: worker.id, taskId: line.id, date: ago(4), hoursWorked: 8, present: true, payMode: 'day', rate: 50_000n },
+    });
+    const after = await planOf();
+    expect([after.forecastEnd, after.alerts]).toEqual([dayOf(ago(-5)), []]);
+    expect(after.tasks).toEqual([{ ...before.tasks[0], forecastEnd: dayOf(ago(-5)) }]);
+  });
+
   it('counts twelve workers left unvalidated on one date as one date to validate — and twelve worker-days on no task', async () => {
     const c = await aCompany();
     const worksite = await h.base.worksite.findUniqueOrThrow({ where: { id: c.first.id }, select: { organizationId: true } });
@@ -482,6 +504,39 @@ describe('the figures of a worksite, through HTTP', () => {
       }
       const first = (response.json() as IWorksiteFinanceSummary[]).find((line) => line.worksiteId === c.first.id)!;
       expect(first).toMatchObject({ code: c.first.code, name: 'RN7', costToDate: 2_034_000, risk: FigureAlertKind.LATE });
+    });
+
+    it('forecasts a worksite read with others as on its own page: a fact written on another worksite starts no line', async () => {
+      const c = await aCompany();
+      const ago = (days: number) => new Date(Date.parse(`${siteToday(new Date())}T00:00:00Z`) - days * 86_400_000);
+      const on = { organizationId: c.organizationId, worksiteId: c.second.id };
+      const [worked, measured] = await Promise.all(
+        ['Pointée', 'Mesurée'].map((label, index) =>
+          h.base.worksiteTask.create({ data: { ...on, level: 'task', sortOrder: index + 1, label, progress: 50, plannedStart: ago(30), plannedEnd: ago(-10) } }),
+        ),
+      );
+      const endOf = async () => {
+        const line = ((await direction(c.admin)).json() as IWorksiteFinanceSummary[]).find((one) => one.worksiteId === c.second.id)!;
+        const own = ((await get(c.admin, c.second.id)).json() as IWorksiteFigures).plan!;
+        expect(line.forecastEnd).toBe(own.forecastEnd);
+        return line.forecastEnd;
+      };
+      const planned = await endOf();
+
+      // The first worksite's day and quantity, on the second's lines: earlier than anything of their own.
+      const worker = await h.base.worker.create({ data: { organizationId: c.organizationId, name: 'Hedi' } });
+      const day = { organizationId: c.organizationId, workerId: worker.id, taskId: worked!.id, hoursWorked: 8, present: true, payMode: 'day' as const, rate: 50_000n };
+      await h.base.timesheet.create({ data: { ...day, worksiteId: c.first.id, date: ago(60) } });
+      const item = await h.base.contractItem.create({ data: { ...on, number: randomUUID().slice(0, 6), label: 'BB', unit: 't', unitPrice: 0n, contractQuantity: 10, position: 1 } });
+      const share = await h.base.taskContractItem.create({ data: { organizationId: c.organizationId, taskId: measured!.id, contractItemId: item.id, plannedQuantity: 10 } });
+      const entry = { organizationId: c.organizationId, taskContractItemId: share.id, quantity: 1, enteredById: randomUUID() };
+      await h.base.quantityEntry.create({ data: { ...entry, worksiteId: c.first.id, doneOn: ago(60) } });
+      expect(await endOf()).toBe(planned);
+
+      // Their own, since: both lines move, read together or alone.
+      await h.base.timesheet.create({ data: { ...day, worksiteId: c.second.id, date: ago(4) } });
+      await h.base.quantityEntry.create({ data: { ...entry, worksiteId: c.second.id, doneOn: ago(4) } });
+      expect(await endOf()).not.toBe(planned);
     });
 
     it('lists only the worksites where the caller reads the budget — empty for one who reads it nowhere', async () => {

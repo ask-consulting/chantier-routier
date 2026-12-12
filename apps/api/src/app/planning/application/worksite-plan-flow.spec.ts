@@ -168,7 +168,7 @@ describe('reading a planning', () => {
       task(null, null, [task('2026-01-02', '2026-01-03'), task('2026-01-05', '2026-01-09')]),
     ]);
 
-    const plan = await read.execute(new GetWorksitePlanQuery('ws-1'));
+    const plan = await read.execute(new GetWorksitePlanQuery('ws-1', false));
 
     expect(plan.tasks[0]).toMatchObject({ plannedStart: '2026-01-02', plannedEnd: '2026-01-09' });
   });
@@ -176,7 +176,7 @@ describe('reading a planning', () => {
   it('answers 404 for a worksite the caller cannot see', async () => {
     repository.findPeriod.mockResolvedValue(null);
 
-    await expect(read.execute(new GetWorksitePlanQuery('x'))).rejects.toBeInstanceOf(
+    await expect(read.execute(new GetWorksitePlanQuery('x', false))).rejects.toBeInstanceOf(
       ResourceNotFoundException,
     );
   });
