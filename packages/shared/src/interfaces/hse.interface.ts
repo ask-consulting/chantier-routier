@@ -67,7 +67,11 @@ export interface ICreateHseEvent {
 }
 
 /**
- * `PUT …/hse-events/:eventId`, under `hse:manage`: the whole report again, with why — what it said before stays readable under `hse:read`.
+ * `PUT …/hse-events/:eventId`, under `hse:manage` and `hse:read`: the whole report again, with why — what it said before stays readable.
+ *
+ * The two rights go together everywhere below (docs/36 §2.3): a route asks both
+ * on the report's worksite, 403 otherwise, and a profile with the first alone is
+ * refused (`HSE_MANAGE_NEEDS_READ`).
  *
  * `photoIds`: a correction never takes a photo off. It sends every photo
  * already attached and any new ones, in any order, within `photosMax`; the
@@ -84,7 +88,7 @@ export interface ICorrectHseEvent extends Omit<ICreateHseEvent, 'requestId'> {
   updatedAt: string;
 }
 
-/** `POST …/hse-events/:eventId/cancel`, under `hse:manage`: a report is never deleted — cancelled, with why, and kept. */
+/** `POST …/hse-events/:eventId/cancel`, under `hse:manage` and `hse:read`: a report is never deleted — cancelled, with why, and kept. */
 export interface ICancelHseEvent {
   reason: string;
 }
@@ -121,7 +125,7 @@ export interface IHseAction {
 }
 
 /**
- * An action decided after a report (docs/36 §2.2), under `hse:manage`:
+ * An action decided after a report (docs/36 §2.2), under `hse:manage` and `hse:read`:
  * `POST /worksites/:worksiteId/hse-events/:eventId/actions` — 201, the whole
  * report read again as `IHseEventCreated` (`replayed: false`), `actions` and
  * `state` worked out anew. `ownerId` —
@@ -134,7 +138,7 @@ export interface IHseAction {
  * as kept, `replayed: true`, never a second action, even if the report was
  * closed since. Sent by anyone else, or on another report: 409
  * `requestIdTaken`, field `requestId`, with no id. Looked up after
- * authentication and the route's permission (`hse:manage` on this worksite,
+ * authentication and the route's permissions (both, on this worksite,
  * event of this worksite — else 404), and before every business rule (event
  * state, owner, dates). The report given back goes through the reader's
  * filter, as `IHseEventCreated` says. `request_id` is unique per organization
@@ -144,7 +148,7 @@ export interface IHseAction {
  * resend after midnight stays a 200. Past `actionsMax`: 409 `tooManyActions`.
  *
  * Done: `POST …/hse-events/:eventId/actions/:actionId/done`, no body, under
- * `hse:manage` — 200, the `IHseEvent`. Sent again by the same person: 200,
+ * both rights — 200, the `IHseEvent`. Sent again by the same person: 200,
  * nothing written; done by someone else: 409 `actionAlreadyDone`; withdrawn:
  * 409 `actionWithdrawn`; an action of another report: 404.
  *
@@ -160,7 +164,7 @@ export interface ICreateHseAction {
 
 /**
  * Take back an action decided by mistake, with why (docs/36 §2.3), under
- * `hse:manage`: `POST …/hse-events/:eventId/actions/:actionId/withdraw` — 200,
+ * `hse:manage` and `hse:read`: `POST …/hse-events/:eventId/actions/:actionId/withdraw` — 200,
  * the `IHseEvent`. Never marked done instead: the report would say a measure
  * was taken. Only an action not done: else 409 `actionAlreadyDone`. Sent
  * again by the same person with the same reason: 200, nothing written; any
@@ -172,7 +176,7 @@ export interface IWithdrawHseAction {
 
 /**
  * Close an accident with no action, with why (docs/36 §2.2), under
- * `hse:manage`: `POST /worksites/:worksiteId/hse-events/:eventId/close`.
+ * `hse:manage` and `hse:read`: `POST /worksites/:worksiteId/hse-events/:eventId/close`.
  * Only an accident without any action that counts (`countedHseActions`), not
  * closed yet: else 409 `notClosable`, field `eventId` — except sent again by
  * the same person with the same reason: 200, nothing written. `reason` is plain text, required
@@ -186,7 +190,7 @@ export interface ICloseHseEvent {
 
 /**
  * Who may take an action: `GET /worksites/:worksiteId/hse-events/owners`,
- * served only under `hse:manage` on this worksite — the company's active
+ * served only under `hse:manage` and `hse:read` on this worksite — the company's active
  * accounts whose access covers it. The name alone, as the directory says it:
  * never an e-mail nor anything else.
  */
@@ -226,7 +230,7 @@ export interface IHseOwner {
  *   other team. Today, never the accident's day, so correcting an old
  *   accident meets no 400. Missing or not a day, 400 `form.errors.invalid`;
  *   out of range, 400 `reportDateOutOfRange` — both on field `date`.
- * - **A corrector with `hse:manage` only** (PROVISIONAL, tech lead
+ * - **A corrector without `hse:report`** (PROVISIONAL, tech lead
  *   2026-12-11): the route stays under `hse:report` alone; such a corrector
  *   is offered only the victims already on the report.
  *
