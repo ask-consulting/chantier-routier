@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsInt, Min, ValidateIf } from 'class-validator';
-import { ICreateSubcontract, IUpdateSubcontract, SUBCONTRACT_LABEL_MAX, SUBCONTRACT_REASON_MAX } from '@chantia/shared';
+import { ArrayMaxSize, IsArray, IsInt, IsString, Min, ValidateIf } from 'class-validator';
+import { ICreateSubcontract, ICreateSubcontractStatement, IUpdateSubcontract, SUBCONTRACT_LABEL_MAX, SUBCONTRACT_REASON_MAX } from '@chantia/shared';
 import { PlainText } from '@shared/validation/plain-text';
 import { IsUuid } from '@shared/validation/uuid';
 
@@ -74,3 +74,31 @@ export class UpdateSubcontractDto implements IUpdateSubcontract {
   taskIds?: string[];
 }
 
+/**
+ * `POST /subcontracts/:id/statements`: the shape only. The percent's range,
+ * the day and the reason are the handler's, after the replay; `basedOn`
+ * under the contract's lock.
+ */
+export class CreateSubcontractStatementDto implements ICreateSubcontractStatement {
+  @ApiProperty({ format: 'uuid', description: 'Chosen by the client: sent again by the same author on the same contract, the same statement' })
+  @IsUuid()
+  requestId!: string;
+
+  @ApiProperty({ format: 'uuid', nullable: true, description: 'The last statement read; null for the first' })
+  @ValidateIf((_: object, value: unknown) => value !== null)
+  @IsUuid()
+  basedOn!: string | null;
+
+  @ApiProperty({ description: '0 to 100, cumulative' })
+  @IsInt()
+  percent!: number;
+
+  @ApiProperty({ description: 'A day, YYYY-MM-DD, never ahead' })
+  @IsString()
+  on!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Required when the percent goes down' })
+  @ValidateIf((_: object, value: unknown) => value !== null && value !== undefined)
+  @PlainText({ max: REASON_SENT_MAX, multiline: true })
+  reason?: string | null;
+}

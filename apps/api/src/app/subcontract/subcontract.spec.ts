@@ -4,10 +4,16 @@ import { Permission, SUBCONTRACT_ERRORS, SUBCONTRACT_FIELDS_WITHOUT_BUDGET, SUBC
 import type { AccountNames } from '@shared/accounts/account-names.port';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
+  CreateSubcontractStatementCommand,
+  CreateSubcontractStatementHandler,
+  GetSubcontractStatementsHandler,
+  GetSubcontractStatementsQuery,
   CreateSubcontractCommand,
   CreateSubcontractHandler,
   DeleteSubcontractCommand,
   DeleteSubcontractHandler,
+  GetSubcontractAmendmentsHandler,
+  GetSubcontractAmendmentsQuery,
   GetSubcontractsHandler,
   GetSubcontractsQuery,
   type SubcontractCaller,
@@ -16,7 +22,7 @@ import {
 } from './application/subcontract.handlers';
 import { contractDigest } from './domain/subcontract-digest';
 import { SubcontractRefusedException } from './domain/subcontract.exceptions';
-import type { SubcontractKey, SubcontractPort, SubcontractRow } from './domain/subcontract.port';
+import type { SubcontractKey, SubcontractPort, SubcontractRow, SubcontractStatementKey } from './domain/subcontract.port';
 
 const SITE = 'ws-1';
 const grant = (permissions: Permission[], worksiteIds = [SITE]): IAccessGrant => ({ accesses: [{ permissions, allWorksites: false, worksiteIds }] }) as unknown as IAccessGrant;
@@ -48,6 +54,10 @@ function port(over: Partial<SubcontractPort> = {}): SubcontractPort {
     create: vi.fn(async () => 'sc-new'),
     change: vi.fn(async () => 'changed' as const),
     remove: vi.fn(async () => 'removed' as const),
+    amendments: vi.fn(async () => []),
+    statementByRequestId: vi.fn(async () => null),
+    state: vi.fn(async () => 'st-new'),
+    statements: vi.fn(async () => []),
     ...over,
   };
 }
@@ -81,6 +91,15 @@ describe('the contracts read', () => {
     expect(unnamed!.lastStatement!.byLabel).toBeNull();
   });
 
+  it('reads the amendments, named, of the contract’s own worksite', async () => {
+    const at = new Date('2026-12-10T08:00:00Z');
+    const contracts = port({ amendments: vi.fn(async () => [{ id: 'a-1', previousAmount: 1, amount: 2, reason: 'Prolongé', at, byId: null }]) });
+    expect(await new GetSubcontractAmendmentsHandler(contracts, names()).execute(new GetSubcontractAmendmentsQuery('sc-1'))).toEqual([
+      { id: 'a-1', previousAmount: 1, amount: 2, reason: 'Prolongé', at: at.toISOString(), byLabel: null },
+    ]);
+    expect(contracts.amendments).toHaveBeenCalledWith('sc-1');
+    await expect(new GetSubcontractAmendmentsHandler(port({ worksiteOf: vi.fn(async () => null) }), names()).execute(new GetSubcontractAmendmentsQuery('sc-1'))).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
 });
 
 describe('a contract created', () => {
@@ -178,5 +197,67 @@ describe('a contract changed', () => {
     await new DeleteSubcontractHandler(contracts).execute(new DeleteSubcontractCommand('org', 'sc-1'));
     expect(contracts.remove).toHaveBeenCalledWith('org', SITE, 'sc-1');
     await expect(new DeleteSubcontractHandler(port({ remove: vi.fn(async () => null) })).execute(new DeleteSubcontractCommand('org', 'sc-1'))).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+});
+
+describe('a statement', () => {
+  const NOW = new Date('2026-12-11T10:00:00Z');
+  const sent = (over: Record<string, unknown> = {}) => ({ requestId: 'r-1', basedOn: null, percent: 40, on: '2026-12-11', ...over });
+  const state = (contracts: SubcontractPort, caller = BUYER, over: Record<string, unknown> = {}) =>
+    new CreateSubcontractStatementHandler(contracts).execute(new CreateSubcontractStatementCommand('org', caller, 'sc-1', sent(over) as never, NOW));
+
+  /** The statement kept under the key, as `sent()` asked for it. */
+  const kept = (over: Partial<SubcontractStatementKey> = {}): SubcontractStatementKey => ({ id: 'st-1', worksiteId: SITE, subcontractId: 'sc-1', byId: BUYER.id, percent: 40, statedOn: '2026-12-11', reason: null, ...over });
+
+  it('gives the same one back to its author on this worksite and contract, before any rule; any other use 409', async () => {
+    // Kept under rules since changed: none is asked again.
+    const known = port({ statementByRequestId: vi.fn(async () => kept({ percent: 500, reason: 'Reprise' })) });
+    expect(await state(known, BUYER, { percent: 500, reason: ' Reprise ' })).toEqual({ id: 'st-1', replayed: true });
+    expect(known.state).not.toHaveBeenCalled();
+    for (const found of [
+      kept({ subcontractId: 'sc-2' }),
+      kept({ worksiteId: 'ws-2' }),
+      kept({ byId: 'u-9' }),
+      kept({ byId: null }),
+      kept({ percent: 41 }),
+      kept({ statedOn: '2026-12-10' }),
+      kept({ reason: 'Reprise' }),
+    ]) {
+      expect(codes(await state(port({ statementByRequestId: vi.fn(async () => found) })).catch((caught: unknown) => caught))).toEqual([`requestId:${SUBCONTRACT_ERRORS.requestIdTaken}`]);
+    }
+  });
+
+  it('writes it with its reason trimmed, or none; says every rule at once', async () => {
+    const contracts = port();
+    expect(await state(contracts, ORDERER, { reason: '  Reprise  ' })).toEqual({ id: 'st-new', replayed: false });
+    expect(contracts.state).toHaveBeenCalledWith({ organizationId: 'org', worksiteId: SITE, subcontractId: 'sc-1', requestId: 'r-1', basedOn: null, percent: 40, on: '2026-12-11', reason: 'Reprise', byId: ORDERER.id });
+    await state(contracts, ORDERER, { reason: null });
+    expect(contracts.state).toHaveBeenLastCalledWith(expect.objectContaining({ reason: null }));
+    const error = await state(port(), BUYER, { percent: 100.5, on: '2026-12-12', reason: ' ' }).catch((caught: unknown) => caught);
+    expect(codes(error)).toEqual([`on:${SUBCONTRACT_ERRORS.invalid}`, `percent:${SUBCONTRACT_ERRORS.percentRange}`, `reason:${SUBCONTRACT_ERRORS.invalid}`]);
+    expect(codes(await state(port(), BUYER, { reason: 'a'.repeat(SUBCONTRACT_REASON_MAX + 1) }).catch((caught: unknown) => caught))).toEqual([`reason:${SUBCONTRACT_ERRORS.invalid}`]);
+    // 11:00 in Tunis on the 11th: the 11th is today, taken; the 12th is ahead.
+    expect(await state(port(), BUYER, { on: '2026-12-11' })).toMatchObject({ replayed: false });
+  });
+
+  it('gives back the one kept by a request sent at once; 404 when the contract is gone', async () => {
+    const statementByRequestId = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(kept());
+    const taken = new SubcontractRefusedException('requestId', SUBCONTRACT_ERRORS.requestIdTaken);
+    expect(await state(port({ statementByRequestId, state: vi.fn(async () => Promise.reject(taken)) }))).toEqual({ id: 'st-1', replayed: true });
+    await expect(state(port({ state: vi.fn(async () => Promise.reject(taken)) }))).rejects.toBe(taken);
+    await expect(state(port({ state: vi.fn(async () => null) }))).rejects.toBeInstanceOf(ResourceNotFoundException);
+    await expect(state(port({ worksiteOf: vi.fn(async () => null) }))).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('reads them with their amount under budget:read on this worksite only', async () => {
+    const rows = [{ id: 'st-1', percent: 40, statedOn: '2026-12-10', reason: null, byId: 'u-1', amount: 32_000_000 }];
+    const contracts = port({ statements: vi.fn(async () => rows) });
+    expect(await new GetSubcontractStatementsHandler(contracts, names()).execute(new GetSubcontractStatementsQuery(BUYER, 'sc-1'))).toEqual([
+      { id: 'st-1', percent: 40, on: '2026-12-10', reason: null, byLabel: 'Karim Trabelsi', amount: 32_000_000 },
+    ]);
+    for (const caller of [ORDERER, ELSEWHERE]) {
+      const [plain] = await new GetSubcontractStatementsHandler(contracts, names()).execute(new GetSubcontractStatementsQuery(caller, 'sc-1'));
+      expect(Object.keys(plain!).sort()).toEqual(['byLabel', 'id', 'on', 'percent', 'reason']);
+    }
   });
 });

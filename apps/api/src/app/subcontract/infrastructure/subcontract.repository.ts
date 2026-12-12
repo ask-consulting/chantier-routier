@@ -1,11 +1,21 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { SUBCONTRACT_ERRORS, WorksiteStatus } from '@chantia/shared';
+import { statementAmount, SUBCONTRACT_ERRORS, WorksiteStatus } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import type { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SubcontractRefusedException } from '../domain/subcontract.exceptions';
-import { NewSubcontract, SubcontractChange, SubcontractKey, SubcontractPort, SubcontractRow } from '../domain/subcontract.port';
+import {
+  NewSubcontract,
+  NewSubcontractStatement,
+  SubcontractAmendmentRow,
+  SubcontractChange,
+  SubcontractKey,
+  SubcontractPort,
+  SubcontractRow,
+  SubcontractStatementKey,
+  SubcontractStatementRow,
+} from '../domain/subcontract.port';
 
 const day = (value: Date): string => value.toISOString().slice(0, 10);
 
@@ -57,7 +67,7 @@ async function holdLeaves(tx: TenantTransaction, organizationId: string, worksit
   }
 }
 
-/** The last statement: the one received last. */
+/** The last statement: the one received last — each written under the contract's lock, after the one before (`state`). */
 const LAST = [{ receivedAt: 'desc' }, { id: 'desc' }] satisfies Prisma.SubcontractStatementOrderByWithRelationInput[];
 
 /** What is certified: the last statement's amount, 0 without one. */
@@ -222,5 +232,85 @@ export class SubcontractRepository implements SubcontractPort {
       await tx.subcontract.delete({ where: { id } });
       return 'removed';
     });
+  }
+
+  async statementByRequestId(requestId: string): Promise<SubcontractStatementKey | null> {
+    const row = await this.prisma.subcontractStatement.findFirst({
+      where: { requestId },
+      select: { id: true, worksiteId: true, subcontractId: true, byId: true, percent: true, statedOn: true, reason: true },
+    });
+    return row && { ...row, statedOn: day(row.statedOn) };
+  }
+
+  /**
+   * A statement, under the contract's lock: based on the last one read, never
+   * on one overtaken; lower than it only with a reason. Its amount is worked
+   * out here, once, from the amount the lock holds — an amendment can never
+   * slip between. It is received after the last one, to the millisecond:
+   * `received_at` alone orders them, whatever the clocks of two writers.
+   */
+  async state(statement: NewSubcontractStatement): Promise<string | null> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await openWorksite(tx, statement.organizationId, statement.worksiteId);
+        const held = await lockContract(tx, statement.organizationId, statement.worksiteId, statement.subcontractId);
+        if (!held) {
+          return null;
+        }
+        // The key first, under the lock too: the same statement sent twice at once is given back, never refused as overtaken.
+        if ((await tx.subcontractStatement.count({ where: { requestId: statement.requestId } })) > 0) {
+          throw new SubcontractRefusedException('requestId', SUBCONTRACT_ERRORS.requestIdTaken);
+        }
+        const last = await tx.subcontractStatement.findFirst({ where: { subcontractId: statement.subcontractId }, orderBy: LAST, select: { id: true, percent: true, receivedAt: true } });
+        if ((last?.id ?? null) !== statement.basedOn) {
+          throw new SubcontractRefusedException('basedOn', SUBCONTRACT_ERRORS.statementChanged);
+        }
+        if (last && statement.percent < last.percent && statement.reason === null) {
+          throw new SubcontractRefusedException('reason', SUBCONTRACT_ERRORS.percentDownNeedsReason);
+        }
+        const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT (clock_timestamp() AT TIME ZONE 'UTC')::timestamp(3) AS "now"`;
+        const receivedAt = last && clock!.now.getTime() <= last.receivedAt.getTime() ? new Date(last.receivedAt.getTime() + 1) : clock!.now;
+        const created = await tx.subcontractStatement.create({
+          data: {
+            organizationId: statement.organizationId,
+            worksiteId: statement.worksiteId,
+            subcontractId: statement.subcontractId,
+            percent: statement.percent,
+            amount: BigInt(statementAmount(Number(held.amount), statement.percent)),
+            statedOn: new Date(`${statement.on}T00:00:00Z`),
+            reason: statement.reason,
+            byId: statement.byId,
+            requestId: statement.requestId,
+            receivedAt,
+          },
+          select: { id: true },
+        });
+        return created.id;
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new SubcontractRefusedException('requestId', SUBCONTRACT_ERRORS.requestIdTaken);
+      }
+      throw error;
+    }
+  }
+
+  /** A contract's own: its composite key keeps them on its worksite, nothing to filter here. */
+  async statements(id: string): Promise<SubcontractStatementRow[]> {
+    const rows = await this.prisma.subcontractStatement.findMany({
+      where: { subcontractId: id },
+      orderBy: LAST,
+      select: { id: true, percent: true, statedOn: true, reason: true, byId: true, amount: true },
+    });
+    return rows.map((row) => ({ id: row.id, percent: row.percent, statedOn: day(row.statedOn), reason: row.reason, byId: row.byId, amount: Number(row.amount) }));
+  }
+
+  async amendments(id: string): Promise<SubcontractAmendmentRow[]> {
+    const rows = await this.prisma.subcontractAmendment.findMany({
+      where: { subcontractId: id },
+      orderBy: [{ at: 'desc' }, { id: 'desc' }],
+      select: { id: true, previousAmount: true, amount: true, reason: true, at: true, byId: true },
+    });
+    return rows.map((row) => ({ ...row, previousAmount: Number(row.previousAmount), amount: Number(row.amount) }));
   }
 }

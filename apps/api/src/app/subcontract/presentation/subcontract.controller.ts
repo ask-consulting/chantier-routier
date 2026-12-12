@@ -2,16 +2,19 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post
 import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { type IAccessGrant, type ISubcontract, type ISubcontractCreated, Permission } from '@chantia/shared';
+import { type IAccessGrant, type ISubcontract, type ISubcontractAmendment, type ISubcontractCreated, type ISubcontractStatement, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import {
   CreateSubcontractCommand,
+  CreateSubcontractStatementCommand,
+  GetSubcontractStatementsQuery,
   DeleteSubcontractCommand,
+  GetSubcontractAmendmentsQuery,
   GetSubcontractsQuery,
   UpdateSubcontractCommand,
 } from '../application/subcontract.handlers';
-import { CreateSubcontractDto, UpdateSubcontractDto } from './subcontract.dto';
+import { CreateSubcontractDto, CreateSubcontractStatementDto, UpdateSubcontractDto } from './subcontract.dto';
 
 const MONEY = 'Amounts and what derives from them — the sign of `due` included — only with `budget:read` on this worksite: a whitelist, never keys taken out.';
 const UNKNOWN = 'Unknown contract, another company’s, or of a worksite out of the caller’s reach: one answer';
@@ -90,5 +93,45 @@ export class SubcontractController {
     return this.commandBus.execute(new DeleteSubcontractCommand(organizationId, id));
   }
 
+  @Post('subcontracts/:id/statements')
+  @WorksiteOf('subcontract')
+  @RequirePermissions(Permission.PURCHASE_ORDER)
+  @ApiOperation({ summary: 'State the contract done at a percent — sent again under its `requestId`, the same statement' })
+  @ApiResponse({ status: 201, description: 'Stated, no amount in the answer' })
+  @ApiResponse({ status: 200, description: 'Stated already under this `requestId`, by the caller, on this contract' })
+  @ApiResponse({ status: 400, description: '`percentRange`, `percentDownNeedsReason`; `invalid` on the day or the reason' })
+  @ApiResponse({ status: 404, description: UNKNOWN })
+  @ApiResponse({ status: 409, description: '`requestIdTaken`, `statementChanged`, `worksiteCompleted`' })
+  async state(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('id', UuidPipe) id: string,
+    @Body() dto: CreateSubcontractStatementDto,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<ISubcontractCreated> {
+    const created = await this.commandBus.execute<CreateSubcontractStatementCommand, ISubcontractCreated>(new CreateSubcontractStatementCommand(organizationId, { id: userId, grant }, id, dto));
+    if (created.replayed) {
+      reply.status(HttpStatus.OK);
+    }
+    return created;
+  }
 
+  @Get('subcontracts/:id/statements')
+  @WorksiteOf('subcontract')
+  @RequirePermissions(Permission.PURCHASE_READ)
+  @ApiOperation({ summary: 'A contract’s statements, newest first', description: 'The percent always; the amount only with `budget:read` on the worksite.' })
+  @ApiResponse({ status: 404, description: UNKNOWN })
+  statements(@CurrentUser('id') userId: string, @CurrentUser('grant') grant: IAccessGrant, @Param('id', UuidPipe) id: string): Promise<ISubcontractStatement[]> {
+    return this.queryBus.execute(new GetSubcontractStatementsQuery({ id: userId, grant }, id));
+  }
+
+  @Get('subcontracts/:id/amendments')
+  @WorksiteOf('subcontract')
+  @RequirePermissions(Permission.PURCHASE_READ, Permission.BUDGET_READ)
+  @ApiOperation({ summary: 'A contract’s amendments, newest first: all money' })
+  @ApiResponse({ status: 404, description: UNKNOWN })
+  amendments(@Param('id', UuidPipe) id: string): Promise<ISubcontractAmendment[]> {
+    return this.queryBus.execute(new GetSubcontractAmendmentsQuery(id));
+  }
 }

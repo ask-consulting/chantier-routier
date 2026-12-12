@@ -4,7 +4,14 @@ import {
   grantAllows,
   IAccessGrant,
   ICreateSubcontract,
+  ICreateSubcontractStatement,
+  isDay,
+  isSubcontractPercent,
+  ISubcontractStatement,
+  siteToday,
+  subcontractStatementView,
   ISubcontract,
+  ISubcontractAmendment,
   ISubcontractCreated,
   IUpdateSubcontract,
   isSubcontractAmount,
@@ -21,7 +28,7 @@ import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { SubcontractProblemsException, SubcontractRefusedException } from '../domain/subcontract.exceptions';
 import { contractDigest } from '../domain/subcontract-digest';
-import { SUBCONTRACT_PORT, SubcontractPort, SubcontractRow } from '../domain/subcontract.port';
+import { SUBCONTRACT_PORT, SubcontractPort, SubcontractRow, SubcontractStatementKey } from '../domain/subcontract.port';
 
 /** The caller as these routes need them: who, and what the guard loaded. */
 export interface SubcontractCaller {
@@ -258,9 +265,137 @@ export class DeleteSubcontractHandler implements ICommandHandler<DeleteSubcontra
   }
 }
 
+export class GetSubcontractAmendmentsQuery {
+  constructor(public readonly id: string) {}
+}
+
+/** All money: the route asks `budget:read` with `purchase:read`, on the contract's worksite. */
+@QueryHandler(GetSubcontractAmendmentsQuery)
+export class GetSubcontractAmendmentsHandler implements IQueryHandler<GetSubcontractAmendmentsQuery> {
+  constructor(
+    @Inject(SUBCONTRACT_PORT) private readonly contracts: SubcontractPort,
+    @Inject(ACCOUNT_NAMES) private readonly names: AccountNames,
+  ) {}
+
+  async execute({ id }: GetSubcontractAmendmentsQuery): Promise<ISubcontractAmendment[]> {
+    await worksiteOf(this.contracts, id);
+    const rows = await this.contracts.amendments(id);
+    const label = await labelsOf(this.names, rows.map((row) => row.byId));
+    return rows.map((row) => ({ id: row.id, previousAmount: row.previousAmount, amount: row.amount, reason: row.reason, at: row.at.toISOString(), byLabel: label(row.byId) }));
+  }
+}
+
+export class CreateSubcontractStatementCommand {
+  constructor(
+    public readonly organizationId: string,
+    public readonly caller: SubcontractCaller,
+    public readonly id: string,
+    public readonly data: ICreateSubcontractStatement,
+    public readonly now: Date = new Date(),
+  ) {}
+}
+
+/**
+ * A statement, in the order of a contract's creation: the right on the
+ * contract's worksite (the guard), then the key — the same statement, by the
+ * same author on this worksite and this contract, given back; any other use,
+ * a percent, a day or a reason changed among them, 409 — then the rules,
+ * and `basedOn` under the contract's lock. Its answer has no amount: written
+ * without `budget:read`, it says nothing of the money either.
+ */
+@CommandHandler(CreateSubcontractStatementCommand)
+export class CreateSubcontractStatementHandler implements ICommandHandler<CreateSubcontractStatementCommand> {
+  constructor(@Inject(SUBCONTRACT_PORT) private readonly contracts: SubcontractPort) {}
+
+  async execute({ organizationId, caller, id, data, now }: CreateSubcontractStatementCommand): Promise<ISubcontractCreated> {
+    const worksiteId = await worksiteOf(this.contracts, id);
+    const reason = data.reason === null || data.reason === undefined ? null : data.reason.trim();
+    const asked = { percent: data.percent, statedOn: data.on, reason };
+    const replay = await this.replayOf(data.requestId, caller, worksiteId, id, asked);
+    if (replay) {
+      return replay;
+    }
+    const problems: { field: string; code: (typeof SUBCONTRACT_ERRORS)[keyof typeof SUBCONTRACT_ERRORS] }[] = [];
+    if (!isSubcontractPercent(data.percent)) {
+      problems.push({ field: 'percent', code: SUBCONTRACT_ERRORS.percentRange });
+    }
+    // A day of the calendar, never ahead of the site's today (decided provisionally: docs/35 says no more).
+    if (!isDay(data.on) || data.on > siteToday(now)) {
+      problems.push({ field: 'on', code: SUBCONTRACT_ERRORS.invalid });
+    }
+    if (reason !== null && (!saysSomething(reason) || reason.length > SUBCONTRACT_REASON_MAX)) {
+      problems.push({ field: 'reason', code: SUBCONTRACT_ERRORS.invalid });
+    }
+    if (problems.length > 0) {
+      throw new SubcontractProblemsException(problems);
+    }
+    try {
+      const stated = await this.contracts.state({ organizationId, worksiteId, subcontractId: id, requestId: data.requestId, basedOn: data.basedOn, percent: data.percent, on: data.on, reason, byId: caller.id });
+      if (stated === null) {
+        throw new ResourceNotFoundException('Subcontract', id);
+      }
+      return { id: stated, replayed: false };
+    } catch (error) {
+      // Sent twice at once: the other request took the key first — the same statement, given back.
+      if (error instanceof SubcontractRefusedException && error.fieldErrors?.[0]?.code === SUBCONTRACT_ERRORS.requestIdTaken) {
+        const raced = await this.replayOf(data.requestId, caller, worksiteId, id, asked);
+        if (raced) {
+          return raced;
+        }
+      }
+      throw error;
+    }
+  }
+
+  private async replayOf(
+    requestId: string,
+    caller: SubcontractCaller,
+    worksiteId: string,
+    id: string,
+    asked: Pick<SubcontractStatementKey, 'percent' | 'statedOn' | 'reason'>,
+  ): Promise<ISubcontractCreated | null> {
+    const found = await this.contracts.statementByRequestId(requestId);
+    if (!found) {
+      return null;
+    }
+    const same = found.percent === asked.percent && found.statedOn === asked.statedOn && found.reason === asked.reason;
+    if (!same || found.byId !== caller.id || found.worksiteId !== worksiteId || found.subcontractId !== id) {
+      throw new SubcontractRefusedException('requestId', SUBCONTRACT_ERRORS.requestIdTaken);
+    }
+    return { id: found.id, replayed: true };
+  }
+}
+
+export class GetSubcontractStatementsQuery {
+  constructor(
+    public readonly caller: SubcontractCaller,
+    public readonly id: string,
+  ) {}
+}
+
+/** The statements, newest first: the percent always — progress — the amount only under `budget:read`. */
+@QueryHandler(GetSubcontractStatementsQuery)
+export class GetSubcontractStatementsHandler implements IQueryHandler<GetSubcontractStatementsQuery> {
+  constructor(
+    @Inject(SUBCONTRACT_PORT) private readonly contracts: SubcontractPort,
+    @Inject(ACCOUNT_NAMES) private readonly names: AccountNames,
+  ) {}
+
+  async execute({ caller, id }: GetSubcontractStatementsQuery): Promise<ISubcontractStatement[]> {
+    const worksiteId = await worksiteOf(this.contracts, id);
+    const rows = await this.contracts.statements(id);
+    const label = await labelsOf(this.names, rows.map((row) => row.byId));
+    const money = seesMoney(caller, worksiteId);
+    return rows.map((row) => subcontractStatementView({ id: row.id, percent: row.percent, on: row.statedOn, reason: row.reason, byLabel: label(row.byId), amount: row.amount }, money));
+  }
+}
+
 export const SUBCONTRACT_HANDLERS = [
   GetSubcontractsHandler,
   CreateSubcontractHandler,
   UpdateSubcontractHandler,
   DeleteSubcontractHandler,
+  GetSubcontractAmendmentsHandler,
+  CreateSubcontractStatementHandler,
+  GetSubcontractStatementsHandler,
 ];
