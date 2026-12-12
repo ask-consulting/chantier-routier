@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { siteDay } from '@/features/attendance/model/attendance';
+import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -129,7 +130,7 @@ async function open() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = await render(app(client));
   await screen.findByText('Envoyer la déclaration');
-  return { ...view, /** The screen left, the app still there. */ leave: () => view.rerender(app(client, false)) };
+  return { ...view, client, /** The screen left, the app still there. */ leave: () => view.rerender(app(client, false)) };
 }
 const posted = () => api.history.post.filter((request) => request.url?.endsWith('/hse-events')).map((request) => JSON.parse(request.data as string) as Record<string, unknown>);
 const describeIt = async (words: string) => fireEvent.changeText(screen.getByLabelText('Ce qui s’est passé'), words);
@@ -320,6 +321,30 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0]).toMatchObject({ victims: [W2] });
+    await view.unmount();
+  });
+
+  it('hse:report taken away, the screen open: the names leave the memory', async () => {
+    const view = await open();
+    await fireEvent.press(screen.getByText('Accident'));
+    await screen.findByText(/Hedi Jaziri/);
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.TIMESHEET_READ]));
+    await act(async () => void (await view.client.invalidateQueries({ queryKey: MY_ACCESS_KEY })));
+    await waitFor(() => expect(screen.queryByText(/Hedi Jaziri/)).toBeNull());
+    expect(JSON.stringify(view.client.getQueryCache().getAll().map((query) => query.state.data ?? null))).not.toContain('Hedi');
+    await view.unmount();
+  });
+
+  it('the team refused: no name left, the rights read again', async () => {
+    const view = await open();
+    await fireEvent.press(screen.getByText('Accident'));
+    await screen.findByText(/Hedi Jaziri/);
+    api.onGet(TEAM_URL).reply(403, {});
+    const rights = () => api.history.get.filter((request) => request.url?.endsWith('/me/access')).length;
+    const before = rights();
+    await act(async () => void (await view.client.invalidateQueries({ queryKey: ['hse'] })));
+    await waitFor(() => expect(screen.queryByText(/Hedi Jaziri/)).toBeNull());
+    await waitFor(() => expect(rights()).toBe(before + 1));
     await view.unmount();
   });
 
