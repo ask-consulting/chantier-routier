@@ -90,9 +90,9 @@ export function JournalNoteForm({
       setFailure('tooManyPhotos');
       return;
     }
-    const started: Attempt = attempt ?? { clientId: crypto.randomUUID(), notedAt: new Date().toISOString(), fileIds: photos.map(() => null) };
-    const kept = withSent ? photos.filter((_, index) => started.fileIds[index] !== null) : photos;
-    const current: Attempt = withSent ? { ...started, fileIds: started.fileIds.filter((id) => id !== null) } : started;
+    const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), notedAt: new Date().toISOString(), fileIds: photos.map(() => null) };
+    // One after the other, stopped at the first refused: those gone are the first ones, their place unchanged.
+    const kept = withSent ? photos.filter((_, index) => current.fileIds[index] !== null) : photos;
     setPhotos(kept);
     setAttempt(current);
     sending.current = true;
@@ -280,6 +280,7 @@ export function JournalNoteForm({
                 <li key={`${photo.name}-${index}`} className="flex flex-col items-start gap-1">
                   <Thumb file={photo} alt={t('chosenPhoto', { index: index + 1 })} />
                   <span className="max-w-24 truncate text-xs text-fg-muted">{photo.name}</span>
+                  {failure === 'storageFull' && attempt?.fileIds[index] === null && <span className="text-xs font-medium text-danger">{t('photoNotSent')}</span>}
                   {!held && (
                     <Button variant="secondary" size="sm" onClick={() => setPhotos(photos.filter((_, at) => at !== index))}>
                       {t('removePhoto', { index: index + 1 })}

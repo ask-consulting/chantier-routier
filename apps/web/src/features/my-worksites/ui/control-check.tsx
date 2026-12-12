@@ -80,9 +80,9 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
       return;
     }
     setFailure(null);
-    const started: Attempt = attempt ?? { clientId: crypto.randomUUID(), checkedAt: new Date().toISOString(), fileIds: photos.map(() => null) };
-    const kept = withSent ? photos.filter((_, index) => started.fileIds[index] !== null) : photos;
-    const current: Attempt = withSent ? { ...started, fileIds: started.fileIds.filter((id) => id !== null) } : started;
+    const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), checkedAt: new Date().toISOString(), fileIds: photos.map(() => null) };
+    // One after the other, stopped at the first refused: those gone are the first ones, their place unchanged.
+    const kept = withSent ? photos.filter((_, index) => current.fileIds[index] !== null) : photos;
     setPhotos(kept);
     setAttempt(current);
     sending.current = true;
@@ -196,6 +196,8 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
           {photos.map((photo, index) => (
             <li key={`${photo.name}-${index}`} className="flex flex-col items-start gap-1">
               <Thumb file={photo} alt={t('chosenPhoto', { index: index + 1 })} />
+              {/* Which one is missing, before the check is recorded without it. */}
+              {failure === 'storageFull' && attempt?.fileIds[index] === null && <span className="text-xs font-medium text-danger">{t('photoNotSent')}</span>}
               {!held && (
                 <Button
                   variant="secondary"

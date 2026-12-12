@@ -899,6 +899,7 @@
     }
   },
   "controlCheck": {
+    "photoNotSent": "Pas envoyée",
     "sendWithSent": "{count, plural, one {Envoyer avec la photo déjà partie} other {Envoyer avec les # photos déjà parties}}",
     "record": "Enregistrer un contrôle",
     "recordFor": "Enregistrer un contrôle de « {label} »",
@@ -2483,6 +2484,7 @@
     "correctedBy": "Corrigée par la note de {time} ({name})"
   },
   "journalNote": {
+    "photoNotSent": "Pas envoyée",
     "sendWithSent": "{count, plural, =0 {Envoyer sans photo} one {Envoyer avec la photo déjà partie} other {Envoyer avec les # photos déjà parties}}",
     "title": "Ajouter une note",
     "kind": "Type de note",

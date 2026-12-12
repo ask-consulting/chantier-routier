@@ -899,6 +899,7 @@
     }
   },
   "controlCheck": {
+    "photoNotSent": "ما تبعثتش",
     "sendWithSent": "{count, plural, one {ابعث بالتصويرة اللي مشات} other {ابعث بالتصاور اللي مشاو (#)}}",
     "record": "سجّل مراقبة",
     "recordFor": "سجّل مراقبة لـ«{label}»",
@@ -2483,6 +2484,7 @@
     "correctedBy": "صلّحتها ملاحظة الساعة {time} ({name})"
   },
   "journalNote": {
+    "photoNotSent": "ما تبعثتش",
     "sendWithSent": "{count, plural, =0 {ابعث من غير تصويرة} one {ابعث بالتصويرة اللي مشات} other {ابعث بالتصاور اللي مشاو (#)}}",
     "title": "زيد ملاحظة",
     "kind": "نوع الملاحظة",

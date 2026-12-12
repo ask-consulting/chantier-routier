@@ -151,7 +151,10 @@ describe('taking a note', () => {
     renderWithProviders(<JournalNoteForm worksiteId="w-1" date="2026-12-05" closed={false} />);
     fill('Fuite sur la conduite', [photo('a.jpg'), photo('b.jpg')]);
     send();
-    fireEvent.click(await screen.findByRole('button', { name: 'Envoyer avec la photo déjà partie' }));
+    const without = await screen.findByRole('button', { name: 'Envoyer avec la photo déjà partie' });
+    expect(screen.getByText('Pas envoyée').closest('li')?.textContent).toContain('b.jpg');
+    expect(posted()).toHaveLength(0);
+    fireEvent.click(without);
     await screen.findByText(/Pas de réponse/);
     expect(screen.queryByText('b.jpg')).toBeNull();
     send('Renvoyer');

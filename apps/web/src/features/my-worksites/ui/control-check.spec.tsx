@@ -149,7 +149,11 @@ describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
     expect(screen.queryByRole('button', { name: /^Envoyer/ })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Envoyer avec la photo déjà partie' }));
+    const without = await screen.findByRole('button', { name: 'Envoyer avec la photo déjà partie' });
+    // The second one is missing, said on it — and nothing recorded until the person says so.
+    expect(screen.getByText('Pas envoyée').closest('li')?.querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('Photo choisie 2');
+    expect(posted()).toHaveLength(0);
+    fireEvent.click(without);
     expect(await screen.findByRole('list', { name: 'Historique des contrôles' })).toBeTruthy();
     expect(posted()).toHaveLength(1);
     expect(posted()[0]!.photoFileIds).toEqual([FILE_1]);
