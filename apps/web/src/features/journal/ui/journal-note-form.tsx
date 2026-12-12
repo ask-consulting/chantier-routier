@@ -290,7 +290,7 @@ export function JournalNoteForm({
           )}
           {failure !== null && RESTART_AFTER.has(failure) && (
             <div>
-              <Button variant="secondary" onClick={restart}>
+              <Button variant="secondary" className="h-auto min-h-10 py-2" onClick={restart}>
                 {t('restart')}
               </Button>
             </div>
