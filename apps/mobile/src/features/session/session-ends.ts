@@ -2,7 +2,7 @@ import { forgetWorksite } from '@/features/attendance/last-worksite';
 import type { SessionEnd } from '@/shared/api/session';
 import { forgetAccount } from '@/shared/offline/device-store';
 import { stopWrites } from '@/shared/offline/outbox';
-import { forgetAccountPhotos } from '@/shared/offline/photo-store';
+import { forgetAccountPhotos, sweepPhotoCaches } from '@/shared/offline/photo-store';
 
 /**
  * What the phone kept for the account goes with it: when the person signs
@@ -12,6 +12,7 @@ import { forgetAccountPhotos } from '@/shared/offline/photo-store';
  */
 function forgetAll(accountId: string | null): void {
   void forgetWorksite();
+  sweepPhotoCaches();
   if (accountId) {
     void forgetAccount(accountId);
     forgetAccountPhotos(accountId);

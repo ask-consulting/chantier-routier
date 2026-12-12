@@ -35,9 +35,9 @@ function accountDirectory(accountId: string): Directory {
  * named by its key, an expense's receipt `expenses-<key>` — never a delivery's
  * key, which is a UUID. A queue tidying its photos only touches its shelf.
  */
-export type PhotoShelf = 'deliveries' | 'expenses' | 'journal' | 'controls';
+export type PhotoShelf = 'deliveries' | 'expenses' | 'journal' | 'controls' | 'hse';
 /** The shelves named by a prefix; the deliveries', the first, by none. */
-const PREFIXED: readonly PhotoShelf[] = ['expenses', 'journal', 'controls'];
+const PREFIXED: readonly PhotoShelf[] = ['expenses', 'journal', 'controls', 'hse'];
 const nameOf = (key: string, shelf: PhotoShelf) => (shelf === 'deliveries' ? key : `${shelf}-${key}`);
 const onShelf = (name: string, shelf: PhotoShelf) =>
   shelf === 'deliveries' ? !PREFIXED.some((other) => name.startsWith(`${other}-`)) : name.startsWith(`${shelf}-`);
@@ -144,6 +144,45 @@ export function forgetPhotosExcept(accountId: string, keys: ReadonlySet<string>,
     // What could not be read stays until the account is left.
   }
   return gone;
+}
+
+/** Where expo-image-picker and expo-image-manipulator write their files. */
+const CACHES = ['ImagePicker', 'ImageManipulator'];
+/** The photos being made ready, by file name: read by the manipulator, never swept under it. */
+const preparing = new Set<string>();
+const fileName = (uri: string) => uri.split('/').pop() ?? uri;
+
+/** Runs the work on a photo of the caches, kept from the sweep meanwhile. */
+export async function whilePreparing<T>(uri: string, work: () => Promise<T>): Promise<T> {
+  preparing.add(fileName(uri));
+  try {
+    return await work();
+  } finally {
+    preparing.delete(fileName(uri));
+  }
+}
+
+/**
+ * At start-up — the app killed before a photo was queued — and on leaving an
+ * account: no photo stays behind in the caches. Those queued are on their
+ * shelf already, elsewhere.
+ */
+export function sweepPhotoCaches(): void {
+  for (const name of CACHES) {
+    try {
+      const directory = new Directory(Paths.cache, name);
+      if (!directory.exists) {
+        continue;
+      }
+      for (const entry of directory.list()) {
+        if (!preparing.has(entry.name)) {
+          entry.delete();
+        }
+      }
+    } catch {
+      // Tried again at the next start.
+    }
+  }
 }
 
 /** At start-up: photos of any account older than seven days go, like everything kept. */

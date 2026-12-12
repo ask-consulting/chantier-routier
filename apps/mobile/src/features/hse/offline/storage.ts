@@ -1,6 +1,9 @@
 import { keep, read, whenExpired } from '@/shared/offline/device-store';
 import { givenUpList } from '@/shared/offline/given-up';
-import { isQueued, splitByAge, type Queued } from './queue';
+import { forgetPhotosExcept } from '@/shared/offline/photo-store';
+import { isQueued, photosOf, splitByAge, type Queued } from './queue';
+
+export const SHELF = 'hse';
 
 const QUEUE = 'hse.queue';
 /** The keys of the reports given up, until the person has read so. */
@@ -16,6 +19,8 @@ export async function readQueue(accountId: string, now: number = Date.now()): Pr
   const stored = await read<unknown[]>(accountId, QUEUE, now);
   const valid = Array.isArray(stored?.value) ? stored.value.filter(isQueued) : [];
   const { fresh, dropped: old } = splitByAge(valid, now);
+  // A photo no fresh report waits for goes: those of the reports past seven days with them.
+  forgetPhotosExcept(accountId, new Set(photosOf(fresh)), SHELF);
   if (old.length > 0) {
     await keepQueue(accountId, fresh, now);
   }

@@ -91,6 +91,18 @@ describe('who sees the talks (docs/36 §5.7)', () => {
     expect(screen.queryByText(/Karim/)).toBeNull();
   });
 
+  it('hse:read taken back, hse:report kept: the names leave the screen and the memory at once', async () => {
+    rights.held = new Set(['hse:read', 'hse:report']);
+    api.onGet(FIRST).replyOnce(200, page([talk()]));
+    const view = show();
+    expect((await screen.findByText(/2 participants/)).textContent).toContain('Karim Benali');
+    api.onGet(FIRST).reply(() => new Promise(() => undefined));
+    rights.held = new Set(['hse:report']);
+    view.rerender(<Page teams={{}} />);
+    expect(document.body.textContent).not.toContain('Karim Benali');
+    expect(JSON.stringify(view.queryClient.getQueryCache().getAll().map((query) => query.state.data ?? null))).not.toContain('Karim');
+  });
+
   it('a code it does not know: the topic left out, never shown raw; a free one as typed; one anonymised, said so', async () => {
     rights.held = new Set(['hse:read']);
     api.onGet(FIRST).reply(

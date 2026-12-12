@@ -159,6 +159,10 @@ describe('WorksiteExpenses', () => {
     expect(link.getAttribute('href')).toBe('https://files.test/r?sig=abc');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    // Opened: the button is back, to ask for a fresh link.
+    link.addEventListener('click', (click) => click.preventDefault());
+    fireEvent.click(link);
+    expect(await screen.findByRole('button', { name: 'Justificatif' })).toBeTruthy();
   });
 
   it('refuses a reason that says nothing, as the API does — spaces, invisible marks, punctuation', async () => {

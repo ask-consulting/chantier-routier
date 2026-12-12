@@ -1,16 +1,21 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { HSE_ERRORS, Permission, type IAttendanceDay, type IMyWorksite } from '@chantia/shared';
+import { HSE_ERRORS, HSE_LIMITS, Permission, type IAttendanceDay, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { fr } from '@/shared/i18n/messages/fr';
 import { dayOf } from '@/shared/lib/site-day';
 import { resumeWrites } from '@/shared/offline/outbox';
-import { resetMocks, router } from '@/test/mocks';
-import { goOnline } from '@/test/network';
+import { File, files } from '@/test/file-system';
+import { manipulator, picked, resetMocks, router } from '@/test/mocks';
+import { goOffline, goOnline } from '@/test/network';
+import { hasPhoto } from '@/shared/offline/photo-store';
+import type { QueuedReport } from './offline/queue';
+import { readQueue } from './offline/storage';
 import { keepDay } from '@/features/attendance/offline/storage';
 import { formatDay } from '@/features/journal/model/day';
 import { occurredAtOf, siteClock } from './model/occurred';
@@ -29,7 +34,13 @@ jest.mock('./hse-ready', () => ({
   },
 }));
 let mockKeys = 0;
-jest.mock('expo-crypto', () => ({ randomUUID: () => `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}` }));
+jest.mock('expo-crypto', () => ({
+  randomUUID: () => {
+    // A test makes the phone fail with `NaN`.
+    if (Number.isNaN(mockKeys)) throw new Error('no key');
+    return `00000000-0000-4000-8000-${String((mockKeys += 1)).padStart(12, '0')}`;
+  },
+}));
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
@@ -99,20 +110,23 @@ afterEach(() => {
   renewals.restore();
 });
 
-async function open() {
-  const view = await render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+/** The app around the report's screen, or with that screen left. */
+const app = (client: QueryClient, shown = true) => (
+    <QueryClientProvider client={client}>
       <SessionProvider>
         <HseQueueProvider>
           <I18nProvider accountLocale="fr" known>
-            <ReportScreen />
+            {shown && <ReportScreen />}
           </I18nProvider>
         </HseQueueProvider>
       </SessionProvider>
-    </QueryClientProvider>,
-  );
+    </QueryClientProvider>
+);
+async function open() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = await render(app(client));
   await screen.findByText('Envoyer la déclaration');
-  return view;
+  return { ...view, /** The screen left, the app still there. */ leave: () => view.rerender(app(client, false)) };
 }
 const posted = () => api.history.post.filter((request) => request.url?.endsWith('/hse-events')).map((request) => JSON.parse(request.data as string) as Record<string, unknown>);
 const describeIt = async (words: string) => fireEvent.changeText(screen.getByLabelText('Ce qui s’est passé'), words);
@@ -418,5 +432,202 @@ describe('the « + » entry', () => {
     expect(router.push).toHaveBeenLastCalledWith('/safety-talk');
     await open.unmount();
     mockReady = false;
+  });
+});
+
+describe('the photos of a report, from the screen (HSE-3)', () => {
+  const FILES = `${BASE}/worksites/${WS}/files`;
+  const PHOTO_ID = '00000000-0000-4000-8000-00000000f001';
+  /** One more photo taken: the camera writes its original, the button is pressed, the count says so. */
+  const take = async (n: number) => {
+    const uri = `file:///camera/${n}.jpg`;
+    files.set(uri, { modificationTime: Date.now() });
+    picked.photos = [{ uri, name: `${n}.jpg` }];
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    await screen.findByText(new RegExp(`^Photos? : ${n} sur ${HSE_LIMITS.photosMax}$`));
+  };
+
+  it('taken, made ready — the camera’s original gone — and sent with the report; none left on the phone', async () => {
+    api.onPost(FILES).reply(201, { id: PHOTO_ID });
+    const view = await open();
+    await fireEvent.press(screen.getByText('Presqu’accident'));
+    await describeIt('Une planche tombée.');
+    await take(1);
+    expect(files.has('file:///camera/1.jpg')).toBe(false);
+    expect(screen.getByLabelText('Photo 1')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await waitFor(() => expect(posted()).toEqual([expect.objectContaining({ kind: 'near_miss', photoIds: [PHOTO_ID] })]));
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+    // The next report starts with none.
+    expect(screen.getByText(`Photo : 0 sur ${HSE_LIMITS.photosMax}`)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('six at most, one taken off by hand; leaving without sending deletes the rest', async () => {
+    const view = await open();
+    for (let n = 1; n <= HSE_LIMITS.photosMax; n += 1) {
+      await take(n);
+    }
+    expect(screen.queryByText('Prendre une photo')).toBeNull();
+    await fireEvent.press(screen.getAllByText('Retirer')[0]!);
+    expect(files.has('file:///camera/1.jpg.jpeg')).toBe(false);
+    expect(screen.getByText('Prendre une photo')).toBeTruthy();
+    expect(files.size).toBe(HSE_LIMITS.photosMax - 1);
+    await view.unmount();
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('one that cannot be made ready: said, its original deleted, nothing added', async () => {
+    const view = await open();
+    manipulator.manipulateAsync.mockRejectedValueOnce(new Error('unreadable'));
+    files.set('file:///camera/1.jpg', { modificationTime: Date.now() });
+    picked.photos = [{ uri: 'file:///camera/1.jpg', name: '1.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    expect(await screen.findByText(fr.journal.photoFailed)).toBeTruthy();
+    expect([...files.keys()]).toEqual([]);
+    expect(screen.getByText(`Photo : 0 sur ${HSE_LIMITS.photosMax}`)).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('the screen left while one is made ready: the copy goes too', async () => {
+    const view = await open();
+    let finish = () => {};
+    manipulator.manipulateAsync.mockImplementationOnce(
+      (uri: string) =>
+        new Promise((resolve) => {
+          finish = () => {
+            files.set(`${uri}.jpeg`, { modificationTime: Date.now() });
+            resolve({ uri: `${uri}.jpeg`, width: 0, height: 0 });
+          };
+        }),
+    );
+    files.set('file:///camera/1.jpg', { modificationTime: Date.now() });
+    picked.photos = [{ uri: 'file:///camera/1.jpg', name: '1.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await view.unmount();
+    finish();
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  /** A step held until the test lets it go. */
+  const gate = () => {
+    let open = () => {};
+    const passed = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { passed, open: () => open() };
+  };
+  const ready = async (count: number) => {
+    const view = await open();
+    await fireEvent.press(screen.getByText('Presqu’accident'));
+    await describeIt('Une planche tombée.');
+    for (let n = 1; n <= count; n += 1) {
+      await take(n);
+    }
+    return view;
+  };
+  const move = File.prototype.move;
+  afterEach(() => {
+    File.prototype.move = move;
+  });
+
+  it('the screen left right after « Envoyer », its photos still being moved: the report is kept, every photo with it', async () => {
+    goOffline();
+    const held = gate();
+    File.prototype.move = async function (this: File, target: File) {
+      await held.passed;
+      return move.call(this, target);
+    };
+    const view = await ready(2);
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await view.leave();
+    expect(screen.queryByText('Envoyer la déclaration')).toBeNull();
+    held.open();
+    // Read once, when all is moved: reading the queue tidies the photos no report names yet.
+    await waitFor(() => expect([...files.keys()].filter((name) => name.includes('/hse-'))).toHaveLength(2));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    const kept = (await readQueue(ME.id)).queue[0] as QueuedReport;
+    expect(kept.photos).toHaveLength(2);
+    expect(kept.photoLost).toBeUndefined();
+    expect(kept.photos!.every((photo) => hasPhoto(ME.id, photo.id, 'hse'))).toBe(true);
+    await view.unmount();
+  });
+
+  it('« Envoyer » pressed twice while it is being kept: one report', async () => {
+    goOffline();
+    const held = gate();
+    File.prototype.move = async function (this: File, target: File) {
+      await held.passed;
+      return move.call(this, target);
+    };
+    const view = await ready(1);
+    // Both presses in the same frame: the button is not drawn disabled yet.
+    const press = screen.getByText('Envoyer la déclaration');
+    await act(async () => {
+      void fireEvent.press(press);
+      void fireEvent.press(press);
+    });
+    held.open();
+    await screen.findByText(fr.hse.form.queued);
+    expect((await readQueue(ME.id)).queue).toHaveLength(1);
+    await view.unmount();
+  });
+
+  it('a report that could not be queued: said, what was typed still there, and not twice once tried again', async () => {
+    goOffline();
+    const view = await ready(1);
+    mockKeys = Number.NaN;
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText(fr.hse.form.notKept)).toBeTruthy();
+    expect(screen.getByDisplayValue('Une planche tombée.')).toBeTruthy();
+    expect([...files.keys()]).toEqual([]);
+    mockKeys = 0;
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await screen.findByText(fr.hse.form.queued);
+    expect((await readQueue(ME.id)).queue).toHaveLength(1);
+    await view.unmount();
+  });
+
+  it('while one is made ready: no other taken, no report sent without it', async () => {
+    const held = gate();
+    const view = await ready(0);
+    manipulator.manipulateAsync.mockImplementation(async (uri: string) => {
+      await held.passed;
+      files.set(`${uri}.jpeg`, { modificationTime: Date.now() });
+      return { uri: `${uri}.jpeg`, width: 0, height: 0 };
+    });
+    files.set('file:///camera/1.jpg', { modificationTime: Date.now() });
+    picked.photos = [{ uri: 'file:///camera/1.jpg', name: '1.jpg' }];
+    const again = screen.getByText('Prendre une photo');
+    await act(async () => {
+      void fireEvent.press(again);
+      void fireEvent.press(again);
+    });
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalled());
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(posted()).toEqual([]);
+    expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1);
+    held.open();
+    await screen.findByText(`Photo : 1 sur ${HSE_LIMITS.photosMax}`);
+    expect([...files.keys()]).toEqual(['file:///camera/1.jpg.jpeg']);
+    await view.unmount();
+  });
+
+  it('a photo lost before it left: said on the report, sent without it when the person says so', async () => {
+    goOffline();
+    api.onPost(FILES).reply(201, { id: PHOTO_ID });
+    const view = await ready(2);
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    await screen.findByText(fr.hse.form.waiting);
+    files.delete([...files.keys()][0]!);
+    await act(async () => goOnline());
+    expect(await screen.findByText(fr.hse.form.photoLost)).toBeTruthy();
+    expect(screen.getByText(fr.hse.form.discard)).toBeTruthy();
+    expect(posted()).toEqual([]);
+    await fireEvent.press(screen.getByText(fr.hse.form.sendWithoutLost));
+    // The one still here goes with it.
+    await waitFor(() => expect(posted()).toEqual([expect.objectContaining({ photoIds: [PHOTO_ID] })]));
+    await view.unmount();
   });
 });
