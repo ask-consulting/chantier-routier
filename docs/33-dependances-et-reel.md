@@ -74,17 +74,20 @@ l'engagement, il ne bouge que par une action du conducteur. Le retard propagé e
     - un contrôle (`control_checks.checked_at`) ;
     - une case « fait » (`task_completions.at`, `kind = 'done'`).
 
-    Un pourcentage saisi avant (docs/27) n'a pas de date : il ne compte pas.
+    Un pourcentage saisi avant (docs/27) n'a pas de date : il ne compte pas, ni la case
+    « fait » reprise de lui, sans auteur. Une quantité corrigée à 0 ne compte pas non plus, ni
+    un présent corrigé en absent : c'est le fait restant le plus ancien qui donne le jour.
   - `actualEnd` : le jour de `completed_at` (déjà posé par trigger), vide tant que la ligne
-    n'est pas à 100 %.
+    n'est pas à 100 %. Une ligne retouchée après ses 100 % ne commence jamais après sa fin.
   - **Jour du chantier** : les horodatages (`control_checks.checked_at`,
     `task_completions.at`, `completed_at`) sont ramenés au jour d'Africa/Tunis, la référence
-    de `siteToday`, avant le `MIN`. Test : un contrôle à 23 h 30 UTC compte pour le jour
+    de `siteToday`, avant d'être comparés aux jours. Test : un contrôle à 23 h 30 UTC compte pour le jour
     suivant à Tunis.
 - Lues dans la requête du planning, par **une requête groupée par source**
   (`MIN(date) … GROUP BY task_id`), jamais ligne par ligne.
   - **Chaque requête est bornée au chantier** (`WHERE organization_id = … AND worksite_id =
-    …`), sur un index nommé au §5.
+    …`), sur un index nommé au §5. Avant la migration, les contrôles et les cases « fait » se
+    lisent par l'index de l'entreprise.
   - **Test de coût** par `work.steps`, sur un planning de 0, 1 puis N lignes : le nombre de
     lectures est le même (une par source, quatre au plus), quel que soit N. Sans chrono, sauf
     le garde-fou large de 2 000 ms.
@@ -393,11 +396,10 @@ précède.
 2. **Ce qui vient du corps** : jamais `organization_id` ni `worksite_id`. Ils viennent du jeton
    et de la route. Toutes les écritures passent par `TENANT_PRISMA`.
 3. **Lectures des dates réelles** :
-   - les deux sources datées (`timesheets.date`, `quantity_entries.done_on`) passent par un
-     `groupBy` sur `TENANT_PRISMA` ;
-   - les deux sources horodatées (`control_checks.checked_at`, `task_completions.at`) passent
-     par `$queryRaw`, parce que `groupBy` ne sait pas faire `AT TIME ZONE 'Africa/Tunis'` (§3.3).
-     `organization_id` y est lu dans `TenantContext`, `worksite_id` dans la route.
+   - les quatre sources passent par un `groupBy` sur `TENANT_PRISMA`, bornées au chantier de la
+     route. **Aucun SQL brut** ;
+   - un horodatage est ramené au jour de Tunis **après** le minimum : un instant plus tardif ne
+     tombe jamais un jour plus tôt, donc le jour du premier est le premier jour.
 
    Test A/B : un pointage de B sur un id de ligne de A ne donne aucune date à A.
 4. **`actualStart` et `actualEnd` ne portent qu'une date** : ni la source, ni une personne.
