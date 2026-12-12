@@ -7,7 +7,11 @@ import { FILE_REPOSITORY, FileRepositoryPort } from '../domain/file.ports';
 
 export class GetStorageUsageQuery {}
 
-/** What the caller's company keeps, against the limit an upload is refused on: the same count, the same limit. */
+/**
+ * What the caller's company keeps, its tender drafts included, against its
+ * limit: the count a tender is refused on. A photo is refused on the files
+ * alone, so this may say `full` a little early — never late.
+ */
 @QueryHandler(GetStorageUsageQuery)
 export class GetStorageUsageHandler implements IQueryHandler<GetStorageUsageQuery> {
   private readonly limitBytes: number;
@@ -20,7 +24,7 @@ export class GetStorageUsageHandler implements IQueryHandler<GetStorageUsageQuer
   }
 
   async execute(): Promise<IStorageUsage> {
-    const usedBytes = await this.files.usedBytes();
+    const usedBytes = await this.files.spaceUsed();
     return { usedBytes, limitBytes: this.limitBytes, level: storageLevel(usedBytes, this.limitBytes) };
   }
 }

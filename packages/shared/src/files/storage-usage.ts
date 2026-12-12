@@ -8,9 +8,11 @@ export type StorageLevel = 'ok' | 'low' | 'full';
 
 /**
  * What the company's files take of its space: `GET /organization/storage`,
- * under `organization:manage`, never cached. In bytes, as kept; the drafts of
- * a tender's import are not counted before it is validated. Nothing is ever
- * deleted for lack of room: the next file is refused.
+ * under `organization:manage`, never cached. In bytes, as kept, the drafts of
+ * a tender's import included: the count a tender is refused on. A photo or a
+ * receipt is refused on the files alone, so this may say `full` a little
+ * before, never after. Nothing is ever deleted for lack of room: the next file
+ * is refused.
  */
 export interface IStorageUsage {
   usedBytes: number;

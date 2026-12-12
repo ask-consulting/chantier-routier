@@ -169,7 +169,7 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
   private async keep(caller: DaoCaller, files: AsyncIterable<ArrivingFile>, { cut, serverSide }: UploadWatch): Promise<IDaoImport> {
     const id = randomUUID();
     const kept: DaoImportFileRecord[] = [];
-    const used = await serverSide(async () => (await this.fileStore.usedBytes()) + (await this.drafts.draftBytes()));
+    const used = await serverSide(() => this.fileStore.spaceUsed());
     const createdByName = await serverSide(() => this.drafts.authorName(caller.id));
     // Its row first, `uploading`, and each file's before its bytes: no object is ever put without a row naming it.
     await serverSide(() => this.drafts.begin({ id, organizationId: caller.organizationId, createdById: caller.id, createdByName }));
