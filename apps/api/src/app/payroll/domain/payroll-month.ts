@@ -1,4 +1,4 @@
-import { DatedSalary, dayCost, IPayrollLine, isoDay, IPayStatementLine, monthDays, monthlyPay, netPay, PayBasis, PayMode, SalaryChangeRule } from '@chantia/shared';
+import { DatedSalary, dayCost, IPayrollLine, IPayStatementLine, monthDays, monthlyPay, netPay, PayBasis, PayMode, SalaryChangeRule, salaryUntil } from '@chantia/shared';
 import type { AdvanceGiven, CarriedOwed, FrozenMonth, LumpSumDue, MonthlyPayroll, MonthlyWorker, PayrollDayRow, RegularizationDue } from './payroll.port';
 
 /** The month a pay is worked out for, and what pays by the month in it. */
@@ -12,8 +12,8 @@ export interface MonthlyContext {
 /**
  * A worker's gross for the month (docs/21): their validated days at the rate
  * frozen on each — and for a worker paid by the month, the salary less what
- * the month withholds (`monthlyPay`), in place of their days by the month.
- * A day in another way, before they were paid by the month, still counts.
+ * the month withholds (`monthlyPay`). Each day is paid once: by the salary
+ * when the file pays by the month that day, at its frozen rate otherwise.
  * `null` for a worker paid by the month with no salary in force that month.
  */
 export function grossOf(days: readonly PayrollDayRow[], month: string, rule: SalaryChangeRule, worker?: MonthlyWorker): { gross: number; untypedAbsences: number } | null {
@@ -21,7 +21,8 @@ export function grossOf(days: readonly PayrollDayRow[], month: string, rule: Sal
     return { gross: monthDays(days).gross, untypedAbsences: 0 };
   }
   const pay = monthlyPay(month, worker.history, rule, worker.days, worker.endsOn);
-  const otherWays = days.filter((day) => day.present && day.validated && day.payMode !== PayMode.MONTH).reduce((total, day) => total + dayCost(day), 0);
+  const salaryAt = salaryUntil(worker.history, worker.endsOn);
+  const otherWays = days.filter((day) => day.present && day.validated && salaryAt(day.date) === 0).reduce((total, day) => total + dayCost(day), 0);
   if (pay.salary === 0 && otherWays === 0 && days.length === 0) {
     return null;
   }
@@ -256,24 +257,16 @@ export function regularizationsDue(closed: readonly FrozenMonth[], days: readonl
 }
 
 /**
- * The file's latest stretch by the month, as of the history's end: its
- * salaries from the day each starts, and the day before another way took
- * over, if one did. `null`: the file does not pay by the month in it.
+ * The salary the file pays from each change on, `0` from one to another way:
+ * every stretch by the month is kept, so that a month is worked out with what
+ * was in force in it. In the order given — the later of two on one day wins.
  */
-export function monthlyStretch(history: readonly { payMode: PayMode; rate: number; effectiveFrom: string }[]): { history: DatedSalary[]; endsOn: string | null } | null {
-  let stretch: DatedSalary[] = [];
-  let endsOn: string | null = null;
-  for (const line of history) {
-    if (line.payMode === PayMode.MONTH) {
-      if (endsOn !== null) {
-        // Back to the month after another way: a new stretch, the one before over.
-        stretch = [];
-        endsOn = null;
-      }
-      stretch.push({ rate: line.rate, effectiveFrom: line.effectiveFrom });
-    } else if (stretch.length > 0 && endsOn === null) {
-      endsOn = isoDay(new Date(Date.parse(`${line.effectiveFrom}T00:00:00Z`) - 86_400_000));
-    }
-  }
-  return stretch.length > 0 ? { history: stretch, endsOn } : null;
+export function salariesOf(history: readonly { payMode: PayMode; rate: number; effectiveFrom: string }[]): DatedSalary[] {
+  return history.map(({ payMode, rate, effectiveFrom }) => ({ rate: payMode === PayMode.MONTH ? rate : 0, effectiveFrom }));
+}
+
+/** Whether the file pays by the month some day from `first` to `last`, the last day paid included. */
+export function paidByMonthBetween({ history, endsOn }: Pick<MonthlyWorker, 'history' | 'endsOn'>, first: string, last: string): boolean {
+  const salaryAt = salaryUntil(history, endsOn);
+  return [first, ...history.map((line) => line.effectiveFrom)].some((date) => date >= first && date <= last && salaryAt(date) > 0);
 }

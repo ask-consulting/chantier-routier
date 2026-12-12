@@ -112,7 +112,12 @@ describe('the month of a worker paid by the month, through HTTP', () => {
       return reply.json() as IPayrollMonth;
     };
     const close = (value: string) => app.inject({ method: 'POST', url: `/payroll/${value}/close`, headers: { authorization: `Bearer ${token}` } });
-    return { organizationId, site, monthly, day, rule, month, close };
+    /** A later change of the file's way of paying, as the file writes it. */
+    const changed = (workerId: string, payMode: 'day' | 'month', from: string, minute = 0) =>
+      h.base.workerRateChange.create({
+        data: { organizationId, workerId, scope: 'worker', payMode, rate: payMode === 'month' ? SALARY : 90_000n, effectiveFrom: at(from), createdAt: new Date(Date.now() + minute * 60_000) },
+      });
+    return { organizationId, site, monthly, day, rule, month, close, changed };
   }
 
   const lineOf = (month: IPayrollMonth, workerId: string): IPayrollLine | undefined => month.lines.find((line) => line.workerId === workerId);
@@ -188,6 +193,42 @@ describe('the month of a worker paid by the month, through HTTP', () => {
 
     // 1.5 days of 26 withheld: 57.6923 DT, rounded to the millime.
     expect(lineOf(await c.month('2026-11'), worker.id)).toMatchObject({ gross: 942_308, net: 942_308, presentDays: 2, untypedAbsences: 0, absencesRemovedByPresence: 1 });
+  });
+
+  it.each([SalaryChangeRule.PRORATA, SalaryChangeRule.WHOLE_MONTH])('pays each day once, the way the file paid that day, when it changed and came back within the month — %s', async (rule) => {
+    const c = await aCompany();
+    await c.rule(rule);
+    // By the day by mistake, put right the same day: the salary, whole.
+    const mistaken = await c.monthly('Habib', '2026-01-01');
+    await c.changed(mistaken.id, 'day', '2026-11-10', 1);
+    await c.changed(mistaken.id, 'month', '2026-11-10', 2);
+    await c.day(mistaken.id, '2026-11-10', { present: true, hoursWorked: 8, payMode: 'day', rate: 90_000n });
+    // By the day for a week: 19 working days of 26, and the day worked in it.
+    const back = await c.monthly('Ines', '2026-01-01');
+    await c.changed(back.id, 'day', '2026-11-09', 1);
+    await c.changed(back.id, 'month', '2026-11-16', 2);
+    await c.day(back.id, '2026-11-10', { present: true, hoursWorked: 8, payMode: 'day', rate: 90_000n });
+
+    const november = await c.month('2026-11');
+    expect(lineOf(november, mistaken.id)?.gross).toBe(2_600_000);
+    expect(lineOf(november, back.id)?.gross).toBe(1_900_000 + 90_000);
+  });
+
+  it.each([SalaryChangeRule.PRORATA, SalaryChangeRule.WHOLE_MONTH])('pays no regularization of closed months by the month, the day, then the month again — %s', async (rule) => {
+    const c = await aCompany();
+    await c.rule(rule);
+    const worker = await c.monthly('Jalel', '2026-01-01');
+    await c.changed(worker.id, 'day', '2026-09-01', 1);
+    await c.changed(worker.id, 'month', '2026-10-01', 2);
+    await c.day(worker.id, '2026-09-02', { present: true, hoursWorked: 8, payMode: 'day', rate: 90_000n });
+    const paid: (number | undefined)[] = [];
+    for (const value of ['2026-08', '2026-09', '2026-10']) {
+      const closed = await c.close(value);
+      expect([value, closed.statusCode]).toEqual([value, 200]);
+      paid.push(lineOf(closed.json() as IPayrollMonth, worker.id)?.gross);
+    }
+    expect(paid).toEqual([2_600_000, 90_000, 2_600_000]);
+    expect(lineOf(await c.month('2026-11'), worker.id)).toMatchObject({ gross: 2_600_000, regularization: 0, net: 2_600_000 });
   });
 
   it('reads a closed month again with the rule frozen with it — changing the company’s rule since shows no gap', async () => {

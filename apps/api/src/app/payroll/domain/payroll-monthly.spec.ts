@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AbsenceKind, AbsencePart, PayBasis, PayMode, SalaryChangeRule } from '@chantia/shared';
-import { monthlyStretch, payrollLines, regularizationsDue } from './payroll-month';
+import { paidByMonthBetween, payrollLines, regularizationsDue, salariesOf } from './payroll-month';
 import type { FrozenMonth, MonthlyPayroll, MonthlyWorker, PayrollDayRow } from './payroll.port';
 
 // November 2026 starts on a Sunday: 25 working days (Monday to Saturday).
@@ -119,25 +119,45 @@ describe('a closed month paid by the month, worked out again (D2)', () => {
   });
 });
 
-describe('monthlyStretch', () => {
+describe('a file that changed its way of paying', () => {
   const line = (payMode: PayMode, rate: number, effectiveFrom: string) => ({ payMode, rate, effectiveFrom });
+  const january = line(PayMode.MONTH, SALARY, '2026-01-01');
+  const history = salariesOf([january, line(PayMode.DAY, 90_000, '2026-11-09'), line(PayMode.MONTH, SALARY, '2026-11-16')]);
+  const rules = [SalaryChangeRule.PRORATA, SalaryChangeRule.WHOLE_MONTH];
+  const grossWith = (rule: SalaryChangeRule, salaries: MonthlyWorker['history'], days: PayrollDayRow[] = []) =>
+    lineOf(payrollLines(days, [], [], [], [], { ...paid([hedi({ history: salaries })]), rule }))?.gross;
 
-  it('takes the salaries from the day the file pays by the month, never what came before', () => {
-    expect(monthlyStretch([line(PayMode.DAY, 90_000, '2026-01-01'), line(PayMode.MONTH, SALARY, '2026-11-16'), line(PayMode.MONTH, 3_000_000, '2027-01-01')])).toEqual({
-      history: [
-        { rate: SALARY, effectiveFrom: '2026-11-16' },
-        { rate: 3_000_000, effectiveFrom: '2027-01-01' },
-      ],
-      endsOn: null,
-    });
+  it('keeps every stretch by the month when it comes back, 0 in between', () => {
+    expect(history).toEqual([
+      { rate: SALARY, effectiveFrom: '2026-01-01' },
+      { rate: 0, effectiveFrom: '2026-11-09' },
+      { rate: SALARY, effectiveFrom: '2026-11-16' },
+    ]);
   });
 
-  it('ends the day before another way takes over — and starts afresh when the month comes back', () => {
-    expect(monthlyStretch([line(PayMode.MONTH, SALARY, '2026-01-01'), line(PayMode.DAY, 90_000, '2026-11-16')])).toEqual({ history: [{ rate: SALARY, effectiveFrom: '2026-01-01' }], endsOn: '2026-11-15' });
-    expect(monthlyStretch([line(PayMode.MONTH, SALARY, '2026-01-01'), line(PayMode.DAY, 90_000, '2026-06-01'), line(PayMode.MONTH, 3_000_000, '2026-11-16')])).toEqual({
-      history: [{ rate: 3_000_000, effectiveFrom: '2026-11-16' }],
-      endsOn: null,
-    });
-    expect(monthlyStretch([line(PayMode.HOUR, 9_000, '2026-01-01')])).toBeNull();
+  it('pays the salary whole when a change was a mistake put right the same day — with either rule', () => {
+    const putRight = salariesOf([january, line(PayMode.DAY, 90_000, '2026-11-10'), line(PayMode.MONTH, SALARY, '2026-11-10')]);
+    // Pointed by the day in the meantime: the salary already pays that day.
+    const meanwhile = [aDay('2026-11-10', { payMode: PayMode.DAY, rate: 90_000 })];
+    for (const rule of rules) {
+      expect(grossWith(rule, putRight)).toBe(SALARY);
+      expect(grossWith(rule, putRight, meanwhile)).toBe(SALARY);
+    }
+  });
+
+  it('by the month, the day, then the month again in one month: each day once, the way in force that day — with either rule', () => {
+    // 25 working days less the 6 by the day: 19 of 26 at 100 DT, and two days pointed by the day.
+    const days = [aDay('2026-11-03'), aDay('2026-11-10', { payMode: PayMode.DAY, rate: 90_000 }), aDay('2026-11-11', { payMode: PayMode.DAY, rate: 90_000 }), aDay('2026-11-17')];
+    for (const rule of rules) {
+      expect(grossWith(rule, history, days)).toBe(1_900_000 + 180_000);
+    }
+  });
+
+  it('says whether the file pays by the month in a period: any stretch of it, none once deleted', () => {
+    const pays = (first: string, last: string, endsOn: string | null = null) => paidByMonthBetween({ history, endsOn }, first, last);
+    expect([pays('2026-11-01', '2026-11-30'), pays('2026-10-01', '2026-10-31'), pays('2025-12-01', '2025-12-31')]).toEqual([true, true, false]);
+    expect([pays('2026-11-09', '2026-11-15'), pays('2026-11-09', '2026-11-16')]).toEqual([false, true]);
+    expect([pays('2026-11-09', '2026-11-30', '2026-11-12'), pays('2026-11-01', '2026-11-30', '2026-11-02')]).toEqual([false, true]);
+    expect(paidByMonthBetween({ history: salariesOf([line(PayMode.HOUR, 9_000, '2026-01-01')]), endsOn: null }, '2026-01-01', '2026-12-31')).toBe(false);
   });
 });

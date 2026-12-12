@@ -346,7 +346,8 @@ L'API arrive en quatre PR, dans l'ordre **A → D → B → C**, une migration �
 **C est coupée en deux PR empilées** (décisions provisoires, validées par le tech lead le 2026-12-11) :
 
 - **C1, le mois calculé au mois** : le brut d'un salarié au mois est `monthlyPay(...).base`, sur l'historique de sa fiche et la règle de l'entreprise (`prorata` à défaut), plus le coût de ses jours dans un autre mode, d'avant son passage au mois. Il a une ligne même sans aucun pointage, dès qu'un salaire est en vigueur un jour du mois.
-  - Il n'est dû qu'à partir du jour où sa fiche le paie au mois, et jusqu'au jour où il est supprimé (inclus), ou jusqu'à la veille du jour où sa fiche passe à un autre mode.
+  - Chaque jour est payé une seule fois, selon le mode de la fiche ce jour-là : par le salaire quand elle paie au mois, sinon au taux figé du jour. Toutes les périodes au mois comptent : un ouvrier passé au jour puis revenu au mois est payé pour les deux. Une erreur corrigée le jour même ne change rien.
+  - Le salaire n'est dû qu'à partir du jour où la fiche paie au mois, et jusqu'au jour où l'ouvrier est supprimé (inclus). Un mois qu'il ne couvre pas en entier est payé aux jours ouvrables couverts, divisés par 26, avec les deux règles.
   - Seuls les jours validés retiennent : un jour non validé bloque déjà la clôture.
   - Un mois clos se recalcule avec la règle figée à sa clôture (`payroll_months.salary_change_rule`) : changer la règle ensuite ne crée aucun écart.
   - La ligne porte `payBasis`, `untypedAbsences` (pour un salarié au mois seulement) et `absencesRemovedByPresence` (dates distinctes, d'après l'état des traces).

@@ -74,9 +74,9 @@ export interface RegularizationDue {
 export interface MonthlyWorker {
   workerId: string;
   workerName: string;
-  /** The file's salaries by the month, from the day they start — a stretch by the month only, never what came before it. */
+  /** The file's salaries from the day they start, every stretch by the month; `0` from a change to another way. */
   history: DatedSalary[];
-  /** The last day paid: the day before the file stopped paying by the month, or the day the worker was deleted. `null`: neither. */
+  /** The last day paid: the day the worker was deleted; `null`: not deleted. */
   endsOn: string | null;
   /** Validated lines of the roll call, one per worksite and date. */
   days: MonthlyDay[];

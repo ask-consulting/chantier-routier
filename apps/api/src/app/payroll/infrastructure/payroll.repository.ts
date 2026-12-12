@@ -3,7 +3,7 @@ import { AbsenceKind, AbsencePart, IPayrollLine, isoDay, PayBasis, PayMode, Rate
 import { Prisma } from '@prisma/client';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { AdvanceGiven, ClosingOutcome, FrozenMonth, LumpSumDue, LumpSumPaid, MonthlyPayroll, MonthlyWorker, PayrollDayRow, PayrollPort, RegularizationDue } from '../domain/payroll.port';
-import { monthAfter, monthlyStretch } from '../domain/payroll-month';
+import { monthAfter, paidByMonthBetween, salariesOf } from '../domain/payroll-month';
 
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
 const DAY_MS = 86_400_000;
@@ -239,12 +239,11 @@ export class PayrollRepository implements PayrollPort {
     }
     const workers: MonthlyWorker[] = [];
     for (const [id, history] of byWorker) {
-      const stretch = monthlyStretch(history.map((line) => ({ payMode: line.payMode as PayMode, rate: Number(line.rate), effectiveFrom: isoDay(line.effectiveFrom) })));
-      const deletedOn = history[0]!.worker.deletedAt ? siteToday(history[0]!.worker.deletedAt) : null;
-      const endsOn = [stretch?.endsOn, deletedOn].filter((one): one is string => one != null).sort()[0] ?? null;
-      // Paid by the month in the period: a stretch begun by its end, not over before it starts.
-      if (stretch && (endsOn === null || endsOn >= first)) {
-        workers.push({ workerId: id, workerName: history[0]!.worker.name, history: stretch.history, endsOn, days: [] });
+      const salaries = salariesOf(history.map((line) => ({ payMode: line.payMode as PayMode, rate: Number(line.rate), effectiveFrom: isoDay(line.effectiveFrom) })));
+      const deletedAt = history[0]!.worker.deletedAt;
+      const worker: MonthlyWorker = { workerId: id, workerName: history[0]!.worker.name, history: salaries, endsOn: deletedAt ? siteToday(deletedAt) : null, days: [] };
+      if (paidByMonthBetween(worker, first, last)) {
+        workers.push(worker);
       }
     }
     const ids = workers.map((worker) => worker.workerId);
