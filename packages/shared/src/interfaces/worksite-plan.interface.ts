@@ -34,7 +34,7 @@ export interface IWorksiteTask {
   measure?: ITaskMeasureFigures | null;
   /** Marked done: when — the latest `done` not followed by a `reopened`. `null`: not done. */
   doneAt?: string | null;
-  /** Who marked it; `null` with a `doneAt`: taken over from a percentage entered before (docs/27), said in words by the client. */
+  /** Who marked it; `null` with a `doneAt`: taken over from a percentage entered before (docs/27), said in words by the client. Absent for an outside party: who marked it is the company's to say. */
   doneByLabel?: string | null;
   /** The latest event of the box (`done` or `reopened`), `null` with none: the `basedOn` to send back. */
   completionId?: string | null;
@@ -153,10 +153,13 @@ export interface ICompletionEvent {
   id: string;
   kind: 'done' | 'reopened';
   at: string;
-  /** `null`: the takeover of a percentage entered before (docs/27) — never a word in one language from the API. */
-  byLabel: string | null;
-  /** The reason of a reopening; `null` for a `done`. */
-  reason: string | null;
+  /**
+   * `null`: the takeover of a percentage entered before (docs/27) — never a word in one language from the API.
+   * Absent for an outside party, with the reason: it reads what happened and when, not who nor why.
+   */
+  byLabel?: string | null;
+  /** The reason of a reopening; `null` for a `done`. Absent for an outside party. */
+  reason?: string | null;
 }
 
 /**
