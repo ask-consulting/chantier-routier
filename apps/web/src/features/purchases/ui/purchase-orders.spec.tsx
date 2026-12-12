@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MaterialUnit, Permission, PurchaseOrderStatus, type ICreateDelivery, type IPurchaseOrder } from '@chantia/shared';
+import { MaterialUnit, Permission, PurchaseOrderStatus, type ICreateDelivery, type ICreatePurchaseOrder, type IPurchaseOrder } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { PurchaseOrders, type MaterialPickerComponent } from './purchase-orders';
@@ -329,6 +329,107 @@ describe('PurchaseOrders', () => {
       mock.onPost(DELIVERIES).reply(409, { message: 'x', errors: [{ field: 'clientId', code: 'purchases.errors.clientIdTaken', message: 'x' }] });
       await open();
       expect(await dialog().findByText(/déjà été envoyée avec un autre contenu/)).toBeTruthy();
+    });
+  });
+
+  it('names the line a delivery is refused for, by what it brings — the empty ones not counted', async () => {
+    const sand = { ...order.lines[0]!, id: 'l-2', label: 'Sable' };
+    mock.onGet('/worksites/ws-1/purchase-orders').reply(200, [{ ...order, lines: [order.lines[0]!, sand] }]);
+    mock.onPost('/purchase-orders/po-1/deliveries').reply(400, { message: 'x', errors: [{ field: 'lines.0.quantity', code: 'form.errors.invalid', message: 'x' }] });
+    granted = new Set([Permission.PURCHASE_READ, Permission.DELIVERY_RECORD]);
+    renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Réceptionner' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Sable (t)'), { target: { value: '7,5' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Réceptionner' }));
+    expect(await dialog.findByText(/« Sable » : mettez une quantité/)).toBeTruthy();
+  });
+
+  describe('an order sent with no answer may be issued', () => {
+    const ORDERS = '/worksites/ws-1/purchase-orders';
+    const sent = () => mock.history.post.map((call) => JSON.parse(call.data as string) as ICreatePurchaseOrder);
+    const drawer = () => within(screen.getAllByRole('dialog')[0]!);
+    const press = (name: string) => fireEvent.click(drawer().getByRole('button', { name }));
+    const closed = (label: string) => (drawer().getByLabelText(label) as HTMLInputElement).matches(':disabled');
+    const FIELDS = ['Fournisseur', 'Matière', 'Quantité (t)', 'Prix unitaire', 'Date de commande'];
+    const issue = async () => {
+      renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Nouvelle commande' }));
+      await screen.findByRole('option', { name: 'Carrière Ben Arous' });
+      fireEvent.change(drawer().getByLabelText('Fournisseur'), { target: { value: 's-1' } });
+      fireEvent.change(drawer().getByLabelText('Matière'), { target: { value: 'gravel' } });
+      fireEvent.change(drawer().getByLabelText('Quantité (t)'), { target: { value: '12,5' } });
+      fireEvent.change(drawer().getByLabelText('Prix unitaire'), { target: { value: '18,333' } });
+      press('Émettre la commande');
+    };
+    const refusal = (field: string, code: string) => ({ message: 'x', errors: [{ field, code, message: 'x' }] });
+
+    it('held as it was sent, and goes again under the same key', async () => {
+      mock.onPost(ORDERS).networkErrorOnce().onPost(ORDERS).reply(200, order);
+      await issue();
+      expect(await drawer().findByText(/la commande a peut-être été émise. Renvoyez-la telle quelle/)).toBeTruthy();
+      // No other words beside it: nothing says it failed.
+      expect(drawer().queryByText(/n’a pas pu être émise/)).toBeNull();
+      expect(FIELDS.map(closed)).toEqual(FIELDS.map(() => true));
+      press('Renvoyer');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      const [first, again] = sent();
+      expect(first!.clientId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(again).toEqual(first);
+    });
+
+    it('while it goes nothing can be typed', async () => {
+      let cut = () => {};
+      mock.onPost(ORDERS).reply(() => new Promise((_, reject) => (cut = () => reject(new Error('Network Error')))));
+      await issue();
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(FIELDS.map(closed)).toEqual(FIELDS.map(() => true));
+      await act(async () => cut());
+      expect(await drawer().findByText(/a peut-être été émise/)).toBeTruthy();
+    });
+
+    it('a refusal of the second send says nothing of the first: still held, the reason given', async () => {
+      mock.onPost(ORDERS).networkErrorOnce().onPost(ORDERS).reply(400, refusal('supplierId', 'form.errors.unknownSupplier'));
+      await issue();
+      await drawer().findByText(/a peut-être été émise/);
+      press('Renvoyer');
+      expect(await drawer().findByText(/Ce fournisseur n’existe pas/)).toBeTruthy();
+      expect(drawer().getByText(/a peut-être été émise/)).toBeTruthy();
+      press('Renvoyer');
+      await waitFor(() => expect(sent()).toHaveLength(3));
+      expect(new Set(sent().map((data) => data.clientId)).size).toBe(1);
+    });
+
+    it('closed only after a question; given up, the list is read again', async () => {
+      mock.onPost(ORDERS).networkError();
+      await issue();
+      await drawer().findByText(/a peut-être été émise/);
+      const reads = mock.history.get.length;
+      for (const way of ['Abandonner', 'Fermer']) {
+        press(way);
+        expect(await screen.findByText(/elle risque d’être émise deux fois/)).toBeTruthy();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Revenir à la commande' }).at(-1)!);
+        expect(drawer().getByText(/a peut-être été émise/)).toBeTruthy();
+      }
+      press('Abandonner');
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Abandonner cette commande ?' })).getByRole('button', { name: 'Abandonner' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(mock.history.get.length).toBeGreaterThan(reads));
+      expect(sent()).toHaveLength(1);
+    });
+
+    it.each([
+      ['its line', 400, refusal('lines.0.materialId', 'form.errors.unknownMaterial'), /Ligne 1 : vérifiez la matière/],
+      ['its key', 409, refusal('clientId', 'purchases.errors.clientIdTaken'), /Cette commande a déjà été envoyée avec un autre contenu/],
+      ['nothing named', 400, { message: 'x' }, /La commande n’a pas pu être émise/],
+    ])('refused at once for %s: said, corrected freely, closed without a question', async (_, status, body, words) => {
+      mock.onPost(ORDERS).reply(status, body);
+      await issue();
+      expect(await drawer().findByText(words)).toBeTruthy();
+      expect(drawer().queryByText(/a peut-être été émise/)).toBeNull();
+      expect(FIELDS.map(closed)).toEqual(FIELDS.map(() => false));
+      press('Annuler');
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
   });
 

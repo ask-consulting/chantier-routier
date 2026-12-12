@@ -53,6 +53,13 @@ export function ReceiveDeliveryDialog({
     .map(({ line, text }) => ({ orderLineId: line.id, quantity: typed(text, 0) }));
   const valid = received.length > 0 && received.every((entry) => entry.quantity !== null && entry.quantity > 0);
 
+  const nameOf = (line: IPurchaseOrder['lines'][number]) => line.label ?? translated(line.labels, locale, line.materialId);
+  // A refusal counts the lines as sent: those left empty are not among them.
+  const nameOfSent = (index: number) => {
+    const line = order.lines.find((each) => each.id === (held?.lines ?? received)[index]?.orderLineId);
+    return line ? nameOf(line) : String(index + 1);
+  };
+
   // The API says why it refused: the order closed meanwhile, a date ahead, a line.
   const refused = record.error instanceof ApiError ? record.error.fields?.[0] : undefined;
   const known = refused?.code.startsWith('purchases.errors.') ? `errors.${refused.code.slice('purchases.errors.'.length)}` : null;
@@ -61,7 +68,7 @@ export function ReceiveDeliveryDialog({
     : refused?.field === 'deliveredOn'
       ? t('errors.deliveredOn')
       : refused?.field.startsWith('lines.')
-        ? t('errors.receivedLine')
+        ? t('errors.receivedLine', { line: nameOfSent(Number(refused.field.split('.')[1])) })
         : t('receiveFailed');
 
   const submit = () => {
@@ -133,7 +140,7 @@ export function ReceiveDeliveryDialog({
           {lines.map(({ line, text }) => (
             <Field
               key={line.id}
-              label={`${line.label ?? translated(line.labels, locale, line.materialId)} (${line.unit})`}
+              label={`${nameOf(line)} (${line.unit})`}
               hint={t('orderedDelivered', { ordered: line.receipt.ordered, delivered: line.receipt.delivered })}
               inputMode="decimal"
               disabled={fixed}

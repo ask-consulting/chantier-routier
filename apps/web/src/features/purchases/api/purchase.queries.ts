@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type { ICancelPurchaseOrder, ICreateDelivery, ICreatePurchaseOrder } from '@chantia/shared';
 import {
   endPurchaseOrder,
@@ -37,7 +38,7 @@ export function useSupplierOptions() {
 
 export function useIssuePurchaseOrder(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (data: ICreatePurchaseOrder) => issuePurchaseOrder(worksiteId, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.all }),
   });

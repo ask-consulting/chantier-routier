@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type { IUpdateClient } from '@chantia/shared';
 import {
   createClient,
@@ -47,7 +48,7 @@ export function useClientOptions() {
 
 export function useCreateClient() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: createClient,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: clientKeys.all }),
   });

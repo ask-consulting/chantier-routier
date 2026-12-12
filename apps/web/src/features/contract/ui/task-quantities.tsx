@@ -210,9 +210,8 @@ function TaskPanel({ worksiteId, taskId, plannedDays }: { worksiteId: string; ta
 
 type QuantityBody = Omit<IRecordQuantity, 'clientId'>;
 
-/** One entry as first sent: its key, the share it went to, and its body exactly. */
+/** One entry as last sent: the share it went to, and its body exactly. */
 interface Attempt {
-  clientId: string;
   shareId: string;
   body: QuantityBody;
 }
@@ -252,10 +251,15 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
   const t = useTranslations('contract');
   const tForm = useTranslations('form.errors');
   const record = useRecordQuantity(worksiteId);
-  // The entry's key, kept with what it was sent with: the same entry sent
-  // again (an answer lost, a second click) goes under it and is recorded once;
-  // an entry changed since gets a new one.
+  // The entry's key, drawn with the form, and what it was sent with: the same
+  // entry sent again (an answer lost, a second click) goes under it and is
+  // recorded once; an entry changed since gets a new one, as the next entry does.
+  const [clientId, setClientId] = useState(() => crypto.randomUUID());
   const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const renew = () => {
+    setAttempt(null);
+    setClientId(crypto.randomUUID());
+  };
   const [shareId, setShareId] = useState(shares[0]!.id);
   const [doneOn, setDoneOn] = useState(today);
   const [amount, setAmount] = useState('');
@@ -281,13 +285,14 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
       return;
     }
     const body = { doneOn, quantity, pkStartM: pkStart, pkEndM: pkEnd, note: note.trim() || null };
-    const current = sameEntry(attempt, shareId, body) ? attempt! : { clientId: crypto.randomUUID(), shareId, body };
-    setAttempt(current);
+    const key = attempt === null || sameEntry(attempt, shareId, body) ? clientId : crypto.randomUUID();
+    setClientId(key);
+    setAttempt({ shareId, body });
     record.mutate(
-      { shareId, data: { ...body, clientId: current.clientId } },
+      { shareId, data: { ...body, clientId: key } },
       {
         onSuccess: () => {
-          setAttempt(null);
+          renew();
           setAmount('');
           setStart('');
           setEnd('');
@@ -296,7 +301,7 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
         onError: (error) => {
           // The key refused: nothing of this entry was recorded — sent again, it goes under a new one.
           if (clientIdTaken(error)) {
-            setAttempt(null);
+            renew();
           }
         },
       },
@@ -313,52 +318,55 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
           </Alert>
         )}
         {record.isSuccess && <Alert tone="success">{t('recorded')}</Alert>}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Select
-            label={t('item')}
-            options={shares.map((share) => ({ value: share.id, label: share.ownMeasure ? t('ownMeasure') : `${share.number} · ${share.label}` }))}
-            value={shareId}
-            onChange={(event) => setShareId(event.target.value)}
-          />
-          <Field
-            label={t('doneOn')}
-            type="date"
-            required
-            max={latest}
-            value={doneOn}
-            error={future ? tForm('dayInFuture') : undefined}
-            onChange={(event) => setDoneOn(event.target.value)}
-          />
-          <Field
-            label={t('quantityIn', { unit })}
-            required
-            inputMode="decimal"
-            value={amount}
-            error={amount.trim() && (quantity === null || quantity === 0) ? t('invalidQuantity') : undefined}
-            onChange={(event) => setAmount(event.target.value)}
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <Field
-              label={t('pkStart')}
-              placeholder="1+200"
-              dir="ltr"
-              value={start}
-              error={badStart ? t('invalidPk') : oneEnd && start.trim() === '' ? tForm('pkBothEnds') : undefined}
-              onChange={(event) => setStart(event.target.value)}
+        {/* Closed while it goes: what is typed then would be cleared with what was recorded. */}
+        <fieldset disabled={record.isPending} className="flex min-w-0 flex-col gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Select
+              label={t('item')}
+              options={shares.map((share) => ({ value: share.id, label: share.ownMeasure ? t('ownMeasure') : `${share.number} · ${share.label}` }))}
+              value={shareId}
+              onChange={(event) => setShareId(event.target.value)}
             />
             <Field
-              label={t('pkEnd')}
-              placeholder="1+650"
-              dir="ltr"
-              value={end}
-              error={
-                badEnd ? t('invalidPk') : reversed ? tForm('pkOrder') : oneEnd && end.trim() === '' ? tForm('pkBothEnds') : undefined
-              }
-              onChange={(event) => setEnd(event.target.value)}
+              label={t('doneOn')}
+              type="date"
+              required
+              max={latest}
+              value={doneOn}
+              error={future ? tForm('dayInFuture') : undefined}
+              onChange={(event) => setDoneOn(event.target.value)}
             />
+            <Field
+              label={t('quantityIn', { unit })}
+              required
+              inputMode="decimal"
+              value={amount}
+              error={amount.trim() && (quantity === null || quantity === 0) ? t('invalidQuantity') : undefined}
+              onChange={(event) => setAmount(event.target.value)}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                label={t('pkStart')}
+                placeholder="1+200"
+                dir="ltr"
+                value={start}
+                error={badStart ? t('invalidPk') : oneEnd && start.trim() === '' ? tForm('pkBothEnds') : undefined}
+                onChange={(event) => setStart(event.target.value)}
+              />
+              <Field
+                label={t('pkEnd')}
+                placeholder="1+650"
+                dir="ltr"
+                value={end}
+                error={
+                  badEnd ? t('invalidPk') : reversed ? tForm('pkOrder') : oneEnd && end.trim() === '' ? tForm('pkBothEnds') : undefined
+                }
+                onChange={(event) => setEnd(event.target.value)}
+              />
+            </div>
           </div>
-        </div>
-        <Field label={t('note')} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} />
+          <Field label={t('note')} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} />
+        </fieldset>
         <div className="flex justify-end">
           <Button variant="primary" loading={record.isPending} disabled={!ok} onClick={submit}>
             {t('record')}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import type { IUpdateEquipment, IUpdateEquipmentAssignment } from '@chantia/shared';
 import {
@@ -40,7 +41,7 @@ export function useEquipmentList(params?: EquipmentListParams) {
 
 export function useCreateEquipment() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: createEquipment,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: equipmentKeys.all }),
   });
@@ -108,7 +109,7 @@ function useAssignmentInvalidation() {
 
 export function useCreateAssignment() {
   const invalidate = useAssignmentInvalidation();
-  return useMutation({ mutationFn: createAssignment, onSuccess: invalidate });
+  return useSendOnce({ mutationFn: createAssignment, onSuccess: invalidate });
 }
 
 export function useUpdateAssignment() {
