@@ -1631,7 +1631,7 @@ export const ar = {
       loading: 'نقراو في الأحاديث…',
       failed: 'ما نجمناش نقراو الأحاديث. ما يتقراو كان بالشبكة.',
       again: 'عاود جرّب',
-      more: 'شوف أكثر',
+      more: 'زيد شوف',
       moreFailed: 'ما نجمناش نقراو البقية.',
       count: { zero: 'حتى حد', one: 'واحد', two: 'زوز', few: '{count} عباد', many: '{count} عبد', other: '{count} عبد' },
       who: 'شكون حضر: {names}',
