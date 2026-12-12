@@ -157,6 +157,9 @@ describe('what a worksite costs, against its budget — online only', () => {
     const view = await open();
     expect(await screen.findByText(dt('1 234,567 DT'))).toBeTruthy();
     expect(screen.getByText(dt('77,777 DT'))).toBeTruthy();
+    // One figure, two sources: what the contracts count is said.
+    expect(screen.getByText('Dépenses et sous-traitance')).toBeTruthy();
+    expect(screen.getByText('Les contrats comptent au travail constaté, pas aux paiements.')).toBeTruthy();
     expect(screen.getByText(dt('2 542,844 DT'))).toBeTruthy();
     expect(screen.getByText(dt('3 000,000 DT'))).toBeTruthy();
     expect(screen.getByText(dt('457,156 DT'))).toBeTruthy();
