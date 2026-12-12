@@ -63,7 +63,16 @@ export function WorkerListPage() {
 
       {/* Remounted per target (`worker-1`, or `create`) so the form always
         * starts from the right values — see `WorkerDrawer`'s own comment. */}
-      <WorkerDrawer key={editing?.id ?? 'create'} open={drawerOpen} worker={editing} onClose={closeDrawer} />
+      <WorkerDrawer
+        key={editing?.id ?? 'create'}
+        open={drawerOpen}
+        worker={editing}
+        onClose={closeDrawer}
+        onOpen={(worker) => {
+          setCreating(false);
+          setEditing(worker);
+        }}
+      />
 
       {/* Stacked on a phone, side by side from `sm`. The search takes the room
         * that is left, because a name is longer than a status. */}

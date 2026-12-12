@@ -56,6 +56,10 @@ export function ClientListPage() {
         open={drawerOpen}
         client={editing}
         onClose={closeDrawer}
+        onOpen={(client) => {
+          setCreating(false);
+          setEditing(client);
+        }}
       />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">

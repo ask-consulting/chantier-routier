@@ -10,11 +10,11 @@ import {
   type IClientContactInput,
 } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
-import { savedNothing } from '@/shared/lib/request-id';
+import { foundRow, leftUnknown } from '@/shared/api/create-again';
 import { useCreateClient, useUpdateClient } from '../api/client.queries';
 
 /** Why a client could not be saved, as a key under `clients.error.*`. */
-export type ClientErrorKey = 'invalidInput' | 'unknown' | 'maybeSaved';
+export type ClientErrorKey = 'invalidInput' | 'unknown';
 
 export interface ContactFormValues {
   /** A stable React key — the server id when there is one, a local one otherwise. */
@@ -202,6 +202,7 @@ export function useClientForm(client: IClient | null = null) {
     setValues(valuesOf(client));
     setError(null);
     create.reset();
+    create.forget();
     update.reset();
   }, [client, create, update]);
 
@@ -218,8 +219,8 @@ export function useClientForm(client: IClient | null = null) {
   /** What the list will show — the same function the API stores. */
   const displayName = clientDisplayName(values);
 
-  async function submit(event: React.FormEvent): Promise<boolean> {
-    event.preventDefault();
+  async function submit(event?: React.FormEvent): Promise<boolean> {
+    event?.preventDefault();
     if (!isComplete || pending) {
       return false;
     }
@@ -259,7 +260,7 @@ export function useClientForm(client: IClient | null = null) {
       }
       return true;
     } catch (caught) {
-      setError(caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : isEditing || savedNothing(caught) ? 'unknown' : 'maybeSaved');
+      setError(caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : isEditing || leftUnknown(caught) === null ? 'unknown' : null);
       return false;
     }
   }
@@ -278,6 +279,14 @@ export function useClientForm(client: IClient | null = null) {
     displayName,
     pending,
     error,
+    /** A creation's failure that leaves it unknown whether it was recorded. */
+    unanswered: leftUnknown(create.error) === null ? null : create.error,
+    found: foundRow<IClient>(create.error),
+    /** The one found is another client: this one goes all the same. */
+    addAnother: (): Promise<boolean> => {
+      create.another();
+      return submit();
+    },
     isEditing,
   };
 }

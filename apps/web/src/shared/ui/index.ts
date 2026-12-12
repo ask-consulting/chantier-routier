@@ -9,6 +9,7 @@ export * from './card';
 export * from './checkbox';
 export * from './confirm-dialog';
 export * from './cover';
+export * from './creation-notice';
 export * from './dialog';
 export * from './field';
 export * from './see-more';

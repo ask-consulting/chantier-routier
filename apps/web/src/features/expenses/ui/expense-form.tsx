@@ -15,7 +15,7 @@ import {
   type IExpense,
   type TaskOption,
 } from '@chantia/shared';
-import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
+import { Alert, AnswerAlert, Button, Card, CardBody, Field } from '@/shared/ui';
 import { useAccessSettled, usePermission, useSession } from '@/features/auth';
 import { formatAmount } from '@/shared/lib/format';
 import { toldApart } from '@/shared/lib/told-apart';
@@ -513,10 +513,14 @@ export function ExpenseForm({
           </label>
 
           {/* By the buttons: on a phone, the top of the form is off the screen. */}
-          {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
+          {failure && (
+            <AnswerAlert tone="danger" answer={failure}>
+              {t(`errors.${failure}`)}
+            </AnswerAlert>
+          )}
           {failure !== null && RESTART_AFTER.has(failure) && (
             <div>
-              <Button variant="secondary" onClick={restart}>
+              <Button variant="secondary" className="h-auto min-h-10 py-2" onClick={restart}>
                 {t('restart')}
               </Button>
             </div>

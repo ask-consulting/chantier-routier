@@ -1,4 +1,5 @@
 import { ApiError, CONTROL_COMMENT_MAX, CONTROL_ERRORS, CONTROL_PHOTOS_MAX, CONTROL_PHOTOS_MIN, ControlResult, PLAN_EDIT_ERRORS, saysSomething } from '@chantia/shared';
+import { savedNothing } from '@/shared/lib/request-id';
 import { isStorageFull } from '@/shared/api/storage-full';
 
 /** What is wrong before sending, as a key under `controlCheck.errors`: the API's own rules, said first here. */
@@ -20,7 +21,8 @@ export function entryProblem(result: ControlResult | '', comment: string, photos
 
 /** What went wrong with a check, as a key under `controlCheck.errors` — never the API's own words. */
 export function checkError(error: unknown): string {
-  if (!(error instanceof ApiError)) {
+  // No answer, or one that says nothing of the check: it may be recorded.
+  if (!(error instanceof ApiError) || (!savedNothing(error) && !isStorageFull(error))) {
     return 'network';
   }
   // Refused on a photo, before what cites it is sent: nothing is recorded under this key.

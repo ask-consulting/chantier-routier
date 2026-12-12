@@ -88,7 +88,7 @@ afterEach(() => {
 
 describe('ClientDrawer, identity', () => {
   it('starts as a legal entity in Tunisia, and needs a legal name', () => {
-    renderWithProviders(<ClientDrawer open onClose={() => {}} />);
+    renderWithProviders(<ClientDrawer open onClose={() => {}} onOpen={() => {}} />);
 
     expect((screen.getByLabelText('Type') as HTMLSelectElement).value).toBe(ClientType.LEGAL_ENTITY);
     expect((screen.getByLabelText('Pays') as HTMLSelectElement).value).toBe('TN');
@@ -99,7 +99,7 @@ describe('ClientDrawer, identity', () => {
   });
 
   it('asks a person for a last and a first name, and previews the display name', () => {
-    renderWithProviders(<ClientDrawer open onClose={() => {}} />);
+    renderWithProviders(<ClientDrawer open onClose={() => {}} onOpen={() => {}} />);
 
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: ClientType.INDIVIDUAL } });
     expect(screen.queryByLabelText('Raison sociale')).toBeNull();
@@ -114,7 +114,7 @@ describe('ClientDrawer, identity', () => {
 
   it('with no answer, says it may be recorded — an edit, sent again, changes nothing: its own words', async () => {
     mockReply(503);
-    const { unmount } = renderWithProviders(<ClientDrawer open onClose={() => {}} />);
+    const { unmount } = renderWithProviders(<ClientDrawer open onClose={() => {}} onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText('Raison sociale'), { target: { value: 'STEG' } });
     fireEvent.click(save());
     const said = await screen.findByText(/c’est peut-être déjà enregistré/);
@@ -122,14 +122,14 @@ describe('ClientDrawer, identity', () => {
     expect(document.querySelector('form')!.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     unmount();
 
-    renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} />);
+    renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} onOpen={() => {}} />);
     fireEvent.click(save());
     await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
     expect(screen.queryByText(/c’est peut-être déjà enregistré/)).toBeNull();
   });
 
   it('sends only the chosen type’s names', async () => {
-    renderWithProviders(<ClientDrawer open onClose={() => {}} />);
+    renderWithProviders(<ClientDrawer open onClose={() => {}} onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: ClientType.INDIVIDUAL } });
     fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Benali' } });
     fireEvent.change(screen.getByLabelText('Prénom'), { target: { value: 'Karim' } });
@@ -152,9 +152,43 @@ describe('ClientDrawer, identity', () => {
   });
 });
 
+describe('ClientDrawer, « Enregistrer » pressed again after a lost answer', () => {
+  const steg = (mobilePhone: string | null) => ({ ...sousse, id: 'c-9', displayName: 'STEG', contacts: [{ ...sousse.contacts[0]!, mobilePhone, landlinePhone: null }] });
+  const lose = async (listed: unknown, onOpen = vi.fn()) => {
+    mock.reset();
+    mock.onGet(/^\/clients/).reply(200, { items: [listed], total: 1, page: 1, limit: 100 });
+    mock.onPost('/clients').networkErrorOnce().onPost('/clients').reply(201, sousse);
+    renderWithProviders(<ClientDrawer open onClose={() => {}} onOpen={onOpen} />);
+    fireEvent.change(screen.getByLabelText('Raison sociale'), { target: { value: 'STEG' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter un contact' }));
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Benali' } });
+    fireEvent.change(screen.getByLabelText('Mobile'), { target: { value: '98 000 111' } });
+    fireEvent.click(save());
+    await screen.findByText(/c’est peut-être déjà enregistré/);
+    // Typed over: still not known, and it is what was sent that is looked for.
+    fireEvent.change(screen.getByLabelText('Mobile'), { target: { value: '98 000 222' } });
+    expect(screen.getByText(/c’est peut-être déjà enregistré/)).toBeTruthy();
+    fireEvent.click(save());
+    return onOpen;
+  };
+
+  it('in the list, with the phone that was sent: not created twice, its sheet a press away', async () => {
+    const onOpen = await lose(steg('98 000 111'));
+    expect(await screen.findByText(/Un client porte ce nom : .*STEG/)).toBeTruthy();
+    expect(mock.history.post).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir sa fiche' }));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'c-9' }));
+  });
+
+  it('one of the same name with another phone is another client: sent', async () => {
+    await lose(steg('71 222 333'));
+    await waitFor(() => expect(mock.history.post).toHaveLength(2));
+  });
+});
+
 describe('ClientDrawer, contacts', () => {
   it('makes the first contact added the primary one, and needs its last name', () => {
-    renderWithProviders(<ClientDrawer open onClose={() => {}} />);
+    renderWithProviders(<ClientDrawer open onClose={() => {}} onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText('Raison sociale'), { target: { value: 'STEG' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter un contact' }));
@@ -167,7 +201,7 @@ describe('ClientDrawer, contacts', () => {
   });
 
   it('refuses a malformed email, and says so under it', () => {
-    renderWithProviders(<ClientDrawer open onClose={() => {}} />);
+    renderWithProviders(<ClientDrawer open onClose={() => {}} onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText('Raison sociale'), { target: { value: 'STEG' } });
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter un contact' }));
     fireEvent.change(screen.getAllByLabelText('Nom')[0], { target: { value: 'Trabelsi' } });
@@ -179,7 +213,7 @@ describe('ClientDrawer, contacts', () => {
   });
 
   it('prefills the contacts, and sends them back whole with their ids', async () => {
-    renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} />);
+    renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} onOpen={() => {}} />);
 
     expect(screen.getByText('Sami Trabelsi')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter un contact' }));
@@ -204,7 +238,7 @@ describe('ClientDrawer, contacts', () => {
   });
 
   it('moves the primary role, and hands it on when the primary is removed', async () => {
-    renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} />);
+    renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} onOpen={() => {}} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Retirer Sami Trabelsi' }));
 
@@ -219,7 +253,7 @@ describe('ClientDrawer, contacts', () => {
   });
 
   it('switches the primary to the contact ticked', async () => {
-    renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} />);
+    renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} onOpen={() => {}} />);
 
     fireEvent.click(screen.getAllByLabelText('Contact principal')[1]);
     fireEvent.click(save());
@@ -235,7 +269,7 @@ describe('ClientDrawer, contacts', () => {
 
 describe('ClientDrawer, every contact field', () => {
   it('sends what was typed in each box, blanks as null', async () => {
-    renderWithProviders(<ClientDrawer open onClose={() => {}} />);
+    renderWithProviders(<ClientDrawer open onClose={() => {}} onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText('Raison sociale'), { target: { value: 'STEG' } });
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter un contact' }));
 
@@ -280,7 +314,7 @@ describe('ClientDrawer, every contact field', () => {
 describe('ClientDrawer, saving', () => {
   it('closes on success', async () => {
     const onClose = vi.fn();
-    renderWithProviders(<ClientDrawer open client={sousse} onClose={onClose} />);
+    renderWithProviders(<ClientDrawer open client={sousse} onClose={onClose} onOpen={() => {}} />);
 
     fireEvent.click(save());
 
@@ -290,7 +324,7 @@ describe('ClientDrawer, saving', () => {
   it('stays open and says why on a refusal', async () => {
     mockReply(400, { message: 'invalid' });
     const onClose = vi.fn();
-    renderWithProviders(<ClientDrawer open client={sousse} onClose={onClose} />);
+    renderWithProviders(<ClientDrawer open client={sousse} onClose={onClose} onOpen={() => {}} />);
 
     fireEvent.click(save());
 
@@ -300,7 +334,7 @@ describe('ClientDrawer, saving', () => {
 
   it('reports anything else as a failure to save', async () => {
     mockReply(500, { message: 'boom' });
-    renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} />);
+    renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} onOpen={() => {}} />);
 
     fireEvent.click(save());
 

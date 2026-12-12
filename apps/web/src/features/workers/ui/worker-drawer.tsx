@@ -2,7 +2,8 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { PayBasis, Permission, PAYROLL_AMOUNT_MAX, PAYROLL_REASON_MAX, type IWorker } from '@chantia/shared';
-import { Alert, Button, Checkbox, Drawer, Field, Select, Skeleton } from '@/shared/ui';
+import { Alert, Button, Checkbox, CreationNotice, Drawer, Field, Select, Skeleton } from '@/shared/ui';
+import { isolate } from '@/shared/lib/told-apart';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
@@ -44,6 +45,8 @@ export function WorkerDrawer(props: {
   /** `null` creates; anything else edits that worker. */
   worker?: IWorker | null;
   onClose: () => void;
+  /** To a worker found in the list, instead of a creation. */
+  onOpen: (worker: IWorker) => void;
 }) {
   const t = useTranslations('workers');
   const worker = props.worker ?? null;
@@ -66,18 +69,19 @@ function WorkerForm({
   worker,
   current,
   onClose,
+  onOpen,
 }: {
   open: boolean;
   worker: IWorker | null;
   current: CurrentPay | null | undefined;
   onClose: () => void;
+  onOpen: (worker: IWorker) => void;
 }) {
   const t = useTranslations('workers');
-  const tCommon = useTranslations('common');
   const locale = useLocale();
   const form = useWorkerForm(worker, current);
   // Nor under « it may be recorded already »: the name found could be this very worker's, and the advice would add them twice.
-  const nameTaken = useNameTaken(form.values.name, worker?.id ?? null, open && !form.pending && form.error !== 'maybeSaved');
+  const nameTaken = useNameTaken(form.values.name, worker?.id ?? null, open && !form.pending && form.unanswered === null);
   const payErrorOn = (field: (typeof PAY_FIELD)[PayProblemKey]): string | undefined =>
     form.payError !== null && PAY_FIELD[form.payError] === field ? t(`payErrors.${form.payError}`, { max: PAYROLL_REASON_MAX, amountMax: formatAmount(PAYROLL_AMOUNT_MAX, locale as Locale) }) : undefined;
 
@@ -87,6 +91,11 @@ function WorkerForm({
     // front of the reader while the panel is still on screen.
     form.reset();
   };
+  const closeWhen = async (sent: Promise<boolean>): Promise<void> => {
+    if (await sent) {
+      close();
+    }
+  };
 
   return (
     <Drawer
@@ -95,7 +104,21 @@ function WorkerForm({
       closeLabel={t('close')}
       onClose={close}
       busy={form.pending}
-      notice={form.error && <Alert tone={form.error === 'maybeSaved' ? 'signal' : 'danger'}>{form.error === 'maybeSaved' ? tCommon('maybeSaved') : t(`error.${form.error}`)}</Alert>}
+      notice={
+        form.error ? (
+          <Alert tone="danger">{t(`error.${form.error}`)}</Alert>
+        ) : (
+          form.unanswered && (
+            <CreationNotice
+              error={form.unanswered}
+              found={t('foundAgain', { name: isolate(form.found?.name ?? '') })}
+              onOpen={() => form.found && onOpen(form.found)}
+              onAnother={() => void closeWhen(form.addAnother())}
+              disabled={!form.isComplete || form.pending}
+            />
+          )
+        )
+      }
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={close} disabled={form.pending}>
@@ -118,11 +141,7 @@ function WorkerForm({
       <form
         id="worker-form"
         onSubmit={(event) => {
-          void form.submit(event).then((succeeded) => {
-            if (succeeded) {
-              close();
-            }
-          });
+          void closeWhen(form.submit(event));
         }}
         className="flex flex-col gap-stack"
       >

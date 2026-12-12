@@ -107,6 +107,51 @@ describe('SupplierListPage', () => {
     await waitFor(() => expect(mock.history.get.length).toBeGreaterThan(reads));
   });
 
+  describe('« Enregistrer » pressed again after a lost answer', () => {
+    const ciments = { ...quarry, id: 's-9', name: 'Ciments', taxId: '7654321B/P/000', phone: null };
+    const kept = (...items: ISupplier[]) => {
+      mock.resetHandlers();
+      mock.onGet(/\/suppliers/).reply(200, { items, total: items.length, page: 1, limit: 20 });
+      mock.onPost('/suppliers').networkErrorOnce().onPost('/suppliers').reply(201, ciments);
+    };
+    const lose = async (taxId = '') => {
+      renderWithProviders(<SupplierListPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Nouveau fournisseur' }));
+      fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Ciments' } });
+      fireEvent.change(screen.getByLabelText('Matricule fiscal'), { target: { value: taxId } });
+      fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+      await screen.findByText(/c’est peut-être déjà enregistré/);
+      // Typed over: still not known.
+      fireEvent.change(screen.getByLabelText('Adresse'), { target: { value: 'Sfax' } });
+      expect(screen.getByText(/c’est peut-être déjà enregistré/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    };
+
+    it('in the list, its tax id written another way: not sent again, its sheet a press away', async () => {
+      kept(quarry, ciments);
+      await lose('7654321 b/p/000');
+      expect(await screen.findByText(/Un fournisseur porte ce nom : .*Ciments/)).toBeTruthy();
+      expect(mock.history.post).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Ouvrir sa fiche' }));
+      expect(await screen.findByText('Modifier le fournisseur')).toBeTruthy();
+      expect((screen.getByLabelText('Nom') as HTMLInputElement).value).toBe('Ciments');
+    });
+
+    it('one of the same name with another tax id is another: sent', async () => {
+      kept(quarry, ciments);
+      await lose('1111111C/M/000');
+      await waitFor(() => expect(mock.history.post).toHaveLength(2));
+    });
+
+    it('the same name, said to be another: sent', async () => {
+      kept(quarry, ciments);
+      await lose();
+      fireEvent.click(await screen.findByRole('button', { name: 'En ajouter un autre' }));
+      await waitFor(() => expect(mock.history.post).toHaveLength(2));
+      await waitFor(() => expect(document.querySelector('dialog[open]')).toBeNull());
+    });
+  });
+
   it('shows a tax id already taken under its field', async () => {
     mock.onPatch('/suppliers/s-1').reply(409, {
       message: 'taken',

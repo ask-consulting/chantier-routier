@@ -99,7 +99,7 @@ afterEach(() => {
 
 describe('EquipmentDrawer, the type', () => {
   it('fills the lifetime from the type, until it is typed in', async () => {
-    renderWithProviders(<EquipmentDrawer open onClose={() => {}} />);
+    renderWithProviders(<EquipmentDrawer open onClose={() => {}} onOpen={() => {}} />);
     await ready();
 
     pickRoller();
@@ -112,7 +112,7 @@ describe('EquipmentDrawer, the type', () => {
   });
 
   it('only offers the types of the chosen category, and clears one from another', async () => {
-    renderWithProviders(<EquipmentDrawer open onClose={() => {}} />);
+    renderWithProviders(<EquipmentDrawer open onClose={() => {}} onOpen={() => {}} />);
     await ready();
     pickRoller();
 
@@ -124,9 +124,43 @@ describe('EquipmentDrawer, the type', () => {
   });
 });
 
+describe('EquipmentDrawer, « Enregistrer » pressed again after a lost answer', () => {
+  const roller = { ...grader, id: 'eq-9', designation: 'Compacteur tandem HAMM', fleetNumber: 'CP-02' };
+  const lose = async (fleetNumber: string) => {
+    mock.reset();
+    mock.onGet('/equipment-catalog').reply(200, CATALOG);
+    mock.onGet(/^\/equipment\?/).reply(200, { items: [roller], total: 1, page: 1, limit: 100 });
+    mock.onPost('/equipment').networkErrorOnce().onPost('/equipment').reply(201, roller);
+    const onOpen = vi.fn();
+    renderWithProviders(<EquipmentDrawer open onClose={() => {}} onOpen={onOpen} />);
+    await ready();
+    pickRoller();
+    change('N° de parc', fleetNumber);
+    change('Date d’achat', '2026-01-01');
+    change('Prix d’achat HT', '219000');
+    fireEvent.click(save());
+    await screen.findByText(/c’est peut-être déjà enregistré/);
+    fireEvent.click(save());
+    return onOpen;
+  };
+
+  it('in the list: not added twice, its page a press away', async () => {
+    const onOpen = await lose('cp-02');
+    expect(await screen.findByText(/Un engin porte ce nom : .*Compacteur tandem HAMM · CP-02/)).toBeTruthy();
+    expect(mock.history.post).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir sa fiche' }));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'eq-9' }));
+  });
+
+  it('the same designation with another fleet number is another machine: sent', async () => {
+    await lose('CP-03');
+    await waitFor(() => expect(mock.history.post).toHaveLength(2));
+  });
+});
+
 describe('EquipmentDrawer, the money', () => {
   it('asks a purchase for a price, previews the cost, and sends only purchase fields', async () => {
-    renderWithProviders(<EquipmentDrawer open onClose={() => {}} />);
+    renderWithProviders(<EquipmentDrawer open onClose={() => {}} onOpen={() => {}} />);
     await ready();
     pickRoller();
     change('Date d’achat', '2026-01-01');
@@ -154,7 +188,7 @@ describe('EquipmentDrawer, the money', () => {
 
   it('records a machine without its money for whoever does not set budgets everywhere', async () => {
     setsMoney = false;
-    renderWithProviders(<EquipmentDrawer open onClose={() => {}} />);
+    renderWithProviders(<EquipmentDrawer open onClose={() => {}} onOpen={() => {}} />);
     await ready();
     pickRoller();
     change('Date d’achat', '2026-01-01');
@@ -174,7 +208,7 @@ describe('EquipmentDrawer, the money', () => {
 
   it('changes a machine without touching its money', async () => {
     setsMoney = false;
-    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={() => {}} />);
+    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={() => {}} onOpen={() => {}} />);
     await ready();
     // The date its cost is counted from moves with the money.
     expect(screen.queryByLabelText(/Date d’achat/)).toBeNull();
@@ -193,7 +227,7 @@ describe('EquipmentDrawer, the money', () => {
   });
 
   it('asks a lease for a payment and an end, and a buyout value', async () => {
-    renderWithProviders(<EquipmentDrawer open onClose={() => {}} />);
+    renderWithProviders(<EquipmentDrawer open onClose={() => {}} onOpen={() => {}} />);
     await ready();
     pickRoller();
     change('Mode d’acquisition', AcquisitionMethod.LEASING);
@@ -217,7 +251,7 @@ describe('EquipmentDrawer, the money', () => {
   });
 
   it('asks a hire for a daily rate only, the end being optional', async () => {
-    renderWithProviders(<EquipmentDrawer open onClose={() => {}} />);
+    renderWithProviders(<EquipmentDrawer open onClose={() => {}} onOpen={() => {}} />);
     await ready();
     pickRoller();
     change('Mode d’acquisition', AcquisitionMethod.SHORT_TERM_RENTAL);
@@ -236,7 +270,7 @@ describe('EquipmentDrawer, the money', () => {
   });
 
   it('marks a residual value above the price', async () => {
-    renderWithProviders(<EquipmentDrawer open onClose={() => {}} />);
+    renderWithProviders(<EquipmentDrawer open onClose={() => {}} onOpen={() => {}} />);
     await ready();
     pickRoller();
     change('Prix d’achat HT', '1000');
@@ -260,7 +294,7 @@ describe('EquipmentDrawer, editing and state', () => {
           dailyRate: 450000,
         }}
         onClose={() => {}}
-      />,
+      onOpen={() => {}} />,
     );
     await ready();
 
@@ -268,7 +302,7 @@ describe('EquipmentDrawer, editing and state', () => {
   });
 
   it('prefills the machine, category included, and keeps its own lifetime', async () => {
-    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={() => {}} />);
+    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={() => {}} onOpen={() => {}} />);
     await ready();
 
     expect((screen.getByLabelText('Catégorie') as HTMLSelectElement).value).toBe(
@@ -280,7 +314,7 @@ describe('EquipmentDrawer, editing and state', () => {
   });
 
   it('asks for a disposal date once retired', async () => {
-    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={() => {}} />);
+    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={() => {}} onOpen={() => {}} />);
     await ready();
 
     change('Statut', EquipmentStatus.RETIRED);
@@ -301,7 +335,7 @@ describe('EquipmentDrawer, editing and state', () => {
       errors: [{ field: 'fleetNumber', code: 'form.errors.fleetNumberTaken', message: '…' }],
     });
     const onClose = vi.fn();
-    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={onClose} />);
+    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={onClose} onOpen={() => {}} />);
     await ready();
 
     fireEvent.click(save());
@@ -316,7 +350,7 @@ describe('EquipmentDrawer, editing and state', () => {
       errors: [{ field: 'expectedUpdatedAt', code: 'form.errors.stale', message: '…' }],
     });
     const onClose = vi.fn();
-    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={onClose} />);
+    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={onClose} onOpen={() => {}} />);
     await ready();
 
     fireEvent.click(save());
@@ -328,7 +362,7 @@ describe('EquipmentDrawer, editing and state', () => {
   it('falls back to a general alert, and closes on success', async () => {
     mockReply(500, { message: 'boom' });
     const onClose = vi.fn();
-    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={onClose} />);
+    renderWithProviders(<EquipmentDrawer open equipment={grader} onClose={onClose} onOpen={() => {}} />);
     await ready();
 
     fireEvent.click(save());
@@ -343,7 +377,7 @@ describe('EquipmentDrawer, editing and state', () => {
 it('a new machine with no answer: says it may be recorded', async () => {
   setsMoney = false;
   mockReply(503);
-  renderWithProviders(<EquipmentDrawer open onClose={() => {}} />);
+  renderWithProviders(<EquipmentDrawer open onClose={() => {}} onOpen={() => {}} />);
   await ready();
   pickRoller();
   fireEvent.click(save());

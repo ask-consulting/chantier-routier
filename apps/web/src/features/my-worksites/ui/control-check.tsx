@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { CONTROL_COMMENT_MAX, CONTROL_PHOTOS_MAX, CONTROL_PHOTOS_MIN, CONTROL_RESULT_LABELS, ControlResult, type IControlCheck } from '@chantia/shared';
 import { useSession } from '@/features/auth';
 import type { Locale } from '@/shared/i18n/config';
-import { Alert, Badge, Button } from '@/shared/ui';
+import { Alert, AnswerAlert, Badge, Button } from '@/shared/ui';
 import { recordControlCheck, uploadControlPhoto } from '../api/control-checks.api';
 import { useControlChecks, useReadAgainAfterCheck } from '../api/my-worksites.queries';
 import { checkError, entryProblem, FINAL, RESTART_AFTER } from '../model/control-entry';
@@ -201,7 +201,11 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
         </ul>
       )}
       {/* By the buttons: on a phone, the top of the form is off the screen. */}
-      {failure && <Alert tone="danger">{t(`errors.${failure}`, { max: CONTROL_PHOTOS_MAX, comment: CONTROL_COMMENT_MAX })}</Alert>}
+      {failure && (
+            <AnswerAlert tone="danger" answer={failure}>
+              {t(`errors.${failure}`, { max: CONTROL_PHOTOS_MAX, comment: CONTROL_COMMENT_MAX })}
+            </AnswerAlert>
+          )}
       {failure !== null && RESTART_AFTER.has(failure) && (
         <div>
           <Button

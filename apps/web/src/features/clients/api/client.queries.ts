@@ -2,9 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useListPages } from '@/shared/api/list-pages';
-import { useSendOnce } from '@/shared/api/send-once';
-import { savedNothing } from '@/shared/lib/request-id';
-import { clientDisplayName, type ICreateClient, type IUpdateClient } from '@chantia/shared';
+import { readsAs, useCreation } from '@/shared/api/create-again';
+import { clientDisplayName, type IClient, type ICreateClient, type IUpdateClient } from '@chantia/shared';
 import {
   createClient,
   deleteClient,
@@ -44,39 +43,45 @@ export function useClientOptions() {
   return useQuery({ queryKey: clientKeys.list({ paginated: false }), queryFn: () => fetchClients({ paginated: false }) });
 }
 
+/** One of this name — and of each phone that was given, whichever contact holds it. */
+async function findClient(sent: ICreateClient): Promise<IClient | undefined> {
+  const { items } = await fetchClients({ paginated: false });
+  const phones = (sent.contacts ?? []).flatMap((contact) => [contact.mobilePhone, contact.landlinePhone]).filter((phone) => phone?.trim());
+  return items.find(
+    (client) =>
+      readsAs(clientDisplayName(sent), client.displayName) &&
+      phones.every((phone) => client.contacts.some(({ mobilePhone, landlinePhone }) => readsAs(phone, mobilePhone) || readsAs(phone, landlinePhone))),
+  );
+}
+
 export function useCreateClient() {
   const queryClient = useQueryClient();
-  return useSendOnce({
-    mutationFn: createClient,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: clientKeys.all }),
-    // It may be there: the list says so before anyone enters it again.
-    onError: (error) => {
-      if (!savedNothing(error)) {
-        void queryClient.invalidateQueries({ queryKey: clientKeys.all });
-      }
-    },
-  });
+  const readAgain = () => queryClient.invalidateQueries({ queryKey: clientKeys.all });
+  return useCreation<ICreateClient, IClient>({ create: createClient, find: findClient, onSuccess: readAgain, readAgain });
 }
 
 /**
- * A client created to be picked at once: its id. Recorded with its answer
+ * A client created to be picked at once. Recorded with its answer
  * lost, it is found again by its name in the list — `null` when the name is
  * there twice, not at all, or the list cannot be read: the person picks it.
  */
 export function useCreateClientToPick() {
   const queryClient = useQueryClient();
-  return useSendOnce({
-    mutationFn: async (data: ICreateClient): Promise<string | null> => {
-      const created = await createClient(data);
+  const readAgain = () => queryClient.invalidateQueries({ queryKey: clientKeys.all });
+  return useCreation<ICreateClient, IClient>({
+    create: async (data, sendId) => {
+      const created = await createClient(data, sendId);
       if (created) {
-        return created.id;
+        return created;
       }
       // Created already: a list that cannot be read is no failure to create.
       const listed = await fetchClients({ paginated: false }).catch(() => null);
       const named = listed?.items.filter((client) => client.displayName === clientDisplayName(data)) ?? [];
-      return named.length === 1 ? named[0]!.id : null;
+      return named.length === 1 ? named[0]! : null;
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: clientKeys.all }),
+    find: findClient,
+    onSuccess: readAgain,
+    readAgain,
   });
 }
 
