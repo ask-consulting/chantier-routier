@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MaterialUnit, Permission, PurchaseOrderStatus, type ICreateDelivery, type IPurchaseOrder } from '@chantia/shared';
@@ -221,6 +221,7 @@ describe('PurchaseOrders', () => {
     it.each([
       ['the network cut', (on: ReturnType<typeof mock.onPost>) => on.networkErrorOnce()],
       ['a 503', (on: ReturnType<typeof mock.onPost>) => on.replyOnce(503)],
+      ['a 408', (on: ReturnType<typeof mock.onPost>) => on.replyOnce(408)],
     ])('%s: what was sent is held, and goes again under the same key', async (_, fail) => {
       fail(mock.onPost(DELIVERIES)).onPost(DELIVERIES).reply(200, {});
       await open();
@@ -238,6 +239,43 @@ describe('PurchaseOrders', () => {
       expect(first!.clientId).toMatch(/^[0-9a-f-]{36}$/);
       expect(again).toEqual(first);
       expect(sent()).toHaveLength(2);
+    });
+
+    it('pressed twice at once, it goes once — and again after a refusal', async () => {
+      mock.onPost(DELIVERIES).replyOnce(400, { message: 'x', errors: [{ field: 'deliveredOn', code: 'form.errors.invalid', message: 'x' }] }).onPost(DELIVERIES).reply(201, {});
+      granted = new Set([Permission.PURCHASE_READ, Permission.DELIVERY_RECORD]);
+      renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Réceptionner' }));
+      fireEvent.change(quantity(), { target: { value: '7,5' } });
+      const twice = () => {
+        const button = dialog().getByRole('button', { name: 'Réceptionner' });
+        // In one frame: nothing is drawn between the two.
+        act(() => {
+          button.click();
+          button.click();
+        });
+      };
+      twice();
+      expect(await dialog().findByText(/ne peut pas être après demain/)).toBeTruthy();
+      expect(sent()).toHaveLength(1);
+      twice();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(sent()).toHaveLength(2);
+    });
+
+    it('while it goes nothing can be typed: what is held is what went', async () => {
+      let cut = () => {};
+      mock.onPost(DELIVERIES).reply(() => new Promise((_, reject) => (cut = () => reject(new Error('Network Error')))));
+      await open();
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      const locked = () => [
+        ...['Gravier (t)', 'Livré le', 'N° du bon de livraison'].map((label) => (dialog().getByLabelText(label) as HTMLInputElement).disabled),
+        (dialog().getByRole('button', { name: 'Tout le reste est arrivé' }) as HTMLButtonElement).disabled,
+      ];
+      expect(locked()).toEqual([true, true, true, true]);
+      await act(async () => cut());
+      expect(await dialog().findByText(/a peut-être été enregistrée/)).toBeTruthy();
+      expect([quantity().value, sent()[0]!.lines[0]!.quantity]).toEqual(['7,5', 7.5]);
     });
 
     it('a refusal of the second send says nothing of the first: still held, the reason given', async () => {
