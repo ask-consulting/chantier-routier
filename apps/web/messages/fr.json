@@ -333,7 +333,7 @@
     "codeIntro": "Pour accepter, il faut un code envoyé à {email}.",
     "sendCode": "M’envoyer le code",
     "sendCodeAgain": "Renvoyer un code",
-    "codeSent": "Si cette invitation est valide, un code vient d’être envoyé. Pensez à regarder dans les indésirables. Il est valable 15 minutes.",
+    "codeSent": "Si cette invitation est valide, un code arrive par email, 3 fois par heure au plus. Il est valable 15 minutes. Rien reçu ? Regardez dans les indésirables, ou réessayez dans une heure.",
     "code": "Code reçu (6 chiffres)",
     "codeRefused": "Ce code est incorrect ou n’est plus valable : demandez-en un nouveau.",
     "codeTooMany": "Trop de demandes pour ce lien. Réessayez dans un quart d’heure, ou demandez à votre administrateur de renvoyer l’invitation.",
