@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { HseEventKind, HseSeverity, Permission, type IHseEvent } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider } from '@/features/session/session-provider';
+import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks } from '@/test/mocks';
@@ -486,6 +487,47 @@ describe('a report’s photos, opened (HSE-3)', () => {
     await unfold();
     expect(screen.getByText('2 photos')).toBeTruthy();
     expect(screen.queryByText(/^Ouvrir la photo/)).toBeNull();
+    await view.unmount();
+  });
+});
+
+describe('rights read again while the reports are open', () => {
+  const rightsAre = async (permissions: Permission[]) => {
+    api.onGet(`${BASE}/me/access`).reply(200, access(permissions));
+    await act(async () => void (await client.invalidateQueries({ queryKey: MY_ACCESS_KEY })));
+  };
+  const held = () => client.getQueryCache().findAll({ queryKey: ['hse'] }).map((query) => query.state.data).filter((data) => data !== undefined);
+
+  it('none left: the screen closes, what was read leaves the memory', async () => {
+    const view = await open();
+    await screen.findByText('Accident');
+    await rightsAre([Permission.WORKSITE_READ]);
+    expect(await screen.findByText('Vous ne pouvez pas lire les déclarations de ce chantier.')).toBeTruthy();
+    expect(screen.queryByText('Accident')).toBeNull();
+    expect(held()).toEqual([]);
+    await view.unmount();
+  });
+
+  it('hse:read alone taken away: the others’ reports leave at once, one’s own are read', async () => {
+    const view = await open();
+    await screen.findByText('Accident');
+    api.onGet(URL).reply(200, []);
+    await rightsAre([Permission.HSE_REPORT]);
+    await waitFor(() => expect(held()).toEqual([[]]));
+    expect(screen.queryByText('Accident')).toBeNull();
+    await view.unmount();
+  });
+
+  it('read again and refused: the reports go, the rights are read again', async () => {
+    const view = await open();
+    await screen.findByText('Accident');
+    api.onGet(URL).reply(403, {});
+    const rights = () => api.history.get.filter((call) => call.url?.endsWith('/me/access')).length;
+    const before = rights();
+    await act(async () => void (await client.invalidateQueries({ queryKey: ['hse'] })));
+    await waitFor(() => expect(screen.queryByText('Accident')).toBeNull());
+    await waitFor(() => expect(rights()).toBe(before + 1));
+    expect(held()).toEqual([]);
     await view.unmount();
   });
 });

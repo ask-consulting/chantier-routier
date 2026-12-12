@@ -1599,6 +1599,7 @@ export const ar = {
       openPhoto: 'حلّ التصويرة {number}',
       photoFailed: 'التصويرة {number} ما تحلّتش، عاود',
       photoGone: 'التصويرة {number} موش موجودة',
+      photoRefused: '{photo}: ما عندكش الحق تشوفها',
       photosReserved: { zero: 'حتى تصويرة', one: 'تصويرة وحدة، مخبّية', two: 'زوز تصاور، مخبّيين', few: '{count} تصاور، مخبّيين', many: '{count} تصويرة، مخبّيين', other: '{count} تصويرة، مخبّيين' },
       reportedBy: 'صرّح بيه {name}، {date}',
       reportedNoAuthor: 'تصرّح بيه {date}',

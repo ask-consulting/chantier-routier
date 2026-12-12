@@ -10,6 +10,7 @@ import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { refusalKey } from '../model/refusal';
 import { useCancelHseEvent, useHseEvents } from '../queries';
+import { useHseScope } from '../rights';
 import { CorrectReport, correctable } from './correct-report';
 import { EventPhoto } from './event-photo';
 import { useNotKnown } from '@/features/session/ui/not-known';
@@ -28,15 +29,15 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
   const { t } = useI18n();
   const { user } = useSession();
   const allows = useAllows();
-  const may = allows(Permission.HSE_READ, worksiteId) || allows(Permission.HSE_REPORT, worksiteId);
-  const events = useHseEvents(user?.id ?? '', worksiteId, may);
+  const scope = useHseScope(worksiteId);
+  const events = useHseEvents(user?.id ?? '', worksiteId, scope);
   const [opened, setOpened] = useState<string | null>(null);
   const notKnown = useNotKnown();
 
   if (notKnown) {
     return notKnown;
   }
-  if (!may) {
+  if (scope === null) {
     return (
       <Screen>
         <AppText>{t('hse.read.noAccess')}</AppText>
@@ -45,7 +46,7 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
   }
   return (
     <Screen>
-      {!allows(Permission.HSE_READ, worksiteId) && <AppText variant="muted">{t('hse.read.ownOnly')}</AppText>}
+      {scope !== 'all' && <AppText variant="muted">{t('hse.read.ownOnly')}</AppText>}
       {events.data ? (
         events.data.length === 0 ? (
           <AppText>{t('hse.read.none')}</AppText>
@@ -59,8 +60,8 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
               accountId={user?.id ?? ''}
               worksiteId={worksiteId}
               // Both, as the API asks (docs/36 §2.3): a correction sends back the whole report.
-              manages={allows(Permission.HSE_MANAGE, worksiteId) && allows(Permission.HSE_READ, worksiteId)}
-              reads={allows(Permission.HSE_READ, worksiteId)}
+              manages={allows(Permission.HSE_MANAGE, worksiteId) && scope === 'all'}
+              reads={scope === 'all'}
             />
           ))
         )
