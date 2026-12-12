@@ -59,7 +59,7 @@ describe('the real activity feed open: nothing invented is shown (docs/26)', () 
     await sheet.unmount();
   });
 
-  it('lists no demo notifications in the menu — the sections to come stay', async () => {
+  it('lists no demo notifications in the menu — the settings are there', async () => {
     const menu = await render(
       <QueryClientProvider client={new QueryClient()}>
         <SessionProvider>
@@ -69,7 +69,7 @@ describe('the real activity feed open: nothing invented is shown (docs/26)', () 
         </SessionProvider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText('Clients')).toBeTruthy();
+    expect(await screen.findByText('Réglages')).toBeTruthy();
     expect(screen.queryByText('Notifications')).toBeNull();
     await menu.unmount();
   });
