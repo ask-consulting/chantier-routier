@@ -506,6 +506,39 @@ describe('the figures of a worksite, through HTTP', () => {
       expect(first).toMatchObject({ code: c.first.code, name: 'RN7', costToDate: 2_034_000, risk: FigureAlertKind.LATE });
     });
 
+    it('forecasts a worksite read with others as on its own page: a fact written on another worksite starts no line', async () => {
+      const c = await aCompany();
+      const ago = (days: number) => new Date(Date.parse(`${siteToday(new Date())}T00:00:00Z`) - days * 86_400_000);
+      const on = { organizationId: c.organizationId, worksiteId: c.second.id };
+      const [worked, measured] = await Promise.all(
+        ['Pointée', 'Mesurée'].map((label, index) =>
+          h.base.worksiteTask.create({ data: { ...on, level: 'task', sortOrder: index + 1, label, progress: 50, plannedStart: ago(30), plannedEnd: ago(-10) } }),
+        ),
+      );
+      const endOf = async () => {
+        const line = ((await direction(c.admin)).json() as IWorksiteFinanceSummary[]).find((one) => one.worksiteId === c.second.id)!;
+        const own = ((await get(c.admin, c.second.id)).json() as IWorksiteFigures).plan!;
+        expect(line.forecastEnd).toBe(own.forecastEnd);
+        return line.forecastEnd;
+      };
+      const planned = await endOf();
+
+      // The first worksite's day and quantity, on the second's lines: earlier than anything of their own.
+      const worker = await h.base.worker.create({ data: { organizationId: c.organizationId, name: 'Hedi' } });
+      const day = { organizationId: c.organizationId, workerId: worker.id, taskId: worked!.id, hoursWorked: 8, present: true, payMode: 'day' as const, rate: 50_000n };
+      await h.base.timesheet.create({ data: { ...day, worksiteId: c.first.id, date: ago(60) } });
+      const item = await h.base.contractItem.create({ data: { ...on, number: randomUUID().slice(0, 6), label: 'BB', unit: 't', unitPrice: 0n, contractQuantity: 10, position: 1 } });
+      const share = await h.base.taskContractItem.create({ data: { organizationId: c.organizationId, taskId: measured!.id, contractItemId: item.id, plannedQuantity: 10 } });
+      const entry = { organizationId: c.organizationId, taskContractItemId: share.id, quantity: 1, enteredById: randomUUID() };
+      await h.base.quantityEntry.create({ data: { ...entry, worksiteId: c.first.id, doneOn: ago(60) } });
+      expect(await endOf()).toBe(planned);
+
+      // Their own, since: both lines move, read together or alone.
+      await h.base.timesheet.create({ data: { ...day, worksiteId: c.second.id, date: ago(4) } });
+      await h.base.quantityEntry.create({ data: { ...entry, worksiteId: c.second.id, doneOn: ago(4) } });
+      expect(await endOf()).not.toBe(planned);
+    });
+
     it('lists only the worksites where the caller reads the budget — empty for one who reads it nowhere', async () => {
       const c = await aCompany();
       expect(ids(await direction(c.treasurer))).toEqual([c.first.id]);

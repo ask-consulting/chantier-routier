@@ -3,12 +3,13 @@ import { firstFactDays } from './actual-dates';
 
 type Sources = Parameters<typeof firstFactDays>[0];
 
-/** Each source answering these rows, grouped already: what it is asked is the integration tests' affair. */
+/** Each source answering these rows, grouped already, on worksite `ws` unless said: what it is asked is the integration tests' affair. */
 function sources(rows: { worked?: object[]; measured?: object[]; checked?: object[]; marked?: object[] } = {}) {
-  const groupBy = (answer: object[] = []) => ({ groupBy: vi.fn(async () => answer) });
+  const groupBy = (answer: object[] = []) => ({ groupBy: vi.fn(async () => answer.map((row) => ({ worksiteId: 'ws', ...row }))) });
   return { timesheet: groupBy(rows.worked), quantityEntry: groupBy(rows.measured), controlCheck: groupBy(rows.checked), taskCompletion: groupBy(rows.marked) };
 }
-const read = (db: ReturnType<typeof sources>, shares: [string, string][] = [], work?: { steps: number }) => firstFactDays(db as unknown as Sources, ['ws'], new Map(shares), work);
+const read = (db: ReturnType<typeof sources>, shares: [string, string][] = [], work?: { steps: number }) =>
+  firstFactDays(db as unknown as Sources, ['ws'], new Map([['t', 'ws'], ...shares.map(([, task]) => [task, 'ws'] as const)]), new Map(shares), work);
 
 describe('the first day of a fact on each line (docs/33 §3.3)', () => {
   it('reads each source once, whatever the number of lines', async () => {

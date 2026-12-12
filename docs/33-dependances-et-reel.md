@@ -83,11 +83,19 @@ l'engagement, il ne bouge que par une action du conducteur. Le retard propagé e
     `task_completions.at`, `completed_at`) sont ramenés au jour d'Africa/Tunis, la référence
     de `siteToday`, avant d'être comparés aux jours. Test : un contrôle à 23 h 30 UTC compte pour le jour
     suivant à Tunis.
+- **Un intervenant extérieur ne les reçoit pas** (décision provisoire du 2026-12-12, au PO de
+  trancher) : `actualStart` et `actualEnd` sont `null` pour lui. Montrer à un maître d'ouvrage le
+  départ réel de chaque ligne, à côté du prévu, est un choix commercial : facile à ouvrir plus
+  tard, difficile à retirer. La fin prévue, l'avancement et les alertes restent calculés de la
+  même façon pour tous.
 - Lues dans la requête du planning, par **une requête groupée par source**
   (`MIN(date) … GROUP BY task_id`), jamais ligne par ligne.
   - **Chaque requête est bornée au chantier** (`WHERE organization_id = … AND worksite_id =
     …`), sur un index nommé au §5. Avant la migration, les contrôles et les cases « fait » se
     lisent par l'index de l'entreprise.
+  - **Plusieurs chantiers lus ensemble** (vue direction) : pointages et quantités sont groupés
+    aussi par chantier, et seuls ceux du chantier de la ligne comptent. La fin prévue y est la
+    même que sur la page du chantier.
   - **Test de coût** par `work.steps`, sur un planning de 0, 1 puis N lignes : le nombre de
     lectures est le même (une par source, quatre au plus), quel que soit N. Sans chrono, sauf
     le garde-fou large de 2 000 ms.
@@ -403,8 +411,8 @@ précède.
 
    Test A/B : un pointage de B sur un id de ligne de A ne donne aucune date à A.
 4. **`actualStart` et `actualEnd` ne portent qu'une date** : ni la source, ni une personne.
-   Test HTTP avec `worksite:read` seul, puis avec un intervenant extérieur : aucune autre clé
-   n'apparaît sur la ligne.
+   Test HTTP avec `worksite:read` seul : aucune autre clé n'apparaît sur la ligne. Avec un
+   intervenant extérieur : les deux sont `null` (§3.3).
 5. **`causeTaskId`** désigne toujours une ligne du chantier lu. Testé une fois.
 6. **`linkCycle`** : `params.path` est borné aux 20 premiers libellés, avec `params.truncated:
    true` au-delà. À l'écran, chaque libellé est isolé (FSI/PDI) et la suite se dit « … ».

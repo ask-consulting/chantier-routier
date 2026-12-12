@@ -68,7 +68,8 @@ export class CreatePlanFromProposalHandler implements ICommandHandler<CreatePlan
       case 'contractChanged':
         throw new PlanProposalConflictException(outcome);
     }
-    return this.queryBus.execute<GetWorksitePlanQuery, IWorksitePlan>(new GetWorksitePlanQuery(worksiteId));
+    // Created just now: no line has a fact, so no date to hold back.
+    return this.queryBus.execute<GetWorksitePlanQuery, IWorksitePlan>(new GetWorksitePlanQuery(worksiteId, false));
   }
 }
 

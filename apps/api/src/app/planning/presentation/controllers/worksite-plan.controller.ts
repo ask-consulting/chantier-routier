@@ -36,9 +36,9 @@ export class WorksitePlanController {
   @RequirePermissions(Permission.WORKSITE_READ)
   @ApiOperation({ summary: 'The planning of a worksite, empty until it is started' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
-  async find(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IWorksitePlan> {
+  async find(@CurrentUser('external') external: boolean, @Param('worksiteId', UuidPipe) worksiteId: string): Promise<IWorksitePlan> {
     return this.queryBus.execute<GetWorksitePlanQuery, IWorksitePlan>(
-      new GetWorksitePlanQuery(worksiteId),
+      new GetWorksitePlanQuery(worksiteId, external),
     );
   }
 

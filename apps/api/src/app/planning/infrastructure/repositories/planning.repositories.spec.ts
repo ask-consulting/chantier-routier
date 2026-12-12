@@ -247,7 +247,7 @@ describe('WorksitePlanRepository', () => {
         { taskContractItemId: 's1', _sum: { quantity: new Prisma.Decimal('40') } },
         { taskContractItemId: 's2', _sum: { quantity: new Prisma.Decimal('10.25') } },
       ])
-      .mockResolvedValueOnce([{ taskContractItemId: 's2', _min: { doneOn: new Date('2026-12-03T00:00:00Z') } }]);
+      .mockResolvedValueOnce([{ worksiteId: 'ws', taskContractItemId: 's2', _min: { doneOn: new Date('2026-12-03T00:00:00Z') } }]);
 
     const lines = Object.fromEntries((await repository.findTree('ws')).map((task) => [task.id, task]));
 

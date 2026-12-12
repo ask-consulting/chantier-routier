@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ControlResult, ExternalRole, Permission, PLAN_EDIT_ERRORS, UserRole, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
+import { ControlResult, ExternalRole, Permission, PLAN_EDIT_ERRORS, siteToday, UserRole, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { ControlCheckRepository } from '../../src/app/control-checks/infrastructure/control-check.repository';
 import { AddWorksiteTaskHandler, DeleteWorksitePlanHandler, DeleteWorksiteTaskHandler, GetWorksitePlanHandler, InitializeWorksitePlanHandler, UpdateWorksiteTaskHandler } from '../../src/app/planning/application/worksite-plan.handlers';
@@ -565,12 +565,15 @@ describe('editing a planning by hand, through HTTP', () => {
       expect(await datesOf(mine.reader, mine.first.id)).toEqual({ 'Couche de base': ['2026-11-08', null] });
     });
 
-    it('says a day and nothing else, to a reader of the worksite alone and to an outside party', async () => {
+    it('says a day and nothing else to a reader of the worksite alone — and no actual date to an outside party, on a line or under a phase', async () => {
       const c = await aCompany();
       const facts = factsOf(c);
-      const line = await facts.task('Couche de base');
-      await facts.worked(line.id, '2026-11-03');
-      await facts.worked(line.id, '2026-11-03');
+      const phase = await facts.task('Chaussée', { level: 'phase' });
+      const under = await facts.task('Couche de base', { parentId: phase.id, progress: 100 });
+      const line = await facts.task('Enrobé', { level: 'phase', progress: 100 });
+      for (const worked of [under, line, line]) {
+        await facts.worked(worked.id, '2026-11-03');
+      }
       const outside = await h.as(c.organizationId, () =>
         h.users.save(
           User.create({
@@ -594,9 +597,15 @@ describe('editing a planning by hand, through HTTP', () => {
       h.access.changed();
       const outsider = await jwt.signAsync({ sub: outside.id, org: c.organizationId, role: UserRole.WORKER, email: 'ext@int.test' }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
 
-      for (const token of [c.reader, outsider]) {
-        const [read] = await plan(token, c.first.id);
-        expect(read!.actualStart).toBe('2026-11-03');
+      const today = siteToday(new Date());
+      for (const [token, dates] of [[c.reader, ['2026-11-03', today]], [outsider, [null, null]]] as const) {
+        const lines = await plan(token, c.first.id);
+        const read = lines.find((one) => one.label === 'Enrobé');
+        const child = lines.find((one) => one.label === 'Chaussée')!.children[0]!;
+        expect([read!.actualStart, read!.actualEnd]).toEqual(dates);
+        expect([child.actualStart, child.actualEnd]).toEqual(dates);
+        // All the rest as everyone reads it.
+        expect([read!.progress, child.progress]).toEqual([100, 100]);
         expect(Object.keys(read!).sort()).toEqual(
           ['actualEnd', 'actualStart', 'children', 'completionId', 'doneAt', 'doneByLabel', 'id', 'isControl', 'label', 'level', 'measure', 'plannedEnd', 'plannedStart', 'progress', 'progressBy', 'progressFromQuantities'],
         );

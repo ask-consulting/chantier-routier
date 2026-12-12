@@ -99,7 +99,7 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
     const taskOfShare = new Map(rows.flatMap((row) => row.contractItems.map((share) => [share.id, row.id] as const)));
     const [done, firstFacts] = await Promise.all([
       doneByShare(this.prisma, [...taskOfShare.keys()]),
-      rows.length === 0 ? new Map<string, string>() : firstFactDays(this.prisma, worksiteIds, taskOfShare),
+      rows.length === 0 ? new Map<string, string>() : firstFactDays(this.prisma, worksiteIds, new Map(rows.map((row) => [row.id, row.worksiteId])), taskOfShare),
     ]);
     const byWorksite = new Map<string, typeof rows>();
     for (const row of rows) {
