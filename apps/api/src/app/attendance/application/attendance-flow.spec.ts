@@ -312,6 +312,17 @@ describe('tapping a worker', () => {
     );
   });
 
+  it('takes today’s roll call from midnight in Tunis, still the day before in UTC — and not tomorrow’s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-04T23:30:00.000Z') });
+    try {
+      await record('karim', { present: true }, { date: '2026-12-05' });
+      expect(port.record).toHaveBeenCalledTimes(1);
+      await expect(record('karim', { present: true }, { date: '2026-12-06' })).rejects.toThrow(AttendanceInFutureException);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('refuses to change a validated day, unless the caller may correct it', async () => {
     port.findDay.mockResolvedValue([row({ validatedAt: new Date('2026-11-20T17:00:00.000Z') })]);
 

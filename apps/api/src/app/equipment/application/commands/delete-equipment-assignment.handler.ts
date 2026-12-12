@@ -1,5 +1,5 @@
 import { Inject } from '@nestjs/common';
-import { mayCancelAssignment } from '@chantia/shared';
+import { mayCancelAssignment, siteToday } from '@chantia/shared';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
@@ -32,7 +32,7 @@ export class DeleteEquipmentAssignmentHandler
       throw new ResourceNotFoundException('EquipmentAssignment', command.assignmentId);
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = siteToday(new Date());
     if (!command.mayCorrectHistory && !mayCancelAssignment(assignment, today)) {
       throw new AssignmentHistoryLockedException('id');
     }

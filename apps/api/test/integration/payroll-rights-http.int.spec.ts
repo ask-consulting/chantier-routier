@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Permission, UserRole, type IWorkerRate } from '@chantia/shared';
+import { Permission, siteToday, UserRole, type IWorkerRate } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
@@ -210,7 +210,7 @@ describe('the rates are the pay’s, through HTTP', () => {
       expect((await get(c.pay.token, '/payroll/rates')).json()).toEqual([{ workerId: zied.id, hourlyRate: null, payBasis: 'month', rate: 1_200_000 }]);
 
       // Its day comes (written back to today here): the file reads it from the history.
-      await h.base.workerRateChange.updateMany({ where: { workerId: zied.id }, data: { effectiveFrom: new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z') } });
+      await h.base.workerRateChange.updateMany({ where: { workerId: zied.id }, data: { effectiveFrom: new Date(`${siteToday(new Date())}T00:00:00Z`) } });
       expect((await get(c.pay.token, `/workers/${zied.id}`)).json()).toMatchObject({ payBasis: 'month', rate: 1_400_000 });
       expect((await get(c.pay.token, '/payroll/rates')).json()).toEqual([{ workerId: zied.id, hourlyRate: null, payBasis: 'month', rate: 1_400_000 }]);
     });

@@ -8,7 +8,7 @@ import {
   hasReason,
   hoursFor,
   IAttendanceDay,
-  isoDay,
+  siteToday,
   IWorkerAttendanceMonth,
   monthBounds,
   extraHoursOf,
@@ -55,7 +55,7 @@ async function reachWorksite(port: AttendancePort, caller: Caller, worksiteId: s
 }
 
 /** Today and the past only: tomorrow's roll call is a guess, not a record. */
-function assertNotFuture(date: string, today: string = isoDay(new Date())) {
+function assertNotFuture(date: string, today: string = siteToday(new Date())) {
   if (date > today) {
     throw new AttendanceInFutureException();
   }

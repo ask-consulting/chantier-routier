@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { siteToday } from '@chantia/shared';
 import { DEMO_ORGANIZATION_ID, DEMO_ORGANIZATION_NAME } from './seed/demo-data';
 import { refreshDemo, reset } from './seed/demo-seeder';
 
@@ -66,7 +67,7 @@ async function main(): Promise<void> {
       return;
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = siteToday(new Date());
     const { data, password } = await refreshDemo(prisma, today);
 
     console.log(`✓ « ${DEMO_ORGANIZATION_NAME} » (${DEMO_ORGANIZATION_ID}) is ready:`);
