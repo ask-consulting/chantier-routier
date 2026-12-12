@@ -100,6 +100,7 @@ function AssignDialog({
   const [rate, setRate] = useState('');
   const [bookingId, setBookingId] = useState('');
 
+  const chosen = bookings.data?.find((booking) => booking.id === bookingId);
   const worker = workers.data?.find((candidate) => candidate.id === workerId);
   // The worker's rate is a default only for whoever reads it — the API's rule.
   const proposed =
@@ -129,8 +130,7 @@ function AssignDialog({
       return;
     }
     // Named as it was chosen: the list may refresh before the answer comes.
-    const booked = bookings.data?.find((booking) => booking.id === bookingId);
-    const machine = booked ? machineName(booked.equipment) : '';
+    const machine = chosen ? machineName(chosen.equipment) : '';
     changes.linkEquipment.mutate(
       { taskId: task.id, bookingId },
       {
@@ -232,6 +232,8 @@ function AssignDialog({
                   })),
                 ]}
                 value={bookingId}
+                // On a phone the box cuts the days off: said whole under it.
+                hint={chosen && t('bookedDays', { from: formatDate(chosen.startDate, locale), to: formatDate(chosen.endDate, locale) })}
                 onChange={(event) => setBookingId(event.target.value)}
               />
             )}

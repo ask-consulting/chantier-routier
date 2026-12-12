@@ -7,7 +7,7 @@ import { renderWithProviders } from '@/test/render';
 import { OrganizationPage } from './organization-page';
 
 let granted = new Set<Permission>([Permission.ORGANIZATION_READ, Permission.ORGANIZATION_MANAGE]);
-vi.mock('@/features/auth', () => ({ usePermission: (permission: Permission) => granted.has(permission) }));
+vi.mock('@/features/auth', () => ({ useAccessSettled: () => true, usePermission: (permission: Permission) => granted.has(permission) }));
 
 const ORG: IOrganization = {
   id: 'org',

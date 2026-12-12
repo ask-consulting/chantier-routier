@@ -81,6 +81,8 @@ describe('taking a note', () => {
     fill('Fuite sur la conduite', [photo('a.jpg')]);
     send();
     await screen.findByRole('button', { name: 'Renvoyer' });
+    // Said by the buttons, under every field: the top of the form is off a phone's screen.
+    expect(screen.getByLabelText(/^Photos/).compareDocumentPosition(screen.getByRole('alert')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     expect((screen.getByLabelText('Texte') as HTMLTextAreaElement).disabled).toBe(true);
     expect((screen.getByLabelText('Type de note') as HTMLSelectElement).disabled).toBe(true);
