@@ -555,6 +555,18 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
     await waitFor(() => expect(puts()[0]).toMatchObject({ victims: ['w-7'] }));
   });
 
+  it('a near miss made an accident, the team unread: nobody is said to be named, nor can be picked', async () => {
+    rights.held = new Set(['hse:read', 'hse:manage']);
+    api.onGet(URL).reply(200, [whole({ kind: HseEventKind.NEAR_MISS, victims: [], severity: null })]);
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Corriger la déclaration' }));
+    expect(screen.queryByText(/personne ne peut être choisi/)).toBeNull();
+    fireEvent.click(screen.getByLabelText('Accident'));
+    expect(screen.getByText(/personne ne peut être choisi/)).toBeTruthy();
+    expect(screen.queryByText(/personnes déjà nommées/)).toBeNull();
+  });
+
   it('offers no correction of a report read in part — it would take off what was withheld — but cancelling, yes', async () => {
     rights.held = new Set(['hse:report', 'hse:manage']);
     api.onGet(URL).reply(200, [event()]);

@@ -2533,6 +2533,7 @@
       "description": "Ce qui s’est passé",
       "descriptionHint": "Les faits, pas un jugement.",
       "victims": "Qui a été touché",
+      "teamNobody": "La liste de l’équipe n’est pas lisible ici : personne ne peut être choisi. Pour en faire un accident, demandez à quelqu’un qui peut déclarer.",
       "teamOnlyNamed": "Vous pouvez garder ou retirer les personnes déjà nommées, pas en choisir d’autres.",
       "teamUnreadable": "L’équipe du chantier n’a pas pu être lue : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.",
       "teamEmpty": "Aucun ouvrier n’est affecté à ce chantier.",

@@ -188,7 +188,7 @@ export function HseReportForm({
               ))
             )}
             {/* The team unread, or not this account's to read: the report's own stay, nobody else can be picked. */}
-            {correcting && teamRead === null && <p className="text-xs text-fg-muted">{t('teamOnlyNamed')}</p>}
+            {correcting && teamRead === null && <p className="text-xs text-fg-muted">{t(correcting.victims?.length ? 'teamOnlyNamed' : 'teamNobody')}</p>}
             {errorOf('victims') && (
               <p id="hse-victims-error" className="text-xs text-danger">
                 {errorOf('victims')}
