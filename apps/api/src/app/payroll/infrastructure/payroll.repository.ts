@@ -223,7 +223,7 @@ export class PayrollRepository implements PayrollPort {
 
   /**
    * Three reads, however many workers: the file's history up to the period's
-   * end, the validated days of those paid by the month, and the traces of a
+   * end, the days of those paid by the month, and the traces of a
    * whole day of absence a « Present » took off.
    */
   async monthlyPayroll(first: string, last: string, workerId?: string): Promise<MonthlyPayroll> {
@@ -241,7 +241,7 @@ export class PayrollRepository implements PayrollPort {
     for (const [id, history] of byWorker) {
       const salaries = salariesOf(history.map((line) => ({ payMode: line.payMode as PayMode, rate: Number(line.rate), effectiveFrom: isoDay(line.effectiveFrom) })));
       const deletedAt = history[0]!.worker.deletedAt;
-      const worker: MonthlyWorker = { workerId: id, workerName: history[0]!.worker.name, history: salaries, endsOn: deletedAt ? siteToday(deletedAt) : null, days: [] };
+      const worker: MonthlyWorker = { workerId: id, workerName: history[0]!.worker.name, history: salaries, endsOn: deletedAt ? siteToday(deletedAt) : null, days: [], pendingAbsences: [] };
       if (paidByMonthBetween(worker, first, last)) {
         workers.push(worker);
       }
@@ -251,8 +251,8 @@ export class PayrollRepository implements PayrollPort {
       ids.length === 0
         ? Promise.resolve([])
         : this.prisma.timesheet.findMany({
-            where: { workerId: { in: ids }, date: { gte: day(first), lte: day(last) }, validatedAt: { not: null } },
-            select: { workerId: true, date: true, present: true, absence: true, absencePart: true },
+            where: { workerId: { in: ids }, date: { gte: day(first), lte: day(last) } },
+            select: { workerId: true, date: true, present: true, absence: true, absencePart: true, validatedAt: true },
           }),
       this.prisma.timesheetCorrection.findMany({
         where: {
@@ -264,9 +264,15 @@ export class PayrollRepository implements PayrollPort {
         select: { timesheet: { select: { workerId: true, date: true } } },
       }),
     ]);
-    const daysOf = new Map(workers.map((worker) => [worker.workerId, worker.days]));
+    const byId = new Map(workers.map((worker) => [worker.workerId, worker]));
     for (const row of days) {
-      daysOf.get(row.workerId)?.push({
+      if (row.validatedAt === null) {
+        if (!row.present) {
+          byId.get(row.workerId)?.pendingAbsences.push(isoDay(row.date));
+        }
+        continue;
+      }
+      byId.get(row.workerId)?.days.push({
         date: isoDay(row.date),
         present: row.present,
         absence: row.absence && row.absencePart ? { kind: row.absence as AbsenceKind, part: row.absencePart as AbsencePart } : null,

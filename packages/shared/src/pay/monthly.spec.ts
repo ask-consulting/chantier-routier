@@ -119,6 +119,39 @@ describe('the month a worker is taken on or leaves: the working days the contrac
   });
 });
 
+describe('a month that begins or ends on a Sunday (provisional, for the chartered accountant)', () => {
+  const rules = [SalaryChangeRule.PRORATA, SalaryChangeRule.WHOLE_MONTH];
+
+  it('is whole for a worker taken on the Monday after the 1st: every working day covered', () => {
+    // November 2026: Sunday the 1st, 25 working days.
+    for (const rule of rules) {
+      expect(monthSalary('2026-11', [{ rate: 1_300_000, effectiveFrom: '2026-11-02' }], rule)).toBe(1_300_000);
+      expect(monthSalary('2026-11', [{ rate: 1_300_000, effectiveFrom: '2026-11-03' }], rule)).toBe(24 * 50_000);
+    }
+  });
+
+  it('is whole for a worker leaving on the Saturday before a Sunday the 31st — at their last salary', () => {
+    // January 2027: 31 days, Sunday the 31st, 26 working days.
+    const raised = [...SALARY, { rate: 2_600_000, effectiveFrom: '2027-01-18' }];
+    for (const rule of rules) {
+      expect(monthSalary('2027-01', [{ rate: 1_300_000, effectiveFrom: '2026-01-01' }], rule, '2027-01-30')).toBe(1_300_000);
+      expect(monthSalary('2027-01', [{ rate: 1_300_000, effectiveFrom: '2026-01-01' }], rule, '2027-01-29')).toBe(25 * 50_000);
+    }
+    const from2026 = raised.map((line, at) => (at === 0 ? { ...line, effectiveFrom: '2026-01-01' } : line));
+    expect(monthSalary('2027-01', from2026, SalaryChangeRule.WHOLE_MONTH, '2027-01-30')).toBe(2_600_000);
+    // 14 working days at the first salary, 12 at the second.
+    expect(monthSalary('2027-01', from2026, SalaryChangeRule.PRORATA, '2027-01-30')).toBe(14 * 50_000 + 12 * 100_000);
+  });
+
+  it('pays 26 / 26 for the 27 working days of a month, never 27', () => {
+    for (const rule of rules) {
+      expect(monthSalary('2027-03', [{ rate: 1_300_000, effectiveFrom: '2027-03-01' }], rule)).toBe(1_300_000);
+      expect(monthSalary('2027-03', [{ rate: 1_300_000, effectiveFrom: '2027-03-01' }], rule, '2027-03-30')).toBe(1_300_000);
+      expect(monthSalary('2027-03', [{ rate: 1_300_000, effectiveFrom: '2027-03-01' }], rule, '2027-03-29')).toBe(25 * 50_000);
+    }
+  });
+});
+
 describe('a month the file pays another way for some days', () => {
   // March 2027: 27 working days, Sundays the 7th, 14th, 21st and 28th.
   const month = (effectiveFrom: string, rate = 1_300_000) => ({ rate, effectiveFrom });

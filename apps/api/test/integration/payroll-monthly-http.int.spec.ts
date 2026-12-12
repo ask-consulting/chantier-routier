@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PayBasis, Permission, SalaryChangeRule, UserRole, type IPayrollLine, type IPayrollMonth } from '@chantia/shared';
+import { PAYROLL_ERRORS, PayBasis, Permission, SalaryChangeRule, UserRole, type IPayrollLine, type IPayrollMonth } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetPayrollMonthHandler, GetPayrollMonthQuery, PAYROLL_HANDLERS } from '../../src/app/payroll/application/payroll.handlers';
 import { PAYROLL_PORT } from '../../src/app/payroll/domain/payroll.port';
@@ -117,7 +117,8 @@ describe('the month of a worker paid by the month, through HTTP', () => {
       h.base.workerRateChange.create({
         data: { organizationId, workerId, scope: 'worker', payMode, rate: payMode === 'month' ? SALARY : 90_000n, effectiveFrom: at(from), createdAt: new Date(Date.now() + minute * 60_000) },
       });
-    return { organizationId, site, monthly, day, rule, month, close, changed };
+    const statement = (value: string, workerId: string) => app.inject({ method: 'GET', url: `/payroll/${value}/workers/${workerId}`, headers: { authorization: `Bearer ${token}` } });
+    return { organizationId, site, monthly, day, rule, month, close, changed, statement };
   }
 
   const lineOf = (month: IPayrollMonth, workerId: string): IPayrollLine | undefined => month.lines.find((line) => line.workerId === workerId);
@@ -173,8 +174,40 @@ describe('the month of a worker paid by the month, through HTTP', () => {
       },
     });
 
-    // The 3rd withheld (100 DT); the 4th not validated, not yet; the 5th says nothing, the 6th is paid.
-    expect(lineOf(await c.month('2026-11'), worker.id)).toMatchObject({ gross: 2_500_000, untypedAbsences: 1, absencesRemovedByPresence: 1, presentDays: 1, unvalidatedDays: 0 });
+    // The 3rd withheld (100 DT); the 4th not validated: nothing yet, and it is said; the 5th says nothing, the 6th is paid.
+    expect(lineOf(await c.month('2026-11'), worker.id)).toMatchObject({ gross: 2_500_000, untypedAbsences: 1, absencesRemovedByPresence: 1, presentDays: 1, unvalidatedDays: 1 });
+  });
+
+  it('does not close the month while an absence is not validated, whatever its kind — then closes it once it is', async () => {
+    const c = await aCompany();
+    const worker = await c.monthly('Kmar', '2026-01-01');
+    await c.day(worker.id, '2026-10-06', { absence: 'unpaid_leave', absencePart: 'full', validatedAt: null });
+    await c.day(worker.id, '2026-10-07', { absence: 'paid_leave', absencePart: 'full', validatedAt: null });
+    await c.day(worker.id, '2026-10-08', { validatedAt: null });
+    const open = await c.month('2026-10');
+    expect(lineOf(open, worker.id)).toMatchObject({ gross: 2_600_000, unvalidatedDays: 3 });
+    expect(open.closable).toEqual({ ok: false, reason: 'daysPending' });
+    const refused = await c.close('2026-10');
+    expect([refused.statusCode, refused.body.includes(PAYROLL_ERRORS.notReady)]).toEqual([409, true]);
+    expect(await h.base.payrollMonth.count({ where: { organizationId: c.organizationId } })).toBe(0);
+
+    await h.base.timesheet.updateMany({ where: { workerId: worker.id }, data: { validatedAt: new Date() } });
+    const closed = await c.close('2026-10');
+    expect(closed.statusCode).toBe(200);
+    expect(lineOf(closed.json() as IPayrollMonth, worker.id)).toMatchObject({ gross: 2_500_000, unvalidatedDays: 0 });
+  });
+
+  it('keeps two companies apart: the rule of one never acts on the other, nor is its worker found', async () => {
+    const [a, b] = [await aCompany(), await aCompany()];
+    const [mine, theirs] = [await a.monthly('Lotfi', '2026-01-01'), await b.monthly('Lotfi', '2026-01-01')];
+    for (const [c, worker] of [[a, mine], [b, theirs]] as const) {
+      await h.base.workerRateChange.create({ data: { organizationId: c.organizationId, workerId: worker.id, scope: 'worker', payMode: 'month', rate: 3_900_000n, effectiveFrom: at('2026-11-16') } });
+    }
+    await b.rule(SalaryChangeRule.WHOLE_MONTH);
+    // Half the month at each salary, where no rule is set; the new one, whole, at the other.
+    expect((await a.month('2026-11')).lines.map(({ workerId, gross }) => [workerId, gross])).toEqual([[mine.id, 3_300_000]]);
+    expect((await b.month('2026-11')).lines.map(({ workerId, gross }) => [workerId, gross])).toEqual([[theirs.id, 3_900_000]]);
+    expect([(await a.statement('2026-11', mine.id)).statusCode, (await a.statement('2026-11', theirs.id)).statusCode]).toEqual([200, 404]);
   });
 
   it('works out the example of the pull request: 1 000 DT, a paid leave, an unpaid one, a half day unjustified, an absence taken off', async () => {

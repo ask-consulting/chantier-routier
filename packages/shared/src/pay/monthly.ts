@@ -94,23 +94,26 @@ export function withheldOn(lines: readonly MonthlyDay[]): number {
  *   of its working days, whatever the rule: the working days the salary
  *   covers in it, each at its salary, over 26 (provisional decision of the
  *   tech lead, 2026-12-11). Taken on Monday the 29th of a
- *   month ending on Wednesday: 3 / 26. At most 26 / 26 without a rule of its
- *   own: such a month misses its first day, its last or a working day, and
- *   27 working days need them all (a 31 days with four Sundays only).
+ *   month ending on Wednesday: 3 / 26. A Sunday alone not covered takes nothing
+ *   off: the month is whole once its working days are. At most 26 / 26
+ *   without a rule of its own: such a month misses a working day, and has
+ *   27 at most.
  *
  * `endsOn`: the last day paid of a worker who leaves, `null` otherwise.
  */
 export function monthSalary(month: string, history: readonly DatedSalary[], rule: SalaryChangeRule, endsOn: string | null = null): number {
   const dates = datesOf(month);
-  const first = dates[0]!;
   const last = dates[dates.length - 1]!;
   const salaryAt = salaryUntil(history, endsOn);
-  const covered = dates.filter((date) => isWorkingDay(date) && salaryAt(date) > 0);
-  if (salaryAt(first) === 0 || salaryAt(last) === 0 || covered.length < dates.filter(isWorkingDay).length) {
+  const working = dates.filter(isWorkingDay);
+  const covered = working.filter((date) => salaryAt(date) > 0);
+  if (covered.length < working.length) {
     return roundMinor(covered.reduce((total, date) => total + salaryAt(date), 0) / SALARY_DAYS);
   }
+  // The month's last salary: its last working day's when a Sunday ends it, the worker gone the day before.
+  const lastSalary = salaryAt(last) || salaryAt(working[working.length - 1]!);
   if (rule === SalaryChangeRule.WHOLE_MONTH) {
-    return salaryAt(last);
+    return lastSalary;
   }
   let total = 0;
   let counted = 0;
@@ -124,7 +127,7 @@ export function monthSalary(month: string, history: readonly DatedSalary[], rule
   // 25 working days counts it once or twice more; one of 27 once less — its
   // 27th working day is always its last day (a 31st that is a Sunday makes
   // five Sundays), so this is j at most 26.
-  total += salaryAt(last) * (SALARY_DAYS - counted);
+  total += lastSalary * (SALARY_DAYS - counted);
   return roundMinor(total / SALARY_DAYS);
 }
 

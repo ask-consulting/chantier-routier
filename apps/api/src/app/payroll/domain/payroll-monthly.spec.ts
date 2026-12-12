@@ -13,6 +13,7 @@ const hedi = (over: Partial<MonthlyWorker> = {}): MonthlyWorker => ({
   history: [{ rate: SALARY, effectiveFrom: '2026-01-01' }],
   endsOn: null,
   days: [],
+  pendingAbsences: [],
   ...over,
 });
 const paid = (workers: MonthlyWorker[], removedByPresence: MonthlyPayroll['removedByPresence'] = []) => ({ ...NOVEMBER, payroll: { workers, removedByPresence } });
@@ -116,6 +117,14 @@ describe('a closed month paid by the month, worked out again (D2)', () => {
     expect(regularizationsDue([frozenWith(SalaryChangeRule.WHOLE_MONTH, 3_900_000)], [], [], { workers: [later], removedByPresence: [] })).toEqual([
       { workerId: 'w-hedi', workerName: 'Hedi', sourceMonth: '2026-11', amount: -100_000 },
     ]);
+  });
+});
+
+describe('an absence not validated yet', () => {
+  it('counts among the days not validated, once a date, only on a day the salary pays', () => {
+    const taken = hedi({ history: [{ rate: SALARY, effectiveFrom: '2026-11-09' }], pendingAbsences: ['2026-11-03', '2026-11-10', '2026-11-10', '2026-11-11'] });
+    const days = [aDay('2026-11-11', { validated: false }), aDay('2026-11-12', { validated: false }), aDay('2026-11-13')];
+    expect(lineOf(payrollLines(days, [], [], [], [], paid([taken])))?.unvalidatedDays).toBe(3);
   });
 });
 

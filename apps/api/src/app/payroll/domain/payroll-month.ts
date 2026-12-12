@@ -29,6 +29,12 @@ export function grossOf(days: readonly PayrollDayRow[], month: string, rule: Sal
   return { gross: pay.base + otherWays, untypedAbsences: pay.untypedAbsences };
 }
 
+/** The dates not validated of a worker paid by the month: present, or absent on a day the salary pays. */
+function unvalidatedDates(days: readonly PayrollDayRow[], worker: MonthlyWorker): Set<string> {
+  const salaryAt = salaryUntil(worker.history, worker.endsOn);
+  return new Set([...days.filter((day) => day.present && !day.validated).map((day) => day.date), ...worker.pendingAbsences.filter((date) => salaryAt(date) > 0)]);
+}
+
 /**
  * The month's pay worked out from the days and the lump sums (docs/21), with
  * the rules of `shared/pay`. Always at the rate frozen on each day, never at
@@ -112,7 +118,7 @@ export function payrollLines(
       regularization,
       net: pay.net,
       owedNext: pay.owedNext,
-      unvalidatedDays: worked.unvalidatedDays,
+      unvalidatedDays: monthlyWorker ? unvalidatedDates(days, monthlyWorker).size : worked.unvalidatedDays,
       unratedDays: worked.unratedDays,
       pendingLumpSumTasks: pending.size,
       payBasis: monthlyWorker ? PayBasis.MONTH : (days[0]?.payBasis ?? null),

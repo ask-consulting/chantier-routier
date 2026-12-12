@@ -80,6 +80,8 @@ export interface MonthlyWorker {
   endsOn: string | null;
   /** Validated lines of the roll call, one per worksite and date. */
   days: MonthlyDay[];
+  /** The dates of absences not validated yet, whatever their kind: what they withhold is not known, so the month is not closed. */
+  pendingAbsences: string[];
 }
 
 /** What the monthly pay of a period is worked out from. */
