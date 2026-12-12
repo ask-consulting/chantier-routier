@@ -150,6 +150,9 @@ export function forgetPhotosExcept(accountId: string, keys: ReadonlySet<string>,
 const CACHES = ['ImagePicker', 'ImageManipulator'];
 /** The photos being made ready, by file name: read by the manipulator, never swept under it. */
 const preparing = new Set<string>();
+/** How many times the caches were swept: a copy made ready across a sweep belongs to an account already left. */
+let sweeps = 0;
+export const sweepCount = () => sweeps;
 const fileName = (uri: string) => uri.split('/').pop() ?? uri;
 
 /** Runs the work on a photo of the caches, kept from the sweep meanwhile. */
@@ -168,6 +171,7 @@ export async function whilePreparing<T>(uri: string, work: () => Promise<T>): Pr
  * shelf already, elsewhere.
  */
 export function sweepPhotoCaches(): void {
+  sweeps += 1;
   for (const name of CACHES) {
     try {
       const directory = new Directory(Paths.cache, name);
