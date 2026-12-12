@@ -110,7 +110,7 @@ describe('ClientRepository — reads', () => {
     expect(args.where.deletedAt).toBeNull();
     expect(args.where.type).toBe(ClientType.LEGAL_ENTITY);
     expect(args.where.organizationId).toBeUndefined();
-    expect(args.orderBy).toEqual({ displayName: 'asc' });
+    expect(args.orderBy).toEqual([{ displayName: 'asc' }, { id: 'asc' }]);
     expect(args.include).toEqual({
       contacts: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
     });

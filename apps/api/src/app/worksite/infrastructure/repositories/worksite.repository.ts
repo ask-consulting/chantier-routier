@@ -44,7 +44,7 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
       ];
     }
     const order =
-      params.sort?.field === 'client' ? { client: { displayName: params.sort.order } } : orderBy;
+      params.sort?.field === 'client' ? [{ client: { displayName: params.sort.order } }, { id: 'asc' as const }] : orderBy;
     // Not optional: a soft-deleted worksite exists only to keep its hours and
     // receipts, and must never surface in a listing.
     const notDeleted = {
