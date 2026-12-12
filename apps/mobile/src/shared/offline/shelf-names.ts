@@ -59,6 +59,9 @@ export const EXCEPTIONS: Record<string, string> = {
   'quantities.dropped': 'own entries given up',
 };
 
+/** The write queues: the person's own entries not sent yet. */
+export const QUEUES: readonly string[] = Object.keys(EXCEPTIONS).filter((name) => name.endsWith('.queue'));
+
 /**
  * A name the phone may keep under: an exception, a list, or a shelf built on
  * its prefix. `keep` refuses any other in development and in the tests — the
