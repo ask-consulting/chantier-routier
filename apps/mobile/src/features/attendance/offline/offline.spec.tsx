@@ -339,6 +339,26 @@ describe('the roll call without network', () => {
     expect((await readQueue(ME.id)).queue).toHaveLength(2);
   });
 
+  it('two taps written at once: the last write asked is said, not the last one answered', async () => {
+    answers(siteDay(), [entry(W1, 'Hedi Jaziri'), entry(W2, 'Sami Gharbi')]);
+    await open();
+    await screen.findByText('0 / 2');
+    await act(async () => goOffline());
+    const setItem = AsyncStorage.setItem;
+    const writes: { keep(): void; refuse(): void }[] = [];
+    AsyncStorage.setItem = () => new Promise<void>((resolve, reject) => writes.push({ keep: resolve, refuse: () => reject(new Error('full')) }));
+    try {
+      await fireEvent.press(screen.getByLabelText(/^Hedi Jaziri, /));
+      await fireEvent.press(screen.getByLabelText(/^Sami Gharbi, /));
+      expect(writes).toHaveLength(2);
+      await act(async () => writes[1]!.keep());
+      await act(async () => writes[0]!.refuse());
+      expect(screen.queryByText(/^Le téléphone n’a pas pu garder/)).toBeNull();
+    } finally {
+      AsyncStorage.setItem = setItem;
+    }
+  });
+
   it('the phone full, then the account left: nothing said to the next one', async () => {
     answers(siteDay(), [entry(W1, 'Hedi Jaziri')]);
     await open();

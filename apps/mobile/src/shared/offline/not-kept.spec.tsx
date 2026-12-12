@@ -92,6 +92,32 @@ describe('an entry the phone could not keep', () => {
     await view.unmount();
   });
 
+  it('two writes at once: the last one asked is said, whichever is answered last', async () => {
+    const view = await render(app('u1'));
+    const setItem = AsyncStorage.setItem;
+    const answers: { keep(): void; refuse(): void }[] = [];
+    AsyncStorage.setItem = () => new Promise<void>((resolve, reject) => answers.push({ keep: resolve, refuse: () => reject(new Error('full')) }));
+    free = () => void (AsyncStorage.setItem = setItem);
+    const two = async (from: string) => {
+      answers.length = 0;
+      await act(async () => {
+        void queue.add('u1', item(`${from}1`));
+        void queue.add('u1', item(`${from}2`));
+      });
+    };
+    // Refused late, the first says nothing: the second, kept, holds both.
+    await two('a');
+    await act(async () => answers[1]!.keep());
+    await act(async () => answers[0]!.refuse());
+    expect(screen.queryByText(BANNER)).toBeNull();
+    // Kept late, the first takes nothing back: the second entry is in memory only.
+    await two('b');
+    await act(async () => answers[1]!.refuse());
+    await act(async () => answers[0]!.keep());
+    expect(screen.getByText(BANNER)).toBeTruthy();
+    await view.unmount();
+  });
+
   it('the account left: its writes are closed, not refused — nothing said', async () => {
     const view = await render(app('u1'));
     await act(async () => forgetAccount('u1'));

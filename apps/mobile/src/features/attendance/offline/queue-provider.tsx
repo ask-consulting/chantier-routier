@@ -92,8 +92,9 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     setTaps(next);
     setPendingWrites('attendance', next.filter((queued) => queued.refused === undefined).length);
     const outcome = await keepQueue(owner, next);
-    if (current.current.accountId === owner) {
-      told('attendance', outcome, current.current.taps.length);
+    // The last write asked speaks, not the last one answered.
+    if (current.current.accountId === owner && current.current.taps === next) {
+      told('attendance', outcome, next.length);
     }
   }, []);
 
