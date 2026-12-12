@@ -30,10 +30,11 @@ export const planKey = (worksiteId: string) => ['planning', 'worksite', worksite
  */
 const MY_WORKSITES = ['my-worksites'] as const;
 
-export function useWorksitePlan(worksiteId: string) {
+export function useWorksitePlan(worksiteId: string, enabled = true) {
   return useQuery({
     queryKey: planKey(worksiteId),
     queryFn: () => fetchWorksitePlan(worksiteId),
+    enabled,
   });
 }
 

@@ -574,6 +574,12 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
     fireEvent.click(screen.getByLabelText('Accident'));
     expect(screen.getByText(/personne ne peut être choisi/)).toBeTruthy();
     expect(screen.queryByText(/personnes déjà nommées/)).toBeNull();
+    // Tried anyway: refused, and never told to choose what cannot be chosen.
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la correction' }));
+    expect(screen.getByText('Dites la gravité.')).toBeTruthy();
+    expect(screen.queryByText(/Choisissez qui a été touché/)).toBeNull();
+    expect(screen.getByRole('group', { name: 'Qui a été touché' }).getAttribute('aria-describedby')).toBe(screen.getByText(/personne ne peut être choisi/).id);
+    expect(puts()).toHaveLength(0);
   });
 
   it('offers no correction of a report read in part — it would take off what was withheld — but cancelling, yes', async () => {

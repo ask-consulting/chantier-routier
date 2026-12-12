@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Permission, siteToday, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
-import { Can, useEveryPermission, usePermission } from '@/features/auth';
+import { Can, useEveryPermission, usePermission, useSession } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
 import { ContractItems, ExpectedLatePenalty, useForgetContractWhenDenied, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
 import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
@@ -14,12 +14,13 @@ import { WorksiteEquipment } from '@/features/equipment';
 import { EquipmentLogs } from '@/features/equipment-logs';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import { MeasurementStatement, MeasurementStatements } from '@/features/measurements';
-import { ExpenseForm, WorksiteExpenses } from '@/features/expenses';
+import { ExpenseForm, WorksiteExpenses, type ExpenseFormState } from '@/features/expenses';
 import {
   CurrentWorksite,
   WorksiteHome,
   WorksiteMembers,
   currentPhaseIndex,
+  useCurrentWorksite,
 } from '@/features/my-worksites';
 import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
 import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
@@ -271,20 +272,46 @@ export function ContractScreen() {
 }
 
 /** The statements the company draws up, and the engineer signs (attachements). */
-/** Entering an expense of the current worksite. */
+/** Entering an expense of the current worksite — nothing typed under one account stays under the next. */
 export function NewExpenseScreen() {
+  const { user } = useSession();
+  return <NewExpense key={user?.id ?? ''} />;
+}
+
+/**
+ * Not a child of `CurrentWorksite`: that one unmounts its page while the next
+ * worksite is read, and the form would lose what was typed — worse, an expense
+ * sent with no answer, typed again and recorded twice. Once open, the form
+ * stays through any change of worksite; only where it stands changes.
+ */
+function NewExpense() {
   const t = useTranslations('worksiteNav');
+  const { id, worksite, worksites, isPending, isMissing, isError } = useCurrentWorksite();
+  // On this worksite: a right to record on another one does not open the form here.
+  const records = usePermission(Permission.EXPENSE_RECORD, id ?? '');
+  const [opened, setOpened] = useState(false);
+  if (!opened && worksite && records) {
+    setOpened(true);
+  }
+  const waiting = worksite === null && id !== null && isPending && !isMissing && !isError;
+  const state: ExpenseFormState = !records || (worksite === null && !waiting) ? 'closed' : waiting ? 'waiting' : 'open';
+  const why =
+    worksite === null && !(waiting && opened) ? (
+      // Being read for the first time, gone, unreadable, or none at all: its own words.
+      <CurrentWorksite>{() => null}</CurrentWorksite>
+    ) : !records ? (
+      <EmptyState title={t('noAccess')} description={t('noAccessDescription')} />
+    ) : null;
+  if (!opened) {
+    return why;
+  }
+  // The switcher's own name for it, before the worksite itself is read.
+  const name = worksite?.name ?? worksites.find((entry) => entry.id === id)?.name ?? '…';
   return (
-    <CurrentWorksite>
-      {(worksite) => (
-        // On this worksite: a right to record on another one does not open the form here.
-        <Allowed permission={Permission.EXPENSE_RECORD} worksiteId={worksite.id}>
-          <Section title={t('newExpense')} name={worksite.name}>
-            <ExpenseFormOnPlan worksiteId={worksite.id} worksiteName={worksite.name} />
-          </Section>
-        </Allowed>
-      )}
-    </CurrentWorksite>
+    <Section title={t('newExpense')} name={name}>
+      {why}
+      <ExpenseFormOnPlan worksiteId={id ?? ''} worksiteName={name} state={state} />
+    </Section>
   );
 }
 
@@ -293,9 +320,9 @@ export function NewExpenseScreen() {
  * features meet (planning and expenses do not import each other). The plan
  * not read yet, or not readable: the form still works, on the general costs.
  */
-function ExpenseFormOnPlan({ worksiteId, worksiteName }: { worksiteId: string; worksiteName: string }) {
-  const plan = useWorksitePlan(worksiteId);
-  return <ExpenseForm worksiteId={worksiteId} worksiteName={worksiteName} tasks={taskOptions(plan.data?.tasks ?? [])} />;
+function ExpenseFormOnPlan({ worksiteId, worksiteName, state }: { worksiteId: string; worksiteName: string; state: ExpenseFormState }) {
+  const plan = useWorksitePlan(worksiteId, state !== 'closed');
+  return <ExpenseForm worksiteId={worksiteId} worksiteName={worksiteName} tasks={taskOptions(plan.data?.tasks ?? [])} state={state} />;
 }
 
 /**

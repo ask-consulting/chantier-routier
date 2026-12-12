@@ -128,6 +128,9 @@ export function HseReportForm({
     return problem ? t(`errors.${problem.key}`, problemLimit(problem.key)) : undefined;
   };
   const accident = draft.kind === HseEventKind.ACCIDENT;
+  // A correction whose team cannot be read and which names nobody: « choose who was hurt » cannot be done here.
+  const nobodyToPick = correcting !== undefined && teamRead === null && !correcting.victims?.length;
+  const victimsError = nobodyToPick ? undefined : errorOf('victims');
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -169,7 +172,7 @@ export function HseReportForm({
       <TextArea label={t('description')} hint={t('descriptionHint')} value={draft.description} onChange={(description) => set({ description })} error={errorOf('description')} rows={4} />
       {accident && (
         <>
-          <fieldset className="flex flex-col gap-2" aria-describedby={errorOf('victims') ? 'hse-victims-error' : undefined}>
+          <fieldset className="flex flex-col gap-2" aria-describedby={victimsError ? 'hse-victims-error' : nobodyToPick ? 'hse-victims-nobody' : undefined}>
             <legend className="mb-1.5 text-sm font-medium">{t('victims')}</legend>
             {team === undefined ? (
               <Skeleton className="h-10" />
@@ -190,10 +193,14 @@ export function HseReportForm({
               ))
             )}
             {/* The team unread, or not this account's to read: the report's own stay, nobody else can be picked. */}
-            {correcting && teamRead === null && <p className="text-xs text-fg-muted">{t(correcting.victims?.length ? 'teamOnlyNamed' : 'teamNobody')}</p>}
-            {errorOf('victims') && (
+            {correcting && teamRead === null && (
+              <p id={nobodyToPick ? 'hse-victims-nobody' : undefined} className={cn('text-xs', nobodyToPick && errorOf('victims') ? 'text-danger' : 'text-fg-muted')}>
+                {t(nobodyToPick ? 'teamNobody' : 'teamOnlyNamed')}
+              </p>
+            )}
+            {victimsError && (
               <p id="hse-victims-error" className="text-xs text-danger">
-                {errorOf('victims')}
+                {victimsError}
               </p>
             )}
           </fieldset>
