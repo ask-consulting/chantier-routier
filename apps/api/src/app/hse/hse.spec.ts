@@ -338,7 +338,7 @@ describe('the end of keeping’s door', () => {
     const files = (dir: string): string[] => readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]));
     const naming = files(join(__dirname, '..', '..'))
       .filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts'))
-      .filter((file) => readFileSync(file, 'utf8').includes('anonymise_hse_event'));
+      .filter((file) => /anonymise_(hse_event|safety_talk)/.test(readFileSync(file, 'utf8')));
     expect(naming).toEqual([]);
   });
 });

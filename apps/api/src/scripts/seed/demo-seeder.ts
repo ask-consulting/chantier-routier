@@ -106,6 +106,8 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     prisma.subcontract.deleteMany({ where: inDemo }),
     // A safety report holds its worksite, its plan line and its victims (restrict), never deleted but here; its victims go with it.
     prisma.hseEvent.deleteMany({ where: inDemo }),
+    // A safety talk holds its worksite, its participants and its sheet's file the same way; they go with it.
+    prisma.safetyTalk.deleteMany({ where: inDemo }),
     // Cascades to their timesheets, journal days, files, task assignments and crews.
     prisma.worksite.deleteMany({ where: inDemo }),
     // Cascades to their contacts.

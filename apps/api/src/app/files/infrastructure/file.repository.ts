@@ -10,7 +10,8 @@ const UNCLAIMED: Record<ClaimedFileKind, Prisma.StoredFileWhereInput> = {
   // No note's photo row points at it — the NO ACTION key would refuse the delete otherwise.
   journal_photo: { journalPhoto: { is: null } },
   control_photo: { controlPhoto: { is: null } },
-  hse_photo: { hsePhoto: { is: null } },
+  // A safety report's photo, or a safety talk's signed sheet.
+  hse_photo: { hsePhoto: { is: null }, talkSheet: { is: null } },
 };
 
 type Row = {
