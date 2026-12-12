@@ -132,8 +132,8 @@ export function ExpenseForm({
   // Only one still there that day as last read; once sent, the one sent: the same key carries the same content.
   const machineId = asksMachine && (held || machines.data?.some((machine) => machine.id === equipmentId)) ? equipmentId : '';
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  /** `withoutReceipt`: no room for it, the expense goes alone — the same content from then on. */
+  const send = async (withoutReceipt = false) => {
     // The switcher already shows the next worksite while it is read: nothing leaves for the one before.
     if (sending.current || state === 'waiting' || (state === 'closed' && !attempt)) {
       return;
@@ -162,13 +162,17 @@ export function ExpenseForm({
     }
     const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), worksiteId, worksiteName, receiptFileId: null, tasks };
     setAttempt(current);
+    if (withoutReceipt) {
+      setReceipt(null);
+      setFileField((field) => field + 1);
+    }
     sending.current = true;
     setPending(true);
     // This session's: a switch or a sign-out stops what it started here.
     const signal = sessionSignal();
     try {
       // The receipt once: a retry does not send the photo again.
-      const receiptFileId = current.receiptFileId ?? (receipt ? await uploadReceipt(current.worksiteId, receipt, signal) : null);
+      const receiptFileId = current.receiptFileId ?? (receipt && !withoutReceipt ? await uploadReceipt(current.worksiteId, receipt, signal) : null);
       if (signal.aborted) {
         // The session ended while the photo went: no expense under the next one.
         return;
@@ -264,7 +268,10 @@ export function ExpenseForm({
     // Out of sight, never unmounted: the photo picked stays in its field.
     <Card hidden={state === 'closed' && !held}>
       <CardBody>
-        <form method="post" onSubmit={submit} className="flex flex-col gap-4">
+        <form method="post" onSubmit={(event: FormEvent) => {
+            event.preventDefault();
+            void send();
+          }} className="flex flex-col gap-4">
           {/* Held to the worksite of the first send: the same key never goes to another. */}
           <p className="text-sm text-fg-muted">
             {t(attempt ? 'worksiteLocked' : 'worksite', { name: attempt?.worksiteName ?? worksiteName })}
@@ -458,6 +465,11 @@ export function ExpenseForm({
           <Button type="submit" variant="primary" loading={pending || state === 'waiting'}>
             {t(failure === 'equipmentId' ? 'sendWithoutMachine' : attempt ? 'retry' : 'submit')}
           </Button>
+          {failure === 'storageFull' && (
+            <Button variant="secondary" onClick={() => void send(true)}>
+              {t('sendWithoutReceipt')}
+            </Button>
+          )}
         </form>
       </CardBody>
     </Card>

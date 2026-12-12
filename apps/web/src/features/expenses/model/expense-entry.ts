@@ -1,4 +1,5 @@
 import { ApiError, EXPENSE_DAYS_AHEAD_MAX, EXPENSE_ERRORS } from '@chantia/shared';
+import { isStorageFull } from '@/shared/api/storage-full';
 
 /** `YYYY-MM-DD` on the site's clock, `daysBack` days ago (negative: ahead). */
 export function siteDay(now: Date, daysBack = 0, timeZone = 'Africa/Tunis'): string {
@@ -22,6 +23,10 @@ export const RESTART_AFTER: ReadonlySet<string> = new Set(['clientIdTaken', 'amo
 export function entryError(error: unknown): string {
   if (!(error instanceof ApiError)) {
     return 'network';
+  }
+  // Refused on a photo, before what cites it is sent: nothing is recorded under this key.
+  if (isStorageFull(error)) {
+    return 'storageFull';
   }
   const fields = error.fields ?? [];
   if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.clientIdTaken)) {

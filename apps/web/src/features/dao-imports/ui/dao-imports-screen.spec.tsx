@@ -207,7 +207,7 @@ describe('« Lire un DAO » — the upload and the list', () => {
     // The company's space full: the files' own refusal, a 409 on `file`.
     api.onPost('/dao-imports').reply(409, { message: 'x', errors: [{ field: 'file', code: 'form.errors.storageQuotaExceeded', message: 'x' }] });
     fireEvent.click(sendButton());
-    expect(await screen.findByText('L’espace de fichiers de l’entreprise est plein : supprimez des fichiers ou un brouillon, puis réessayez.')).toBeTruthy();
+    expect(await screen.findByText('L’espace de fichiers de l’entreprise est plein : ce dossier n’est pas envoyé. Dites-le à votre administrateur, puis réessayez.')).toBeTruthy();
 
     // Another upload of the company under way: 429, said whatever its code, and nothing opened.
     api.onPost('/dao-imports').reply(429, { message: 'x', errors: [{ field: 'files', code: 'daoImport.errors.anything', message: 'x' }] });

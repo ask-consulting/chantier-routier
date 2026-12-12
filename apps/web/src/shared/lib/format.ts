@@ -73,3 +73,9 @@ export function relativeTime(minutesAgo: number, locale: string): string {
   }
   return format.format(-Math.round(minutesAgo / (24 * 60)), 'day');
 }
+
+/** A file's size as a person reads it: kilobytes under a megabyte, then megabytes. */
+export function formatFileSize(bytes: number, locale: Locale): string {
+  const mega = bytes >= 1024 * 1024;
+  return new Intl.NumberFormat(intlLocale(locale), { style: 'unit', unit: mega ? 'megabyte' : 'kilobyte', maximumFractionDigits: 1 }).format(bytes / (mega ? 1024 * 1024 : 1024));
+}

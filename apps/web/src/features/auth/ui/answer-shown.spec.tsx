@@ -70,7 +70,11 @@ describe('what became of the press is brought on screen, the focus on it', () =>
       call.mockReset().mockRejectedValue(new ApiError(502, 'x'));
     }
     await open();
-    await waitFor(() => expect(document.activeElement?.textContent).toMatch(words));
+    await waitFor(() => {
+      // With the focus on nothing, the active element is the body — which holds the words as soon as they are drawn.
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement?.textContent).toMatch(words);
+    });
     expect(shown).toHaveBeenCalled();
   });
 

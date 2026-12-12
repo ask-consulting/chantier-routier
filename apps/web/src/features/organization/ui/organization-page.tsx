@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card, Checkbox, Dialog, Field, Skeleton } from '@
 import type { Locale } from '@/shared/i18n/config';
 import { formatMoment } from '@/shared/lib/format';
 import { usePermission } from '@/features/auth';
+import { StorageUsage } from './storage';
 import {
   useAssistantHistory,
   useOrganization,
@@ -176,6 +177,7 @@ export function OrganizationPage() {
       {organization.data && (
         <>
           <Details organization={organization.data} editable={editable} />
+          {editable && <StorageUsage />}
           <Assistant organization={organization.data} editable={editable} />
         </>
       )}

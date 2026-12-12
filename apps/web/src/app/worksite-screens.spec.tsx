@@ -38,6 +38,7 @@ vi.mock('@/features/contract', () => ({
   LinearView: () => <p>la route</p>,
   useForgetContractWhenDenied: (allowed: boolean) => void forgets.push(allowed),
 }));
+vi.mock('@/features/organization', () => ({ StorageNotice: () => <p>espace presque plein</p> }));
 vi.mock('@/features/costs', () => ({
   WorksiteCostDashboard: () => <p>les coûts</p>,
   TaskBudgets: () => <p>budgets des tâches</p>,
@@ -123,5 +124,6 @@ describe('worksite screens reached without the right', () => {
     held = [Permission.JOURNAL_READ];
     renderWithProviders(<HomeScreen />);
     expect(screen.getByText('journal du jour')).toBeTruthy();
+    expect(screen.getByText('espace presque plein')).toBeTruthy();
   });
 });

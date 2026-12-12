@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ControlResult, type IControlCheck } from '@chantia/shared';
+import { ControlResult, STORAGE_QUOTA_EXCEEDED, type IControlCheck } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { ControlCheckPanel } from './control-check';
@@ -45,6 +45,8 @@ const photo = (name: string) => new File(['x'], name, { type: 'image/jpeg' });
 const choose = (...files: File[]) => fireEvent.change(screen.getByLabelText(/^Photos/), { target: { files } });
 const posted = () => api.history.post.filter((call) => call.url === CHECKS).map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
 const uploads = () => api.history.post.filter((call) => call.url === FILES).length;
+
+const FULL = { statusCode: 409, message: 'x', errors: [{ field: 'file', code: STORAGE_QUOTA_EXCEEDED, message: 'x' }] };
 
 describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
   it('records a check accepted with its photo — sent first, as a control photo — then shows the history', async () => {
@@ -132,6 +134,29 @@ describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
     const [first, second] = posted();
     expect(second!.clientId).toBe(first!.clientId);
     expect(second!.photoFileIds).toEqual([FILE_2]);
+  });
+
+  it('no room for a photo: sent with those already gone, never with none — a check needs its proof', async () => {
+    api.onPost(FILES).replyOnce(409, FULL).onPost(FILES).replyOnce(201, { id: FILE_1 }).onPost(FILES).replyOnce(409, FULL);
+    api.onPost(CHECKS).reply(201, check({}));
+    api.onGet(CHECKS).reply(200, [check({})]);
+    panel();
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer un contrôle de « Essai de densité »' }));
+    fireEvent.click(screen.getByLabelText('Accepté'));
+    choose(photo('a.jpg'), photo('b.jpg'));
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le contrôle' }));
+    expect(await screen.findByText(/l’espace de l’entreprise pour les fichiers est plein. Le contrôle n’est pas enregistré/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Envoyer/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    const without = await screen.findByRole('button', { name: 'Envoyer avec la photo déjà partie' });
+    // The second one is missing, said on it — and nothing recorded until the person says so.
+    expect(screen.getByText('Pas envoyée').closest('li')?.querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('Photo choisie 2');
+    expect(posted()).toHaveLength(0);
+    fireEvent.click(without);
+    expect(await screen.findByRole('list', { name: 'Historique des contrôles' })).toBeTruthy();
+    expect(posted()).toHaveLength(1);
+    expect(posted()[0]!.photoFileIds).toEqual([FILE_1]);
   });
 
   it('lines added under it meanwhile: says so, and offers neither « Réessayer » nor « Recommencer »', async () => {

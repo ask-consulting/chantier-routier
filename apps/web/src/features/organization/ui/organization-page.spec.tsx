@@ -27,6 +27,7 @@ beforeEach(() => {
   api = new MockAdapter(apiClient);
   api.onGet('/organization').reply(200, ORG);
   api.onGet('/organization/assistant/history').reply(200, []);
+  api.onGet('/organization/storage').reply(200, { usedBytes: 0, limitBytes: 500 * 1024 * 1024, level: 'ok' });
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.setAttribute('open', '');
   };
@@ -104,6 +105,7 @@ describe('OrganizationPage', () => {
     expect(((await screen.findByLabelText('Nom')) as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Enregistrer' })).toBeNull();
     expect(screen.queryByRole('button', { name: "Activer l'assistant" })).toBeNull();
+    expect(screen.queryByText('Espace de fichiers')).toBeNull();
   });
 
   it('says so when the company cannot be read', async () => {

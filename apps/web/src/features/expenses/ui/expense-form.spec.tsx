@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, taskOptions } from '@chantia/shared';
+import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, taskOptions, STORAGE_QUOTA_EXCEEDED } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
@@ -77,6 +77,8 @@ function fill(amount = '12,500', receipt?: File) {
 const send = (name = 'Enregistrer la dépense') => fireEvent.click(screen.getByRole('button', { name }));
 const photo = (name = 'recu.jpg') => new File(['x'], name, { type: 'image/jpeg' });
 
+const FULL = { statusCode: 409, message: 'x', errors: [{ field: 'file', code: STORAGE_QUOTA_EXCEEDED, message: 'x' }] };
+
 describe('entering an expense', () => {
   it('says what amount it understood before anything is sent — and sends nothing it did not understand', async () => {
     renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
@@ -126,6 +128,24 @@ describe('entering an expense', () => {
     expect(sent.map(({ url }) => url)).toEqual(['/worksites/w-1/expenses', '/worksites/w-1/expenses']);
     expect(sent[1]!.body.clientId).toBe(sent[0]!.body.clientId);
     expect(sent[1]!.body.receiptFileId).toBe('f-1');
+  });
+
+  it('no room for the receipt: said — the expense may go without it, and goes the same after an answer lost', async () => {
+    api.onPost('/worksites/w-1/files').reply(409, FULL);
+    api.onPost('/worksites/w-1/expenses').networkErrorOnce();
+    api.onPost('/worksites/w-1/expenses').reply(200, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('12,500', photo());
+    send();
+    expect(await screen.findByText(/l’espace de l’entreprise pour les fichiers est plein. La dépense n’est pas enregistrée/)).toBeTruthy();
+    expect(posted()).toHaveLength(0);
+    send('Envoyer sans le justificatif');
+    expect(await screen.findByText(/Pas de réponse/)).toBeTruthy();
+    send('Renvoyer');
+    expect(await screen.findByText(/enregistrée sur RN7 nord/)).toBeTruthy();
+    expect(uploads()).toHaveLength(1);
+    expect(posted()[0]!.body).toMatchObject({ clientId: '00000000-0000-4000-8000-000000000001', receiptFileId: null });
+    expect(posted()[1]).toEqual(posted()[0]);
   });
 
   it('asks for another receipt when that one is another expense’s', async () => {

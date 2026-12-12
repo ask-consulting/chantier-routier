@@ -900,6 +900,8 @@
     }
   },
   "controlCheck": {
+    "photoNotSent": "Pas envoyée",
+    "sendWithSent": "{count, plural, one {Envoyer avec la photo déjà partie} other {Envoyer avec les # photos déjà parties}}",
     "record": "Enregistrer un contrôle",
     "recordFor": "Enregistrer un contrôle de « {label} »",
     "history": "Historique des contrôles",
@@ -921,6 +923,7 @@
     "clockAdjusted": "L’heure du téléphone était fausse : elle a été corrigée.",
     "photo": "Photo {index}",
     "errors": {
+      "storageFull": "Une photo n’est pas partie : l’espace de l’entreprise pour les fichiers est plein. Le contrôle n’est pas enregistré. Dites-le à votre administrateur, puis réessayez.",
       "result": "Choisissez accepté ou refusé.",
       "noPhoto": "Ajoutez au moins une photo : c’est la preuve du contrôle.",
       "tooManyPhotos": "{max} photos au plus.",
@@ -1824,6 +1827,16 @@
     "companyWideProfile": "Ce profil porte des permissions d'entreprise (ouvriers, clients, parc, paie…) : il se donne sur tous les chantiers, pas sur une liste. Choisissez « Tous les chantiers », ou un autre profil."
   },
   "organization": {
+    "storage": {
+      "title": "Espace de fichiers",
+      "used": "{used} utilisés sur {limit}",
+      "what": "Photos, justificatifs, plans et dossiers d’appel d’offres de l’entreprise, brouillons compris.",
+      "loadError": "Impossible de lire l’espace utilisé.",
+      "low": "L’espace de fichiers de l’entreprise est presque plein.",
+      "full": "L’espace de fichiers de l’entreprise est plein ou presque : de nouveaux fichiers peuvent être refusés.",
+      "kept": "Rien n’est jamais effacé pour faire de la place.",
+      "see": "Voir l’espace utilisé"
+    },
     "title": "Organisation",
     "details": "L'entreprise",
     "field": {
@@ -2384,6 +2397,7 @@
     }
   },
   "expenseEntry": {
+    "sendWithoutReceipt": "Envoyer sans le justificatif",
     "worksite": "Pour le chantier {name}",
     "worksiteLocked": "Pour le chantier {name} — gardé pour cette saisie",
     "type": "Nature",
@@ -2401,6 +2415,7 @@
     "recorded": "Dépense de {amount} enregistrée sur {worksite} : {type}.",
     "another": "Une autre dépense",
     "errors": {
+      "storageFull": "Le justificatif n’est pas parti : l’espace de l’entreprise pour les fichiers est plein. La dépense n’est pas enregistrée. Dites-le à votre administrateur, puis renvoyez, ou envoyez la dépense sans justificatif.",
       "type": "Choisissez la nature de la dépense.",
       "amount": "Montant non compris : un nombre, avec au plus trois décimales après la virgule (350 ou 12,500), sans séparateur de milliers.",
       "spentOn": "La date ne peut pas dépasser demain.",
@@ -2471,6 +2486,8 @@
     "correctedBy": "Corrigée par la note de {time} ({name})"
   },
   "journalNote": {
+    "photoNotSent": "Pas envoyée",
+    "sendWithSent": "{count, plural, =0 {Envoyer sans photo} one {Envoyer avec la photo déjà partie} other {Envoyer avec les # photos déjà parties}}",
     "title": "Ajouter une note",
     "kind": "Type de note",
     "chooseKind": "Choisissez",
@@ -2485,6 +2502,7 @@
     "clockAdjusted": "L’heure de la note a été ramenée dans la journée.",
     "closedDay": "Journée close : votre note sera ajoutée comme tardive.",
     "errors": {
+      "storageFull": "Une photo n’est pas partie : l’espace de l’entreprise pour les fichiers est plein. La note n’est pas enregistrée. Dites-le à votre administrateur, puis renvoyez, ou envoyez la note sans cette photo.",
       "kind": "Choisissez le type de note.",
       "text": "Écrivez la note (2 000 caractères au plus).",
       "tooManyPhotos": "6 photos au plus par note.",
@@ -3106,7 +3124,7 @@
       "tooManyFiles": "{max} documents PDF ou Word et un seul Excel au plus.",
       "tooLarge": "Un document de {documentMb} Mo au plus, un Excel de {sheetMb} Mo, {totalMb} Mo en tout : retirez des pièces ou allégez les fichiers (un PDF compressé, par exemple).",
       "notFailed": "Ce brouillon n’est pas en échec : il n’est pas relu.",
-      "storageFull": "L’espace de fichiers de l’entreprise est plein : supprimez des fichiers ou un brouillon, puis réessayez.",
+      "storageFull": "L’espace de fichiers de l’entreprise est plein : ce dossier n’est pas envoyé. Dites-le à votre administrateur, puis réessayez.",
       "busy": "Un autre DAO est en cours d’envoi pour l’entreprise : réessayez dans un moment.",
       "other": "L’envoi n’a pas abouti. Réessayez.",
       "readAgainSpent": "Ce brouillon a déjà été relu {max} fois : déposez le DAO à nouveau.",

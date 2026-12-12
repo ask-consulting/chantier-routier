@@ -3,11 +3,11 @@
 import { useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { DAO_IMPORT_ERRORS, DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, Permission, type DaoImportStatus, type IDaoImport, type IDaoImportFile, type IDaoImportSummary } from '@chantia/shared';
+import { DAO_IMPORT_ERRORS, DAO_IMPORT_FAILURES, DAO_IMPORT_LIMITS, Permission, STORAGE_QUOTA_EXCEEDED, type DaoImportStatus, type IDaoImport, type IDaoImportFile, type IDaoImportSummary } from '@chantia/shared';
 import { usePermissionEverywhere } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
-import { formatDate } from '@/shared/lib/format';
-import { intlLocale, type Locale } from '@/shared/i18n/config';
+import { formatDate, formatFileSize } from '@/shared/lib/format';
+import type { Locale } from '@/shared/i18n/config';
 import { DocumentPdfIcon, DocumentSheetIcon, DocumentWordIcon } from '@/shared/lib/icons';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyState, Skeleton, Table, TD, TH, THead, TRow, type Tone } from '@/shared/ui';
 import { useDaoImport, useDaoImports, useReadDaoImportAgain, useUploadDaoImport } from '../api/dao-imports.queries';
@@ -21,7 +21,7 @@ import { checkDaoFiles, DOCUMENT_LIMITS, kindOf, megabytes, SHEET_LIMITS, sortCh
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The company's space full: the files' own refusal, a 409 on `file` (as for any file sent). */
-const STORAGE_FULL = 'form.errors.storageQuotaExceeded';
+const STORAGE_FULL = STORAGE_QUOTA_EXCEEDED;
 
 /** Another upload of the company under way: 429, whatever its code (docs/29). Said as a key of its own. */
 const BUSY = 'busy';
@@ -282,7 +282,7 @@ function DropZone({
                 <Icon className="size-4 shrink-0 text-fg-muted" aria-hidden />
                 <span className="shrink-0 text-xs font-medium text-fg-muted">{t(`kind.${kind}`)}</span>
                 <bdi className="min-w-0 flex-1 break-all">{file.name}</bdi>
-                <span className="shrink-0 text-xs text-fg-muted">{fileSize(file.size, locale)}</span>
+                <span className="shrink-0 text-xs text-fg-muted">{formatFileSize(file.size, locale)}</span>
                 <Button size="sm" variant="ghost" disabled={disabled} aria-label={t('removeNamed', { name: file.name })} onClick={() => onRemove(zone, index)}>
                   {t('remove')}
                 </Button>
@@ -310,12 +310,6 @@ function DropZone({
       </div>
     </section>
   );
-}
-
-/** A file's size as a person reads it: kilobytes under a megabyte, then megabytes. */
-function fileSize(bytes: number, locale: Locale): string {
-  const mega = bytes >= 1024 * 1024;
-  return new Intl.NumberFormat(intlLocale(locale), { style: 'unit', unit: mega ? 'megabyte' : 'kilobyte', maximumFractionDigits: 1 }).format(bytes / (mega ? 1024 * 1024 : 1024));
 }
 
 /** Why « Relire » was refused, as the screen says it: read again too often, too fast, or no longer failed. */

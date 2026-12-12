@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { CONTROL_COMMENT_MAX, CONTROL_PHOTOS_MAX, CONTROL_RESULT_LABELS, ControlResult, type IControlCheck } from '@chantia/shared';
+import { CONTROL_COMMENT_MAX, CONTROL_PHOTOS_MAX, CONTROL_PHOTOS_MIN, CONTROL_RESULT_LABELS, ControlResult, type IControlCheck } from '@chantia/shared';
 import { useSession } from '@/features/auth';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Badge, Button } from '@/shared/ui';
@@ -67,9 +67,10 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
   // Two submits in one frame: the state is not there yet, this is.
   const sending = useRef(false);
   const held = attempt !== null;
+  const gone = attempt?.fileIds.filter((id) => id !== null).length ?? 0;
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  /** `withSent`: no room for the photos left, only those already gone are kept — the same content from then on. */
+  const send = async (withSent = false) => {
     if (sending.current) {
       return;
     }
@@ -80,6 +81,9 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
     }
     setFailure(null);
     const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), checkedAt: new Date().toISOString(), fileIds: photos.map(() => null) };
+    // One after the other, stopped at the first refused: those gone are the first ones, their place unchanged.
+    const kept = withSent ? photos.filter((_, index) => current.fileIds[index] !== null) : photos;
+    setPhotos(kept);
     setAttempt(current);
     sending.current = true;
     setPending(true);
@@ -87,7 +91,7 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
     const signal = sessionSignal();
     const fileIds = [...current.fileIds];
     try {
-      for (const [index, photo] of photos.entries()) {
+      for (const [index, photo] of kept.entries()) {
         if (fileIds[index] === null) {
           // Each photo once: kept at once, a retry does not send it again.
           fileIds[index] = await uploadControlPhoto(worksiteId, photo, signal);
@@ -117,7 +121,7 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
       const key = checkError(error);
       if (key === 'photos') {
         // The API no longer has a photo, or holds it as another check's: each goes again, under the same key.
-        setAttempt({ ...current, fileIds: photos.map(() => null) });
+        setAttempt({ ...current, fileIds: kept.map(() => null) });
       }
       setFailure(key);
       void readAgain(taskId);
@@ -128,7 +132,10 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
   };
 
   return (
-    <form method="post" onSubmit={submit} className="flex flex-col gap-3 rounded-control border border-border p-3">
+    <form method="post" onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        void send();
+      }} className="flex flex-col gap-3 rounded-control border border-border p-3">
       {failure && <Alert tone="danger">{t(`errors.${failure}`, { max: CONTROL_PHOTOS_MAX, comment: CONTROL_COMMENT_MAX })}</Alert>}
       {failure !== null && RESTART_AFTER.has(failure) && (
         <div>
@@ -189,6 +196,8 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
           {photos.map((photo, index) => (
             <li key={`${photo.name}-${index}`} className="flex flex-col items-start gap-1">
               <Thumb file={photo} alt={t('chosenPhoto', { index: index + 1 })} />
+              {/* Which one is missing, before the check is recorded without it. */}
+              {failure === 'storageFull' && attempt?.fileIds[index] === null && <span className="text-xs font-medium text-danger">{t('photoNotSent')}</span>}
               {!held && (
                 <Button
                   variant="secondary"
@@ -207,10 +216,16 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
         </ul>
       )}
       {(failure === null || !FINAL.has(failure)) && (
-        <div>
+        <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="primary" loading={pending}>
             {t(attempt ? 'retry' : 'submit')}
           </Button>
+          {/* A check needs its proof: with no photo gone, only room made lets it through. */}
+          {failure === 'storageFull' && gone >= CONTROL_PHOTOS_MIN && (
+            <Button variant="secondary" onClick={() => void send(true)}>
+              {t('sendWithSent', { count: gone })}
+            </Button>
+          )}
         </div>
       )}
     </form>

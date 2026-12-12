@@ -1,9 +1,14 @@
 import { ApiError, JOURNAL_ERRORS } from '@chantia/shared';
+import { isStorageFull } from '@/shared/api/storage-full';
 
 /** What went wrong with a note, as a message key under `journalNote.errors` — never the API's own words. */
 export function noteError(error: unknown): string {
   if (!(error instanceof ApiError)) {
     return 'network';
+  }
+  // Refused on a photo, before what cites it is sent: nothing is recorded under this key.
+  if (isStorageFull(error)) {
+    return 'storageFull';
   }
   const codes = (error.fields ?? []).map((field) => field.code);
   if (error.status === 409 && codes.includes(JOURNAL_ERRORS.clientIdTaken)) {
