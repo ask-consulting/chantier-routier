@@ -198,6 +198,13 @@ describe('unlocking the code of an invitation', () => {
     expect([...document.querySelectorAll('dialog')].every((dialog) => !dialog.open)).toBe(true);
   });
 
+  it('lets the buttons of a phone card go below one another, each label whole', () => {
+    renderWithProviders(<InvitationList invitations={[pending]} />);
+    const card = screen.getByRole('listitem');
+    const actions = [...card.querySelectorAll('button')].find((button) => button.textContent === 'Débloquer le code')!.parentElement!;
+    expect(actions.className.split(' ')).toEqual(expect.arrayContaining(['flex-wrap', 'whitespace-nowrap']));
+  });
+
   it('is offered to an administrator only, and on a pending invitation only', () => {
     renderWithProviders(<InvitationList invitations={[pending, accepted]} />);
     expect(screen.getAllByRole('button', { name: /Débloquer le code/ }).length).toBeGreaterThan(0);

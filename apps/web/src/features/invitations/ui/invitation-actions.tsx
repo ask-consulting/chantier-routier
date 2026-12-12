@@ -53,7 +53,8 @@ export function InvitationActions({
 
   return (
     <div className="flex flex-col items-end gap-1">
-      <div className="flex items-center gap-1">
+      {/* On a phone the three do not fit on one line in French: a button goes below whole, never out of the card. */}
+      <div className="flex flex-wrap items-center justify-end gap-1 whitespace-nowrap">
         <Button
           variant="ghost"
           size={compact ? 'sm' : 'icon'}
