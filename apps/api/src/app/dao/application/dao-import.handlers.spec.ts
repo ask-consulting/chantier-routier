@@ -1,16 +1,16 @@
 import { compoundFile, wordDocument } from '../domain/cfb-fixtures';
 import { describe, expect, it, vi } from 'vitest';
-import { baseGrant, DAO_IMPORT_LIMITS, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
+import { baseGrant, DAO_IMPORT_ERRORS, DAO_IMPORT_LIMITS, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
 import { StorageQuotaExceededException } from '../../files/domain/file.exceptions';
 import type { BlobStore, FileStore } from '../../files/domain/file.ports';
-import { DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException } from '../domain/dao-import.exceptions';
+import { DaoImportAlreadyValidatedException, DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException, DaoImportUnderReadingException } from '../domain/dao-import.exceptions';
 import { ContractImportGate, IMPORT_RATE } from '../../contract/application/contract-import.gate';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import type { DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { randomBytes } from 'node:crypto';
 import { strToU8, zipSync } from 'fflate';
 import { DaoUploadGate } from './dao-upload.gate';
-import { ArrivingFile, GetDaoImportHandler, GetDaoImportQuery, ListDaoImportsHandler, ListDaoImportsQuery, ReadDaoImportAgainCommand, ReadDaoImportAgainHandler, UploadDaoImportCommand, UploadDaoImportHandler } from './dao-import.handlers';
+import { ArrivingFile, DeleteDaoImportCommand, DeleteDaoImportHandler, GetDaoImportHandler, GetDaoImportQuery, ListDaoImportsHandler, ListDaoImportsQuery, ReadDaoImportAgainCommand, ReadDaoImportAgainHandler, UploadDaoImportCommand, UploadDaoImportHandler } from './dao-import.handlers';
 
 const ORG = '00000000-0000-4000-8000-000000000001';
 const ADMIN = { id: 'u-admin', organizationId: ORG, grant: baseGrant(UserRole.ADMIN, 'all') };
@@ -36,7 +36,9 @@ async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
 }
 
-function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; openLate?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void>; deleteFails?: boolean; removeFails?: boolean } = {}) {
+const STORE = { levelWith: async () => 'ok' } as unknown as FileStore;
+
+function setUp(options: { usedBytes?: number; draftsBytes?: number; quotaBytes?: number; createFails?: boolean; openLate?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void>; deleteFails?: boolean; removeFails?: boolean } = {}) {
   const blobs = new Map<string, number>();
   const deleted: string[] = [];
   const created: DaoImportRecord[] = [];
@@ -62,6 +64,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
     validate: async () => null,
     authorName: async () => 'Amel Test',
     putProposal: async () => null,
+    withdraw: async () => null,
     begin: async (draft) => void sending.set(draft.id, { ...draft, files: [] }),
     addFile: async (id, file) => void sending.get(id)!.files.push(file),
     open: async (id) => {
@@ -119,7 +122,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
       return Object.assign(record, { status: 'reading' as const, failure: null, attempts: 0 });
     },
   };
-  const fileStore = { spaceUsed: async () => options.usedBytes ?? 0 } as FileStore;
+  const fileStore = { spaceUsed: async () => ({ files: options.usedBytes ?? 0, drafts: options.draftsBytes ?? 0 }) } as FileStore;
   const config = { getOrThrow: () => ({ quotaBytes: options.quotaBytes ?? 1024 * 1024 * 1024 }) };
   const handler = new UploadDaoImportHandler(drafts, store, fileStore, config as never, options.gate ?? new DaoUploadGate());
   return { handler, blobs, deleted, created, sending, drafts };
@@ -207,6 +210,22 @@ describe('sending a tender file (docs/29)', () => {
     expect(blobs.size).toBe(0);
   });
 
+  it('refuses what the company’s drafts have no room for, whatever its space holds, and keeps none of it', async () => {
+    const two = [{ name: 'a.pdf', bytes: pdf(16) }, { name: 'b.pdf', bytes: pdf(16) }];
+    const size = two.reduce((sum, { bytes }) => sum + bytes.length, 0);
+    const past = setUp({ draftsBytes: DAO_IMPORT_LIMITS.companyDraftsBytes - size + 1 });
+    await expect(past.handler.execute(new UploadDaoImportCommand(ADMIN, arriving(two)))).rejects.toMatchObject({ kind: 'conflict', fieldErrors: [{ field: 'files', code: DAO_IMPORT_ERRORS.draftsFull }] });
+    expect([past.blobs.size, past.created.length, past.sending.size]).toEqual([0, 0, 0]);
+
+    // To the byte; and the files of the worksites take nothing of the drafts' own room.
+    const fits = setUp({ draftsBytes: DAO_IMPORT_LIMITS.companyDraftsBytes - size, usedBytes: DAO_IMPORT_LIMITS.companyDraftsBytes });
+    await expect(fits.handler.execute(new UploadDaoImportCommand(ADMIN, arriving(two)))).resolves.toMatchObject({ status: 'reading' });
+  });
+
+  it('has room for several drafts of the largest size', () => {
+    expect(DAO_IMPORT_LIMITS.companyDraftsBytes).toBeGreaterThanOrEqual(3 * DAO_IMPORT_LIMITS.draftBytes);
+  });
+
   it('takes nothing back once the draft is being opened: an opening that fails, or comes past its time, leaves it whole to the purge', async () => {
     for (const option of [{ createFails: true }, { openLate: true }]) {
       const { handler, blobs, sending } = setUp(option);
@@ -251,9 +270,9 @@ describe('reading the drafts (docs/29)', () => {
 
   it('gives the amounts under budget:read on every worksite, and leaves them out otherwise — never a zero', async () => {
     const { drafts } = await readyDraft();
-    const full = await new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery(ADMIN, 'd'));
+    const full = await new GetDaoImportHandler(drafts, STORE).execute(new GetDaoImportQuery(ADMIN, 'd'));
     expect(full.proposal).toEqual(proposal);
-    const hidden = await new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery({ ...ADMIN, grant: ONE_SITE }, 'd'));
+    const hidden = await new GetDaoImportHandler(drafts, STORE).execute(new GetDaoImportQuery({ ...ADMIN, grant: ONE_SITE }, 'd'));
     expect(hidden.proposal).not.toHaveProperty('amountExclTax');
     expect(hidden.proposal).not.toHaveProperty('printedTotals');
     expect(hidden.proposal?.items[0]).not.toHaveProperty('unitPrice');
@@ -263,7 +282,7 @@ describe('reading the drafts (docs/29)', () => {
   it('says of each document whether it was read in part, a draft as its summary', async () => {
     const { drafts, created } = await readyDraft();
     Object.assign(created[0]!.files[0]!, { pages: 600, truncated: true });
-    const draft = await new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery(ADMIN, 'd'));
+    const draft = await new GetDaoImportHandler(drafts, STORE).execute(new GetDaoImportQuery(ADMIN, 'd'));
     const [summary] = await new ListDaoImportsHandler(drafts).execute(new ListDaoImportsQuery(ADMIN));
     expect([draft.files, summary!.files].map((files) => files.map(({ pages, truncated }) => ({ pages, truncated })))).toEqual([
       [{ pages: 600, truncated: true }],
@@ -273,7 +292,7 @@ describe('reading the drafts (docs/29)', () => {
 
   it('answers 404 on a draft out of reach', async () => {
     const drafts = { find: async () => null } as unknown as DaoImportPort;
-    await expect(new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery(ADMIN, 'd'))).rejects.toMatchObject({ kind: 'not-found' });
+    await expect(new GetDaoImportHandler(drafts, STORE).execute(new GetDaoImportQuery(ADMIN, 'd'))).rejects.toMatchObject({ kind: 'not-found' });
   });
 });
 
@@ -509,6 +528,57 @@ describe('« Relire » a failed draft', () => {
     const { drafts } = setUp();
     const oneSite = { ...ADMIN, grant: ONE_SITE };
     await expect(new ReadDaoImportAgainHandler(drafts, new ContractImportGate()).execute(new ReadDaoImportAgainCommand(oneSite, 'x'))).rejects.toBeInstanceOf(DaoImportForbiddenException);
+  });
+});
+
+describe('deleting a draft', () => {
+  function deleting(answer: Awaited<ReturnType<DaoImportPort['withdraw']>>, store: Partial<BlobStore> = {}, remove: () => Promise<void> = async () => undefined) {
+    const steps: string[] = [];
+    const { drafts } = setUp();
+    const handler = new DeleteDaoImportHandler(
+      {
+        ...drafts,
+        withdraw: async (id, author) => {
+          steps.push(`withdraw ${id} ${author}`);
+          return answer;
+        },
+        remove: async () => {
+          steps.push('row');
+          await remove();
+        },
+      },
+      { available: true, put: async () => undefined, get: async () => null, signedUrl: async () => '', delete: async (key) => void steps.push(key), ...store },
+    );
+    return { steps, run: (caller = ADMIN) => handler.execute(new DeleteDaoImportCommand(caller, 'd')) };
+  }
+
+  it('takes it out of reach, then its bytes, then its row', async () => {
+    const { steps, run } = deleting({ storageKeys: ['a', 'b'] });
+    await run();
+    expect(steps).toEqual(['withdraw d null', 'a', 'b', 'row']);
+  });
+
+  it('keeps the row when a byte would not go, and says deleted all the same — as when the row would not', async () => {
+    const stuck = deleting({ storageKeys: ['a'] }, { delete: async () => Promise.reject(new Error('store unavailable')) });
+    await expect(stuck.run()).resolves.toBeUndefined();
+    expect(stuck.steps).toEqual(['withdraw d null']);
+    const rowStays = deleting({ storageKeys: ['a'] }, {}, async () => Promise.reject(new Error('database unavailable')));
+    await expect(rowStays.run()).resolves.toBeUndefined();
+  });
+
+  it('refuses one read, validated or out of reach, and whoever may not send — no byte touched', async () => {
+    for (const [answer, refusal] of [
+      ['notReady', DaoImportUnderReadingException],
+      ['alreadyValidated', DaoImportAlreadyValidatedException],
+      [null, ResourceNotFoundException],
+    ] as const) {
+      const { steps, run } = deleting(answer);
+      await expect(run()).rejects.toBeInstanceOf(refusal);
+      expect(steps).toEqual(['withdraw d null']);
+    }
+    const { steps, run } = deleting({ storageKeys: ['a'] });
+    await expect(run({ ...ADMIN, grant: ONE_SITE })).rejects.toBeInstanceOf(DaoImportForbiddenException);
+    expect(steps).toEqual([]);
   });
 });
 

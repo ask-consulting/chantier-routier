@@ -24,7 +24,8 @@ export class GetStorageUsageHandler implements IQueryHandler<GetStorageUsageQuer
   }
 
   async execute(): Promise<IStorageUsage> {
-    const usedBytes = await this.files.spaceUsed();
+    const { files, drafts } = await this.files.spaceUsed();
+    const usedBytes = files + drafts;
     return { usedBytes, limitBytes: this.limitBytes, level: storageLevel(usedBytes, this.limitBytes) };
   }
 }

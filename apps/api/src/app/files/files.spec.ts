@@ -84,7 +84,7 @@ describe('the space a company has left', () => {
   it('says what is used, the tender drafts with it, against the limit', async () => {
     const limit = 100 * MAX_FILE_BYTES;
     const usage = new GetStorageUsageHandler(files, { getOrThrow: () => ({ quotaBytes: limit }) } as unknown as ConfigService);
-    files.spaceUsed.mockResolvedValueOnce(limit * 0.8);
+    files.spaceUsed.mockResolvedValueOnce({ files: limit * 0.5, drafts: limit * 0.3 });
     expect(await usage.execute()).toEqual({ usedBytes: limit * 0.8, limitBytes: limit, level: 'low' });
   });
 });
@@ -466,7 +466,7 @@ describe('FileRepository', () => {
     await expect(repository.worksiteIsLive('gone')).resolves.toBe(false);
     await expect(repository.usedBytes()).resolves.toBe(1234);
     await expect(repository.usedBytes()).resolves.toBe(0);
-    await expect(repository.spaceUsed()).resolves.toBe(1334);
+    await expect(repository.spaceUsed()).resolves.toEqual({ files: 1234, drafts: 100 });
   });
 });
 

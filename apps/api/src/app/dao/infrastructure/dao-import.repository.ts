@@ -65,13 +65,14 @@ export class DaoImportRepository implements DaoImportPort {
 
   async addFile(draftId: string, file: DaoImportFileRecord): Promise<void> {
     // A file's company is its draft's: the composite key sets it, never the caller.
-    await this.prisma.daoImport.update({ where: { id: draftId, status: 'uploading' }, data: { files: { create: file } } });
+    await this.prisma.daoImport.update({ where: { id: draftId, status: 'uploading', claimedAt: null }, data: { files: { create: file } } });
   }
 
   async open(id: string): Promise<boolean> {
     // One statement, and never past the upload's time: a draft the purge may take is never opened.
+    // Nor one ever taken to be read: it is being deleted, its bytes going.
     const { count } = await this.prisma.daoImport.updateMany({
-      where: { id, status: 'uploading', createdAt: { gt: new Date(Date.now() - DAO_IMPORT_LIMITS.uploadMaxMs) } },
+      where: { id, status: 'uploading', claimedAt: null, createdAt: { gt: new Date(Date.now() - DAO_IMPORT_LIMITS.uploadMaxMs) } },
       data: { status: 'reading', queuedAt: new Date() },
     });
     return count === 1;
@@ -112,8 +113,27 @@ export class DaoImportRepository implements DaoImportPort {
     return found.status === 'ready' ? 'stale' : 'notReady';
   }
 
+  async withdraw(id: string, createdById: string | null): Promise<{ storageKeys: string[] } | 'notReady' | 'alreadyValidated' | null> {
+    const author = createdById === null ? {} : { createdById };
+    // One statement: it waits for a validation under way, then finds the worksite it made, and writes nothing.
+    const { count } = await this.prisma.daoImport.updateMany({
+      where: { id, ...author, status: { in: ['ready', 'failed'] }, worksiteId: null },
+      // `claimedAt` stays, as every draft read has one: what tells it from a draft being sent.
+      data: { status: 'uploading', failure: null, proposal: Prisma.DbNull, itemCount: null },
+    });
+    if (count === 1) {
+      const files = await this.prisma.daoImportFile.findMany({ where: { daoImportId: id }, select: { storageKey: true } });
+      return { storageKeys: files.map(({ storageKey }) => storageKey) };
+    }
+    const found = await this.find(id, createdById);
+    if (found === null) {
+      return null;
+    }
+    return found.worksiteId === null ? 'notReady' : 'alreadyValidated';
+  }
+
   async remove(id: string): Promise<void> {
-    // Only one still being sent: an opened draft is whole, and never taken back.
+    // Only one being sent or withdrawn: an opened draft is whole, and never taken back.
     await this.prisma.daoImport.deleteMany({ where: { id, status: 'uploading' } });
   }
 
@@ -169,7 +189,8 @@ export class DaoImportRepository implements DaoImportPort {
     const { organizationId, userId, plan } = v;
     // The draft first, held to the end: a second validation waits, then reads the first's.
     const [state] = await tx.$queryRaw<(DaoValidationState & { createdById: string | null })[]>`SELECT "status", "worksite_id"::text AS "worksiteId", "version", "validate_request_id"::text AS "validateRequestId", "validate_digest" AS "validateDigest", "created_by_id"::text AS "createdById" FROM "public"."dao_imports" WHERE "id" = ${v.id}::uuid AND "organization_id" = ${organizationId}::uuid FOR UPDATE`;
-    if (!state || (v.createdById !== null && state.createdById !== v.createdById)) {
+    // `uploading`: deleted while this waited, as unknown as it now is.
+    if (!state || state.status === 'uploading' || (v.createdById !== null && state.createdById !== v.createdById)) {
       return null;
     }
     const verdict = validationVerdict(state, v);

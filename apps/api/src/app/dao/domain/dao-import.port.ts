@@ -45,9 +45,9 @@ export interface DaoImportPort {
   authorName(userId: string): Promise<string>;
   /** A draft being sent: `uploading`, never listed nor read, until `open`. */
   begin(draft: { id: string; organizationId: string; createdById: string; createdByName: string }): Promise<void>;
-  /** A file's row, written before its bytes are put. */
+  /** A file's row, written before its bytes are put. Never on a draft ever taken to be read: one being deleted is `uploading` too. */
   addFile(draftId: string, file: DaoImportFileRecord): Promise<void>;
-  /** Every file sent: `uploading` to `reading`, in line, in one statement. False when it is no longer `uploading`, or past `uploadMaxMs`. */
+  /** Every file sent: `uploading` to `reading`, in line, in one statement. False when it is no longer `uploading`, was ever taken to be read, or is past `uploadMaxMs`. */
   open(id: string): Promise<boolean>;
   /**
    * Newest first, without their proposal — it may hold thousands of lines.
@@ -55,7 +55,14 @@ export interface DaoImportPort {
    */
   list(createdById: string | null): Promise<Omit<DaoImportRecord, 'proposal'>[]>;
   find(id: string, createdById: string | null): Promise<DaoImportRecord | null>;
-  /** The draft and its files' rows: their bytes are the caller's to take back. */
+  /**
+   * A draft to delete, taken out of everyone's reach in one statement: back to
+   * `uploading`, seen by no one and never validated, its proposal gone. Only a
+   * `ready` or `failed` one that made no worksite. Its files' keys, whose bytes
+   * go next, then its row by `remove`; null out of reach; else why not.
+   */
+  withdraw(id: string, createdById: string | null): Promise<{ storageKeys: string[] } | 'notReady' | 'alreadyValidated' | null>;
+  /** The draft and its files' rows, still `uploading`: their bytes are the caller's to take back. */
   remove(id: string): Promise<void>;
   /**
    * A reading's end, kept only while the draft is `reading` under this very
