@@ -24,11 +24,12 @@ export function reasonOf(sent: string, missing: string = HSE_ERRORS.reasonRequir
  * The decisions of docs/36 §2.3, each on the report as it stands under its
  * lock, in the one order: the action is one of this report's, else unknown;
  * the same request taken already, nothing to write (null); a cancelled
- * report, 409; then the request's own rules; then what the report allows.
+ * report, or one anonymised since, 409; then the request's own rules; then what the report allows.
  */
 
+/** Nothing more is written after a cancelled report, nor under one whose words are kept no more: they would outlive it. */
 function standing(event: HseEventRow): void {
-  if (event.cancelledAt !== null) {
+  if (event.cancelledAt !== null || event.description === null) {
     throw new HseStaleException();
   }
 }
