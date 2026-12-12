@@ -346,7 +346,7 @@ describe('a safety report changed, stored', () => {
   const before = { id: 'e-1', organizationId: 'org', worksiteId: SITE, version: 1, kind: 'accident', severity: 'first_aid', occurredAt: NOW, taskId: null, place: 'PK 2', description: 'Chute', immediateActions: null, cancelledAt: null, updatedAt: NOW, victims: [{ workerId: 'w-2' }, { workerId: 'w-1' }], photos: [] as { fileId: string }[] };
   const { corrections: _c, photoIds: _p, ...plain } = row();
   const after = { ...plain, organizationId: 'org', versions: [], photos: [], victims: [] };
-  function prisma(found: object | null, held: { worker_id: string }[] = [{ worker_id: 'w-1' }, { worker_id: 'w-3' }]) {
+  function prisma(found: object | null, held: { worker_id: string }[] = [{ worker_id: 'w-3' }]) {
     const tx = {
       $queryRaw: vi.fn(async (strings: TemplateStringsArray) => (strings.join('').includes('FOR UPDATE') ? (found ? [{ id: 'e-1' }] : []) : held)),
       hseEvent: { findUniqueOrThrow: vi.fn(async (args: { include: object }) => ('versions' in args.include ? after : found)), update: vi.fn(async () => after) },
@@ -365,18 +365,19 @@ describe('a safety report changed, stored', () => {
     expect(tx.hseEventVictim.deleteMany).toHaveBeenCalledWith({ where: { eventId: 'e-1', workerId: { notIn: ['w-1', 'w-3'] } } });
     expect(tx.hseEventVictim.createMany).toHaveBeenCalledWith({ data: [{ eventId: 'e-1', workerId: 'w-3', organizationId: 'org', worksiteId: SITE }] });
     expect(tx.hseEventVersion.create.mock.invocationCallOrder[0]).toBeLessThan(tx.hseEvent.update.mock.invocationCallOrder[0]!);
-    // The same victims: none added.
-    const same = prisma(before, [{ worker_id: 'w-1' }, { worker_id: 'w-2' }]);
+    // The same victims, none on the worksite any more: none added, none asked for.
+    const same = prisma(before, []);
     await new HseRepository(same.client).correct({ ...correction, victims: ['w-1', 'w-2'] });
     expect(same.tx.hseEventVictim.createMany).not.toHaveBeenCalled();
+    expect(same.tx.hseEvent.update).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a report changed since read, cancelled, or a victim not held; null for none', async () => {
+  it('refuses a report changed since read, cancelled, or an added victim not held; null for none', async () => {
     await expect(new HseRepository(prisma(before).client).correct({ ...correction, readAt: new Date(0) })).rejects.toBeInstanceOf(HseStaleException);
     const cancelled = prisma({ ...before, cancelledAt: NOW });
     await expect(new HseRepository(cancelled.client).correct(correction)).rejects.toBeInstanceOf(HseStaleException);
     await expect(new HseRepository(cancelled.client).cancel({ organizationId: 'org', worksiteId: SITE, eventId: 'e-1', byId: 's', reason: 'r' })).rejects.toBeInstanceOf(HseStaleException);
-    const missing = prisma(before, [{ worker_id: 'w-1' }]);
+    const missing = prisma(before, []);
     await expect(new HseRepository(missing.client).correct(correction)).rejects.toBeInstanceOf(VictimNotOnWorksiteException);
     expect(missing.tx.hseEventVersion.create).not.toHaveBeenCalled();
     expect(await new HseRepository(prisma(null).client).correct(correction)).toBeNull();

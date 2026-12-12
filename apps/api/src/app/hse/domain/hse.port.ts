@@ -72,8 +72,9 @@ export interface HsePort {
   create(event: NewHseEvent): Promise<HseEventRow>;
   /**
    * Corrects a report, in one transaction under its row's lock: what it said
-   * kept as a version first, then the report, then its victims — held on the
-   * worksite under `FOR KEY SHARE`. Throws `HseStaleException` for one changed
+   * kept as a version first, then the report, then its victims: those
+   * it named already stay, whatever became of their assignment; those added are
+   * held on the worksite under `FOR KEY SHARE`. Throws `HseStaleException` for one changed
    * since `readAt` or cancelled, `VictimNotOnWorksiteException`; null: unknown.
    */
   correct(correction: HseCorrection): Promise<HseEventRow | null>;
