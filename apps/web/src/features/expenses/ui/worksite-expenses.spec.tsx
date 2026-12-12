@@ -8,7 +8,7 @@ import { renderWithProviders } from '@/test/render';
 import { WorksiteExpenses } from './worksite-expenses';
 
 let canManage = true;
-vi.mock('@/features/auth', () => ({ usePermission: () => canManage }));
+vi.mock('@/features/auth', () => ({ useAccessSettled: () => true, usePermission: () => canManage }));
 
 const WORKSITE = 'w-1';
 const fuel: IExpense = {

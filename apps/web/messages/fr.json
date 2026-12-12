@@ -2408,6 +2408,15 @@
     }
   },
   "expenseEntry": {
+    "contract": "Contrat payé",
+    "chooseContract": "Choisir le contrat…",
+    "contractsLoading": "La liste des contrats se charge…",
+    "outside": "Hors contrat",
+    "contractHint": "Le paiement s’ajoute au « Payé » du contrat. Dans le coût du chantier, c’est le montant constaté qui compte : rien n’est compté deux fois.",
+    "outsideHint": "Ce paiement comptera dans le coût du chantier, en plus des contrats.",
+    "noContractYet": "Aucun contrat de sous-traitance sur ce chantier : le paiement est enregistré hors contrat.",
+    "contractsError": "Impossible de charger les contrats du chantier.",
+    "contractsDenied": "Vous ne voyez pas les contrats de ce chantier : le paiement sera enregistré hors contrat. S’il règle un contrat, faites-le saisir par une personne qui les voit.",
     "sendWithoutReceipt": "Envoyer sans le justificatif",
     "worksite": "Pour le chantier {name}",
     "worksiteLocked": "Pour le chantier {name} — gardé pour cette saisie",
@@ -2426,6 +2435,8 @@
     "recorded": "Dépense de {amount} enregistrée sur {worksite} : {type}.",
     "another": "Une autre dépense",
     "errors": {
+      "contract": "Choisissez le contrat payé, ou « Hors contrat ».",
+      "subcontractId": "Ce contrat, ou ce chantier, ne vous est plus ouvert : rien n’a été enregistré. Recommencez pour en choisir un autre.",
       "storageFull": "Le justificatif n’est pas parti : l’espace de l’entreprise pour les fichiers est plein. La dépense n’est pas enregistrée. Dites-le à votre administrateur, puis renvoyez, ou envoyez la dépense sans justificatif.",
       "type": "Choisissez la nature de la dépense.",
       "amount": "Montant non compris : un nombre, avec au plus trois décimales après la virgule (350 ou 12,500), sans séparateur de milliers.",

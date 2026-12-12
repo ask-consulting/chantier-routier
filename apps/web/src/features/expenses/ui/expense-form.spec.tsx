@@ -1,7 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, taskOptions, STORAGE_QUOTA_EXCEEDED } from '@chantia/shared';
+import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, Permission, taskOptions, STORAGE_QUOTA_EXCEEDED } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
@@ -11,12 +13,20 @@ import { ExpenseForm } from './expense-form';
 
 /** The session's signal, as the provider gives it: aborted by a switch or a sign-out. */
 const session = vi.hoisted(() => ({ ending: new AbortController() }));
-vi.mock('@/features/auth', () => ({ useSession: () => ({ sessionSignal: () => session.ending.signal }) }));
+const rights = vi.hoisted(() => ({ contracts: true, settled: true }));
+vi.mock('@/features/auth', () => ({
+  useSession: () => ({ sessionSignal: () => session.ending.signal }),
+  useAccessSettled: () => rights.settled,
+  usePermission: (permission: Permission) => permission === Permission.PURCHASE_READ && rights.contracts,
+}));
 
-const flag = vi.hoisted(() => ({ machines: false }));
+const flag = vi.hoisted(() => ({ machines: false, contracts: false }));
 vi.mock('../model/ready', () => ({
   get EXPENSE_EQUIPMENT_READY() {
     return flag.machines;
+  },
+  get SUBCONTRACTS_READY() {
+    return flag.contracts;
   },
 }));
 
@@ -53,6 +63,8 @@ let keys = 0;
 beforeEach(() => {
   session.ending = new AbortController();
   flag.machines = false;
+  flag.contracts = false;
+  Object.assign(rights, { contracts: true, settled: true });
   keys = 0;
   vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `00000000-0000-4000-8000-00000000000${(keys += 1)}` as `${string}-${string}-${string}-${string}-${string}`);
   setCurrency('TND');
@@ -75,6 +87,12 @@ function fill(amount = '12,500', receipt?: File) {
   }
 }
 const send = (name = 'Enregistrer la dépense') => fireEvent.click(screen.getByRole('button', { name }));
+/** With its own cache, to look into. */
+function withClient(children: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = () => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return { client, view: { ...renderWithProviders(page()), page } };
+}
 const photo = (name = 'recu.jpg') => new File(['x'], name, { type: 'image/jpeg' });
 
 const FULL = { statusCode: 409, message: 'x', errors: [{ field: 'file', code: STORAGE_QUOTA_EXCEEDED, message: 'x' }] };
@@ -682,5 +700,172 @@ describe('the current worksite changes while an expense is typed', () => {
     expect(value('Engin (facultatif)')).toBe(ID);
     fireEvent.click(again);
     expect([value('Tâche'), value('Engin (facultatif)')]).toEqual(['', '']);
+  });
+});
+
+describe('the contract a subcontracting payment settles (docs/35 §3.4)', () => {
+  const KERBS = { id: 'c-1', supplierId: 's', supplierName: 'Béton Sud', label: 'Bordures', taskIds: [], lastStatement: null, version: 1, amount: 80_000_000 };
+  const PAINT = { ...KERBS, id: 'c-2', label: 'Peinture' };
+  const URL = '/worksites/w-1/subcontracts';
+  const asked = () => api.history.get.filter((request) => request.url?.endsWith('/subcontracts')).map((request) => request.url);
+  const field = () => screen.getByRole('combobox', { name: 'Contrat payé' }) as HTMLSelectElement;
+  const choose = async (name: string, id: string) => {
+    await screen.findByRole('option', { name });
+    fireEvent.change(field(), { target: { value: id } });
+  };
+  const fillIt = () => {
+    fill();
+    fireEvent.change(screen.getByLabelText('Nature'), { target: { value: ExpenseType.SUBCONTRACTING } });
+  };
+  const form = (id = 'w-1') => <ExpenseForm worksiteId={id} worksiteName="RN7 nord" />;
+  beforeEach(() => {
+    flag.contracts = true;
+    api.onGet(URL).reply(200, [KERBS, PAINT]);
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+  });
+
+  /** The answers to come replace the one every test starts with. */
+  const first = () => {
+    api.resetHandlers();
+    api.onGet(URL).reply(200, [KERBS, PAINT]);
+  };
+
+  it('closed, or for another kind: nothing shown, asked nor sent', async () => {
+    flag.contracts = false;
+    const view = renderWithProviders(form());
+    fillIt();
+    expect(screen.queryByText('Contrat payé')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Nature'), { target: { value: ExpenseType.FUEL } });
+    flag.contracts = true;
+    view.rerender(form());
+    expect(screen.queryByText('Contrat payé')).toBeNull();
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).not.toHaveProperty('subcontractId');
+    expect(asked()).toEqual([]);
+  });
+
+  it('asked for before sending; the one chosen goes with the payment, and what is paid on it is read again', async () => {
+    const { client } = withClient(form());
+    client.setQueryData(['subcontracts', 'worksite', 'elsewhere'], []);
+    fillIt();
+    await screen.findByRole('option', { name: 'Bordures · Béton Sud' });
+    send();
+    expect((await screen.findAllByText('Choisissez le contrat payé, ou « Hors contrat ».')).length).toBe(2);
+    expect(field().getAttribute('aria-invalid')).toBe('true');
+    expect(posted()).toEqual([]);
+    await choose('Bordures · Béton Sud', KERBS.id);
+    expect(screen.queryByText('Choisissez le contrat payé, ou « Hors contrat ».')).toBeNull();
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).toMatchObject({ type: 'subcontracting', subcontractId: KERBS.id });
+    await waitFor(() => expect(client.getQueryState(['subcontracts', 'worksite', 'elsewhere'])?.isInvalidated).toBe(true));
+  });
+
+  it('« outside any contract » is said by the person, with what it does to the cost', async () => {
+    renderWithProviders(form());
+    fillIt();
+    await choose('Hors contrat', 'outside');
+    expect(screen.getByText(/comptera dans le coût du chantier, en plus des contrats/)).toBeTruthy();
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).not.toHaveProperty('subcontractId');
+  });
+
+  it('two contracts that read the same are told apart by their amount', async () => {
+    api.onGet(URL).reply(200, [KERBS, { ...KERBS, id: 'c-3', amount: 12_000_000 }, PAINT]);
+    renderWithProviders(form());
+    fillIt();
+    await screen.findByRole('option', { name: 'Peinture · Béton Sud' });
+    const names = [...field().options].map((option) => option.textContent);
+    expect(names[1]).toMatch(/^Bordures · Béton Sud · .*80/);
+    expect(names[2]).toMatch(/^Bordures · Béton Sud · .*12/);
+  });
+
+  it('no contract on the worksite: said, and the payment goes', async () => {
+    api.onGet(URL).reply(200, []);
+    renderWithProviders(form());
+    fillIt();
+    expect(await screen.findByText(/Aucun contrat de sous-traitance sur ce chantier/)).toBeTruthy();
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+  });
+
+  it('no right to read them: never asked, and said — only once the rights are read', async () => {
+    Object.assign(rights, { contracts: false, settled: false });
+    const view = renderWithProviders(form());
+    fillIt();
+    expect(screen.queryByText(/Vous ne voyez pas les contrats/)).toBeNull();
+    send();
+    expect(posted()).toEqual([]);
+    rights.settled = true;
+    view.rerender(form());
+    expect(screen.getByText(/Vous ne voyez pas les contrats de ce chantier/)).toBeTruthy();
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(asked()).toEqual([]);
+  });
+
+  it('the list unreadable: said, read again on « Réessayer » — never a payment left unlinked in silence', async () => {
+    api.onGet(URL).reply(500);
+    renderWithProviders(form());
+    fillIt();
+    expect(await screen.findByText('Impossible de charger les contrats du chantier.')).toBeTruthy();
+    send();
+    expect(posted()).toEqual([]);
+    api.onGet(URL).reply(200, [KERBS]);
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByRole('option', { name: 'Bordures · Béton Sud' })).toBeTruthy();
+  });
+
+  it('no answer: the same contract again under the same key — even gone from the list, or the right to read it gone', async () => {
+    first();
+    api.onPost('/worksites/w-1/expenses').networkErrorOnce().onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    const { client, view } = withClient(form());
+    fillIt();
+    await choose('Bordures · Béton Sud', KERBS.id);
+    send();
+    await screen.findByRole('button', { name: 'Renvoyer' });
+    act(() => void client.setQueryData(['subcontracts', 'worksite', 'w-1'], [PAINT]));
+    rights.contracts = false;
+    view.rerender(view.page());
+    expect(screen.queryByText(/Vous ne voyez pas les contrats/)).toBeNull();
+    send('Renvoyer');
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1]).toEqual(posted()[0]);
+    expect(posted()[1]?.body.subcontractId).toBe(KERBS.id);
+  });
+
+  it('gone since (404): nothing recorded, said under the field — started again, chosen from the list read again', async () => {
+    first();
+    api.onPost('/worksites/w-1/expenses').replyOnce(404, { message: 'x' }).onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    renderWithProviders(form());
+    fillIt();
+    await choose('Bordures · Béton Sud', KERBS.id);
+    send();
+    expect(await screen.findAllByText(/Ce contrat, ou ce chantier, ne vous est plus ouvert/)).toHaveLength(2);
+    api.onGet(URL).reply(200, [PAINT]);
+    fireEvent.click(screen.getByRole('button', { name: 'Recommencer avec une nouvelle saisie' }));
+    expect(field().value).toBe('');
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'Bordures · Béton Sud' })).toBeNull());
+    await choose('Peinture · Béton Sud', PAINT.id);
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1]?.body.subcontractId).toBe(PAINT.id);
+    expect(posted()[1]?.body.clientId).not.toBe(posted()[0]?.body.clientId);
+  });
+
+  it('another kind, or another worksite: chosen again', async () => {
+    api.onGet('/worksites/w-2/subcontracts').reply(200, [{ ...KERBS }]);
+    const view = renderWithProviders(form());
+    fillIt();
+    await choose('Bordures · Béton Sud', KERBS.id);
+    fireEvent.change(screen.getByLabelText('Nature'), { target: { value: ExpenseType.FUEL } });
+    fireEvent.change(screen.getByLabelText('Nature'), { target: { value: ExpenseType.SUBCONTRACTING } });
+    expect(field().value).toBe('');
+    await choose('Bordures · Béton Sud', KERBS.id);
+    view.rerender(form('w-2'));
+    await screen.findByRole('option', { name: 'Bordures · Béton Sud' });
+    expect(field().value).toBe('');
   });
 });
