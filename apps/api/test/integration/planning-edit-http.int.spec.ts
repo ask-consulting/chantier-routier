@@ -504,6 +504,10 @@ describe('editing a planning by hand, through HTTP', () => {
       await facts.measured(emptied.id, [['2026-11-03', 0]]);
       const taken = await facts.task('Reprise');
       await facts.marked(taken.id, '2026-11-03T09:00:00Z', null);
+      // Reopened by a person since: undone, not started.
+      await h.base.taskCompletion.create({
+        data: { id: randomUUID(), organizationId: c.organizationId, worksiteId: c.first.id, taskId: taken.id, kind: 'reopened', at: at('2026-11-04'), byId: randomUUID(), byLabel: 'Sami Gharbi', reason: 'Pas faite' },
+      });
 
       expect(Object.values(await datesOf(c.reader, c.first.id)).map(([start]) => start)).toEqual([null, null, null]);
     });

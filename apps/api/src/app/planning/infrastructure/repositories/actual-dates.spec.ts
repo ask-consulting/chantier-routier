@@ -28,6 +28,14 @@ describe('the first day of a fact on each line (docs/33 §3.3)', () => {
     }
   });
 
+  it('bounds every read to the worksites asked: never the company’s whole history', async () => {
+    const db = sources();
+    await read(db);
+    for (const source of Object.values(db)) {
+      expect(source.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ worksiteId: { in: ['ws'] } }) }));
+    }
+  });
+
   it('keeps the earliest of the four, whichever it is', async () => {
     const days = { worked: '2026-12-05', measured: '2026-12-05', checked: '2026-12-05', marked: '2026-12-05' };
     for (const first of Object.keys(days) as (keyof typeof days)[]) {
