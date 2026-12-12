@@ -83,7 +83,7 @@ beforeEach(async () => {
   mockStore.clear();
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
-  renewals.onPost(`${BASE}/auth/logout`).reply(204);
+  renewals.onPost(`${BASE}/auth/logout/session`).reply(204);
   api.onGet(`${BASE}/auth/me`).reply(200, { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
   api.onGet(`${BASE}/me/access`).reply(200, grant(ALL));
   api.onGet(`${BASE}/my-worksites/${SITE}`).reply(200, { id: SITE, code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 0, plannedProgress: 0, delayDays: 0, phases: [], nextSteps: [], memberCount: 3 });

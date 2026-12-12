@@ -2,7 +2,7 @@ import { ApiError } from '@chantia/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { NetworkError } from '@/shared/api/http-client';
-import { hasStoredSession, onSessionEnded, renewOnForeground, restoreSession, signOut as endHere, sessionHolder, storedAccount, type SessionEnd } from '@/shared/api/session';
+import { hasStoredSession, onSessionEnded, onSwitchNews, renewOnForeground, restoreSession, signOut as endHere, sessionHolder, storedAccount, type SessionEnd } from '@/shared/api/session';
 import { fetchMe, openDemo, signIn as signInWith, switchAccount as switchTo } from './api';
 import { forgetUser, knownUser, rememberUser, type KnownUser } from './known-user';
 import { holdAccount } from '@/shared/offline/device-store';
@@ -34,6 +34,11 @@ interface SessionValue {
   acceptedInvitation(user: KnownUser): Promise<void>;
   /** A switch under way: signing out waits for it to finish. */
   switching: boolean;
+  /** A switch the API has not answered yet: nothing can be entered, the account is not known. */
+  switchWaiting: boolean;
+  /** The switch was not made, the account is the same: said until read. */
+  switchUndone: boolean;
+  switchUndoneRead(): void;
   /** The account as the API answered a change of it (the language): shown, and kept for an offline start. */
   meChanged(me: KnownUser): Promise<void>;
   /**
@@ -87,6 +92,8 @@ export function SessionProvider({
   const [notice, setNotice] = useState<SignOutNotice | null>(null);
   const [accountKey, setAccountKey] = useState(0);
   const [switching, setSwitching] = useState(false);
+  const [switchWaiting, setSwitchWaiting] = useState(false);
+  const [switchUndone, setSwitchUndone] = useState(false);
   // The same, read at once: a call in the same frame finds it before any render.
   const inSwitch = useRef(false);
   // Set when the session ends, cleared when a new one opens.
@@ -136,10 +143,18 @@ export function SessionProvider({
       setUser(null);
       setStatus('signed-out');
       setAccountKey((key) => key + 1);
+      setSwitchUndone(false);
       setEnded(reason === 'expired' ? reason : null);
       void forgetUser();
       onEnded?.(reason, signedIn.current);
       signedIn.current = null;
+    });
+    const stopSwitchNews = onSwitchNews((news) => {
+      if (news === 'undone') {
+        setSwitchUndone(true);
+      } else {
+        setSwitchWaiting(news === 'waiting');
+      }
     });
     const stopForeground = renewOnForeground();
     let live = true;
@@ -181,6 +196,7 @@ export function SessionProvider({
     return () => {
       live = false;
       stopEnded();
+      stopSwitchNews();
       stopForeground();
       appState.remove();
     };
@@ -193,6 +209,7 @@ export function SessionProvider({
     leaving.current = false;
     setEnded(null);
     setNotice(null);
+    setSwitchUndone(false);
     setUser(me);
     setStatus('signed-in');
     setAccountKey((key) => key + 1);
@@ -219,18 +236,25 @@ export function SessionProvider({
       holdAccount(null);
       inSwitch.current = true;
       setSwitching(true);
-      let me: KnownUser;
-      try {
-        me = await switchTo(accountId);
-      } catch (error) {
-        // Still the same account — unless the session ended meanwhile.
-        if (!over.current) {
+      // Still the same account — unless the session ended meanwhile, or is being left.
+      const stayed = () => {
+        if (!over.current && !leaving.current) {
           holdAccount(signedIn.current);
           onStayed?.();
         }
         inSwitch.current = false;
         setSwitching(false);
+      };
+      let me: KnownUser | null;
+      try {
+        me = await switchTo(accountId);
+      } catch (error) {
+        stayed();
         throw error;
+      }
+      if (me === null) {
+        stayed();
+        return false;
       }
       try {
         // Nothing of the company left behind: the cache, the name kept for
@@ -306,8 +330,8 @@ export function SessionProvider({
   }, []);
 
   const value = useMemo<SessionValue>(
-    () => ({ status, user, ended, notice, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching, acceptedInvitation: opened, meChanged, signOutAfter }),
-    [status, user, ended, notice, signIn, demo, signOut, switchAccount, accountKey, switching, opened, meChanged, signOutAfter],
+    () => ({ status, user, ended, notice, signIn, openDemo: demo, signOut, switchAccount, accountKey, switching, switchWaiting, switchUndone, switchUndoneRead: () => setSwitchUndone(false), acceptedInvitation: opened, meChanged, signOutAfter }),
+    [status, user, ended, notice, signIn, demo, signOut, switchAccount, accountKey, switching, switchWaiting, switchUndone, opened, meChanged, signOutAfter],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

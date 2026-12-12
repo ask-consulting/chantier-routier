@@ -1,9 +1,9 @@
 import { create, isAxiosError, type AxiosInstance, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { ApiError, type FieldError } from '@chantia/shared';
+import { ApiError, SESSION_ATTEMPT_HEADER, type FieldError } from '@chantia/shared';
 import { REQUEST_TIMEOUT_MS, resolveApiUrl } from './config';
-import { configureSession, freshAccessToken, renewSession, sessionHolder, type SessionTokens } from './session';
+import { configureSession, freshAccessToken, hasStoredSession, isRefusal, renewSession, sessionHolder, type SessionTokens } from './session';
 
 /**
  * No answer from the API — offline, or past the timeout. Not an `ApiError`:
@@ -79,11 +79,14 @@ export function toAppError(error: unknown): ApiError | NetworkError | SessionCha
     }
     return new NetworkError(error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT');
   }
-  if (error instanceof SessionChangedError) {
+  if (error instanceof SessionChangedError || error instanceof NetworkError) {
     return error;
   }
   return error instanceof Error ? new Error(error.message) : new Error('Erreur inattendue');
 }
+
+/** The attempt a renewal or a switch is sent with — on those two requests, nowhere else. */
+export const attemptHeader = (attempt: string | null): Record<string, string> => (attempt ? { [SESSION_ATTEMPT_HEADER]: attempt } : {});
 
 /** The API's session answer, reduced to the tokens and whose they are. */
 export function tokensOf(data: unknown): SessionTokens {
@@ -111,23 +114,23 @@ export function createApiClients(baseURL: string): { client: AxiosInstance; sess
   // The session's own calls: no token, no retry — they are the retry.
   const bare = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false, headers });
   configureSession({
-    async refresh(refreshToken) {
+    async refresh(refreshToken, attempt) {
       try {
-        return tokensOf((await bare.post('/auth/refresh', { refreshToken })).data);
+        return tokensOf((await bare.post('/auth/refresh', { refreshToken }, { headers: attemptHeader(attempt) })).data);
       } catch (error) {
         // Any refusal of the API is the end of the session; only no answer is
-        // not — nor a timeout (408) or a limit (429): the refresh is limited
-        // by address, and a whole site behind one operator's NAT must not be
-        // signed out by a busy minute.
-        const status = isAxiosError(error) ? error.response?.status : undefined;
-        if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+        // not — nor a timeout or a limit: the refresh is limited by address,
+        // and a whole site behind one operator's NAT must not be signed out by
+        // a busy minute.
+        const failure = toAppError(error);
+        if (isRefusal(failure)) {
           return 'refused';
         }
-        throw toAppError(error);
+        throw failure;
       }
     },
-    async logout(refreshToken, accessToken) {
-      await bare.post('/auth/logout', { refreshToken }, { headers: { Authorization: `Bearer ${accessToken}` } });
+    async logout(refreshToken) {
+      await bare.post('/auth/logout/session', { refreshToken });
     },
   });
 
@@ -154,6 +157,9 @@ export function createApiClients(baseURL: string): { client: AxiosInstance; sess
     }
     if (token) {
       config.headers.set('Authorization', `Bearer ${token}`);
+    } else if (await hasStoredSession()) {
+      // The renewal got no answer: nothing leaves without a bearer, no more than without network.
+      throw new NetworkError(false);
     }
     return config;
   });

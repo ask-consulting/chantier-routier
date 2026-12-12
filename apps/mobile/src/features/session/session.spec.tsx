@@ -12,6 +12,7 @@ import { useSplashUntilKnown } from './use-splash-until-known';
 import { signInError , SignInScreen } from './ui/sign-in-screen';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { ApiError } from '@chantia/shared';
+import { goOffline, goOnline } from '@/test/network';
 
 jest.mock('expo-splash-screen', () => ({ hideAsync: jest.fn(async () => undefined), preventAutoHideAsync: jest.fn(async () => true) }));
 
@@ -151,7 +152,7 @@ describe('a phone that starts offline (#173)', () => {
     );
     await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
     // Nothing of the session was dropped.
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-0');
+    expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toMatchObject({ refreshToken: 'refresh-0' });
 
     // Back online, back in the foreground: renewed, and asked again.
     renewals.onPost(`${BASE}/auth/refresh`).reply(200, opened(1));
@@ -463,15 +464,29 @@ describe('my companies and the switch (PR3)', () => {
 
     await waitFor(() => expect(screen.getByLabelText('Passer à Sfax Travaux').props.accessibilityState.busy).toBe(false));
     expect(renewals.history.post.filter((call) => call.url?.endsWith('/auth/switch'))).toHaveLength(0);
-    renewals.onPost(`${BASE}/auth/logout`).reply(204);
+    renewals.onPost(`${BASE}/auth/logout/session`).reply(204);
     answer();
+  });
+
+  it('known to be offline: says the switch needs the network — nothing asked, nothing written, the sends go on', async () => {
+    const events: string[] = [];
+    await signedInLeaving(events);
+    const before = mockStore.get('chantia.session.refresh');
+    const target = await screen.findByLabelText('Passer à Sfax Travaux');
+    await act(async () => goOffline());
+    await fireEvent.press(target);
+    expect(await screen.findByText('Pas de réseau : le changement d’entreprise se fait en ligne.')).toBeTruthy();
+    expect([events, mockStore.get('chantia.session.refresh')]).toEqual([[], before]);
+    expect(renewals.history.post.filter((call) => call.url === '/auth/switch')).toHaveLength(0);
+    await act(async () => goOnline());
+    expect(screen.queryByText(/^Pas de réseau/)).toBeNull();
   });
 
   it('says a failed switch, and keeps the session as it was', async () => {
     const queries = new QueryClient();
     await signedInWith(queries);
     await screen.findByLabelText('Passer à Sfax Travaux');
-    renewals.onPost(`${BASE}/auth/switch`).networkError();
+    renewals.onPost(`${BASE}/auth/switch`).reply(404, {});
 
     await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
 
@@ -513,17 +528,15 @@ describe('my companies and the switch (PR3)', () => {
     jest.useRealTimers();
   });
 
-  it('leaves nothing waiting when the switch gets a 401 (real clients)', async () => {
+  it('a switch refused with a 401: its token was replaced already, the session is over (real clients)', async () => {
     const queries = new QueryClient();
     await signedInWith(queries);
     await screen.findByLabelText('Passer à Sfax Travaux');
     renewals.onPost(`${BASE}/auth/switch`).reply(401, {});
-    api.onGet(`${BASE}/worksites`).reply((config) => [200, { auth: config.headers?.Authorization }]);
-
     await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
 
-    expect(await screen.findByText('Le changement d’entreprise a échoué. Réessayez.')).toBeTruthy();
-    await expect(apiClient.get('/worksites')).resolves.toMatchObject({ data: { auth: 'Bearer access-1' } });
+    await waitFor(() => expect(probe()).toBe('signed-out||expired'));
+    expect(mockStore.size).toBe(0);
     expect(renewals.history.post.filter((call) => call.url === '/auth/refresh')).toHaveLength(1);
   });
 
@@ -592,13 +605,47 @@ describe('my companies and the switch (PR3)', () => {
     await signedInLeaving(events);
     renewals.onPost(`${BASE}/auth/switch`).reply(() => {
       events.push('POST /auth/switch');
-      return [503, {}];
+      return [404, {}];
     });
 
     await fireEvent.press(await screen.findByLabelText('Passer à Sfax Travaux'));
 
     expect(await screen.findByText('Le changement d’entreprise a échoué. Réessayez.')).toBeTruthy();
     expect(events).toEqual(['leaving:switch', 'POST /auth/switch', 'stayed']);
+  });
+
+  it('signing out of a switch without an answer: the account left is held for no one, its sends stay stopped', async () => {
+    const onStayed = jest.fn();
+    function Leaver() {
+      const { signOut, switchAccount, switchWaiting } = useSession();
+      return (
+        <>
+          <Text testID="waiting">{String(switchWaiting)}</Text>
+          <Text onPress={() => void switchAccount('a2').catch(() => undefined)}>Changer</Text>
+          <Text onPress={() => void signOut()}>Sortir</Text>
+        </>
+      );
+    }
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    renewals.onPost(`${BASE}/auth/switch`).networkError();
+    let answer: () => void = () => undefined;
+    renewals.onPost(`${BASE}/auth/logout/session`).reply(() => new Promise((resolve) => (answer = () => resolve([204]))));
+    await render(
+      <SessionProvider onStayed={onStayed}>
+        <Probe />
+        <Leaver />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+    await fireEvent.press(screen.getByText('Changer'));
+    await waitFor(() => expect(screen.getByTestId('waiting').props.children).toBe('true'));
+    await fireEvent.press(screen.getByText('Sortir'));
+    await waitFor(() => expect(renewals.history.post.some((call) => call.url === '/auth/logout/session')).toBe(true));
+    expect([heldAccount(), onStayed.mock.calls.length]).toEqual([null, 0]);
+    await act(async () => answer());
+    await waitFor(() => expect(probe()).toBe('signed-out||'));
   });
 
   it('who-am-I answered while signing out: the account left is held for no one', async () => {
@@ -611,7 +658,7 @@ describe('my companies and the switch (PR3)', () => {
     renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
     api.onGet(`${BASE}/auth/me`).replyOnce(200, ME);
     let out: () => void = () => undefined;
-    renewals.onPost(`${BASE}/auth/logout`).reply(() => new Promise((resolve) => (out = () => resolve([204]))));
+    renewals.onPost(`${BASE}/auth/logout/session`).reply(() => new Promise((resolve) => (out = () => resolve([204]))));
     await render(
       <SessionProvider>
         <Probe />
@@ -624,7 +671,7 @@ describe('my companies and the switch (PR3)', () => {
     await act(async () => foreground());
     await waitFor(() => expect(api.history.get).toHaveLength(2));
     await fireEvent.press(screen.getByText('Sortir'));
-    await waitFor(() => expect(renewals.history.post.some((call) => call.url === '/auth/logout')).toBe(true));
+    await waitFor(() => expect(renewals.history.post.some((call) => call.url === '/auth/logout/session')).toBe(true));
     await act(async () => {
       answer();
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -644,8 +691,8 @@ describe('my companies and the switch (PR3)', () => {
     mockStore.set('chantia.session.refresh', 'refresh-0');
     renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
     api.onGet(`${BASE}/auth/me`).reply(200, ME);
-    renewals.onPost(`${BASE}/auth/logout`).reply(() => {
-      events.push('POST /auth/logout');
+    renewals.onPost(`${BASE}/auth/logout/session`).reply(() => {
+      events.push('POST /auth/logout/session');
       return [204];
     });
     await render(
@@ -661,7 +708,7 @@ describe('my companies and the switch (PR3)', () => {
     await fireEvent.press(screen.getByText('Sortir'));
 
     await waitFor(() => expect(probe()).toBe('signed-out||'));
-    expect(events).toEqual(['leaving:sign-out', 'POST /auth/logout']);
+    expect(events).toEqual(['leaving:sign-out', 'POST /auth/logout/session']);
   });
 
   it('empties the cache when the session ends', async () => {

@@ -20,6 +20,8 @@ import {
   type SessionEnd,
 } from './session';
 
+jest.mock('expo-crypto', () => ({ getRandomBytesAsync: async (count: number) => Uint8Array.from({ length: count }, () => Math.floor(Math.random() * 256)) }));
+
 /** The device's secure store, in memory — and every call it got, with its options. */
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
@@ -30,6 +32,8 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
+/** The refresh token kept, whatever stands beside it. */
+const keptToken = () => (/^\{/.test(mockStore.get('chantia.session.refresh') ?? '') ? (JSON.parse(mockStore.get('chantia.session.refresh')!) as { refreshToken: string }).refreshToken : mockStore.get('chantia.session.refresh'));
 const tokens = (n: number, expiresIn = 300) => ({ accessToken: `access-${n}`, refreshToken: `refresh-${n}`, expiresIn });
 
 let api: MockAdapter;
@@ -176,7 +180,7 @@ describe('renewing', () => {
 
     await client.get('/worksites');
 
-    expect(order).toEqual(['stored refresh-2', 'request']);
+    expect(order.slice(1)).toEqual(['stored refresh-2', 'request']);
   });
 
   it('renews less than a minute before the token ends — and not before', async () => {
@@ -233,20 +237,20 @@ describe('the end of a session', () => {
 
     await expect(client.get('/worksites')).rejects.toBeInstanceOf(NetworkError);
 
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+    expect(keptToken()).toBe('refresh-1');
     expect(ended).toEqual([]);
   });
 
   it('signs out: the API forgets the session, then the device does — and offline, the device still does', async () => {
     await signedIn();
-    api.onPost(`${BASE}/auth/logout`, { refreshToken: 'refresh-1' }).reply(204);
+    api.onPost(`${BASE}/auth/logout/session`, { refreshToken: 'refresh-1' }).reply(204);
     await signOut();
-    expect(api.history.post.map((call) => [call.url, JSON.parse(call.data as string)])).toEqual([['/auth/logout', { refreshToken: 'refresh-1' }]]);
+    expect(api.history.post.map((call) => [call.url, JSON.parse(call.data as string)])).toEqual([['/auth/logout/session', { refreshToken: 'refresh-1' }]]);
     expect(mockStore.size).toBe(0);
     expect(currentAccessToken()).toBeNull();
 
     await signedIn(undefined, 2);
-    api.onPost(`${BASE}/auth/logout`).networkError();
+    api.onPost(`${BASE}/auth/logout/session`).networkError();
     await signOut();
     expect(mockStore.size).toBe(0);
     expect(ended).toEqual(['signed-out', 'signed-out']);
@@ -254,18 +258,13 @@ describe('the end of a session', () => {
 });
 
 describe('what the expert asked of the session (#170)', () => {
-  it('revokes the session at the API with its bearer — renewed first when it ran out', async () => {
+  it('ends the session at the API with the refresh token alone — nothing renewed first when the access token ran out', async () => {
     await signedIn(undefined, 1, 0);
-    api.onPost(`${BASE}/auth/refresh`).reply(200, tokens(2));
-    api.onPost(`${BASE}/auth/logout`).reply((config) =>
-      config.headers?.Authorization === 'Bearer access-2' && JSON.parse(config.data as string).refreshToken === 'refresh-2' ? [204] : [401, {}],
-    );
+    api.onPost(`${BASE}/auth/logout/session`).reply(204);
 
     await signOut();
 
-    const logout = api.history.post.find((call) => call.url === '/auth/logout');
-    expect(logout?.headers?.Authorization).toBe('Bearer access-2');
-    expect(JSON.parse(logout?.data as string)).toEqual({ refreshToken: 'refresh-2' });
+    expect(api.history.post.map((call) => [call.url, call.headers?.Authorization, JSON.parse(call.data as string)])).toEqual([['/auth/logout/session', undefined, { refreshToken: 'refresh-1' }]]);
     expect(mockStore.size).toBe(0);
   });
 
@@ -344,7 +343,7 @@ describe('the expert’s second pass (#170)', () => {
 
     await expect(freshAccessToken()).resolves.toBeNull();
 
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+    expect(keptToken()).toBe('refresh-1');
     expect(ended).toEqual([]);
   });
 
@@ -363,7 +362,7 @@ describe('the expert’s second pass (#170)', () => {
     let answer: () => void = () => undefined;
     api.onPost(`${BASE}/auth/refresh`).reply(() => new Promise((resolve) => (answer = () => resolve([200, tokens(2)]))));
     api.onGet(`${BASE}/worksites`).replyOnce(401, {}).onGet(`${BASE}/worksites`).reply(200, []);
-    api.onPost(`${BASE}/auth/logout`).reply(204);
+    api.onPost(`${BASE}/auth/logout/session`).reply(204);
 
     const request = client.get('/worksites');
     await new Promise<void>((resolve) => setImmediate(() => resolve()));
@@ -371,7 +370,7 @@ describe('the expert’s second pass (#170)', () => {
     answer();
     await Promise.all([request, leaving]);
 
-    const logout = api.history.post.find((call) => call.url === '/auth/logout');
+    const logout = api.history.post.find((call) => call.url === '/auth/logout/session');
     expect(JSON.parse(logout?.data as string)).toEqual({ refreshToken: 'refresh-2' });
     expect(mockStore.size).toBe(0);
   });
@@ -388,7 +387,7 @@ describe('a renewal still in flight', () => {
   it('reopens nothing when the person signs out meanwhile — the newest token is the one revoked', async () => {
     await signedIn(undefined, 1, 0);
     const answer = heldRefresh();
-    api.onPost(`${BASE}/auth/logout`).reply(204);
+    api.onPost(`${BASE}/auth/logout/session`).reply(204);
 
     const renewing = freshAccessToken();
     await new Promise<void>((resolve) => setImmediate(() => resolve()));
@@ -399,7 +398,7 @@ describe('a renewal still in flight', () => {
 
     expect(mockStore.size).toBe(0);
     expect(currentAccessToken()).toBeNull();
-    const logout = api.history.post.find((call) => call.url === '/auth/logout');
+    const logout = api.history.post.find((call) => call.url === '/auth/logout/session');
     expect(JSON.parse(logout?.data as string)).toEqual({ refreshToken: 'refresh-2' });
   });
 
@@ -449,7 +448,7 @@ describe('switching to another account (PR3)', () => {
       return tokens(7);
     });
 
-    await replaceSession(open);
+    await replaceSession('acc-b', open);
 
     expect(mockStore.get('chantia.session.refresh')).toBe('refresh-7');
     expect(currentAccessToken()).toBe('access-7');
@@ -463,11 +462,11 @@ describe('switching to another account (PR3)', () => {
 
     const renewing = freshAccessToken();
     await new Promise<void>((resolve) => setImmediate(() => resolve()));
-    const switching = replaceSession(open);
+    const switching = replaceSession('acc-b', open);
     answer();
     await Promise.all([renewing, switching]);
 
-    expect(open).toHaveBeenCalledWith('refresh-2', 'access-2');
+    expect(open).toHaveBeenCalledWith('refresh-2', 'access-2', expect.any(String), expect.anything());
     expect(currentAccessToken()).toBe('access-7');
   });
 
@@ -477,7 +476,7 @@ describe('switching to another account (PR3)', () => {
     const open = jest.fn(() => new Promise<ReturnType<typeof tokens>>((resolve) => (opened = () => resolve(tokens(7)))));
     api.onPost(`${BASE}/auth/refresh`).reply(200, tokens(2));
 
-    const switching = replaceSession(open);
+    const switching = replaceSession('acc-b', open);
     await new Promise<void>((resolve) => setImmediate(() => resolve()));
     const asked = renewSession();
     opened();
@@ -498,23 +497,23 @@ describe('the switch’s place among renewals (#180, second pass)', () => {
     api.onPost(`${BASE}/auth/refresh`).reply(200, tokens(2));
     const open = jest.fn(async () => tokens(7));
 
-    const switching = replaceSession(open);
+    const switching = replaceSession('acc-b', open);
     await new Promise<void>((resolve) => setImmediate(() => resolve()));
     const asked = renewSession();
     readable();
     await switching;
 
     await expect(asked).resolves.toBe('access-7');
-    expect(open).toHaveBeenCalledWith('refresh-1', 'access-1');
+    expect(open).toHaveBeenCalledWith('refresh-1', 'access-1', expect.any(String), expect.anything());
     expect(api.history.post.filter((call) => call.url === '/auth/refresh')).toHaveLength(0);
   });
 
   it('hands back the previous token to what waited when the switch fails — never a request without a bearer', async () => {
     await signedIn();
     let fail: () => void = () => undefined;
-    const open = jest.fn(() => new Promise<ReturnType<typeof tokens>>((_resolve, reject) => (fail = () => reject(new Error('refused')))));
+    const open = jest.fn(() => new Promise<ReturnType<typeof tokens>>((_resolve, reject) => (fail = () => reject(new ApiError(404, 'refused')))));
 
-    const switching = replaceSession(open).catch(() => 'failed');
+    const switching = replaceSession('acc-b', open).catch(() => 'failed');
     await new Promise<void>((resolve) => setImmediate(() => resolve()));
     const asked = renewSession();
     fail();
@@ -550,7 +549,7 @@ describe('a request stays with the account that made it', () => {
     const refused = expect(withdrawn).rejects.toBeInstanceOf(SessionChangedError);
     await new Promise((resolve) => setTimeout(resolve, 0));
     const opening = held();
-    const switched = replaceSession(async () => (await opening.reply)[1] as ReturnType<typeof tokens>);
+    const switched = replaceSession('acc-b', async () => (await opening.reply)[1] as ReturnType<typeof tokens>);
     await new Promise((resolve) => setTimeout(resolve, 0));
     // The old token revoked by the switch: the 401 comes before the new one is there.
     first.answer([401, {}]);
@@ -569,7 +568,7 @@ describe('a request stays with the account that made it', () => {
     const client = await signedIn(undefined, 1, 300);
     answers();
     const opening = held();
-    const switched = replaceSession(async () => (await opening.reply)[1] as ReturnType<typeof tokens>);
+    const switched = replaceSession('acc-b', async () => (await opening.reply)[1] as ReturnType<typeof tokens>);
     await new Promise((resolve) => setTimeout(resolve, 0));
     jest.useFakeTimers({ doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'], now: Date.now() + 290_000 });
     const refused = expect(client.post('/journal-entries/e1/withdraw', {})).rejects.toBeInstanceOf(SessionChangedError);
@@ -592,11 +591,11 @@ describe('a request stays with the account that made it', () => {
     const client = await signedIn();
     answers(() => [401, {}]);
     const opening = held();
-    const switched = replaceSession(async () => {
+    const switched = replaceSession('acc-b', async () => {
       await opening.reply;
-      throw new NetworkError(false);
+      throw new ApiError(404, 'refused');
     });
-    const failed = expect(switched).rejects.toBeInstanceOf(NetworkError);
+    const failed = expect(switched).rejects.toBeInstanceOf(ApiError);
     await new Promise((resolve) => setTimeout(resolve, 0));
     const going = client.post('/journal-entries/e1/withdraw', {});
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -608,7 +607,7 @@ describe('a request stays with the account that made it', () => {
 
   it('signed out, then another person in, before the 401 came: not sent again', async () => {
     const client = await signedIn();
-    api.onPost(`${BASE}/auth/logout`).reply(204);
+    api.onPost(`${BASE}/auth/logout/session`).reply(204);
     const first = held();
     answers(() => first.reply);
     const refused = expect(client.post('/journal-entries/e1/withdraw', {})).rejects.toBeInstanceOf(SessionChangedError);
@@ -641,11 +640,15 @@ describe('a switch whose new token the secure store refuses', () => {
   it('ends the session, and hands nothing of the old one to what waited', async () => {
     await signedIn();
     let fail: () => void = () => undefined;
-    (SecureStore.setItemAsync as jest.Mock).mockImplementationOnce(
-      () => new Promise<void>((_resolve, reject) => (fail = () => reject(new Error('keychain locked')))),
-    );
+    // The attempt is written; the next token is refused.
+    const open = async () => {
+      (SecureStore.setItemAsync as jest.Mock).mockImplementationOnce(
+        () => new Promise<void>((_resolve, reject) => (fail = () => reject(new Error('keychain locked')))),
+      );
+      return tokens(7);
+    };
 
-    const switching = replaceSession(async () => tokens(7)).catch(() => 'failed');
+    const switching = replaceSession('acc-b', open).catch(() => 'failed');
     await new Promise<void>((resolve) => setImmediate(() => resolve()));
     const asked = renewSession();
     fail();
