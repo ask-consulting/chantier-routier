@@ -6,7 +6,7 @@ Note de conception, **sans code**. Relue par le back pour le contrat. **Validée
 
 `docs/02` §3.8 demande la **consommation prévue contre réelle, par tâche**, pour faire ressortir les pertes et les vols. Aujourd'hui, on sait :
 
-- **ce qui est prévu** : `task_materials`, les besoins d'une tâche en une matière, dans l'unité de la matière (`ITaskMaterial`, `GET /worksites/:id/task-materials`, `worksite:read`, prix retirés sans `budget:read`) ;
+- **ce qui est prévu** : `task_materials`, les besoins d'une tâche en une matière, dans l'unité de la matière (`ITaskMaterial`, `GET /worksites/:id/task-materials`, `worksite:read`, pas un intervenant extérieur (403, même décision provisoire qu'au §3), prix retirés sans `budget:read`) ;
 - **ce qui est reçu** : les réceptions des commandes (`delivery:record`), additionnées par matière dans le bloc `materials` des grandeurs (`materialFigures`, docs/20). La surconsommation y compare le reçu du **chantier** à la somme des besoins.
 
 Il manque **ce qui est consommé, et sur quelle tâche**. Le chef de chantier le sait le soir : « 12 t de grave sur la couche de base, 3 sacs de ciment sur les bordures ». C'est ce qu'il saisit sur le téléphone, hors réseau si besoin.

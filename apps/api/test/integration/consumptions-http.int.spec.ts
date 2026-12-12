@@ -14,6 +14,11 @@ import { CONSUMPTION_PORT } from '../../src/app/consumption/domain/consumption.p
 import { ConsumptionRepository } from '../../src/app/consumption/infrastructure/consumption.repository';
 import { ConsumptionController } from '../../src/app/consumption/presentation/consumption.controller';
 import { addDays } from '../../src/app/journal/domain/journal-rules';
+import { GetTaskMaterialsHandler } from '../../src/app/planning/application/task-materials.handlers';
+import { WORKSITE_PLAN_REPOSITORY_PORT } from '../../src/app/planning/domain/ports/worksite-plan-repository.port';
+import { TASK_MATERIALS_PORT } from '../../src/app/planning/domain/ports/task-materials.port';
+import { TaskMaterialsRepository } from '../../src/app/planning/infrastructure/repositories/task-materials.repository';
+import { TaskMaterialsController } from '../../src/app/planning/presentation/controllers/task-materials.controller';
 import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
@@ -50,7 +55,7 @@ describe('the consumptions, through HTTP', () => {
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } })] }),
         JwtModule.register({}),
       ],
-      controllers: [ConsumptionController],
+      controllers: [ConsumptionController, TaskMaterialsController],
       providers: [
         { provide: TenantContext, useValue: h.tenant },
         { provide: ACCESS_GRANTS, useValue: h.access },
@@ -62,6 +67,9 @@ describe('the consumptions, through HTTP', () => {
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
         ...CONSUMPTION_HANDLERS,
+        { provide: TASK_MATERIALS_PORT, useValue: new TaskMaterialsRepository(h.prisma) },
+        { provide: WORKSITE_PLAN_REPOSITORY_PORT, useValue: new WorksitePlanRepository(h.prisma) },
+        GetTaskMaterialsHandler,
       ],
     })
     class HttpModule implements NestModule {
@@ -274,6 +282,8 @@ describe('the consumptions, through HTTP', () => {
     const c = await aCompany();
     await record(c, c.recorder.token, asked(c));
     const read = (token: string, worksiteId: string) => call(token, 'GET', `/worksites/${worksiteId}/material-consumptions?from=${today()}&to=${today()}`);
+    // Nor what the tasks plan of them.
+    const planned = (token: string, worksiteId: string) => call(token, 'GET', `/worksites/${worksiteId}/task-materials`);
     for (const externalRole of Object.values(ExternalRole)) {
       const outside = await h.as(c.organizationId, () =>
         h.users.save(
@@ -293,11 +303,13 @@ describe('the consumptions, through HTTP', () => {
       expect(refused.statusCode, externalRole).toBe(403);
       expect(refused.body).not.toContain(c.catalog.id);
       expect((await read(token, c.second.id)).statusCode, externalRole).toBe(404);
+      expect([(await planned(token, c.first.id)).statusCode, (await planned(token, c.second.id)).statusCode], externalRole).toEqual([403, 404]);
     }
     // The company's own reader, with nothing but the worksite, still reads it.
     const own = await read(c.reader.token, c.first.id);
     expect(own.statusCode).toBe(200);
     expect(own.json()).toHaveLength(1);
+    expect((await planned(c.reader.token, c.first.id)).statusCode).toBe(200);
   });
 
   it('keeps a task that holds a line, cancelled or not, in the planning', async () => {

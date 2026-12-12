@@ -54,7 +54,7 @@ Elle complète [22-edition-du-planning.md](22-edition-du-planning.md) et [24-pla
   - sur un parent : 400 ;
   - sur un chantier terminé : 409 `form.errors.worksiteCompleted`.
 
-- **L'historique** : `GET /worksite-tasks/:id/completions` renvoie `ICompletionEvent[]`, du plus récent au plus ancien : `{ id, kind: 'done' | 'reopened', at, byLabel, reason }`, où `reason` vaut `null` pour un `done`.
+- **L'historique** : `GET /worksite-tasks/:id/completions` renvoie `ICompletionEvent[]`, du plus récent au plus ancien : `{ id, kind: 'done' | 'reopened', at, byLabel, reason }`, où `reason` vaut `null` pour un `done`. **Un intervenant extérieur** reçoit seulement `{ id, kind, at }` : ce qui s'est passé et quand, ni qui ni pourquoi. Le plan omet de même `doneByLabel` pour lui et garde `doneAt` (décision provisoire du 2026-12-12). Le nom de la personne qui a fait un contrôle reste montré : un contrôle est une preuve.
   - Il passe sous le droit qui protège déjà le détail de la tâche : `worksite:read` sur son chantier (`@WorksiteOf('worksiteTask')`). Toute personne qui voit la tâche voit qui l'a cochée ou rouverte, et pourquoi.
   - **Qui voit le motif** : les mêmes. Un motif de réouverture est une information de chantier, pas de paie. Le fil d'activité, lui, ne le montre pas (voir plus bas).
   - Le web s'en sert pour le détail « fait par… / rouvert par… » voulu par le PO.

@@ -599,6 +599,7 @@ describe('editing a planning by hand, through HTTP', () => {
 
       const today = siteToday(new Date());
       for (const [token, dates] of [[c.reader, ['2026-11-03', today]], [outsider, [null, null]]] as const) {
+        const named = token === c.reader ? ['doneByLabel'] : [];
         const lines = await plan(token, c.first.id);
         const read = lines.find((one) => one.label === 'Enrobé');
         const child = lines.find((one) => one.label === 'Chaussée')!.children[0]!;
@@ -606,8 +607,10 @@ describe('editing a planning by hand, through HTTP', () => {
         expect([child.actualStart, child.actualEnd]).toEqual(dates);
         // All the rest as everyone reads it.
         expect([read!.progress, child.progress]).toEqual([100, 100]);
+        // Who marked a line, at any depth: named to the company only.
+        expect('doneByLabel' in child).toBe(token === c.reader);
         expect(Object.keys(read!).sort()).toEqual(
-          ['actualEnd', 'actualStart', 'children', 'completionId', 'doneAt', 'doneByLabel', 'id', 'isControl', 'label', 'level', 'measure', 'plannedEnd', 'plannedStart', 'progress', 'progressBy', 'progressFromQuantities'],
+          ['actualEnd', 'actualStart', 'children', 'completionId', 'doneAt', ...named, 'id', 'isControl', 'label', 'level', 'measure', 'plannedEnd', 'plannedStart', 'progress', 'progressBy', 'progressFromQuantities'],
         );
         expect(JSON.stringify(read)).not.toMatch(/Zied|Trabelsi|47000/);
       }

@@ -58,9 +58,9 @@ export class CompletionController {
   @Get('completions')
   @WorksiteOf('worksiteTask')
   @RequirePermissions(Permission.WORKSITE_READ)
-  @ApiOperation({ summary: 'The box’s history of a line, the most recent first — who marked it, who reopened it and why' })
+  @ApiOperation({ summary: 'The box’s history of a line, the most recent first — who marked it, who reopened it and why, left out for an outside party' })
   @ApiResponse({ status: 404, description: 'Unknown line, or not on the caller’s worksites' })
-  list(@Param('id', UuidPipe) id: string): Promise<ICompletionEvent[]> {
-    return this.queryBus.execute(new ListCompletionsQuery(id));
+  list(@CurrentUser('external') external: boolean, @Param('id', UuidPipe) id: string): Promise<ICompletionEvent[]> {
+    return this.queryBus.execute(new ListCompletionsQuery(id, external));
   }
 }
