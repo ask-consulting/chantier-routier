@@ -9,6 +9,7 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { useSafetyTalks } from '../queries';
+import { TalkSheet } from './event-photo';
 
 /** A name or a text from the API, isolated: it never turns the sentence around it. */
 const isolate = (text: string) => `\u2068${text}\u2069`;
@@ -45,7 +46,7 @@ export function TalksScreen({ worksiteId }: { worksiteId: string }) {
         items.length === 0 ? (
           <AppText>{t('hse.talks.none')}</AppText>
         ) : (
-          items.map((talk) => <TalkRow key={talk.id} talk={talk} open={opened === talk.id} onToggle={() => setOpened(opened === talk.id ? null : talk.id)} />)
+          items.map((talk) => <TalkRow key={talk.id} talk={talk} reads={allows(Permission.HSE_READ, worksiteId)} open={opened === talk.id} onToggle={() => setOpened(opened === talk.id ? null : talk.id)} />)
         )
       ) : talks.isError ? (
         <View style={{ gap: space.sm }}>
@@ -65,7 +66,7 @@ export function TalksScreen({ worksiteId }: { worksiteId: string }) {
   );
 }
 
-function TalkRow({ talk, open, onToggle }: { talk: ISafetyTalk; open: boolean; onToggle(): void }) {
+function TalkRow({ talk, reads, open, onToggle }: { talk: ISafetyTalk; reads: boolean; open: boolean; onToggle(): void }) {
   const { t, locale } = useI18n();
   const { topic } = talk;
   // A code this phone does not know yet is another topic, never shown raw; none left once anonymised.
@@ -94,6 +95,8 @@ function TalkRow({ talk, open, onToggle }: { talk: ISafetyTalk; open: boolean; o
             <AppText>{t('hse.talks.who', { names: talk.participants === null ? t('hse.read.reserved') : talk.participants.map(({ name }) => isolate(name)).join(separator) })}</AppText>
           )}
           {talk.notes !== null && <AppText>{t('hse.talks.notes', { text: isolate(talk.notes) })}</AppText>}
+          {/* The right asked again here: a list read before it fell still says there is one. */}
+          {reads && talk.hasSheet === true && <TalkSheet worksiteId={talk.worksiteId} talkId={talk.id} />}
           {talk.ledByLabel !== null && <AppText variant="muted">{t('hse.talks.ledBy', { name: isolate(talk.ledByLabel) })}</AppText>}
         </View>
       )}

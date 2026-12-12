@@ -167,6 +167,9 @@ describe('the safety talks of a worksite, through HTTP', () => {
     const theirs = (await hold(c.other.token, c.first.id, talk([sami.id]))).json() as ISafetyTalkCreated;
     // timesheet:read names them to who led it.
     expect(theirs.participants).toEqual([{ workerId: sami.id, name: 'Sami' }]);
+    // And again when read: the names, not whether a sheet is kept.
+    const [read] = await items(c.other.token, c.first.id);
+    expect([read!.participants, 'hasSheet' in read!]).toEqual([[{ workerId: sami.id, name: 'Sami' }], false]);
     expect((await items(c.safety.token, c.first.id)).map((one) => one.id)).toEqual([theirs.id, mine.id]);
     expect((await items(c.foreman.token, c.first.id)).map((one) => one.id)).toEqual([mine.id]);
     expect((await items(c.other.token, c.first.id)).map((one) => one.id)).toEqual([theirs.id]);

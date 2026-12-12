@@ -5,7 +5,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import './globals.css';
 import { Providers } from './providers';
 import { arabicFont } from './fonts';
-import { THEME_INIT_SCRIPT } from '@/shared/theme/theme-provider';
+import { THEME_INIT_SCRIPT } from '@/shared/theme/theme-script';
 import { SIDEBAR_COOKIE } from '@/shared/ui';
 import { directionOf, type Locale } from '@/shared/i18n/config';
 import { AppHeader } from './app-header';

@@ -1,4 +1,5 @@
 import type { HseEventKind, HseSeverity } from '@chantia/shared';
+import type { HseActionRow } from './hse-action.port';
 import type { HseReportContent } from './report-content';
 
 /** A report as stored: accounts by id, victims by worker — named when read. */
@@ -25,6 +26,10 @@ export interface HseEventRow {
   photoIds: string[];
   /** Each correction, oldest first: when, by whom, why — what it said before stays in the database. */
   corrections: { at: Date; byId: string | null; reason: string }[];
+  /** What was decided after it, in the order it was: the withdrawn ones included. */
+  actions: HseActionRow[];
+  /** Closed with no action: `reason` null once anonymised. */
+  closing: { at: Date; byId: string | null; reason: string | null } | null;
 }
 
 /** Its photos: files of kind `hse_photo` sent by `reportedById` to this worksite, attached nowhere yet. */

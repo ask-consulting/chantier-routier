@@ -1,4 +1,4 @@
-import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseEventCreated, IHsePhotoLink, IHseTeamMember, ISafetyTalk, ISafetyTalkPage } from '@chantia/shared';
+import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseEventCreated, IHsePhotoLink, IHseTeamMember, ISafetyTalk, ISafetyTalkPage, ISafetyTalkSheetLink } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 
 const eventsPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/hse-events`;
@@ -38,6 +38,11 @@ export async function recordSafetyTalk(worksiteId: string, talk: ICreateSafetyTa
 export async function fetchSafetyTalks(worksiteId: string, cursor: string | null, signal?: AbortSignal): Promise<ISafetyTalkPage> {
   const params = cursor === null ? {} : { cursor };
   return (await apiClient.get<ISafetyTalkPage>(`/worksites/${encodeURIComponent(worksiteId)}/safety-talks`, { params, signal })).data;
+}
+
+/** Under `hse:read`: a link that reads the photo of a talk's signed sheet for a few minutes, as a report's photo. */
+export async function fetchTalkSheetLink(worksiteId: string, talkId: string): Promise<ISafetyTalkSheetLink> {
+  return (await apiClient.get<ISafetyTalkSheetLink>(`/worksites/${encodeURIComponent(worksiteId)}/safety-talks/${encodeURIComponent(talkId)}/sheet`)).data;
 }
 
 /** Under `hse:manage`: a report is never deleted — cancelled, with why, and kept. Online only: nothing waits on the phone. */

@@ -59,6 +59,8 @@ function row(over: Partial<HseEventRow> = {}): HseEventRow {
     victims: [{ workerId: 'w-1', name: 'Sami' }],
     photoIds: [],
     corrections: [],
+    actions: [],
+    closing: null,
     ...over,
   };
 }

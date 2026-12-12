@@ -64,7 +64,7 @@ l'appelle.
 | `refresh_tokens`, `invitations` reçues | supprimées avec le compte (déjà en cascade) |
 | `user_accesses`, `user_access_worksites` | supprimés par la commande : aucune clé vers le compte |
 | `invitations` envoyées | l'auteur passe à NULL (clé existante) |
-| Auteur lu dans l'annuaire : `payroll_months`, `payroll_line_validations`, `activity_events`, déclarations HSE et leurs versions, causeries, sous-traitance | l'identifiant passe à NULL (clé existante) ; l'écran n'affiche plus de nom |
+| Auteur lu dans l'annuaire : `payroll_months`, `payroll_line_validations`, `activity_events`, déclarations HSE, leurs versions, leurs suites et leurs clôtures, causeries, sous-traitance | l'identifiant passe à NULL (clé existante) ; l'écran n'affiche plus de nom |
 | Identifiant seul, sans clé : pointages validés, commandes, réceptions, quantités saisies, budgets, changements de tarif, marché, `files` | l'identifiant reste et ne mène plus à personne |
 | Nom recopié, table modifiable : `expenses`, `control_checks`, `journal_days`, `journal_entries`, `timesheet_corrections`, `quantity_corrections`, `dao_imports`, `assistant_consents` | le nom devient « — », sur les lignes de ce compte seulement. Aucune migration. |
 | Nom recopié, table figée : `material_consumptions`, `expense_reimbursements`, `task_completions`, `measurement_statements` | la colonne du nom disparaît, il se lit dans l'annuaire (§5) |
@@ -180,7 +180,10 @@ Les quantités, les dates et l'état restent.
   victimes et les photos sont supprimées.** La sorte, la gravité et la date restent.
 - Causeries : le sujet libre et les notes sont vidés, la feuille signée et les participants sont
   supprimés. Le sujet choisi dans la liste et le jour restent.
-- Actions : le texte est vidé, l'échéance et l'état restent.
+- Actions : le texte et le motif de retrait sont vidés, l'échéance et l'état restent. La clôture perd
+  son motif et garde sa date.
+- La photo d'une feuille signée : la causerie la lâche, et **la purge quotidienne** des fichiers que
+  rien ne cite l'efface ensuite (testé). La tâche du §4.5 n'a pas à le faire elle-même.
 
 ### 4.4 Les tables figées
 
@@ -197,7 +200,10 @@ Un déclencheur interdit de modifier ces lignes. L'exception suit le modèle de 
 ### 4.5 La tâche
 
 1. Chaque nuit, après la purge quotidienne, **une entreprise au plus**, sous un verrou sur sa ligne.
-2. Une transaction en SQL vide et supprime selon le §4.3.
+2. Une transaction en SQL vide et supprime selon le §4.3. Pour la sécurité, elle **verrouille la
+   déclaration avant ses suites et sa clôture**, comme l'API : une suite ajoutée au même moment est
+   vidée avec les autres, ou refusée. Après, l'API refuse toute suite et toute clôture sur une
+   déclaration anonymisée (409 `stale`).
 3. Puis les fichiers : tout ce qui est sous `org/<entreprise>/`. C'est le préfixe de tous les
    fichiers, DAO compris.
 4. `anonymised_at` n'est posée que lorsque ce préfixe est vide. Une coupure reprend la nuit suivante

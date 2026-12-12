@@ -188,3 +188,66 @@ describe('the worksite’s safety talks, read (docs/36 §3)', () => {
     expect(asked()).toEqual([]);
   });
 });
+
+describe('a talk’s signed sheet, opened', () => {
+  const SHEET = `${URL}/t1/sheet`;
+  const link = (ms: number) => ({ id: 'f1', url: 'https://store.test/f1?sig=secret', expiresAt: new Date(Date.now() + ms).toISOString() });
+  const asked = () => api.history.get.filter((request) => request.url?.endsWith('/sheet'));
+  const unfold = async () => fireEvent.press(await screen.findByText('Chaleur'));
+  beforeEach(() => api.onGet(URL).reply(200, page([talk({ hasSheet: true })])));
+
+  it('its link asked for on the press only — kept neither in the query cache, nor on the phone, nor by the image layer', async () => {
+    api.onGet(SHEET).reply(200, link(300_000));
+    await open();
+    await unfold();
+    expect(asked()).toEqual([]);
+    await fireEvent.press(screen.getByText('Ouvrir la feuille signée'));
+    const image = await screen.findByLabelText('Feuille signée');
+    expect(JSON.stringify(image.props.source)).toContain('sig=secret');
+    expect(image.props.cachePolicy).toBe('none');
+    const cached = [...queries.getQueryCache().getAll(), ...queries.getMutationCache().getAll()].map((one) => one.state);
+    expect(JSON.stringify(cached)).not.toContain('sig=secret');
+    expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toContain('sig=secret');
+    // Folded then unfolded: nothing was held, it is asked again.
+    await unfold();
+    await unfold();
+    expect(screen.queryByLabelText('Feuille signée')).toBeNull();
+    await fireEvent.press(screen.getByText('Ouvrir la feuille signée'));
+    await screen.findByLabelText('Feuille signée');
+    expect(asked()).toHaveLength(2);
+  });
+
+  it('past its expiry the link goes, and may be asked for again', async () => {
+    api.onGet(SHEET).reply(() => [200, link(150)]);
+    await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Ouvrir la feuille signée'));
+    await screen.findByLabelText('Feuille signée');
+    expect(await screen.findByText('Ouvrir la feuille signée')).toBeTruthy();
+    expect(screen.queryByLabelText('Feuille signée')).toBeNull();
+  });
+
+  it('a failure is offered again; not found is said', async () => {
+    api.onGet(SHEET).reply(500);
+    await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Ouvrir la feuille signée'));
+    const retry = await screen.findByText('Feuille signée indisponible, réessayer');
+    api.onGet(SHEET).reply(404, { statusCode: 404, message: 'x' });
+    await fireEvent.press(retry);
+    expect(await screen.findByText('Feuille signée introuvable')).toBeTruthy();
+  });
+
+  it.each([
+    ['none kept', [Permission.HSE_READ], false],
+    ['not said', [Permission.HSE_READ], undefined],
+    ['without hse:read, even from a list read before the right fell', [Permission.HSE_REPORT], true],
+  ])('%s: nothing to open', async (_what, permissions, hasSheet) => {
+    api.onGet(`${BASE}/me/access`).reply(200, access(permissions));
+    api.onGet(URL).reply(200, page([talk(hasSheet === undefined ? {} : { hasSheet })]));
+    await open();
+    await unfold();
+    expect(screen.getByText('Faite par \u2068Karim Chef\u2069')).toBeTruthy();
+    expect(screen.queryByText(/feuille/i)).toBeNull();
+  });
+});

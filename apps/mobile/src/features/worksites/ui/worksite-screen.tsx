@@ -313,14 +313,18 @@ function Costs({ accountId, id }: { accountId: string; id: string }) {
       )}
       {(
         [
-          ['labor', laborCost],
-          ['expenses', expensesCost],
-          ['equipment', equipmentCost],
+          ['worksites.detail.labor', laborCost],
+          // The words of « Coûts », the same figure.
+          ['siteCosts.expenses', expensesCost, 'siteCosts.expensesHelp'],
+          ['worksites.detail.equipment', equipmentCost],
         ] as const
-      ).map(([key, amount]) => (
-        <View key={key} style={styles.between}>
-          <AppText>{t(`worksites.detail.${key}`)}</AppText>
-          <AppText style={{ fontWeight: '600' }}>{formatAmount(amount)}</AppText>
+      ).map(([label, amount, help]) => (
+        <View key={label}>
+          <View style={styles.between}>
+            <AppText style={{ flexShrink: 1 }}>{t(label)}</AppText>
+            <AppText style={{ fontWeight: '600' }}>{formatAmount(amount)}</AppText>
+          </View>
+          {help && <AppText variant="small">{t(help)}</AppText>}
         </View>
       ))}
       {unratedDays > 0 ? <AppText variant="small">{t('worksites.detail.unrated', { count: unratedDays })}</AppText> : null}
