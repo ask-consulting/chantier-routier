@@ -281,6 +281,17 @@ describe('what the tabs tell each other', () => {
     expect(authApi.signOut).not.toHaveBeenCalled();
   });
 
+  it('told again on its way out: one departure, and no renewal asked from a page that is leaving', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open();
+    await otherTabSays({ account: 'b' });
+    await otherTabSays({ account: null });
+    const renewals = authApi.refreshSession.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60_000));
+    expect(authApi.refreshSession).toHaveBeenCalledTimes(renewals);
+    startedAgain(AGAIN);
+  });
+
   it('the same account, or anything else: nothing', async () => {
     await open();
     for (const data of [{ account: 'a' }, null, 'b', {}, { account: 3 }]) {
