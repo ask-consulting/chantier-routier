@@ -88,9 +88,9 @@ function fill(amount = '12,500', receipt?: File) {
 }
 const send = (name = 'Enregistrer la dépense') => fireEvent.click(screen.getByRole('button', { name }));
 /** With its own cache, to look into. */
-function withClient(children: ReactElement) {
+function withClient(shown: () => ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const page = () => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const page = () => <QueryClientProvider client={client}>{shown()}</QueryClientProvider>;
   return { client, view: { ...renderWithProviders(page()), page } };
 }
 const photo = (name = 'recu.jpg') => new File(['x'], name, { type: 'image/jpeg' });
@@ -746,7 +746,7 @@ describe('the contract a subcontracting payment settles (docs/35 §3.4)', () => 
   });
 
   it('asked for before sending; the one chosen goes with the payment, and what is paid on it is read again', async () => {
-    const { client } = withClient(form());
+    const { client } = withClient(() => form());
     client.setQueryData(['subcontracts', 'worksite', 'elsewhere'], []);
     fillIt();
     await screen.findByRole('option', { name: 'Bordures · Béton Sud' });
@@ -770,6 +770,35 @@ describe('the contract a subcontracting payment settles (docs/35 §3.4)', () => 
     send();
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0]?.body).not.toHaveProperty('subcontractId');
+  });
+
+  it('« outside any contract », no answer: the same again, naming none', async () => {
+    first();
+    api.onPost('/worksites/w-1/expenses').networkErrorOnce().onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    renderWithProviders(form());
+    fillIt();
+    await choose('Hors contrat', 'outside');
+    send();
+    await screen.findByRole('button', { name: 'Renvoyer' });
+    expect(field().value).toBe('outside');
+    send('Renvoyer');
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1]).toEqual(posted()[0]);
+  });
+
+  it('read only once the rights are — and forgotten when the right goes', async () => {
+    rights.settled = false;
+    const { client, view } = withClient(() => form());
+    fillIt();
+    await new Promise((done) => setTimeout(done, 30));
+    expect(asked()).toEqual([]);
+    rights.settled = true;
+    view.rerender(view.page());
+    await screen.findByRole('option', { name: 'Bordures · Béton Sud' });
+    rights.contracts = false;
+    view.rerender(view.page());
+    await waitFor(() => expect(client.getQueryData(['subcontracts', 'worksite', 'w-1'])).toBeUndefined());
+    expect(screen.getByText(/Vous ne voyez pas les contrats de ce chantier/)).toBeTruthy();
   });
 
   it('two contracts that read the same are told apart by their amount', async () => {
@@ -821,7 +850,7 @@ describe('the contract a subcontracting payment settles (docs/35 §3.4)', () => 
   it('no answer: the same contract again under the same key — even gone from the list, or the right to read it gone', async () => {
     first();
     api.onPost('/worksites/w-1/expenses').networkErrorOnce().onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
-    const { client, view } = withClient(form());
+    const { client, view } = withClient(() => form());
     fillIt();
     await choose('Bordures · Béton Sud', KERBS.id);
     send();
