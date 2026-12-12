@@ -11,7 +11,8 @@ import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { useCancelHseEvent, useCloseHseEvent, useHseEvents } from '../queries';
 import { useHseScope } from '../rights';
 import { ActionRow } from './action-row';
-import { AddAction } from './add-action';
+import type { ActionTry } from '../model/action-try';
+import { AddAction, type LastTry } from './add-action';
 import { ReasonForm } from './reason-form';
 import { CorrectReport, correctable } from './correct-report';
 import { EventPhoto } from './event-photo';
@@ -85,6 +86,8 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
 function EventRow({ event, open, onToggle, accountId, worksiteId, manages, reads, onTyped }: { event: IHseEvent; open: boolean; onToggle(): void; accountId: string; worksiteId: string; manages: boolean; reads: boolean; onTyped: SayTyped }) {
   const { t, locale } = useI18n();
   const kind = t(`pending.detail.hse.${event.kind}`);
+  // Here, not in the form: closed or folded after a lost answer, then opened again, the same action still goes under the same key.
+  const lastAction = useState<ActionTry | null>(null);
   // Only the actions that count: one withdrawn stays readable, and is expected no more.
   const counted = countedHseActions(event);
   const left = counted.filter((action) => action.doneAt === null).length;
@@ -134,7 +137,7 @@ function EventRow({ event, open, onToggle, accountId, worksiteId, manages, reads
           {!manages && standing && left > 0 && <AppText variant="muted">{t('hse.read.tellTheManager')}</AppText>}
           {/* hse:manage and hse:read on the worksite: a report not cancelled yet may be — never deleted. */}
           {/* Corrected only when read whole: what the reader did not see could not be sent back. */}
-          {manages && standing && <Decide event={event} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} />}
+          {manages && standing && <Decide event={event} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} lastAction={lastAction} />}
         </View>
       )}
     </Card>
@@ -142,14 +145,14 @@ function EventRow({ event, open, onToggle, accountId, worksiteId, manages, reads
 }
 
 /** What is decided of a report still standing: its actions first, then its closing, then putting right the report itself. */
-function Decide({ event, accountId, worksiteId, onTyped }: { event: IHseEvent; accountId: string; worksiteId: string; onTyped: SayTyped }) {
+function Decide({ event, accountId, worksiteId, onTyped, lastAction }: { event: IHseEvent; accountId: string; worksiteId: string; onTyped: SayTyped; lastAction: LastTry }) {
   const cancel = useCancelHseEvent(accountId, worksiteId, event.id);
   const close = useCloseHseEvent(accountId, worksiteId, event.id);
   // An accident with nothing to do, never closed: the API's own rule (`ICloseHseEvent`).
   const closable = event.kind === HseEventKind.ACCIDENT && event.closing === null && countedHseActions(event).length === 0;
   return (
     <>
-      {event.actions.length < HSE_LIMITS.actionsMax && <AddAction event={event} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} />}
+      {event.actions.length < HSE_LIMITS.actionsMax && <AddAction event={event} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} lastTry={lastAction} />}
       {closable && <ReasonForm form="closeForm" write={close} onTyped={onTyped} />}
       {correctable(event) && <CorrectReport event={event} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} />}
       <ReasonForm form="cancelForm" write={cancel} onTyped={onTyped} />

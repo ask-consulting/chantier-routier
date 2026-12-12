@@ -74,10 +74,10 @@ export const useHseActionDone = (accountId: string, worksiteId: string, eventId:
 export const useWithdrawHseAction = (accountId: string, worksiteId: string, eventId: string, actionId: string) =>
   useHseWrite<IWithdrawHseAction>(accountId, worksiteId, (body) => withdrawHseAction(worksiteId, eventId, actionId, body));
 
-/** The reports as the API has them now, for whoever decides — they read them all; an answer lost is looked up there. Fails with no network. */
+/** The reports as the API has them now, for whoever decides — they read them all; an answer lost is looked up there. Fails with no network. Left out, `gcTime` would hold the list five minutes. */
 export function useRereadHseEvents(accountId: string, worksiteId: string): () => Promise<IHseEvent[]> {
   const queries = useQueryClient();
-  return () => queries.fetchQuery({ queryKey: [...hseEventsKey(accountId, worksiteId), 'all' satisfies HseScope], queryFn: async ({ signal }) => knownEvents(await fetchHseEvents(worksiteId, signal)), staleTime: 0, networkMode: 'always' });
+  return () => queries.fetchQuery({ queryKey: [...hseEventsKey(accountId, worksiteId), 'all' satisfies HseScope], queryFn: async ({ signal }) => knownEvents(await fetchHseEvents(worksiteId, signal)), staleTime: 0, gcTime: 60_000, networkMode: 'always' });
 }
 
 /** Who may take an action: read when the form opens, gone from memory with it, never kept. */
