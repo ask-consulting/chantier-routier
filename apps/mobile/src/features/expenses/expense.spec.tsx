@@ -9,8 +9,8 @@ import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { pendingWrites , resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { keepPhoto } from '@/shared/offline/photo-store';
-import { files } from '@/test/file-system';
-import { manipulator, picked, resetMocks, router } from '@/test/mocks';
+import { files, File, holdMoves } from '@/test/file-system';
+import { holdPreparation, manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { fillPhone } from '@/test/phone-full';
 import { dayOf } from '@/shared/lib/site-day';
@@ -268,6 +268,46 @@ describe('an expense, online', () => {
     expect(second.clientId).toBe(first.clientId);
     expect([first.receiptFileId, second.receiptFileId]).toEqual(['f1', 'f1']);
     expect(api.history.post.filter((request) => request.url?.endsWith('/files'))).toHaveLength(1);
+  });
+
+  it('sent, but still on the phone at the next start: the same request again, its receipt not sent twice — and then it goes', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(201, { id: 'f1' });
+    let free = () => {};
+    const { removeItem } = AsyncStorage;
+    // Recorded, and from then on the phone neither writes nor removes: the app is closed with the old queue on it.
+    api.onPost(EXPENSES_URL).replyOnce(() => {
+      free = fillPhone();
+      AsyncStorage.removeItem = async () => {
+        throw new Error('database or disk is full');
+      };
+      return [201, recorded({ hasReceipt: true })];
+    });
+    // The API's answer to a key it has, with the same content.
+    api.onPost(EXPENSES_URL).reply(200, recorded({ hasReceipt: true }));
+    try {
+      const view = await open();
+      await screen.findByText('RN7 nord');
+      await fill('40');
+      await fireEvent.press(screen.getByText('Prendre'));
+      await screen.findByText('Reçu photographié');
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      await screen.findByText(/enregistrée : Carburant/);
+      await view.unmount();
+    } finally {
+      free();
+      AsyncStorage.removeItem = removeItem;
+    }
+    expect((await readQueue('u1')).queue).toHaveLength(1);
+
+    await open();
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    const [first, second] = posted();
+    expect(second).toEqual(first);
+    expect(api.history.post.filter((request) => request.url?.endsWith('/files'))).toHaveLength(1);
+    await waitFor(async () => expect((await readQueue('u1')).queue).toEqual([]));
+    expect(posted()).toHaveLength(2);
   });
 
   it('leaves no photo behind: the camera’s original once prepared, the one replaced, the one sent', async () => {
@@ -565,6 +605,55 @@ describe('an expense, online', () => {
     expect(await keptOnPhone()).not.toMatch(/(?<!\d)(?:40000)(?!\d)/);
     // Its receipt left the phone with it.
     expect([...files.keys()]).toEqual([]);
+  });
+
+  it('left right after it is saved, its photo still being moved: the photo stays with it', async () => {
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => goOffline());
+    await fill('12,5');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Refaire');
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.unmount();
+    letGo();
+    await waitFor(() => expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/')]));
+  });
+
+  it('not saved for its photo: said, and the photo goes when the form is left', async () => {
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => goOffline());
+    await fill('12,5');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Refaire');
+    const move = jest.spyOn(File.prototype, 'move').mockRejectedValue(new Error('disk is full'));
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    expect(await screen.findByText('La dépense n’a pas été enregistrée. Réessayez.')).toBeTruthy();
+    move.mockRestore();
+    expect([...files.keys()]).toHaveLength(1);
+    await screen.unmount();
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('left while its photo is made ready: no copy stays on the phone', async () => {
+    await open();
+    await screen.findByText('RN7 nord');
+    const finish = holdPreparation();
+    files.set('file:///camera/late.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///camera/late.jpg', name: 'late.jpg' }];
+    // Not awaited: the press ends with the photo, held until `finish`.
+    const pressed = fireEvent.press(screen.getByText('Prendre'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await screen.unmount();
+    finish();
+    await pressed;
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 
   it('deletes the camera’s original even when it could not be prepared', async () => {

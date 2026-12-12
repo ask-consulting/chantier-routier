@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { Image as RemoteImage } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { keptSaid } from '@/features/journal/model/day';
@@ -14,7 +14,8 @@ import { useWorksites } from '@/features/worksites/queries';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { discardFile } from '@/shared/offline/photo-store';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { useColors } from '@/shared/theme/use-colors';
@@ -154,6 +155,7 @@ function OrderForm({
   const words = useKeptWords('deliveries');
   const { t, locale } = useI18n();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const queue = useDeliveryQueue();
   const [keeping, setKeeping] = useState(false);
   const [notKept, setNotKept] = useState(false);
@@ -161,6 +163,12 @@ function OrderForm({
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [noteNumber, setNoteNumber] = useState('');
   const [photo, setPhoto] = useState<PreparedPhoto | null>(null);
+  // Leaving the form: its prepared photo goes too — unless it is being moved to the queue.
+  const held = useRef<string | null>(null);
+  useEffect(() => {
+    held.current = photo?.uri ?? null;
+  }, [photo]);
+  useEffect(() => () => void (held.current && discardFile(held.current)), []);
   const [error, setError] = useState<DeliveryError | null>(null);
   // This reception's key: every try of it carries the same one.
   const [clientId] = useState(() => randomUUID());
@@ -179,6 +187,7 @@ function OrderForm({
     const number = noteNumber.trim();
     setKeeping(true);
     setNotKept(false);
+    held.current = null;
     queue
       .receive(
         {
@@ -195,7 +204,10 @@ function OrderForm({
       )
       .then(
         () => setReceived(true),
-        () => setNotKept(true),
+        () => {
+          held.current = photo?.uri ?? null;
+          setNotKept(true);
+        },
       )
       .finally(() => setKeeping(false));
   };
@@ -303,8 +315,8 @@ function OrderForm({
             disabled={keeping}
             onPress={async () => {
               const [taken] = await takePhoto();
-              if (taken) {
-                const prepared = await preparePhoto(taken);
+              const prepared = taken && (await prepare(taken));
+              if (prepared) {
                 // The photo it replaces leaves the caches: one note, one copy.
                 if (photo && photo.uri !== prepared.uri) {
                   discardFile(photo.uri);
@@ -342,6 +354,7 @@ function stateOf(reception: QueuedReception, words: (key: string) => string): st
 function Waiting() {
   const { t } = useI18n();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const words = useKeptWords('deliveries');
   const { receptions, discard, retakePhoto, sendWithoutPhoto } = useDeliveryQueue();
   if (receptions.length === 0) {
@@ -360,8 +373,9 @@ function Waiting() {
                 <Button
                   onPress={async () => {
                     const [taken] = await takePhoto();
-                    if (taken) {
-                      await retakePhoto(reception.key, (await preparePhoto(taken)).uri);
+                    const prepared = taken && (await prepare(taken));
+                    if (prepared) {
+                      await retakePhoto(reception.key, prepared.uri);
                     }
                   }}
                 >

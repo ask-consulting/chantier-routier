@@ -19,6 +19,21 @@ export const manipulator = {
   }),
 };
 
+/** The next photo taken is made ready only once the test says so. */
+export function holdPreparation(): () => void {
+  let finish = () => {};
+  manipulator.manipulateAsync.mockImplementationOnce(
+    (uri: string) =>
+      new Promise((resolve) => {
+        finish = () => {
+          files.set(`${uri}.jpeg`, { modificationTime: Date.now() });
+          resolve({ uri: `${uri}.jpeg`, width: 0, height: 0 });
+        };
+      }),
+  );
+  return () => finish();
+}
+
 /** What `useLocalSearchParams` returns: a test sets the screen's parameters here. */
 export const searchParams: Record<string, string> = {};
 
