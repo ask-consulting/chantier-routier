@@ -32,6 +32,8 @@ interface QueueValue {
   sendWithoutPhoto(key: string): void;
   /** Sends one refused for its machine without naming any, as the person chose: nothing was recorded under its key. */
   sendWithoutMachine(key: string): void;
+  /** Sends one refused for its contract outside any, as the person chose, its effect on the cost read. */
+  sendOutsideContract(key: string): void;
 }
 
 const QueueContext = createContext<QueueValue | null>(null);
@@ -103,7 +105,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     },
     afterSent: (owner) => void queryClient.invalidateQueries({ queryKey: ['expenses', owner] }),
     failed: (next, error) => {
-      const outcome = outcomeOf(error, next.attempts);
+      const outcome = outcomeOf(error, next.attempts, next.subcontractId !== undefined);
       if (outcome.kind === 'session') {
         return outcome;
       }
@@ -232,27 +234,29 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [owner, flush, update],
   );
 
-  const sendWithoutMachine = useCallback(
-    (key: string) => {
+  const sendWithout = useCallback(
+    (key: string, field: 'equipmentId' | 'subcontractId') => {
       const who = owner();
       if (who) {
         const now = Date.now();
         void update(who, key, (expense) => {
-          // Only one refused for its machine, as it stands when changed: one on its way, or refused for anything else, stays as it is.
-          if (expense.refused !== 'expense.errors.equipmentId') {
+          // Only one refused for it, as it stands when changed: one on its way, or refused for anything else, stays as it is.
+          if (expense.refused !== `expense.errors.${field}`) {
             return expense;
           }
-          const { equipmentId: _gone, refused: _refused, ...rest } = expense;
+          const { [field]: _gone, refused: _refused, ...rest } = expense;
           return { ...rest, attempts: 0, nextTryAt: now };
         }).then(() => flush());
       }
     },
     [owner, flush, update],
   );
+  const sendWithoutMachine = useCallback((key: string) => sendWithout(key, 'equipmentId'), [sendWithout]);
+  const sendOutsideContract = useCallback((key: string) => sendWithout(key, 'subcontractId'), [sendWithout]);
 
   const value = useMemo<QueueValue>(
-    () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart, retry, retakePhoto, sendWithoutPhoto, sendWithoutMachine }),
-    [expenses, dropped, acknowledgeDropped, record, discard, restart, retry, retakePhoto, sendWithoutPhoto, sendWithoutMachine],
+    () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart, retry, retakePhoto, sendWithoutPhoto, sendWithoutMachine, sendOutsideContract }),
+    [expenses, dropped, acknowledgeDropped, record, discard, restart, retry, retakePhoto, sendWithoutPhoto, sendWithoutMachine, sendOutsideContract],
   );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
