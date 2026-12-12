@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSendOnce } from '@/shared/api/send-once';
+import { savedNothing } from '@/shared/lib/request-id';
 import type { ICreateSupplier } from '@chantia/shared';
 import {
   createSupplier,
@@ -27,6 +28,12 @@ export function useSaveSupplier() {
     mutationFn: ({ id, data }: { id?: string; data: ICreateSupplier }) =>
       id ? updateSupplier(id, data) : createSupplier(data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: supplierKeys.all }),
+    // It may be there: the list says so before anyone enters it again.
+    onError: (error) => {
+      if (!savedNothing(error)) {
+        void queryClient.invalidateQueries({ queryKey: supplierKeys.all });
+      }
+    },
   });
 }
 

@@ -112,6 +112,22 @@ describe('ClientDrawer, identity', () => {
     expect(screen.getByText('Apparaîtra comme « Benali Karim » dans les listes.')).toBeTruthy();
   });
 
+  it('with no answer, says it may be recorded — an edit, sent again, changes nothing: its own words', async () => {
+    mockReply(503);
+    const { unmount } = renderWithProviders(<ClientDrawer open onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Raison sociale'), { target: { value: 'STEG' } });
+    fireEvent.click(save());
+    const said = await screen.findByText(/c’est peut-être déjà enregistré/);
+    // Beside the button that was pressed, not above a form longer than the screen.
+    expect(document.querySelector('form')!.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    unmount();
+
+    renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} />);
+    fireEvent.click(save());
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+    expect(screen.queryByText(/c’est peut-être déjà enregistré/)).toBeNull();
+  });
+
   it('sends only the chosen type’s names', async () => {
     renderWithProviders(<ClientDrawer open onClose={() => {}} />);
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: ClientType.INDIVIDUAL } });

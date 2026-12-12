@@ -159,6 +159,16 @@ describe('WorkerDrawer, creating', () => {
     expect(await screen.findByText('Vérifiez les champs : l’un d’eux n’est pas accepté.')).toBeTruthy();
   });
 
+  it('with no answer, says it may be recorded — not that it failed', async () => {
+    mockReply(503);
+    renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
+    fillCreate();
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    const said = await screen.findByText(/c’est peut-être déjà enregistré/);
+    // Beside the button that was pressed, not above a form longer than the screen.
+    expect(document.querySelector('form')!.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('stays open, filled in, when the save fails', async () => {
     mockReply(400, { message: 'invalid' });
     const onClose = vi.fn();

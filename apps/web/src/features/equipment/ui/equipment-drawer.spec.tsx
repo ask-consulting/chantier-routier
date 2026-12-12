@@ -339,3 +339,15 @@ describe('EquipmentDrawer, editing and state', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 });
+
+it('a new machine with no answer: says it may be recorded', async () => {
+  setsMoney = false;
+  mockReply(503);
+  renderWithProviders(<EquipmentDrawer open onClose={() => {}} />);
+  await ready();
+  pickRoller();
+  fireEvent.click(save());
+  const said = await screen.findByText(/c’est peut-être déjà enregistré/);
+  // Beside the button that was pressed, not above a form longer than the screen.
+  expect(document.querySelector('form')!.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

@@ -1,5 +1,5 @@
 import type { ICreateSupplier, ISupplier, IUpdateSupplier } from '@chantia/shared';
-import { apiFetch, type Paginated } from '@/shared/api/http-client';
+import { apiFetch, createOnce, type Paginated } from '@/shared/api/http-client';
 
 /** The supplier endpoints, and the only place they live. */
 
@@ -27,8 +27,9 @@ export function fetchSuppliers(params?: SupplierListParams): Promise<Paginated<I
   return apiFetch<Paginated<ISupplier>>(`/suppliers${suffix}`);
 }
 
-export function createSupplier(payload: ICreateSupplier): Promise<ISupplier> {
-  return apiFetch<ISupplier>('/suppliers', { method: 'POST', data: payload });
+/** `null`: recorded, its answer lost. */
+export function createSupplier(payload: ICreateSupplier): Promise<ISupplier | null> {
+  return createOnce<ISupplier>('/suppliers', payload);
 }
 
 export function updateSupplier(id: string, payload: IUpdateSupplier): Promise<ISupplier> {
