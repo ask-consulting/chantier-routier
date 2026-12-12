@@ -5,6 +5,7 @@ import { HSE_ERRORS } from '@chantia/shared';
 import { ActivityLog } from '@shared/activity/activity-log';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { HsePhotosRefusedException, HseRequestIdTakenException, HseStaleException, VictimNotOnWorksiteException } from '../domain/hse.exceptions';
+import type { HseReportContent } from '../domain/report-content';
 import { HseCancelling, HseCorrection, HseEventRow, HsePort, NewHseEvent } from '../domain/hse.port';
 import type { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 
@@ -106,6 +107,14 @@ export class HseRepository implements HsePort {
   async byRequestId(requestId: string): Promise<HseEventRow | null> {
     const row = await this.prisma.hseEvent.findFirst({ where: { requestId }, include: WITH_VICTIMS });
     return row ? toRow(row) : null;
+  }
+
+  async asReported(eventId: string): Promise<HseReportContent> {
+    const { victimIds, ...first } = await this.prisma.hseEventVersion.findFirstOrThrow({
+      where: { eventId, version: 1 },
+      select: { kind: true, severity: true, occurredAt: true, taskId: true, place: true, description: true, immediateActions: true, victimIds: true, photoIds: true },
+    });
+    return { ...first, kind: first.kind as HseEventKind, severity: first.severity as HseSeverity | null, victims: victimIds };
   }
 
   async event(worksiteId: string, eventId: string): Promise<HseEventRow | null> {
