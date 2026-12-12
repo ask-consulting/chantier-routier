@@ -63,8 +63,8 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'Les photos',
           items: [
-            'Seulement celles que vous ajoutez (chantier, reçu, contrôle, journal), depuis l’appareil photo ou la galerie, quand vous le demandez.',
-            'Elles sont réduites sur le téléphone avant l’envoi. Le serveur retire leurs métadonnées, comme l’endroit où la photo a été prise, avant de les garder. Il n’en garde que l’orientation et le profil de couleur.',
+            'Seulement celles que vous ajoutez (chantier, reçu, contrôle, journal) : prises avec l’appareil photo dans l’application sur téléphone, ou choisies dans vos fichiers dans l’application web.',
+            'L’application sur téléphone les réduit avant l’envoi. Le serveur retire leurs métadonnées, comme l’endroit où la photo a été prise, avant de les garder. Il n’en garde que l’orientation et le profil de couleur.',
           ],
         },
         {
@@ -165,8 +165,8 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'التصاور',
           items: [
-            'كان اللي تزيدهم إنت (الشانتي، فاتورة، كونترول، الكرّاس)، من الكاميرا ولا الغاليري، وقت اللي تطلب.',
-            'يتصغّرو على التليفون قبل ما يتبعثو. السيرفور ينحّي منهم المعلومات المخبّية، كيف البلاصة وين تصوّرت التصويرة، قبل ما يحفظهم. ما يخلّي منهم كان كيفاش مدوّرين والألوان متاعهم.',
+            'كان اللي تزيدهم إنت (الشانتي، فاتورة، كونترول، الكرّاس): مصوّرين بالكاميرا في التطبيقة على التليفون، ولا مختارين من الفيشيات متاعك في التطبيقة على الويب.',
+            'التطبيقة على التليفون تصغّرهم قبل ما تبعثهم. السيرفور ينحّي منهم المعلومات المخبّية، كيف البلاصة وين تصوّرت التصويرة، قبل ما يحفظهم. ما يخلّي منهم كان كيفاش مدوّرين والألوان متاعهم.',
           ],
         },
         {
@@ -267,8 +267,8 @@ export const legal: Record<Lang, { privacy: LegalPage; deletion: LegalPage; foot
         {
           title: 'El tsawer',
           items: [
-            'Ken elli tzidhom enti (el chantier, facture, contrôle, el kerrés), mel caméra walla el galerie, wa9t elli totlob.',
-            'Yetsaghrou 3al téléphone 9bal ma yetb3thou. El serveur yna77i menhom el ma3loumét el mkhabya, kima el blassa win tsawret el tsawira, 9bal ma y7fadhhom. Ma ykhalli menhom ken kifech mdawrin w el alwén mta3hom.',
+            'Ken elli tzidhom enti (el chantier, facture, contrôle, el kerrés) : msawrin bel caméra fel application 3al téléphone, walla mokhtarin men fichiyétek fel application 3al web.',
+            'El application 3al téléphone tsaghgharhom 9bal ma tab3athhom. El serveur yna77i menhom el ma3loumét el mkhabya, kima el blassa win tsawret el tsawira, 9bal ma y7fadhhom. Ma ykhalli menhom ken kifech mdawrin w el alwén mta3hom.',
           ],
         },
         {
