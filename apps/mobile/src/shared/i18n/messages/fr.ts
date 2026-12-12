@@ -755,6 +755,7 @@ export const fr = {
     demoOpening: 'Ouverture…',
     demoUnavailable: 'La démonstration n’est pas disponible.',
     sessionEnded: 'Votre session a pris fin. Reconnectez-vous.',
+    unsentKept: 'Des saisies pas encore envoyées sont gardées sur ce téléphone, 7 jours au plus. Reconnectez-vous avec le même compte pour les envoyer.',
     failed: 'La connexion a échoué. Réessayez.',
   },
   contract: {
