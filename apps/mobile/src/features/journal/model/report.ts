@@ -41,6 +41,17 @@ export function reportNotes(day: IJournalDay): ReportNote[] {
     .map(({ id, text }) => ({ id, text, corrected: live.some((other) => other.correctsEntryId === id) }));
 }
 
+/**
+ * Whether the page, read again when the text is about to leave, no longer says
+ * what it was made from: a figure of it changed, or a note ticked was
+ * withdrawn or corrected since. Anything else added to the page changes nothing.
+ */
+export function reportOutdated(before: IJournalDay, after: IJournalDay, ticked: readonly string[]): boolean {
+  const figures = (day: IJournalDay) => JSON.stringify(reportFacts(day, ''));
+  const chosen = (day: IJournalDay) => JSON.stringify(reportNotes(day).filter((note) => ticked.includes(note.id)));
+  return figures(before) !== figures(after) || chosen(before) !== chosen(after);
+}
+
 /** The only place the text is made, in the language chosen for who reads it. */
 export function reportText(facts: ReportFacts, notes: readonly ReportNote[], locale: Locale): string {
   const line = (key: string, values: Record<string, string | number> = {}) => translate(locale, `dayReport.text.${key}`, values);
