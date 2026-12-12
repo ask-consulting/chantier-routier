@@ -233,3 +233,13 @@ describe('WorksiteExpenses', () => {
     expect(await screen.findByText('Aucune dépense')).toBeTruthy();
   });
 });
+
+describe('the machine an expense pays (docs/30 §12.4)', () => {
+  it('is named in the table and in the cards; nothing when there is none', async () => {
+    mock.onGet().reply(200, [{ ...fuel, equipmentId: 'm-1', equipmentLabel: 'Niveleuse · NIV-2' }, { ...repair, equipmentId: null, equipmentLabel: null }]);
+    renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
+    const rows = (await table()).getAllByRole('row').slice(1);
+    expect(rows.map((row) => within(row).queryByText('Niveleuse · NIV-2')?.tagName)).toEqual([undefined, 'BDI']);
+    expect(screen.getAllByText('Niveleuse · NIV-2')).toHaveLength(2);
+  });
+});

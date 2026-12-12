@@ -16,7 +16,7 @@ export function latestExpenseDay(now: Date): string {
  * answer — `network`, `failed`, `tooMany` — after which the expense may be
  * there already: only the same content, under the same key, goes again.
  */
-export const RESTART_AFTER: ReadonlySet<string> = new Set(['clientIdTaken', 'amount', 'spentOn', 'invalid', 'notYours', 'workerId']);
+export const RESTART_AFTER: ReadonlySet<string> = new Set(['clientIdTaken', 'amount', 'spentOn', 'invalid', 'notYours', 'workerId', 'equipmentId']);
 
 /** What went wrong, as a message key under `expenseEntry.errors` — never the API's own words. */
 export function entryError(error: unknown): string {
@@ -40,7 +40,8 @@ export function entryError(error: unknown): string {
   if (error.status === 400) {
     const field = fields[0]?.field;
     // `workerId`: not one of this worksite's — or, later, none named (`workerRequired`): the same advice.
-    return field === 'amount' || field === 'spentOn' || field === 'receiptFileId' || field === 'workerId' ? field : 'invalid';
+    // `equipmentId`: no longer assigned to this worksite on that day, whatever the reason.
+    return field === 'amount' || field === 'spentOn' || field === 'receiptFileId' || field === 'workerId' || field === 'equipmentId' ? field : 'invalid';
   }
   return 'failed';
 }
