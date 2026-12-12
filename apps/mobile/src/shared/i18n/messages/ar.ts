@@ -1647,6 +1647,10 @@ export const ar = {
       who: 'شكون حضر: {names}',
       ledBy: 'عملو {name}',
       notes: 'ملاحظات: {text}',
+      sheet: 'الورقة المصحّحة',
+      openSheet: 'حلّ الورقة المصحّحة',
+      sheetFailed: 'الورقة المصحّحة ما تحلّتش، عاود جرّب',
+      sheetGone: 'الورقة المصحّحة موش موجودة',
     },
     talk: {
       title: 'حديث السلامة',

@@ -6,16 +6,37 @@ import { radius } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button } from '@/shared/ui/kit';
 import { RemotePhoto } from '@/shared/ui/remote-photo';
-import { fetchHsePhotoLink } from '../api';
+import { fetchHsePhotoLink, fetchTalkSheetLink } from '../api';
+
+/** One of a report's photos (docs/36, HSE-3). */
+export function EventPhoto({ worksiteId, eventId, fileId, number }: { worksiteId: string; eventId: string; fileId: string; number: number }) {
+  const { t } = useI18n();
+  return (
+    <LinkedPhoto
+      read={() => fetchHsePhotoLink(worksiteId, eventId, fileId)}
+      words={{ label: t('hse.form.photo', { number }), open: t('hse.read.openPhoto', { number }), failed: t('hse.read.photoFailed', { number }), gone: t('hse.read.photoGone', { number }) }}
+    />
+  );
+}
+
+/** The photo of a talk's signed sheet (docs/36 §3). */
+export function TalkSheet({ worksiteId, talkId }: { worksiteId: string; talkId: string }) {
+  const { t } = useI18n();
+  return (
+    <LinkedPhoto
+      read={() => fetchTalkSheetLink(worksiteId, talkId)}
+      words={{ label: t('hse.talks.sheet'), open: t('hse.talks.openSheet'), failed: t('hse.talks.sheetFailed'), gone: t('hse.talks.sheetGone') }}
+    />
+  );
+}
 
 /**
- * One of a report's photos (docs/36, HSE-3), through a link the API signs for
+ * A safety photo read through a link the API signs for
  * a few minutes: asked for on the press, held by this component alone — never
  * in the query cache, never on the phone, nor the image in the image cache.
  * Past `expiresAt` it goes, and the button asks for a new one.
  */
-export function EventPhoto({ worksiteId, eventId, fileId, number }: { worksiteId: string; eventId: string; fileId: string; number: number }) {
-  const { t } = useI18n();
+function LinkedPhoto({ read, words }: { read: () => Promise<IHsePhotoLink>; words: { label: string; open: string; failed: string; gone: string } }) {
   const colors = useColors();
   const [link, setLink] = useState<IHsePhotoLink | null>(null);
   const [failed, setFailed] = useState<'gone' | 'retry' | null>(null);
@@ -33,7 +54,7 @@ export function EventPhoto({ worksiteId, eventId, fileId, number }: { worksiteId
     setPending(true);
     setFailed(null);
     try {
-      const fresh = await fetchHsePhotoLink(worksiteId, eventId, fileId);
+      const fresh = await read();
       // Expired as it arrives (a phone's clock ahead): said, rather than a photo that only flashes by.
       if (Date.parse(fresh.expiresAt) > Date.now()) {
         setLink(fresh);
@@ -49,14 +70,14 @@ export function EventPhoto({ worksiteId, eventId, fileId, number }: { worksiteId
   }
 
   if (failed === 'gone') {
-    return <AppText variant="muted">{t('hse.read.photoGone', { number })}</AppText>;
+    return <AppText variant="muted">{words.gone}</AppText>;
   }
   if (link) {
     return (
       <RemotePhoto
         url={link.url}
         contentFit="contain"
-        label={t('hse.form.photo', { number })}
+        label={words.label}
         onError={() => {
           setLink(null);
           setFailed('retry');
@@ -67,7 +88,7 @@ export function EventPhoto({ worksiteId, eventId, fileId, number }: { worksiteId
   }
   return (
     <Button onPress={() => void show()} disabled={pending}>
-      {t(failed === 'retry' ? 'hse.read.photoFailed' : 'hse.read.openPhoto', { number })}
+      {failed === 'retry' ? words.failed : words.open}
     </Button>
   );
 }
