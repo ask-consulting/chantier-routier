@@ -54,6 +54,10 @@ describe('WorksiteCosts', () => {
     const label = await screen.findByText('Achats reçus');
     expect(label.nextElementSibling?.textContent).toMatch(/1\s?234,00/);
     expect(screen.getByText(/1\s?834,00/)).toBeTruthy();
+    // Subcontracts are in that line by their certified work: said, or it would not match the expenses listed.
+    const expenses = screen.getByText(/^Dépenses et sous-traitance/);
+    expect(expenses.textContent).toContain('Les contrats comptent au travail constaté, pas aux paiements.');
+    expect(expenses.nextElementSibling?.textContent).toMatch(/200,00/);
   });
 
   it('says how many days were worked at no rate — a count, not an amount', async () => {
