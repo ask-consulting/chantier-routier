@@ -1,0 +1,110 @@
+# 37 — Essai de l'application sur un vrai téléphone
+
+Ce plan sert au premier build de test Android. Une personne seule le suit, avec un téléphone et sans outil de développeur. Comptez environ une heure.
+
+**Pour chaque étape**, notez « bon » ou « pas bon ». Si ce n'est pas bon, faites une capture d'écran et notez l'heure. Puis continuez : une étape ratée n'empêche pas les suivantes, sauf la connexion.
+
+## Avant de commencer
+
+- Un téléphone Android, si possible celui d'un chef de chantier plutôt qu'un modèle récent. Notez le modèle et la version d'Android.
+- L'application installée depuis le lien de test.
+- Un compte de chef de chantier, dans une entreprise **de test** : le pointage validé et les dépenses saisies y restent.
+- Sur le chantier de test : au moins trois ouvriers affectés et une commande de matières en attente. Le bureau les prépare sur le web.
+- Le web ouvert sur un ordinateur, avec un compte du bureau, pour vérifier ce qui arrive.
+- Un papier quelconque, qui servira de bon de livraison et de reçu.
+
+## 1. Connexion
+
+| Faites | Vous devez voir |
+|---|---|
+| Ouvrez l'application et connectez-vous. | L'accueil s'ouvre. La première connexion de la journée peut prendre une minute : le serveur de test se met en veille. |
+| Fermez complètement l'application, puis rouvrez-la. | L'accueil revient, sans redemander le mot de passe. |
+| Ouvrez l'onglet « Menu ». | Votre nom, et seulement les rubriques auxquelles votre compte a droit. Aucune ne dit « Bientôt ». |
+
+## 2. Pointage
+
+| Faites | Vous devez voir |
+|---|---|
+| « Ajouter », puis « Pointer l'équipe ». | La date du jour et les ouvriers, tous « À pointer ». |
+| Touchez un ouvrier. | Il passe à « Présent », et le compteur monte. |
+| Touchez-le encore. | Il passe à « Absent ». |
+| Regardez le pointage sur le web. | Les mêmes présents et absents. |
+
+Ne validez pas encore : la validation vient à l'étape 6.
+
+## 3. Réception avec photo
+
+| Faites | Vous devez voir |
+|---|---|
+| « Ajouter », puis « Livraison de matières ». Choisissez la commande. | Ce qui a été commandé et ce qui est déjà reçu. |
+| Entrez une quantité. Sous « Photo du bon », touchez « Prendre ». | Le téléphone demande l'autorisation de l'appareil photo. Il ne demande **jamais** d'accéder à vos photos. |
+| Acceptez, puis photographiez le papier. | « Bon photographié », avec la photo droite, pas couchée. |
+| « Enregistrer la livraison ». | La réception est confirmée, puis apparaît dans « Dernières réceptions ». |
+| Touchez « Voir le bon ». | La photo, lisible. |
+
+## 4. Dépense avec reçu
+
+| Faites | Vous devez voir |
+|---|---|
+| « Ajouter », puis « Dépense ». Tapez `12,5`. | « Montant reconnu : 12,500 DT ». |
+| Choisissez « Carburant » et « De ma poche », prenez la photo du reçu, puis « Enregistrer la dépense ». | « Dépense de 12,500 DT enregistrée : Carburant. » |
+| Regardez la dépense sur le web. | Le même montant, avec le reçu. |
+
+## 5. Note avec plusieurs photos
+
+| Faites | Vous devez voir |
+|---|---|
+| « Ajouter », puis « Journal de chantier ». Choisissez un genre et écrivez une phrase. | Le texte reste visible au-dessus du clavier. |
+| Ajoutez trois photos, puis retirez-en une. | Deux photos. |
+| « Garder la note », puis « Page du jour ». | La note et ses deux photos. |
+| Ouvrez la galerie du téléphone. | **Aucune** des photos prises dans Chantia. |
+
+## 6. Sans réseau, puis avec
+
+| Faites | Vous devez voir |
+|---|---|
+| Ouvrez le pointage, puis mettez le téléphone en **mode avion**. | Les noms restent à l'écran, et « Hors réseau. » s'affiche. |
+| Pointez un autre ouvrier. | Son état change, et l'écran dit qu'un pointage est en attente d'envoi. |
+| Saisissez une dépense avec reçu, puis une note avec deux photos. | « …gardée sur le téléphone… Elle part dès que le réseau le permet. » |
+| Fermez complètement l'application, puis rouvrez-la, toujours en mode avion. | Rien n'est perdu : « Menu » indique le nombre d'envois en attente. |
+| Ouvrez « Envois en attente ». | Le pointage, la dépense et la note, chacun « En attente du réseau ». |
+| Coupez le mode avion et attendez une minute. | La liste se vide. Sur le web, chaque saisie est là **une seule fois**, avec ses photos. |
+| Retournez au pointage et touchez « Valider le pointage ». | L'écran dit combien de personnes seront marquées absentes, puis « Pointage validé. » |
+
+## 7. En arabe
+
+| Faites | Vous devez voir |
+|---|---|
+| « Menu », « Mon compte », « Langue » : choisissez l'arabe. Redémarrez l'application si elle le demande. | Tout l'écran se lit de droite à gauche. |
+| Refaites vite un pointage, une dépense et une note. | Aucun mot français, sauf les noms propres et ce que vous avez saisi. Les chiffres et les montants restent dans le bon ordre. |
+| Agrandissez la taille du texte dans les réglages du téléphone, puis revenez. | Rien n'est coupé, et les boutons restent lisibles. |
+
+Notez chaque mot qui sonne faux : c'est le bon moment pour le corriger. Remettez ensuite le français et la taille normale.
+
+## 8. Déconnexion, puis reconnexion
+
+| Faites | Vous devez voir |
+|---|---|
+| En mode avion, saisissez une dépense, puis « Menu », « Se déconnecter ». | Un avertissement : une saisie n'est pas encore envoyée et serait perdue. |
+| Touchez « Attendre », puis coupez le mode avion. | Vous êtes encore connecté, et la dépense part. |
+| « Se déconnecter », cette fois avec le réseau et sans rien en attente. | L'écran de connexion, sans avertissement. |
+| Connectez-vous avec **un autre compte**, si vous en avez un. | Rien du premier compte : ni ses chantiers, ni ses saisies. |
+| Reconnectez-vous avec le premier compte. | Tout ce qui avait été envoyé est là. |
+
+## 9. Si vous avez encore dix minutes
+
+- **Refuser l'appareil photo** : dans les réglages du téléphone, retirez l'autorisation, puis essayez de prendre une photo. L'application explique quoi faire, dans votre langue, et ne se ferme pas.
+- **Téléphone plein** : remplissez la mémoire avec des vidéos, puis saisissez une dépense en mode avion. L'application ne doit jamais dire « gardée » si elle n'a pas pu la garder : elle demande de libérer de la place.
+- **En plein soleil, avec des gants** : les boutons du pointage se touchent-ils bien ?
+
+## Ce que l'essai ne montre pas encore
+
+Ces parties sont fermées dans ce build, c'est normal de ne pas les voir : la sécurité (accidents et causeries), le relevé des engins, les motifs d'absence, les dépendances du planning et la position au pointage.
+
+## Pour un développeur, à part
+
+- **Photos affichées** : une vérification sur le téléphone, dont le tech lead a le détail.
+- **Adresse des photos prises** : noter si l'appareil photo rend `file:` ou `content:`. Si `content:` n'arrive jamais, le retirer de `TakenPhoto`.
+- **Minuit** : à 00 h 30 à Tunis, pointer, saisir une dépense et écrire une note. Les trois portent la date du nouveau jour. Les tests le vérifient déjà (`after-midnight.spec.tsx`).
+- **Android 7 à 9** : la prise de photo marche sans l'autorisation de lire le stockage (docs/31).
+- **Autorisations** : sur Android 13 ou plus récent, la fiche de l'application dans les réglages ne propose pas « Photos et vidéos ».
