@@ -209,13 +209,14 @@ export function Button({
 }
 
 /** A round chip that is on or off — filters, choices. */
-export function Chip({ on, label, onPress }: { on: boolean; label: string; onPress: () => void }) {
+export function Chip({ on, label, onPress, disabled }: { on: boolean; label: string; onPress: () => void; disabled?: boolean }) {
   const colors = useColors();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: on }}
+      disabled={disabled}
       onPress={onPress}
       // 36 drawn, 44 pressed: the target a thumb needs. It grows with a larger text.
       hitSlop={{ top: 4, bottom: 4 }}

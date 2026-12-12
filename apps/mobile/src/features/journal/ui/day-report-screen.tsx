@@ -1,8 +1,9 @@
 import { ApiError, Locale, Permission, type IJournalDay } from '@chantia/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsFocused } from 'expo-router';
 import { Square, SquareCheck } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Share, StyleSheet, TextInput, View } from 'react-native';
+import { AppState, Pressable, Share, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAccessKnown, useAllowedNow, useAllows } from '@/features/session/use-permission';
 import { useWorksite } from '@/features/worksites/queries';
@@ -13,12 +14,10 @@ import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { fetchJournalDay } from '../api';
 import { formatDay } from '../model/day';
-import { reportFacts, reportNotes, reportText } from '../model/report';
+import { reportFacts, reportNotes, reportOutdated, reportText } from '../model/report';
 
 /** The page is read under the first; whoever only reads it — an outside guest — sends nothing in the company's name. */
 const NEEDED = [Permission.JOURNAL_READ, Permission.JOURNAL_WRITE] as const;
-/** Longer than any day's: a bound for the field, not for the person. */
-const TEXT_MAX = 4_000;
 
 /**
  * The day's report (docs/38): a short text made from the day's page, read
@@ -34,9 +33,11 @@ export function DayReportScreen({ worksiteId, date }: { worksiteId: string; date
   const allows = useAllows();
   const allowed = NEEDED.every((permission) => allows(permission, worksiteId));
   const worksite = useWorksite(accountId, worksiteId).data?.value ?? null;
-  // Read when the screen opens, never again under what is being written — and gone from memory with it.
+  const queryClient = useQueryClient();
+  const pageKey = ['journal', accountId, worksiteId, date, 'report'];
+  // Read when the screen opens, then when the text is about to leave — never under what is being written; gone from memory with the screen.
   const day = useQuery({
-    queryKey: ['journal', accountId, worksiteId, date, 'report'],
+    queryKey: pageKey,
     queryFn: () => fetchJournalDay(worksiteId, date),
     enabled: accountId !== '' && allowed,
     networkMode: 'online',
@@ -71,7 +72,7 @@ export function DayReportScreen({ worksiteId, date }: { worksiteId: string; date
     );
   }
   // Another account, worksite or day: nothing written before stays.
-  return <Report key={`${accountId}/${worksiteId}/${date}`} worksiteId={worksiteId} worksite={worksite.name} day={day.data} />;
+  return <Report key={`${accountId}/${worksiteId}/${date}`} worksiteId={worksiteId} worksite={worksite.name} day={day.data} onDay={(next) => queryClient.setQueryData(pageKey, next)} />;
 }
 
 interface Choice {
@@ -79,7 +80,7 @@ interface Choice {
   language: Locale;
 }
 
-function Report({ worksiteId, worksite, day }: { worksiteId: string; worksite: string; day: IJournalDay }) {
+function Report({ worksiteId, worksite, day, onDay }: { worksiteId: string; worksite: string; day: IJournalDay; onDay: (next: IJournalDay) => void }) {
   const { t, locale } = useI18n();
   const colors = useColors();
   const online = useOnline();
@@ -89,9 +90,16 @@ function Report({ worksiteId, worksite, day }: { worksiteId: string; worksite: s
   const [own, setOwn] = useState<string | null>(null);
   /** A choice that would make the text again, over the person's own words: asked first. */
   const [asked, setAsked] = useState<Choice | null>(null);
+  /** The page as read again, when the text no longer matches it. */
+  const [changed, setChanged] = useState<IJournalDay | null>(null);
   const [sharing, setSharing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Left while the rights are read: no sheet opens over another screen.
+  // Left, or another screen opened over this one, while the rights are read: no sheet opens there.
+  const focused = useIsFocused();
+  const onTop = useRef(focused);
+  useEffect(() => {
+    onTop.current = focused;
+  }, [focused]);
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -106,6 +114,7 @@ function Report({ worksiteId, worksite, day }: { worksiteId: string; worksite: s
   const written = own ?? made(choice);
 
   const choose = (next: Choice) => {
+    setChanged(null);
     if (own === null) {
       setChoice(next);
     } else {
@@ -115,11 +124,20 @@ function Report({ worksiteId, worksite, day }: { worksiteId: string; worksite: s
 
   const share = async () => {
     setError(null);
+    setChanged(null);
     setSharing(true);
     try {
-      // Nothing checks after this: the rights are read again now, not those known when the screen opened.
-      const allowed = (await allowedNow(NEEDED, worksiteId)) && here.current;
-      if (allowed) {
+      // Nothing checks after this: the rights, then the page, are read again now — not as they were when the screen opened.
+      if (!(await allowedNow(NEEDED, worksiteId)) || !here.current) {
+        return;
+      }
+      const now = await fetchJournalDay(worksiteId, day.date);
+      if (!here.current) {
+        return;
+      }
+      if (reportOutdated(day, now, choice.ticked)) {
+        setChanged(now);
+      } else if (onTop.current && AppState.currentState !== 'background') {
         await Share.share({ message: written });
       }
     } catch {
@@ -134,6 +152,16 @@ function Report({ worksiteId, worksite, day }: { worksiteId: string; worksite: s
     }
   };
 
+  /** The text made from the page as it is now: a note withdrawn or corrected since is ticked no more. */
+  const makeAgain = (now: IJournalDay) => {
+    const same = reportNotes(now).filter((note) => notes.some((old) => old.id === note.id && old.corrected === note.corrected));
+    setChoice({ ...choice, ticked: choice.ticked.filter((id) => same.some((note) => note.id === id)) });
+    setOwn(null);
+    setAsked(null);
+    setChanged(null);
+    onDay(now);
+  };
+
   return (
     <Screen edges={['bottom']}>
       <AppText variant="title">{formatDay(day.date, locale)}</AppText>
@@ -141,7 +169,7 @@ function Report({ worksiteId, worksite, day }: { worksiteId: string; worksite: s
         <AppText variant="title">{t('dayReport.language')}</AppText>
         <View accessibilityRole="radiogroup" accessibilityLabel={t('dayReport.language')} style={styles.wrap}>
           {[Locale.FRENCH, Locale.ARABIC].map((language) => (
-            <Chip key={language} on={choice.language === language} label={t(`dayReport.languages.${language}`)} onPress={() => language !== choice.language && choose({ ...choice, language })} />
+            <Chip key={language} on={choice.language === language} label={t(`dayReport.languages.${language}`)} disabled={sharing} onPress={() => language !== choice.language && choose({ ...choice, language })} />
           ))}
         </View>
         <AppText variant="title">{t('dayReport.notes')}</AppText>
@@ -155,7 +183,8 @@ function Report({ worksiteId, worksite, day }: { worksiteId: string; worksite: s
                 key={note.id}
                 accessibilityRole="checkbox"
                 accessibilityLabel={note.text}
-                accessibilityState={{ checked: on }}
+                accessibilityState={{ checked: on, disabled: sharing }}
+                disabled={sharing}
                 onPress={() => choose({ ...choice, ticked: on ? choice.ticked.filter((id) => id !== note.id) : [...choice.ticked, note.id] })}
                 style={styles.note}
               >
@@ -176,6 +205,7 @@ function Report({ worksiteId, worksite, day }: { worksiteId: string; worksite: s
           <AppText style={{ color: colors.signalOnSubtle }}>{t('dayReport.rewrite')}</AppText>
           <View style={styles.wrap}>
             <Button
+              disabled={sharing}
               onPress={() => {
                 setChoice(asked);
                 setOwn(null);
@@ -184,7 +214,7 @@ function Report({ worksiteId, worksite, day }: { worksiteId: string; worksite: s
             >
               {t('dayReport.rewriteYes')}
             </Button>
-            <Button onPress={() => setAsked(null)}>{t('dayReport.rewriteNo')}</Button>
+            <Button disabled={sharing} onPress={() => setAsked(null)}>{t('dayReport.rewriteNo')}</Button>
           </View>
         </View>
       )}
@@ -193,9 +223,10 @@ function Report({ worksiteId, worksite, day }: { worksiteId: string; worksite: s
       <TextInput
         value={written}
         onChangeText={setOwn}
+        // What is being shared is what is read: nothing changes under it.
+        editable={!sharing}
         multiline
         scrollEnabled={false}
-        maxLength={TEXT_MAX}
         accessibilityLabel={t('dayReport.text.label')}
         autoComplete="off"
         autoCorrect={false}
@@ -206,6 +237,12 @@ function Report({ worksiteId, worksite, day }: { worksiteId: string; worksite: s
 
       {/* Beside the button, always: the app cannot tell a name or an amount written by hand. */}
       <AppText style={{ fontWeight: '600' }}>{t('dayReport.warning')}</AppText>
+      {changed && (
+        <View accessibilityRole="alert" style={[styles.box, { backgroundColor: colors.signalSubtle }]}>
+          <AppText style={{ color: colors.signalOnSubtle }}>{t(own === null ? 'dayReport.changed' : 'dayReport.changedOwn')}</AppText>
+          <Button onPress={() => makeAgain(changed)}>{t('dayReport.rewriteYes')}</Button>
+        </View>
+      )}
       {error && (
         <View accessibilityRole="alert">
           <AppText style={{ color: colors.danger }}>{t(error)}</AppText>

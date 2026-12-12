@@ -99,7 +99,19 @@ Notez chaque mot qui sonne faux : c'est le bon moment pour le corriger. Remettez
 
 ## Ce que l'essai ne montre pas encore
 
-Ces parties sont fermées dans ce build, c'est normal de ne pas les voir : la sécurité (accidents et causeries), le relevé des engins, les motifs d'absence, les dépendances du planning et la position au pointage.
+Ces parties sont fermées dans ce build, c'est normal de ne pas les voir : la sécurité (accidents et causeries), le relevé des engins, les motifs d'absence, les dépendances du planning, la position au pointage et le rapport du jour partagé.
+
+## Avant d'ouvrir le rapport du jour
+
+Le rapport partagé (docs/38) est fermé dans ce build. Avant de l'ouvrir, dans un build où il est visible, refaites ceci sur **un vrai Android et un vrai iPhone** :
+
+| Faites | Vous devez voir |
+|---|---|
+| Sur la page du jour, « Préparer un rapport ». Cochez une note, changez un mot, puis « Partager ». | La feuille de partage du téléphone, avec WhatsApp. |
+| Envoyez le texte à un téléphone de test. | Le même texte, en entier, retours à la ligne compris. |
+| Recommencez avec deux très longues notes. | Le texte reçu est entier, comme à l'écran. |
+| Recommencez avec un rapport en tounsi. | Les lignes se lisent de droite à gauche, les chiffres au bon endroit. |
+| Ouvrez la feuille, puis fermez-la sans envoyer. | L'écran est inchangé, et ne dit jamais « envoyé ». |
 
 ## Pour un développeur, à part
 

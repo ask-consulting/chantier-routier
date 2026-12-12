@@ -1,15 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { JournalEntryKind, JournalWeather, Permission, type IJournalDay, type IJournalEntry } from '@chantia/shared';
+import { JOURNAL_TEXT_MAX, JournalEntryKind, JournalWeather, Permission, type IJournalDay, type IJournalEntry } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { Share, Text } from 'react-native';
+import { AppState, Share, Text } from 'react-native';
 import DayReportRoute from '@/app/day-report';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { holdAccount } from '@/shared/offline/device-store';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { resetMocks, router, searchParams } from '@/test/mocks';
+import { resetMocks, router, searchParams, setFocused } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { JournalDay } from './ui/journal-day';
 
@@ -128,7 +128,7 @@ describe('the day’s report, shared from the phone (docs/38)', () => {
     expect(screen.queryByText('Canalisation touchée.')).toBeNull();
     await fireEvent.press(screen.getByLabelText('Couche de base, 120 m.'));
     expect(text()).toBe(WITH_NOTE);
-    expect(screen.getByText(/ce texte sort de l’entreprise/)).toBeTruthy();
+    expect(screen.getByText('Relisez : ce texte sort de l’entreprise. Pas de nom d’ouvrier, pas de montant, pas d’accident.')).toBeTruthy();
     expect(share).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByText('Partager'));
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
@@ -232,6 +232,123 @@ describe('the day’s report, shared from the phone (docs/38)', () => {
     holdAccount('u2');
     await act(async () => answer());
     expect(share).not.toHaveBeenCalled();
+  });
+
+  describe('while the rights and the page are read again', () => {
+    const PAGE = `${BASE}/worksites/${SITE}/journal/2026-12-05`;
+    /** The page's answer, held until the test gives it. */
+    async function pressAndHold() {
+      await open();
+      await fireEvent.press(await screen.findByLabelText('Couche de base, 120 m.'));
+      let answer: () => void = () => undefined;
+      api.onGet(PAGE).reply(() => new Promise((resolve) => (answer = () => resolve([200, DAY]))));
+      const before = api.history.get.filter((call) => call.url?.includes('/journal/')).length;
+      await fireEvent.press(screen.getByText('Partager'));
+      await waitFor(() => expect(api.history.get.filter((call) => call.url?.includes('/journal/'))).toHaveLength(before + 1));
+      return () => act(async () => answer());
+    }
+
+    it('nothing changes under it: the field, the notes and the language are held, then given back', async () => {
+      const answer = await pressAndHold();
+      expect(field().props.editable).toBe(false);
+      await fireEvent.press(screen.getByLabelText('Couche de base, 120 m.'));
+      await fireEvent.press(screen.getByText('Tounsi'));
+      expect(text()).toBe(WITH_NOTE);
+      await answer();
+      await waitFor(() => expect(share).toHaveBeenCalledWith({ message: WITH_NOTE }));
+      await waitFor(() => expect(field().props.editable).toBe(true));
+      await fireEvent.press(screen.getByLabelText('Couche de base, 120 m.'));
+      expect(text()).toBe(START);
+    });
+
+    it('another screen opened over this one: no sheet there — and none by itself on coming back', async () => {
+      const answer = await pressAndHold();
+      await act(async () => setFocused(false));
+      await answer();
+      await act(async () => setFocused(true));
+      expect(share).not.toHaveBeenCalled();
+      api.onGet(PAGE).reply(200, DAY);
+      await fireEvent.press(screen.getByText('Partager'));
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    });
+
+    it('the app put behind another: no sheet', async () => {
+      const answer = await pressAndHold();
+      const phone = AppState as { currentState: unknown };
+      const before = phone.currentState;
+      phone.currentState = 'background';
+      try {
+        await answer();
+        expect(share).not.toHaveBeenCalled();
+      } finally {
+        phone.currentState = before;
+      }
+    });
+
+    it('left before the page answers: no sheet', async () => {
+      const answer = await pressAndHold();
+      await view!.unmount();
+      await answer();
+      expect(share).not.toHaveBeenCalled();
+    });
+
+    it('the page not read again: not shared, said', async () => {
+      await open();
+      await screen.findByLabelText('Texte du rapport');
+      api.onGet(PAGE).reply(500);
+      await fireEvent.press(screen.getByText('Partager'));
+      expect(await screen.findByText(/Le partage ne s’est pas ouvert/)).toBeTruthy();
+      expect(share).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the note ticked withdrawn', { entries: [entry({ withdrawnAt: '2026-12-05T10:00:00.000Z' })] }, START],
+      ['the note ticked corrected', { entries: [entry({}), entry({ id: 'e9', text: 'Plutôt 110 m.', correctsEntryId: 'e1' })] }, START],
+      ['a figure changed', { facts: { ...DAY.facts, present: 11 } }, WITH_NOTE.replace('12\n', '11\n')],
+    ])('%s since: nothing opens, it is said, and the text is made again from the page as it is now', async (_what, more, again) => {
+      await open();
+      await fireEvent.press(await screen.findByLabelText('Couche de base, 120 m.'));
+      api.onGet(PAGE).reply(200, { ...DAY, ...more });
+      await fireEvent.press(screen.getByText('Partager'));
+      expect(await screen.findByText(/La page du jour a changé depuis : rien n’a été partagé/)).toBeTruthy();
+      expect(share).not.toHaveBeenCalled();
+      expect(text()).toBe(WITH_NOTE);
+      await fireEvent.press(screen.getByText('Refaire le texte'));
+      expect(text()).toBe(again);
+      await fireEvent.press(screen.getByText('Partager'));
+      await waitFor(() => expect(share).toHaveBeenCalledWith({ message: again }));
+    });
+
+    it('the person’s own words: told they will be lost before the text is made again', async () => {
+      await open();
+      await fireEvent.changeText(await screen.findByLabelText('Texte du rapport'), 'Mes mots');
+      api.onGet(PAGE).reply(200, { ...DAY, facts: { ...DAY.facts, equipment: 4 } });
+      await fireEvent.press(screen.getByText('Partager'));
+      expect(await screen.findByText(/vos changements seront perdus/)).toBeTruthy();
+      expect(text()).toBe('Mes mots');
+    });
+
+    it('a note not ticked, or one more on the page, changes nothing: shared', async () => {
+      await open();
+      await screen.findByLabelText('Texte du rapport');
+      api.onGet(PAGE).reply(200, { ...DAY, entries: [entry({ withdrawnAt: '2026-12-05T10:00:00.000Z' }), entry({ id: 'e8', text: 'Fossé' })] });
+      await fireEvent.press(screen.getByText('Partager'));
+      await waitFor(() => expect(share).toHaveBeenCalledWith({ message: START }));
+    });
+  });
+
+  it('holds two notes of the longest, and shares them whole: the field cuts nothing', async () => {
+    const long = (letter: string) => letter.repeat(JOURNAL_TEXT_MAX);
+    api.onGet(`${BASE}/worksites/${SITE}/journal/2026-12-05`).reply(200, { ...DAY, entries: ['a', 'b', 'c'].map((letter) => entry({ id: letter, text: long(letter) })) });
+    await open();
+    for (const letter of ['a', 'b', 'c']) {
+      await fireEvent.press(await screen.findByLabelText(long(letter)));
+    }
+    expect(field().props.maxLength).toBeUndefined();
+    const read = text();
+    expect(read).toContain(long('c'));
+    await fireEvent.press(screen.getByText('Partager'));
+    await waitFor(() => expect(share).toHaveBeenCalledWith({ message: read }));
   });
 
   it('the session over: the text goes with it', async () => {

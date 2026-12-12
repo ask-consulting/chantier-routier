@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { files } from './file-system';
 
 /**
@@ -37,7 +38,24 @@ export function holdPreparation(): () => void {
 /** What `useLocalSearchParams` returns: a test sets the screen's parameters here. */
 export const searchParams: Record<string, string> = {};
 
+/** Whether the screen is the one on top: a test puts another over it, as « Envois en attente » opened from the banner. */
+let focused = true;
+const focusListeners = new Set<() => void>();
+export const useIsFocused = () =>
+  useSyncExternalStore(
+    (listener) => {
+      focusListeners.add(listener);
+      return () => focusListeners.delete(listener);
+    },
+    () => focused,
+  );
+export function setFocused(value: boolean) {
+  focused = value;
+  focusListeners.forEach((listener) => listener());
+}
+
 export function resetMocks() {
+  focused = true;
   router.push.mockReset();
   router.back.mockReset();
   router.setParams.mockReset();

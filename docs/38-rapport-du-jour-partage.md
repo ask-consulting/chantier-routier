@@ -24,7 +24,8 @@ retard, une photo, un lien.
 
 Une note est un texte libre : elle peut citer un nom ou un accident. L'application ne sait pas le
 détecter. C'est pourquoi les notes ne sont pas cochées d'avance, et l'écran dit au-dessus :
-« Relisez : ce texte sort de l'entreprise. Pas de nom d'ouvrier, pas de montant. »
+« Relisez : ce texte sort de l'entreprise. Pas de nom d'ouvrier, pas de montant,
+pas d'accident. »
 
 ## 2. Le parcours
 
@@ -41,6 +42,12 @@ détecter. C'est pourquoi les notes ne sont pas cochées d'avance, et l'écran d
 - **Aucune nouvelle route, aucune permission, aucune dépendance** : la page du jour déjà servie
   (`GET /worksites/:id/journal/:date`) et `Share` de React Native.
 - **En ligne seulement**, sur une page relue à l'ouverture, pas sur la copie gardée.
+- **Au moment de « Partager »**, les droits puis la page sont relus auprès de l'API (décision
+  provisoire du tech lead, 12 décembre 2026). Si un chiffre du texte a changé, ou si une note cochée a
+  été retirée ou corrigée, rien ne s'ouvre : l'écran le dit et propose de refaire le texte. Pendant
+  cette relecture, le texte, les coches et la langue ne bougent pas.
+- **La feuille ne s'ouvre que sur cet écran**, au premier plan.
+- **Aucune longueur maximale** : le texte affiché est toujours celui qui part, en entier.
 - **Rien n'est gardé** : le texte reste en mémoire, et part en quittant l'écran ou le compte.
 - **L'application ne sait pas si le texte est parti** : Android ne le dit pas. Elle n'écrit donc
   jamais « envoyé », et le serveur ne garde pas de trace.
