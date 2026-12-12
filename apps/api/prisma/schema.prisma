@@ -1254,6 +1254,11 @@ model TimesheetCorrection {
   present          Boolean
   hours            Decimal  @db.Decimal(6, 2)
   taskId           String?  @map("task_id") @db.Uuid
+  /// The day's absence before and after (docs/21): null on both sides for a row written before absences were typed.
+  previousAbsence     AbsenceKind? @map("previous_absence")
+  previousAbsencePart AbsencePart? @map("previous_absence_part")
+  absence             AbsenceKind? @map("absence")
+  absencePart         AbsencePart? @map("absence_part")
   reason           String
   createdAt        DateTime @default(now()) @map("created_at")
 

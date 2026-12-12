@@ -158,6 +158,10 @@ describe('the absence a PUT of the roll call leaves', () => {
 
   it('takes a whole day off under « Present » left without it — said — and keeps half a day', () => {
     expect(absenceAfter(full, { present: true })).toEqual({ absence: null, removed: true });
+    // Said `null`, it is taken off all the same — never by an absent day, nor when half a day is put in its place.
+    expect(absenceAfter(full, { present: true, absence: null })).toEqual({ absence: null, removed: true });
+    expect(absenceAfter(full, { present: true, absence: half })).toEqual({ absence: half, removed: false });
+    expect(absenceAfter(half, { present: true, absence: null })).toEqual({ absence: null, removed: false });
     expect(absenceAfter(half, { present: true })).toEqual({ absence: half, removed: false });
     expect(absenceAfter(null, { present: true })).toEqual({ absence: null, removed: false });
     // Never present with a whole day absent, whatever was kept.

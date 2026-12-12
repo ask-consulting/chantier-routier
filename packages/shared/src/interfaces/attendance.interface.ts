@@ -71,6 +71,16 @@ export interface IAttendanceDay {
   validatedAt: string | null;
   validatedBy: string | null;
   entries: IAttendanceEntry[];
+  /**
+   * On the answer of a PUT only: the version that PUT wrote — or the row's,
+   * when the day already said it. The next change queued for the same worker
+   * sends this one, never the `updatedAt` of `entries`: read after the
+   * writing, that one may be somebody else's correction. Left out when the
+   * row keeps an absence this PUT did not name and whose version it did not
+   * send: nobody there saw it. The next change queued then keeps the version
+   * it had — and is told. Absent too from an API that does not send it yet.
+   */
+  recordedUpdatedAt?: string;
 }
 
 /**
@@ -103,8 +113,14 @@ export interface IRecordAttendance {
    * amount: a queue may keep it, and the roll call's answer carries none.
    */
   absence?: IDayAbsence | null;
-  /** The `updatedAt` read: needed to replace a leave (see `absence`), else optional. */
-  expectedUpdatedAt?: string;
+  /**
+   * The `updatedAt` read for this worker; `null`: nothing was recorded when
+   * read. Needed to change a leave (see `absence`). For any other change, one
+   * that is not the row's any more is 409 `form.errors.stale` on this field —
+   * unless the day already says what is sent: 200, nothing written. Left out:
+   * the last one sent wins, as before (docs/21).
+   */
+  expectedUpdatedAt?: string | null;
   /** Defaults to a full day when present, zero when absent. */
   hours?: number;
   /**
@@ -185,17 +201,16 @@ export function absenceProblem(day: { present: boolean; absence?: IDayAbsence | 
 
 /**
  * The absence a PUT leaves (docs/21): the one sent; left out, the one kept —
- * except a whole day under `present: true`, taken off (`removed`: traced and
- * shown to the accountant). Never « present » with a whole day absent.
+ * except a whole day under `present: true`, taken off. Never « present » with
+ * a whole day absent. `removed`: a « present » took a whole day off, left out
+ * or said `null` alike — traced and shown to the accountant.
  */
 export function absenceAfter(kept: IDayAbsence | null, sent: { present: boolean; absence?: IDayAbsence | null }): { absence: IDayAbsence | null; removed: boolean } {
+  const takenOff = sent.present && kept?.part === AbsencePart.FULL;
   if (sent.absence !== undefined) {
-    return { absence: sent.absence, removed: false };
+    return { absence: sent.absence, removed: takenOff && sent.absence === null };
   }
-  if (sent.present && kept?.part === AbsencePart.FULL) {
-    return { absence: null, removed: true };
-  }
-  return { absence: kept, removed: false };
+  return takenOff ? { absence: null, removed: true } : { absence: kept, removed: false };
 }
 
 const isLeave = (absence: IDayAbsence | null): absence is IDayAbsence =>
