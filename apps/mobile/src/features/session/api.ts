@@ -42,12 +42,12 @@ export async function fetchAccounts(): Promise<IAccountChoice[]> {
  */
 export async function switchAccount(accountId: string): Promise<IUser | null> {
   let user: IUser | null = null;
-  const moved = await replaceSession(accountId, async (refreshToken, bearer, attempt) => {
+  const moved = await replaceSession(accountId, async (refreshToken, bearer, attempt, signal) => {
     try {
       const { data } = await sessionClient.post<OpenedSession>(
         '/auth/switch',
         { refreshToken, accountId },
-        { headers: { Authorization: `Bearer ${bearer}`, ...attemptHeader(attempt) } },
+        { headers: { Authorization: `Bearer ${bearer}`, ...attemptHeader(attempt) }, signal },
       );
       user = data.user;
       return tokensOf(data);

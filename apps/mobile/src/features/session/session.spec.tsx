@@ -12,6 +12,7 @@ import { useSplashUntilKnown } from './use-splash-until-known';
 import { signInError , SignInScreen } from './ui/sign-in-screen';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { ApiError } from '@chantia/shared';
+import { goOffline, goOnline } from '@/test/network';
 
 jest.mock('expo-splash-screen', () => ({ hideAsync: jest.fn(async () => undefined), preventAutoHideAsync: jest.fn(async () => true) }));
 
@@ -465,6 +466,20 @@ describe('my companies and the switch (PR3)', () => {
     expect(renewals.history.post.filter((call) => call.url?.endsWith('/auth/switch'))).toHaveLength(0);
     renewals.onPost(`${BASE}/auth/logout/session`).reply(204);
     answer();
+  });
+
+  it('known to be offline: says the switch needs the network — nothing asked, nothing written, the sends go on', async () => {
+    const events: string[] = [];
+    await signedInLeaving(events);
+    const before = mockStore.get('chantia.session.refresh');
+    const target = await screen.findByLabelText('Passer à Sfax Travaux');
+    await act(async () => goOffline());
+    await fireEvent.press(target);
+    expect(await screen.findByText('Pas de réseau : le changement d’entreprise se fait en ligne.')).toBeTruthy();
+    expect([events, mockStore.get('chantia.session.refresh')]).toEqual([[], before]);
+    expect(renewals.history.post.filter((call) => call.url === '/auth/switch')).toHaveLength(0);
+    await act(async () => goOnline());
+    expect(screen.queryByText(/^Pas de réseau/)).toBeNull();
   });
 
   it('says a failed switch, and keeps the session as it was', async () => {

@@ -3,10 +3,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import MockAdapter from 'axios-mock-adapter';
 import * as SecureStore from 'expo-secure-store';
 import { SESSION_ATTEMPT_HEADER, isSessionAttempt } from '@chantia/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AppState, Text, type AppStateStatus } from 'react-native';
 import { keep, reopen } from '@/shared/offline/device-store';
+import { pendingWrites, resumeWrites, setPendingWrites, stopWrites } from '@/shared/offline/outbox';
+import { AttendanceQueueProvider, useAttendanceQueue } from '@/features/attendance/offline/queue-provider';
+import { readQueue } from '@/features/attendance/offline/storage';
+import { SessionProvider, useSession } from './session-provider';
+import { sessionEnded } from './session-ends';
+import { fr } from '@/shared/i18n/messages/fr';
 import RootLayout from '@/app/_layout';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
-import { replaceSession as replaceHere } from '@/shared/api/session';
+import { carryOnWithoutAnswer as carryOnHere, renewSession as renewHere, replaceSession as replaceHere, retrySwitch as retryHere } from '@/shared/api/session';
 
 jest.mock('expo-crypto', () => ({
   randomUUID: () => '00000000-0000-4000-8000-000000000001',
@@ -198,13 +206,19 @@ describe('a switch without an answer', () => {
     expect(phone.api.history.get[0]!.headers?.[SESSION_ATTEMPT_HEADER]).toBeUndefined();
   });
 
-  it('asks again by itself', async () => {
+  it('asks again by itself, less and less often', async () => {
     const phone = await inA();
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'Date'] });
-    phone.replies.push('cut', [200, session(5, 'b')]);
+    phone.replies.push('cut', 'cut', [200, session(5, 'b')]);
     const switching = phone.switchTo('b');
     await tick();
-    jest.advanceTimersByTime(phone.SWITCH_RETRY_MS);
+    jest.advanceTimersByTime(10_000);
+    await tick();
+    jest.advanceTimersByTime(19_999);
+    await tick();
+    expect(phone.sent).toHaveLength(2);
+    expect([0, 1, 2, 3, 9].map(phone.switchRetryDelay)).toEqual([10_000, 20_000, 40_000, 60_000, 60_000]);
+    jest.advanceTimersByTime(1);
     expect(await switching).toEqual({ id: 'b' });
     jest.useRealTimers();
   });
@@ -292,6 +306,92 @@ describe('a switch without an answer', () => {
   });
 });
 
+describe('a switch whose answer comes once the session changed', () => {
+  it('opens nothing when another session started meanwhile', async () => {
+    const phone = await inA();
+    let late: (reply: Reply) => void = () => undefined;
+    phone.replies.push(new Promise<Reply>((resolve) => (late = resolve)));
+    const switching = phone.switchTo('b').catch(() => 'over');
+    await tick();
+    await phone.startSession({ ...session(9, 'z'), accountId: 'z' });
+    late([200, session(5, 'b')]);
+    expect(await switching).toBe('over');
+    expect([kept(), phone.currentAccessToken()]).toEqual([{ refreshToken: 'refresh-9', accountId: 'z' }, 'access-9']);
+  });
+
+  it('signed out while it still waits for an access token: the switch is never sent', async () => {
+    const phone = await inA();
+    later();
+    let answer: (reply: Reply) => void = () => undefined;
+    phone.replies.push(new Promise<Reply>((resolve) => (answer = resolve)), [204]);
+    const switching = phone.switchTo('b').catch(() => 'left');
+    await tick();
+    const leaving = phone.signOut();
+    answer([200, session(2)]);
+    await leaving;
+    expect(await switching).toBe('left');
+    expect(phone.sent.map((request) => request.url)).toEqual(['/auth/refresh', '/auth/logout/session']);
+    expect([phone.currentAccessToken(), mockStore.size]).toEqual([null, 0]);
+  });
+});
+
+describe('the phone locked', () => {
+  const before = Object.getOwnPropertyDescriptor(AppState, 'currentState')!;
+  let state: AppStateStatus;
+  let listeners: Set<(next: AppStateStatus) => void>;
+  const appIs = (next: AppStateStatus) => {
+    state = next;
+    [...listeners].forEach((listener) => listener(next));
+  };
+  beforeEach(() => {
+    state = 'active';
+    listeners = new Set();
+    Object.defineProperty(AppState, 'currentState', { configurable: true, get: () => state });
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      listeners.add(listener as never);
+      return { remove: () => listeners.delete(listener as never) } as never;
+    });
+  });
+  afterEach(() => Object.defineProperty(AppState, 'currentState', before));
+
+  it('during the wait: nothing is tried, read or written until the app is back — then the same switch', async () => {
+    const phone = await inA();
+    phone.replies.push('cut');
+    const switching = phone.switchTo('b');
+    await tick();
+    appIs('background');
+    phone.retrySwitch();
+    jest.clearAllMocks();
+    await tick();
+    expect(phone.sent).toHaveLength(1);
+    expect([SecureStore.getItemAsync, SecureStore.setItemAsync, SecureStore.deleteItemAsync].map((call) => jest.mocked(call).mock.calls.length)).toEqual([0, 0, 0]);
+
+    // Back, then locked again before the answer: it is put away once back.
+    let answer: (reply: Reply) => void = () => undefined;
+    phone.replies.push(new Promise<Reply>((resolve) => (answer = resolve)));
+    appIs('active');
+    await tick();
+    expect(phone.sent).toHaveLength(2);
+    expect(phone.sent[1]).toEqual(phone.sent[0]);
+    appIs('background');
+    answer([200, session(5, 'b')]);
+    await tick();
+    expect(kept()).toMatchObject({ refreshToken: 'refresh-1', target: 'b' });
+    appIs('active');
+    expect(await switching).toEqual({ id: 'b' });
+    expect(kept()).toEqual({ refreshToken: 'refresh-5', accountId: 'b' });
+  });
+
+  it('a secure store that cannot be read then: the session is not dropped', async () => {
+    const phone = await inA();
+    later();
+    appIs('background');
+    jest.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(new Error('locked'));
+    expect(await phone.renewSession()).toBeNull();
+    expect([kept(), phone.ended, phone.sent]).toEqual([{ refreshToken: 'refresh-1', accountId: 'a' }, [], []]);
+  });
+});
+
 describe('a switch without an answer, its access token gone', () => {
   /** The app stopped with the switch unanswered: what the phone keeps then. */
   async function stopped() {
@@ -375,6 +475,180 @@ describe('a switch without an answer, its access token gone', () => {
   });
 });
 
+describe('going on without the answer of a switch', () => {
+  it('as after a restart: the switch cancelled, the account the same, one renewal under an attempt of its own', async () => {
+    const phone = await inA();
+    let late: (reply: Reply) => void = () => undefined;
+    phone.replies.push('cut', new Promise<Reply>((resolve) => (late = resolve)));
+    phone.api.onGet('/worksites').reply(200, []);
+    const switching = phone.switchTo('b');
+    await tick();
+    const lost = phone.sent[0]!.attempt;
+    phone.retrySwitch();
+    await tick();
+    phone.carryOnWithoutAnswer();
+    expect(await switching).toBeNull();
+    expect([phone.currentAccessToken(), phone.ended, phone.news.at(-1)]).toEqual([null, [], 'settled']);
+
+    // No answer yet: nothing leaves, not even without a bearer.
+    phone.replies.push('cut');
+    await expect(phone.apiClient.get('/worksites')).rejects.toMatchObject({ name: 'NetworkError' });
+    expect(phone.api.history.get).toHaveLength(0);
+    const attempt = phone.sent[2]!.attempt;
+    expect(attempt).not.toBe(lost);
+    expect(kept()).toEqual({ refreshToken: 'refresh-1', accountId: 'a', attempt, undone: true });
+
+    late([200, session(5, 'b')]);
+    await tick();
+    phone.replies.push([200, session(2)]);
+    await phone.apiClient.get('/worksites');
+    expect(phone.sent.slice(2)).toEqual([1, 2].map(() => ({ url: '/auth/refresh', attempt, body: { refreshToken: 'refresh-1' } })));
+    expect([kept(), phone.news.at(-1)]).toEqual([{ refreshToken: 'refresh-2', accountId: 'a' }, 'undone']);
+  });
+
+  it('cancels the request on its way', async () => {
+    const phone = await inA();
+    const signals: AbortSignal[] = [];
+    const switching = phone.replaceSession('b', (_token, _bearer, _attempt, signal) => {
+      signals.push(signal);
+      return signals.length === 1 ? Promise.reject(new Error('cut')) : new Promise(() => undefined);
+    });
+    await tick();
+    phone.retrySwitch();
+    await tick();
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, false]);
+    phone.carryOnWithoutAnswer();
+    expect(signals[1]!.aborted).toBe(true);
+    expect(await switching).toBe(false);
+  });
+
+  it('a renewal already asked in place of the switch is waited for, not asked twice', async () => {
+    const phone = await inA();
+    let answer: (reply: Reply) => void = () => undefined;
+    phone.replies.push('cut', new Promise<Reply>((resolve) => (answer = resolve)));
+    const switching = phone.switchTo('b');
+    await tick();
+    later();
+    phone.retrySwitch();
+    await tick();
+    phone.carryOnWithoutAnswer();
+    expect(await switching).toBeNull();
+    const token = phone.freshAccessToken();
+    await tick();
+    answer([200, session(2)]);
+    expect(await token).toBe('access-2');
+    expect(phone.sent.map((request) => request.url)).toEqual(['/auth/switch', '/auth/refresh']);
+    expect(phone.news.at(-1)).toBe('undone');
+  });
+});
+
+describe('the sends of the account', () => {
+  const ME = { id: 'a', firstName: 'Amel', lastName: 'B', email: 'a@b.tn' };
+  const [WS, W1] = ['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b1'];
+  let api: MockAdapter;
+  let bare: MockAdapter;
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    reopen('a');
+    setPendingWrites('attendance', 0);
+    resumeWrites();
+    api = new MockAdapter(apiClient);
+    bare = new MockAdapter(sessionClient);
+    api.onGet('/auth/me').reply(200, ME);
+    mockStore.set('chantia.session.me', JSON.stringify(ME));
+    mockStore.set(KEY, JSON.stringify({ refreshToken: 'refresh-1', accountId: 'a' }));
+    bare.onPost('/auth/refresh').replyOnce(200, session(2));
+  });
+  afterEach(() => {
+    api.restore();
+    bare.restore();
+  });
+  function Account() {
+    const { status, switchWaiting, switchUndone, switchAccount } = useSession();
+    const { tap } = useAttendanceQueue();
+    return (
+      <>
+        <Text testID="state">{[status, switchWaiting && 'waiting', switchUndone && 'undone'].filter(Boolean).join(' ')}</Text>
+        <Text onPress={() => void switchAccount('b').catch(() => undefined)}>switch</Text>
+        <Text onPress={() => tap({ worksiteId: WS, date: '2026-12-04', workerId: W1, present: true })}>present</Text>
+      </>
+    );
+  }
+  const state = () => screen.getByTestId('state').props.children as string;
+  const start = async () => {
+    const view = await render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionProvider onLeaving={stopWrites} onStayed={resumeWrites} onEnded={(reason, id) => sessionEnded(reason, id, () => undefined)}>
+          <AttendanceQueueProvider>
+            <Account />
+          </AttendanceQueueProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(state()).toBe('signed-in'));
+    await act(tick);
+    return view;
+  };
+
+  it('a worker marked after going on: kept for the account, not sent before the answer — still there once signed out by a 401', async () => {
+    bare.onPost('/auth/switch').networkError();
+    api.onPut().reply(200, {});
+    const view = await start();
+    await fireEvent.press(screen.getByText('switch'));
+    await waitFor(() => expect(state()).toBe('signed-in waiting'));
+    bare.onPost('/auth/refresh').networkErrorOnce();
+    await act(async () => {
+      carryOnHere();
+      await tick();
+    });
+    expect(state()).toBe('signed-in');
+    await fireEvent.press(screen.getByText('present'));
+    await act(tick);
+    expect([pendingWrites(), api.history.put.length]).toEqual([1, 0]);
+
+    bare.onPost('/auth/refresh').reply(401, {});
+    await act(async () => void (await renewHere()));
+    await waitFor(() => expect(state()).toBe('signed-out'));
+    expect((await readQueue('a')).queue.map(({ workerId, present }) => [workerId, present])).toEqual([[W1, true]]);
+    expect(api.history.put).toHaveLength(0);
+    await view.unmount();
+  });
+
+  it('a late answer of the switch, once renewed: the sends of the account are its own, and go with its token', async () => {
+    let late: () => void = () => undefined;
+    bare.onPost('/auth/switch').networkErrorOnce().onPost('/auth/switch').replyOnce(() => new Promise((resolve) => (late = () => resolve([200, session(5, 'b')]))));
+    const bearers: unknown[] = [];
+    let refuse = true;
+    api.onPut().reply((config) => {
+      bearers.push(config.headers?.Authorization);
+      return refuse ? [503, {}] : [200, { worksiteId: WS, date: '2026-12-04', validatedAt: null, validatedBy: null, entries: [] }];
+    });
+    const view = await start();
+    await fireEvent.press(screen.getByText('present'));
+    await waitFor(() => expect(bearers).toHaveLength(1));
+    await fireEvent.press(screen.getByText('switch'));
+    await waitFor(() => expect(state()).toBe('signed-in waiting'));
+    await act(async () => {
+      retryHere();
+      await tick();
+    });
+    bare.onPost('/auth/refresh').reply(200, session(3));
+    refuse = false;
+    later();
+    await act(async () => {
+      carryOnHere();
+      await tick();
+      late();
+      await tick();
+    });
+    await waitFor(() => expect(pendingWrites()).toBe(0));
+    expect(state()).toBe('signed-in undone');
+    expect(new Set(bearers)).toEqual(new Set(['Bearer access-2', 'Bearer access-3']));
+    expect(kept()).toEqual({ refreshToken: 'refresh-3', accountId: 'a' });
+    await view.unmount();
+  });
+});
+
 describe('what the person sees', () => {
   const ME = { id: 'a', firstName: 'Amel', lastName: 'B', email: 'a@b.tn' };
   let api: MockAdapter;
@@ -425,10 +699,29 @@ describe('what the person sees', () => {
       void replaceHere('b', async () => Promise.reject(new Error('cut'))).catch(() => undefined);
       await tick();
     });
+    // Something not sent yet: asked first, as everywhere.
+    await act(async () => setPendingWrites('journal', 2));
     await fireEvent.press(screen.getByText('Se déconnecter'));
+    expect(mockStore.has(KEY)).toBe(true);
+    await fireEvent.press(screen.getByText(fr.unsent.signOutAnyway));
+    await act(async () => setPendingWrites('journal', 0));
     await waitFor(() => expect(mockStore.has(KEY)).toBe(false));
     expect(screen.queryByText('Pas de réponse : on réessaie.')).toBeNull();
     expect(bare.history.post.map((call) => call.url)).toEqual(['/auth/refresh', '/auth/logout/session']);
+    await view.unmount();
+  });
+
+  it('goes on without network from the wait', async () => {
+    mockStore.set(KEY, JSON.stringify({ refreshToken: 'refresh-1', accountId: 'a' }));
+    bare.onPost('/auth/refresh').reply(200, session(2));
+    const view = await render(<RootLayout />);
+    await waitFor(() => expect(api.history.get.some((call) => call.url === '/auth/me')).toBe(true));
+    await act(async () => {
+      void replaceHere('b', async () => Promise.reject(new Error('cut'))).catch(() => undefined);
+      await tick();
+    });
+    await fireEvent.press(screen.getByText('Continuer sans réseau'));
+    await waitFor(() => expect(screen.getByTestId('top-banners')).toBeTruthy());
     await view.unmount();
   });
 

@@ -28,8 +28,11 @@ const STORE: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.
 export const RENEW_BEFORE_MS = 60_000;
 /** A switch is sent again only while its access token outlives the request. */
 const SWITCH_NEEDS_MS = 30_000;
-/** Between two tries of a switch without an answer. */
-export const SWITCH_RETRY_MS = 10_000;
+/**
+ * Between two tries of a switch without an answer: longer each time, a minute
+ * at most — several phones behind one address share what the API accepts.
+ */
+export const switchRetryDelay = (tries: number): number => Math.min(10_000 * 2 ** tries, 60_000);
 
 export interface SessionTokens {
   accessToken: string;
@@ -118,7 +121,8 @@ const switchListeners = new Set<(news: SwitchNews) => void>();
 const tellSwitch = (news: SwitchNews) => switchListeners.forEach((listener) => listener(news));
 let switchWaiting = false;
 let tryNow: (() => void) | null = null;
-let leaveSwitch: (() => void) | null = null;
+/** Stops a switch under way: the person signs out, or goes on in the same account without its answer. */
+let stopSwitch: ((why: 'left' | 'carriedOn') => void) | null = null;
 /** The token a request left with, its attempt refused by the secure store: sent again without one too. */
 let sentBare: string | null = null;
 
@@ -129,13 +133,17 @@ export function configureSession(next: SessionTransport): void {
 /**
  * The stored session — or none when the secure store cannot read it
  * (an Android keystore invalidated by a new lock screen, say): then it is
- * dropped, and the person signs in again rather than the app failing.
+ * dropped, and the person signs in again rather than the app failing. Not in
+ * the background: a locked phone cannot read it either, and it is still good.
  */
 async function storedSession(): Promise<StoredSession | null> {
   try {
     const raw = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
     return raw ? readBack(raw) : null;
   } catch {
+    if (inBackground()) {
+      return null;
+    }
     try {
       await SecureStore.deleteItemAsync(REFRESH_KEY, STORE);
     } catch {
@@ -262,6 +270,9 @@ async function renew(): Promise<string | null> {
   }
   const started = generation;
   const stored = await storedSession();
+  if (!stored && inBackground()) {
+    return null;
+  }
   if (!stored) {
     await endSession('expired');
     return null;
@@ -316,32 +327,41 @@ async function renew(): Promise<string | null> {
  *
  * Without an answer, the same switch is sent again until there is one, and
  * nothing else leaves meanwhile. Its access token about to run out, it cannot
- * be: the session is renewed instead — `false`, the account stayed.
+ * be: the session is renewed instead — `false`, the account stayed. The person
+ * may also go on without the answer: cancelled, the access token forgotten, the
+ * phone is as after a restart, and that same renewal comes before any request.
  */
 export async function replaceSession(
   target: string,
-  open: (refreshToken: string, bearer: string, attempt: string | null) => Promise<SessionTokens>,
+  open: (refreshToken: string, bearer: string, attempt: string | null, signal: AbortSignal) => Promise<SessionTokens>,
 ): Promise<boolean> {
+  // Stopped, its request is cancelled and what it still waits for is nobody's.
+  const sending = new AbortController();
+  const stopped = new Error('The switch was stopped');
+  let stop: 'left' | 'carriedOn' | null = null;
+  let renewal: Promise<string | null> | null = null;
+  const leaving = new Promise<never>((_resolve, reject) => {
+    stopSwitch = (why) => {
+      stop = why;
+      sending.abort();
+      reject(stopped);
+    };
+  });
+  leaving.catch(() => undefined);
   // The bearer first, renewed if it is about to run out — before the place is
   // taken, or the switch would wait on itself.
   await freshAccessToken();
   while (renewing) {
     await renewing.catch(() => null);
   }
+  if (stop) {
+    throw stopped;
+  }
   // The place taken at once — no wait between finding it free and taking it:
   // a renewal asked from here on waits for the switch.
   let release: (token: string | null) => void = () => undefined;
   const held = new Promise<string | null>((resolve) => (release = resolve));
   renewing = held;
-  // Signing out stops it: what it still waits for is nobody's.
-  let left = false;
-  const leaving = new Promise<never>((_resolve, reject) => {
-    leaveSwitch = () => {
-      left = true;
-      reject(new Error('Signed out during the switch'));
-    };
-  });
-  leaving.catch(() => undefined);
   try {
     let stored = await storedSession();
     if (stored && unanswered(stored)) {
@@ -356,13 +376,17 @@ export async function replaceSession(
     const { refreshToken, accountId } = stored;
     const opening = generation;
     const attempt = await noted({ refreshToken, accountId, target });
-    if (left || generation !== opening) {
+    if (stop || generation !== opening) {
       throw new Error('The session ended');
     }
     const mine = holder;
-    for (let renewInstead = false; ; renewInstead ||= expiresAt - Date.now() < SWITCH_NEEDS_MS) {
+    const standing = generation;
+    let renewInstead = false;
+    for (let tries = 0; ; tries += 1) {
+      renewInstead ||= tries > 0 && expiresAt - Date.now() < SWITCH_NEEDS_MS;
       if (renewInstead) {
-        if (await Promise.race([renew(), leaving])) {
+        renewal = renew();
+        if (await Promise.race([renewal, leaving])) {
           tellSwitch('undone');
           return false;
         }
@@ -371,9 +395,14 @@ export async function replaceSession(
         }
       } else {
         const answer = await Promise.race([
-          open(refreshToken, bearer, attempt).then((opened) => ({ opened }), (error: unknown) => ({ error })),
+          open(refreshToken, bearer, attempt, sending.signal).then((opened) => ({ opened }), (error: unknown) => ({ error })),
           leaving,
         ]);
+        // Put away only where the secure store can be written; ended meanwhile, the answer is nobody's.
+        await Promise.race([inForeground(), leaving]);
+        if (generation !== standing) {
+          throw new Error('The session ended');
+        }
         if ('opened' in answer) {
           await startSession(answer.opened);
           return true;
@@ -385,10 +414,17 @@ export async function replaceSession(
       }
       switchWaiting = true;
       tellSwitch('waiting');
-      await Promise.race([pause(), leaving]);
+      renewal = null;
+      await Promise.race([pause(tries).then(inForeground), leaving]);
     }
+  } catch (error) {
+    if (error === stopped && stop === 'carriedOn') {
+      accessToken = null;
+      return false;
+    }
+    throw error;
   } finally {
-    leaveSwitch = null;
+    stopSwitch = null;
     tryNow?.();
     tryNow = null;
     if (switchWaiting) {
@@ -400,6 +436,15 @@ export async function replaceSession(
     release(accessToken);
     if (renewing === held) {
       renewing = null;
+      if (stop === 'carriedOn' && renewal) {
+        // Already asked in place of the switch: that one is waited for, not a second.
+        const asked = renewal.finally(() => {
+          if (renewing === asked) {
+            renewing = null;
+          }
+        });
+        renewing = asked;
+      }
     }
   }
 }
@@ -419,10 +464,26 @@ async function refused(error: ApiError, session: StoredSession): Promise<void> {
   }
 }
 
-/** Until the next try: a moment, or the person asking for it now. */
-function pause(): Promise<void> {
+/** The phone locked, the secure store may be out of reach: nothing is tried nor put away until the app is back. */
+const inBackground = (): boolean => AppState.currentState === 'background';
+function inForeground(): Promise<void> {
+  if (!inBackground()) {
+    return Promise.resolve();
+  }
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, SWITCH_RETRY_MS);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'background') {
+        subscription.remove();
+        resolve();
+      }
+    });
+  });
+}
+
+/** Until the next try: a moment, or the person asking for it now. */
+function pause(tries: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, switchRetryDelay(tries));
     tryNow = () => {
       clearTimeout(timer);
       resolve();
@@ -433,6 +494,13 @@ function pause(): Promise<void> {
 /** The person asks again at once for the switch without an answer. */
 export function retrySwitch(): void {
   tryNow?.();
+}
+
+/** The person goes on in the account they were in, as without network: the answer comes with the next renewal. */
+export function carryOnWithoutAnswer(): void {
+  if (switchWaiting) {
+    stopSwitch?.('carriedOn');
+  }
 }
 
 /** What becomes of a switch without an answer. Returns the unsubscribe. */
@@ -461,7 +529,7 @@ export async function freshAccessToken(): Promise<string | null> {
 
 /** The person signs out: the API forgets the session, then the device does — even offline. */
 export async function signOut(): Promise<void> {
-  leaveSwitch?.();
+  stopSwitch?.('left');
   // A renewal in flight first: nothing of it is written after the end.
   if (renewing) {
     await renewing.catch(() => null);

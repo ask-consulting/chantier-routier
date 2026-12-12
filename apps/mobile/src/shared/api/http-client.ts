@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { ApiError, SESSION_ATTEMPT_HEADER, type FieldError } from '@chantia/shared';
 import { REQUEST_TIMEOUT_MS, resolveApiUrl } from './config';
-import { configureSession, freshAccessToken, isRefusal, renewSession, sessionHolder, type SessionTokens } from './session';
+import { configureSession, freshAccessToken, hasStoredSession, isRefusal, renewSession, sessionHolder, type SessionTokens } from './session';
 
 /**
  * No answer from the API — offline, or past the timeout. Not an `ApiError`:
@@ -79,7 +79,7 @@ export function toAppError(error: unknown): ApiError | NetworkError | SessionCha
     }
     return new NetworkError(error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT');
   }
-  if (error instanceof SessionChangedError) {
+  if (error instanceof SessionChangedError || error instanceof NetworkError) {
     return error;
   }
   return error instanceof Error ? new Error(error.message) : new Error('Erreur inattendue');
@@ -157,6 +157,9 @@ export function createApiClients(baseURL: string): { client: AxiosInstance; sess
     }
     if (token) {
       config.headers.set('Authorization', `Bearer ${token}`);
+    } else if (await hasStoredSession()) {
+      // The renewal got no answer: nothing leaves without a bearer, no more than without network.
+      throw new NetworkError(false);
     }
     return config;
   });

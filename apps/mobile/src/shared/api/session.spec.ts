@@ -466,7 +466,7 @@ describe('switching to another account (PR3)', () => {
     answer();
     await Promise.all([renewing, switching]);
 
-    expect(open).toHaveBeenCalledWith('refresh-2', 'access-2', expect.any(String));
+    expect(open).toHaveBeenCalledWith('refresh-2', 'access-2', expect.any(String), expect.anything());
     expect(currentAccessToken()).toBe('access-7');
   });
 
@@ -504,7 +504,7 @@ describe('the switch’s place among renewals (#180, second pass)', () => {
     await switching;
 
     await expect(asked).resolves.toBe('access-7');
-    expect(open).toHaveBeenCalledWith('refresh-1', 'access-1', expect.any(String));
+    expect(open).toHaveBeenCalledWith('refresh-1', 'access-1', expect.any(String), expect.anything());
     expect(api.history.post.filter((call) => call.url === '/auth/refresh')).toHaveLength(0);
   });
 
