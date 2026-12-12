@@ -8,9 +8,17 @@ import { isQueuedTalk, type QueuedTalk } from './talk';
  * A safety report made on site, kept on the phone until the API has it
  * (docs/36 §4): what the request needs, and nothing more — the victims by id
  * only, never a name beside a severity; a screen reads their names in the
- * day's team kept on the phone. Nothing read back is kept. No photo yet:
- * `hse_photo` is not taken by the API before its first safety PR.
+ * day's team kept on the phone. Nothing read back is kept. Its photos wait
+ * on the phone's « hse » shelf — never in the gallery — and go once sent, with
+ * the account, or past seven days (docs/36 §7).
  */
+export interface QueuedHsePhoto {
+  /** Its name on the shelf. */
+  id: string;
+  /** Sent as an `hse_photo`: a retry reuses it. */
+  fileId?: string;
+}
+
 export interface QueuedReport {
   /** Its `requestId`: the same however many times it is sent; a new one only when the person starts again after a refusal. */
   key: string;
@@ -23,6 +31,12 @@ export interface QueuedReport {
   /** An accident only: who was hurt, by worker id — 1 to `victimsMax`, each once. */
   victims?: string[];
   severity?: HseSeverity;
+  /** 0 to `photosMax`: sent first, each as an `hse_photo`, then the report points at them. */
+  photos?: QueuedHsePhoto[];
+  /** A photo left the phone before it was sent: the report waits for the person, never sent without it. */
+  photoLost?: true;
+  /** How many times the API did not take its photos: sent `LOCAL_ERROR_TRIES` times in all, then refused. */
+  resent?: number;
   queuedAt: number;
   attempts: number;
   nextTryAt: number;
@@ -44,7 +58,14 @@ const text = (value: unknown, max: number) => typeof value === 'string' && value
 const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const KINDS: readonly unknown[] = Object.values(HseEventKind);
 /** What the app writes, and nothing more: a field it never writes is a value it did not make. */
-const FIELDS = new Set(['key', 'worksiteId', 'kind', 'occurredAt', 'description', 'place', 'immediateActions', 'victims', 'severity', 'queuedAt', 'attempts', 'nextTryAt', 'refused', 'answerLost']);
+const FIELDS = new Set(['key', 'worksiteId', 'kind', 'occurredAt', 'description', 'place', 'immediateActions', 'victims', 'severity', 'photos', 'photoLost', 'resent', 'queuedAt', 'attempts', 'nextTryAt', 'refused', 'answerLost']);
+const isPhoto = (value: unknown): value is QueuedHsePhoto => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const photo = value as Record<string, unknown>;
+  return Object.keys(photo).every((field) => field === 'id' || field === 'fileId') && id(photo.id) && (photo.fileId === undefined || id(photo.fileId));
+};
 const SEVERITIES: readonly unknown[] = Object.values(HseSeverity);
 
 /** Whether a value read from the phone is a report as this app writes it: anything else is left out, never sent. */
@@ -76,6 +97,14 @@ export function isQueuedReport(value: unknown): value is QueuedReport {
         new Set(victims).size === victims.length &&
         SEVERITIES.includes(report.severity)
       : victims === undefined && report.severity === undefined) &&
+    (report.photos === undefined ||
+      (Array.isArray(report.photos) &&
+        report.photos.length > 0 &&
+        report.photos.length <= HSE_LIMITS.photosMax &&
+        report.photos.every(isPhoto) &&
+        new Set(report.photos.map((photo: QueuedHsePhoto) => photo.id)).size === report.photos.length)) &&
+    (report.photoLost === undefined || report.photoLost === true) &&
+    (report.resent === undefined || count(report.resent)) &&
     count(report.queuedAt) &&
     count(report.attempts) &&
     count(report.nextTryAt) &&
@@ -106,14 +135,18 @@ export function splitByAge(queue: readonly Queued[], now: number): { fresh: Queu
   return { fresh, dropped };
 }
 
-/** The next to send, in the order they were made: none refused, none waiting. */
-export const nextDue = (queue: readonly Queued[], now: number) => queue.find((report) => report.refused === undefined && isDue(report, now));
+/** A report's photos on the shelf, by name. */
+export const photosOf = (queue: readonly Queued[]) => queue.flatMap((item) => (isTalk(item) ? [] : (item.photos ?? []).map((photo) => photo.id)));
+
+/** The next to send, in the order they were made: none refused, none waiting, none whose photo is lost. */
+export const nextDue = (queue: readonly Queued[], now: number) =>
+  queue.find((item) => item.refused === undefined && (isTalk(item) || !item.photoLost) && isDue(item, now));
 
 /** Waiting to leave: not refused. */
 export const waiting = (queue: readonly Queued[]) => queue.filter((report) => report.refused === undefined);
 
-/** The body: what was kept, as it was kept. */
-export function bodyOf(report: QueuedReport): ICreateHseEvent {
+/** The body: what was kept, as it was kept — its photos by the `hse_photo` ids they were sent as. */
+export function bodyOf(report: QueuedReport, photoIds: readonly string[] = []): ICreateHseEvent {
   return {
     requestId: report.key,
     kind: report.kind,
@@ -123,6 +156,7 @@ export function bodyOf(report: QueuedReport): ICreateHseEvent {
     ...(report.immediateActions === undefined ? {} : { immediateActions: report.immediateActions }),
     ...(report.victims === undefined ? {} : { victims: [...report.victims] }),
     ...(report.severity === undefined ? {} : { severity: report.severity }),
+    ...(photoIds.length === 0 ? {} : { photoIds: [...photoIds] }),
   };
 }
 
@@ -135,10 +169,10 @@ const REFUSALS: Record<string, string> = {
 };
 
 /** The keys a refusal is kept under. */
-const REFUSED: ReadonlySet<unknown> = new Set([...Object.values(REFUSALS), 'hse.refused.app', 'hse.refused.forbidden', 'hse.refused.other']);
+const REFUSED: ReadonlySet<unknown> = new Set([...Object.values(REFUSALS), 'hse.refused.app', 'hse.refused.forbidden', 'hse.refused.other', 'hse.refused.photos']);
 
 /** `lost`: the request may have reached the API — no answer came back. An error of the app itself never left. */
-export type Outcome = { kind: 'retry'; lost: boolean } | { kind: 'session' } | { kind: 'refused'; reason: string };
+export type Outcome = { kind: 'retry'; lost: boolean } | { kind: 'session' } | { kind: 'refused'; reason: string } | { kind: 'resendPhotos' };
 
 /**
  * What a failed send means: no answer, a timeout, a server error, a limit —
@@ -162,6 +196,11 @@ export function outcomeOf(error: unknown, attempts: number): Outcome {
   }
   if (error.status === 403) {
     return { kind: 'refused', reason: 'hse.refused.forbidden' };
+  }
+  // Its photos not taken (#724: `form.errors.invalid` on `photoIds` — gone, another's, attached elsewhere): sent again from the phone.
+  const onPhotos = error.status === 400 ? error.fields?.find((field) => field.field === 'photoIds') : undefined;
+  if (onPhotos) {
+    return onPhotos.code === HSE_ERRORS.tooManyPhotos ? { kind: 'refused', reason: 'hse.refused.photos' } : { kind: 'resendPhotos' };
   }
   const code = error.fields?.map((field) => field.code).find((candidate) => candidate !== undefined && candidate in REFUSALS);
   return { kind: 'refused', reason: code ? REFUSALS[code]! : 'hse.refused.other' };

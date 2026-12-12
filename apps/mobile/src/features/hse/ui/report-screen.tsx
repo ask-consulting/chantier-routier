@@ -1,5 +1,5 @@
 import { HSE_LIMITS, HseEventKind, HseSeverity, hseEventIsLate, hseEventProblems, Permission } from '@chantia/shared';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { TeamOffline, useReportTeam } from '../team';
@@ -14,6 +14,8 @@ import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { occurredAtOf, offeredDays, siteClock } from '../model/occurred';
 import { useHseQueue } from '../offline/queue-provider';
+import { discardFile } from '@/shared/offline/photo-store';
+import { ReportPhotos, useReportPhotos } from './report-photos';
 import { problemLimit } from '../model/problem-limit';
 
 /** A name from the API, isolated: an Arabic name never turns the chip's sentence around, nor a Latin one an Arabic screen. */
@@ -25,8 +27,8 @@ const SEVERITIES = [HseSeverity.FIRST_AID, HseSeverity.MEDICAL, HseSeverity.LOST
  * A safety report from the « + » (docs/36 §4): what happened, then — for an
  * accident — who was hurt, picked from the chosen day's team, never typed, and how
  * serious; a near miss is three fields. It goes to the queue: sent at once
- * with network, kept on the phone without, seven days at most. No photo
- * until the API takes them; nothing read back is kept.
+ * with network, kept on the phone without, seven days at most, its photos
+ * with it (never in the gallery); nothing read back is kept.
  */
 export function ReportScreen() {
   const colors = useColors();
@@ -51,6 +53,10 @@ export function ReportScreen() {
   const [actions, setActions] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const photos = useReportPhotos();
+  // Read at once: a second press in the same frame finds it before any render.
+  const queueing = useRef(false);
+  const [busy, setBusy] = useState(false);
   // A worksite chosen before the rights changed: nothing read without hse:report there.
   const team = useReportTeam(accountId, worksiteId, day, worksiteId !== null && allows(Permission.HSE_REPORT, worksiteId));
   const accident = kind === HseEventKind.ACCIDENT;
@@ -70,6 +76,7 @@ export function ReportScreen() {
   }
 
   const submit = async () => {
+    if (queueing.current) return;
     const trimmed = { description: description.trim(), place: place.trim(), actions: actions.trim() };
     if (!worksiteId) return setError('hse.form.chooseWorksite');
     if (!occurredAt) return setError('hse.form.badTime');
@@ -79,15 +86,31 @@ export function ReportScreen() {
     );
     if (trimmed.description.length === 0) return setError('hse.form.descriptionRequired');
     if (problems.length > 0) return setError(`hse.form.problem.${problems[0]!.code.split('.').pop()}`);
-    await queue.report({
-      worksiteId,
-      kind,
-      occurredAt,
-      description: trimmed.description,
-      ...(trimmed.place ? { place: trimmed.place } : {}),
-      ...(trimmed.actions ? { immediateActions: trimmed.actions } : {}),
-      ...(accident ? { victims, severity: severity! } : {}),
-    });
+    queueing.current = true;
+    // The queue's from here: the screen left meanwhile deletes none of them.
+    const uris = photos.release();
+    setBusy(true);
+    try {
+      await queue.report(
+        {
+          worksiteId,
+          kind,
+          occurredAt,
+          description: trimmed.description,
+          ...(trimmed.place ? { place: trimmed.place } : {}),
+          ...(trimmed.actions ? { immediateActions: trimmed.actions } : {}),
+          ...(accident ? { victims, severity: severity! } : {}),
+        },
+        uris,
+      );
+    } catch {
+      // Not kept on the phone: said, what was typed still there; its photos, held by nobody now, go.
+      uris.forEach(discardFile);
+      return setError('hse.form.notKept');
+    } finally {
+      queueing.current = false;
+      setBusy(false);
+    }
     setDescription('');
     setVictims([]);
     setSeverity(null);
@@ -177,6 +200,9 @@ export function ReportScreen() {
           </View>
         </Card>
       )}
+      <Card style={styles.card}>
+        <ReportPhotos held={photos} />
+      </Card>
       <Button onPress={() => setMore(!more)}>{t(more ? 'hse.form.less' : 'hse.form.more')}</Button>
       {more && (
         <Card style={styles.card}>
@@ -190,7 +216,7 @@ export function ReportScreen() {
         </View>
       )}
       {sent && !error && <AppText>{t('hse.form.queued')}</AppText>}
-      <Button variant="primary" style={{ minHeight: 52 }} onPress={() => void submit()}>
+      <Button variant="primary" style={{ minHeight: 52 }} onPress={() => void submit()} disabled={busy || photos.busy}>
         {t('hse.form.send')}
       </Button>
       <MyReports />
@@ -201,17 +227,20 @@ export function ReportScreen() {
 /** The reports still on the phone: waiting, or refused and readable until taken off. */
 function MyReports() {
   const { t } = useI18n();
-  const { reports, discard, restart } = useHseQueue();
+  const { reports, discard, restart, sendWithoutPhotos } = useHseQueue();
   return (
     <>
       {reports.map((report) => (
         <Card key={report.key} style={styles.card}>
           <AppText style={{ fontWeight: '700' }}>{t(`pending.detail.hse.${report.kind}`)}</AppText>
           <AppText numberOfLines={3}>{report.description}</AppText>
-          <AppText variant="muted">{report.refused ? t(report.refused) : t('hse.form.waiting')}</AppText>
-          {report.refused && (
+          <AppText variant="muted">{t(report.refused ?? (report.photoLost ? 'hse.form.photoLost' : 'hse.form.waiting'))}</AppText>
+          {(report.refused || report.photoLost) && (
             <View style={styles.wrap}>
-              {report.refused === 'hse.refused.requestIdTaken' && <Button onPress={() => void restart(report.key)}>{t('hse.form.restart')}</Button>}
+              {(report.refused === 'hse.refused.requestIdTaken' || report.refused === 'hse.refused.photos') && <Button onPress={() => void restart(report.key)}>{t('hse.form.restart')}</Button>}
+              {(report.refused === 'hse.refused.photos' || (!report.refused && report.photoLost)) && (
+                <Button onPress={() => void sendWithoutPhotos(report.key)}>{t(report.refused ? 'journal.sendWithoutPhotos' : 'hse.form.sendWithoutLost')}</Button>
+              )}
               <Button onPress={() => discard(report.key)}>{t('hse.form.discard')}</Button>
             </View>
           )}
