@@ -296,12 +296,12 @@ describe('PurchaseOrders', () => {
       expect(new Set(sent().map((data) => data.clientId)).size).toBe(1);
     });
 
-    it('waiting for the network, « Annuler » closes it and nothing ever leaves', async () => {
+    it.each(['Annuler', 'Fermer'])('waiting for the network, « %s » closes it and nothing ever leaves', async (way) => {
       mock.onPost(DELIVERIES).reply(201, {});
       try {
         await open({ online: false });
         await dialog().findByText(/En attente du réseau/);
-        press('Annuler');
+        press(way);
         expect(screen.queryByRole('dialog')).toBeNull();
       } finally {
         await act(async () => onlineManager.setOnline(true));
@@ -427,12 +427,12 @@ describe('PurchaseOrders', () => {
       }
     });
 
-    it('waiting for the network, « Annuler » closes it and nothing ever leaves', async () => {
+    it.each(['Annuler', 'Fermer'])('waiting for the network, « %s » closes it and nothing ever leaves', async (way) => {
       mock.onPost(ORDERS).reply(201, order);
       try {
         await issue({ online: false });
         await drawer().findByText(/En attente du réseau/);
-        press('Annuler');
+        press(way);
         expect(screen.queryByRole('dialog')).toBeNull();
       } finally {
         await act(async () => onlineManager.setOnline(true));
@@ -464,6 +464,10 @@ describe('PurchaseOrders', () => {
       expect(drawer().getByText(/Le total est trop grand/)).toBeTruthy();
       expect(button().disabled).toBe(true);
 
+      // One past the API's own bound on a quantity, its total still counted exactly.
+      type('100000000000', '1');
+      expect(drawer().getByText(/moins de 100 milliards/)).toBeTruthy();
+      expect(button().disabled).toBe(true);
       type('99999999999999', '12');
       expect(drawer().getByText(/moins de 100 milliards/)).toBeTruthy();
       expect(button().disabled).toBe(true);
