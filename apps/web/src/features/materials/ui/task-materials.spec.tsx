@@ -139,6 +139,14 @@ describe('TaskMaterials', () => {
     expect(screen.getByText('Matières prévues sur la phase :')).toBeTruthy();
   });
 
+  it('says the materials could not be read, rather than none planned', async () => {
+    mock.onGet(`/worksites/${ID}/task-materials`).reply(500, {});
+    renderWithProviders(<TaskMaterials worksiteId={ID} initialPhaseIndex={0} />);
+
+    expect(await screen.findByText('Impossible de charger les matières.')).toBeTruthy();
+    expect(screen.queryByLabelText('Phase')).toBeNull();
+  });
+
   it('keeps prices and actions from whoever sees or changes them on another worksite only', async () => {
     onlyOn = 'another-worksite';
     mock.onGet(`/worksites/${ID}/task-materials`).reply(

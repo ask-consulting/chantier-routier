@@ -137,7 +137,7 @@ export function ClientDrawer({
             value={form.values.line2}
             onChange={(event) => form.setValue('line2', event.target.value)}
           />
-          <div className="grid grid-cols-1 gap-stack sm:grid-cols-[8rem_1fr]">
+          <div className="grid grid-cols-1 gap-stack sm:grid-cols-[8rem_minmax(0,1fr)]">
             <Field
               label={t('postalCode')}
               inputMode="numeric"

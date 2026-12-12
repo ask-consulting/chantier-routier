@@ -392,7 +392,9 @@ describe('TaskQuantities', () => {
       expect(closed()).toEqual([true, true, true, true]);
 
       press('Renvoyer');
-      await screen.findByText('Quantité enregistrée.');
+      // Beside the button, where the press was — not above the fields, out of sight on a phone.
+      const recorded = await screen.findByText('Quantité enregistrée.');
+      expect(amount().compareDocumentPosition(recorded) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(sent()[0]!.clientId).toMatch(/^[0-9a-f-]{36}$/);
       expect(sent()[1]).toEqual(sent()[0]);
       expect(closed()).toEqual([false, false, false, false]);
@@ -404,13 +406,13 @@ describe('TaskQuantities', () => {
       expect(sent()[2]!.clientId).not.toBe(sent()[0]!.clientId);
     });
 
-    it('a refusal of the second send says nothing of the first: still held, the reason given', async () => {
+    it('a refusal of the second send says nothing of the first: still held, one message that says what to do', async () => {
       mock.onPost(URL).networkErrorOnce().onPost(URL).reply(400, { statusCode: 400, message: 'x', errors: [] });
       await record();
       await screen.findByText(/peut-être été enregistrée/);
       press('Renvoyer');
-      expect(await screen.findByText(/enregistrement a échoué/)).toBeTruthy();
-      expect(screen.getByText(/peut-être été enregistrée/)).toBeTruthy();
+      expect(await screen.findByText(/Abandonnez, puis regardez les saisies/)).toBeTruthy();
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
       expect(amount().matches(':disabled')).toBe(true);
     });
 

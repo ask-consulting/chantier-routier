@@ -2,7 +2,7 @@
 
 import { useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
+import { Alert, AnswerAlert, Button, Card, CardBody, Field } from '@/shared/ui';
 import { ApiError, SessionUnreachableError } from '@/shared/api/http-client';
 import { savedNothing } from '@/shared/lib/request-id';
 import { changePassword } from '../api/auth.api';
@@ -88,7 +88,9 @@ export function ChangePasswordPage() {
           <form method="post" onSubmit={submit} className="flex flex-col gap-4">
             <Alert tone="signal">{t('everywhere')}</Alert>
             {failure && (
-              <Alert tone="danger">{'rule' in failure ? tRules(failure.rule, { min: DEFAULT_MIN_PASSWORD_LENGTH }) : t(failure.key)}</Alert>
+              <AnswerAlert tone="danger" answer={failure}>
+                {'rule' in failure ? tRules(failure.rule, { min: DEFAULT_MIN_PASSWORD_LENGTH }) : t(failure.key)}
+              </AnswerAlert>
             )}
             <Field
               label={t('current')}

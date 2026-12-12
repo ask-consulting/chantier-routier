@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Permission, siteToday, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
-import { Can, useEveryPermission, usePermission, useSession } from '@/features/auth';
+import { Can, useEveryPermission, useOutsideParty, usePermission, useSession } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
 import { ContractItems, ExpectedLatePenalty, useForgetContractWhenDenied, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
 import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
@@ -62,6 +62,12 @@ function Allowed({
       {children}
     </Can>
   );
+}
+
+/** A page the API keeps for the company's own accounts: said to an outside party, and nothing asked. */
+function CompanyOnly({ children }: { children: ReactNode }) {
+  const t = useTranslations('worksiteNav');
+  return useOutsideParty() ? <EmptyState title={t('noAccess')} description={t('companyOnlyDescription')} /> : children;
 }
 
 /** A page of the worksite that has no profile card: its name, then the section. */
@@ -167,11 +173,13 @@ export function EquipmentLogsScreen() {
   return (
     <CurrentWorksite>
       {(worksite) => (
-        <Allowed permission={Permission.WORKSITE_READ} worksiteId={worksite.id}>
-          <Section title={t('equipmentLogs')} name={worksite.name}>
-            <EquipmentLogs worksiteId={worksite.id} />
-          </Section>
-        </Allowed>
+        <CompanyOnly>
+          <Allowed permission={Permission.WORKSITE_READ} worksiteId={worksite.id}>
+            <Section title={t('equipmentLogs')} name={worksite.name}>
+              <EquipmentLogs worksiteId={worksite.id} />
+            </Section>
+          </Allowed>
+        </CompanyOnly>
       )}
     </CurrentWorksite>
   );
@@ -182,18 +190,22 @@ export function MaterialsScreen() {
   return (
     <CurrentWorksite>
       {(worksite) => (
-        <Section title={t('materials')} name={worksite.name}>
-          <Card>
-            <CardBody>
-              <TaskMaterials
-                worksiteId={worksite.id}
-                initialPhaseIndex={currentPhaseIndex(worksite)}
-              />
-            </CardBody>
-          </Card>
-          {/* What was used, beside what was planned: no price on it, whatever the right (docs/25). */}
-          {CONSUMPTION_READY && <UsedMaterials worksiteId={worksite.id} />}
-        </Section>
+        <CompanyOnly>
+          <Allowed permission={Permission.MATERIAL_READ}>
+            <Section title={t('materials')} name={worksite.name}>
+              <Card>
+                <CardBody>
+                  <TaskMaterials
+                    worksiteId={worksite.id}
+                    initialPhaseIndex={currentPhaseIndex(worksite)}
+                  />
+                </CardBody>
+              </Card>
+              {/* What was used, beside what was planned: no price on it, whatever the right (docs/25). */}
+              {CONSUMPTION_READY && <UsedMaterials worksiteId={worksite.id} />}
+            </Section>
+          </Allowed>
+        </CompanyOnly>
       )}
     </CurrentWorksite>
   );

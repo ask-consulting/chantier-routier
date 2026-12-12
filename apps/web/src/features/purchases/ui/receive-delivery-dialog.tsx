@@ -45,11 +45,12 @@ export function ReceiveDeliveryDialog({
       Object.fromEntries(order.lines.map((line) => [line.id, line.receipt.remaining > 0 ? String(line.receipt.remaining) : ''])),
     );
 
-  const lines = order.lines.map((line) => ({ line, text: quantities[line.id] ?? '' }));
-  const received = lines
-    .filter(({ text }) => text.trim() !== '')
-    .map(({ line, text }) => ({ orderLineId: line.id, quantity: typed(text, 0, MAX_QUANTITY) }));
-  const valid = received.length > 0 && received.every((entry) => entry.quantity !== null && entry.quantity > 0);
+  const lines = order.lines.map((line) => {
+    const text = quantities[line.id] ?? '';
+    return { line, filled: text.trim() !== '', text, quantity: typed(text, 0.001, MAX_QUANTITY) };
+  });
+  const received = lines.filter(({ filled }) => filled).map(({ line, quantity }) => ({ orderLineId: line.id, quantity }));
+  const valid = received.length > 0 && received.every((entry) => entry.quantity !== null);
 
   const nameOf = (line: IPurchaseOrder['lines'][number]) => line.label ?? translated(line.labels, locale, line.materialId);
   // A refusal counts the lines as sent: those left empty are not among them.
@@ -61,7 +62,11 @@ export function ReceiveDeliveryDialog({
   // The API says why it refused: the order closed meanwhile, a date ahead, a line.
   const refused = record.error instanceof ApiError ? record.error.fields?.[0] : undefined;
   const known = refused?.code.startsWith('purchases.errors.') ? `errors.${refused.code.slice('purchases.errors.'.length)}` : null;
-  const why = known && t.has(known)
+  const turnedDown = record.isError && savedNothing(record.error);
+  // Held, the refusal tells nothing of the first send — an order closed since may be closed by it.
+  const why = held && refused?.code !== 'purchases.errors.clientIdTaken'
+    ? t('receiptRefusedAfterSilence')
+    : known && t.has(known)
     ? t(known)
     : refused?.field === 'deliveredOn'
       ? t('errors.deliveredOn')
@@ -116,9 +121,8 @@ export function ReceiveDeliveryDialog({
         // What the send came to is said by its button: at the top, it was out of sight of who pressed.
         footer={
           <div className="flex flex-col gap-3">
-            {held && <Alert tone="signal">{t('mayBeReceived')}</Alert>}
-            {/* Held, a refusal of the second send is said too: it tells nothing of the first. */}
-            {record.isError && savedNothing(record.error) && <Alert tone="danger">{why}</Alert>}
+            {held && !turnedDown && <Alert tone="signal">{t('mayBeReceived')}</Alert>}
+            {turnedDown && <Alert tone="danger">{why}</Alert>}
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={leave} disabled={record.isPending && !record.isPaused}>
                 {t(held ? 'giveUp' : 'cancel')}
@@ -141,13 +145,14 @@ export function ReceiveDeliveryDialog({
             <Field label={t('deliveredOn')} type="date" required disabled={fixed} value={deliveredOn} onChange={(event) => setDeliveredOn(event.target.value)} />
             <Field label={t('noteNumber')} maxLength={60} disabled={fixed} value={noteNumber} onChange={(event) => setNoteNumber(event.target.value)} />
           </div>
-          {lines.map(({ line, text }) => (
+          {lines.map(({ line, filled, text, quantity }) => (
             <Field
               key={line.id}
               label={`${nameOf(line)} (${line.unit})`}
               hint={t('orderedDelivered', { ordered: line.receipt.ordered, delivered: line.receipt.delivered })}
               inputMode="decimal"
               disabled={fixed}
+              error={filled && quantity === null ? t('errors.quantityInvalid') : undefined}
               value={text}
               onChange={(event) => setQuantities((current) => ({ ...current, [line.id]: event.target.value }))}
             />

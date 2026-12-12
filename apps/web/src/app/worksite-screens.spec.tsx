@@ -2,7 +2,7 @@ import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Permission } from '@chantia/shared';
 import { renderWithProviders } from '@/test/render';
-import { ContractScreen, CostsScreen, HomeScreen, JournalScreen, LinearScreen } from './worksite-screens';
+import { ContractScreen, CostsScreen, EquipmentLogsScreen, HomeScreen, JournalScreen, LinearScreen, MaterialsScreen } from './worksite-screens';
 
 /**
  * A worksite page reached by its address without the right to it says so —
@@ -16,6 +16,11 @@ vi.mock('@/features/auth/model/use-permissions', async (actual) => ({
   ...(await actual<object>()),
   useEveryPermission: (wanted: readonly Permission[]) => wanted.every((permission) => held.includes(permission)),
 }));
+let outside = false;
+vi.mock('@/features/auth/model/use-outside-party', () => ({ useOutsideParty: () => outside }));
+vi.mock('@/features/materials', () => ({ TaskMaterials: () => <p>matières des tâches</p>, MaterialPicker: () => null }));
+vi.mock('@/features/consumptions', () => ({ CONSUMPTION_READY: true, WorksiteConsumptions: () => <p>matières consommées</p> }));
+vi.mock('@/features/equipment-logs', () => ({ EQUIPMENT_LOGS_READY: true, EquipmentLogs: () => <p>le carnet</p> }));
 vi.mock('@/features/my-worksites', () => ({
   CurrentWorksite: ({ children }: { children: (worksite: { id: string; name: string }) => React.ReactNode }) =>
     children({ id: 'ws-1', name: 'RN7' }),
@@ -46,7 +51,10 @@ vi.mock('@/features/worksites', () => ({
   WorksitePage: () => null,
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  outside = false;
+});
 
 describe('worksite screens reached without the right', () => {
   it.each([
@@ -54,12 +62,13 @@ describe('worksite screens reached without the right', () => {
     ['the linear view, without worksite:read', LinearScreen, [Permission.CONTRACT_READ]],
     ['the schedule, without contract:read', ContractScreen, [Permission.WORKSITE_READ]],
     ['the costs, without worksite:read', CostsScreen, [Permission.BUDGET_READ, Permission.CONTRACT_READ]],
+    ['the materials, without material:read', MaterialsScreen, [Permission.WORKSITE_READ]],
     ['the journal, without journal:read', JournalScreen, [Permission.WORKSITE_READ, Permission.EXPENSE_READ]],
   ] as const)('says access is refused: %s', (_case, Screen, permissions) => {
     held = [...permissions];
     renderWithProviders(<Screen />);
     expect(screen.getByText('Accès refusé')).toBeTruthy();
-    expect(screen.queryByText(/bordereau|la route|les coûts|le journal/)).toBeNull();
+    expect(screen.queryByText(/bordereau|la route|les coûts|le journal|matières/)).toBeNull();
   });
 
   it.each([
@@ -90,6 +99,20 @@ describe('worksite screens reached without the right', () => {
     renderWithProviders(<Screen />);
     expect(screen.getByText(content)).toBeTruthy();
     expect(screen.queryByText('Accès refusé')).toBeNull();
+  });
+
+  it.each([
+    [MaterialsScreen, /matières/],
+    [EquipmentLogsScreen, /le carnet/],
+  ] as const)('keeps a page of the company’s own from an outside party, and draws it for the others', (Screen, content) => {
+    held = [Permission.WORKSITE_READ, Permission.MATERIAL_READ];
+    renderWithProviders(<Screen />);
+    expect(screen.getAllByText(content).length).toBeGreaterThan(0);
+    cleanup();
+    outside = true;
+    renderWithProviders(<Screen />);
+    expect(screen.getByText('Cette page est réservée aux comptes de l’entreprise.')).toBeTruthy();
+    expect(screen.queryByText(content)).toBeNull();
   });
 
   it('shows today’s journal on the home only to one who reads this worksite’s journal', () => {
