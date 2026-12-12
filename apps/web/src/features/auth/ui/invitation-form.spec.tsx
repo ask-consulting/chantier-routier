@@ -33,6 +33,19 @@ describe('asking for the code of an invitation', () => {
     }
   });
 
+  it('no network: says so, never that a code arrives; asked again, the usual words', async () => {
+    api.onPost('/auth/invitation/code').networkError();
+    renderWithProviders(<InvitationForm token="aB3xK9-qZ_7mN2pL5rT8vW1yC4" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'M’envoyer le code' }));
+    expect(await screen.findByText('Pas de connexion. Vérifiez le réseau.')).toBeTruthy();
+    expect(screen.queryByText(/un code arrive par email/)).toBeNull();
+
+    api.onPost('/auth/invitation/code').reply(202);
+    fireEvent.click(screen.getByRole('button', { name: 'M’envoyer le code' }));
+    expect(await screen.findByText(/un code arrive par email/)).toBeTruthy();
+    expect(screen.queryByText('Pas de connexion. Vérifiez le réseau.')).toBeNull();
+  });
+
   it('says it in Arabic too', () => {
     expect(ar.invitation.codeSent).toContain('3 مرّات في الساعة على الأكثر');
   });

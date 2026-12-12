@@ -3,10 +3,11 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRequestId } from '@/shared/lib/request-id';
-import { HseEventKind, HseSeverity, siteToday, type IHseEvent } from '@chantia/shared';
+import { HseEventKind, HseSeverity, Permission, siteToday, type IHseEvent } from '@chantia/shared';
 import { cn } from '@/shared/lib/cn';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { Alert, Button, Checkbox, Field, Select, Skeleton } from '@/shared/ui';
+import { usePermission } from '@/features/auth';
 import { useCorrectHseEvent, useCreateHseEvent, useHseTeam } from '../api/hse.queries';
 import {
   correctionBody,
@@ -91,9 +92,11 @@ export function HseReportForm({
   // Kept after a cut or a 5xx — sent again, it is the same report; renewed after a refusal.
   const { requestId, afterFailure } = useRequestId();
   // The date only bounds the asking: the API answers who is assigned now (docs/36 §5.8).
-  const read = useHseTeam(worksiteId, siteToday(new Date()), true);
+  // Never the accident's own day: past the limit, it would be refused. A corrector may not hold the route's right: not asked then.
+  const reports = usePermission(Permission.HSE_REPORT, worksiteId);
+  const read = useHseTeam(worksiteId, siteToday(new Date()), reports);
   // Still being read (`undefined`): no victim can be picked yet, so an accident is held by the victims' own rule.
-  const teamRead: readonly HseTeamMember[] | null | undefined = read.isSuccess ? read.data : read.isError ? null : undefined;
+  const teamRead: readonly HseTeamMember[] | null | undefined = read.isSuccess ? read.data : read.isError || !reports ? null : undefined;
   // A correction offers the report's own victims too, whatever the read.
   const team = correcting ? correctionTeam(teamRead ?? null, correcting) : teamRead;
   const [reason, setReason] = useState('');
@@ -170,7 +173,7 @@ export function HseReportForm({
               <Skeleton className="h-10" />
             ) : team === null ? (
               <Alert tone="signal">{t('teamUnreadable')}</Alert>
-            ) : team.length === 0 ? (
+            ) : team.length === 0 && teamRead ? (
               <p className="text-sm text-fg-muted">{t('teamEmpty')}</p>
             ) : (
               team.map((member) => (
@@ -184,6 +187,8 @@ export function HseReportForm({
                 />
               ))
             )}
+            {/* The team unread, or not this account's to read: the report's own stay, nobody else can be picked. */}
+            {correcting && teamRead === null && <p className="text-xs text-fg-muted">{t('teamOnlyNamed')}</p>}
             {errorOf('victims') && (
               <p id="hse-victims-error" className="text-xs text-danger">
                 {errorOf('victims')}
