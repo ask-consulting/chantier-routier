@@ -1,4 +1,5 @@
 export * from './alert';
+export * from './answer-alert';
 export * from './avatar';
 export * from './badge';
 export * from './bottom-tab-bar';
