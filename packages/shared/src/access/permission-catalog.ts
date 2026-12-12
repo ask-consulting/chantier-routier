@@ -100,6 +100,18 @@ export function needsWorksite(
   return !access.allWorksites && access.worksiteIds.length === 0 && permissions.some((p) => ON_A_WORKSITE.has(p));
 }
 
+/** 400, field `permissions` of a profile: `hse:manage` without `hse:read` (docs/36 §2.3). */
+export const HSE_MANAGE_NEEDS_READ = 'access.errors.manageNeedsRead';
+
+/**
+ * Whether a profile manages safety reports it could not read. Refused, never
+ * completed in silence: `hse:read` shows the victims' names and the photos,
+ * so the administrator ticks it knowingly.
+ */
+export function managesHseWithoutReading(permissions: readonly Permission[]): boolean {
+  return permissions.includes(Permission.HSE_MANAGE) && !permissions.includes(Permission.HSE_READ);
+}
+
 /** Keeps known permissions only, once each, in the catalogue's order. */
 export function normalizePermissions(permissions: readonly string[]): Permission[] {
   const wanted = new Set(permissions);
