@@ -127,7 +127,6 @@ export const fr = {
     equipment: 'Parc matériel',
     materials: 'Matières',
     costs: 'Coûts et paie',
-    invitations: 'Invitations',
     soon: 'Bientôt',
     soonLabel: '{label}, bientôt',
     settings: 'Réglages',
@@ -1114,6 +1113,7 @@ export const fr = {
     problem: { label: 'Signaler un problème', hint: 'Panne, retard, accident' },
     talk: { label: 'Causerie sécurité', hint: 'Le sujet du jour, qui était là' },
   },
+  camera: { refused: 'Appareil photo refusé', allow: 'Autorisez l’appareil photo dans les réglages du téléphone, puis réessayez.' },
   notKnown: {
     reading: 'Lecture de vos droits et de vos chantiers…',
     failed: 'Vos droits ou vos chantiers n’ont pas pu être lus.',

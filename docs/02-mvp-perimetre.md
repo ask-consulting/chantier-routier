@@ -171,7 +171,9 @@ pour iOS et Android.
 > quel (200), l'heure du téléphone comprise dans l'empreinte ; elle est ramenée entre la
 > réception et huit jours avant, sans refus. L'historique (`GET`, `worksite:read`) et le
 > dernier contrôle de chaque ligne dans le planning (`lastCheck`) suffisent au MVP ; les
-> listes de contrôle et le passage outre de l'admin viendront après.
+> listes de contrôle et le passage outre de l'admin viendront après. L'historique se lit sur le
+> web ; le mobile enregistre un contrôle mais ne relit pas les anciens (décision provisoire du
+> tech lead, 12 décembre 2026).
 >
 > **Décision provisoire (tech lead, décembre 2026)** : les intervenants extérieurs invités sur
 > le chantier (maître d'œuvre, bureau de contrôle, laboratoire…) lisent l'historique des

@@ -37,7 +37,7 @@ const ts = jest.requireActual<{
   createSourceFile(name: string, text: string, target: number, setParents: boolean, kind: number): SourceFile;
   forEachChild(node: Node, visit: (child: Node) => void): void;
   ScriptTarget: { Latest: number };
-  ScriptKind: { TSX: number };
+  ScriptKind: { TS: number; TSX: number };
   SyntaxKind: {
     JsxText: number;
     JsxAttribute: number;
@@ -92,13 +92,14 @@ function sources(dir: string): string[] {
     if (statSync(path).isDirectory()) {
       return name === 'node_modules' || name === 'test' ? [] : sources(path);
     }
-    return /\.tsx$/.test(name) && !/\.spec\.tsx$/.test(name) ? [path] : [];
+    // The `.ts` too: a hook opens a window (`Alert.alert`) as well as a screen does.
+    return /\.tsx?$/.test(name) && !/\.spec\.tsx?$/.test(name) ? [path] : [];
   });
 }
 
 /** The words written in the JSX of a source, each with its line. */
-export function hardcoded(source: string): { line: number; text: string }[] {
-  const file = ts.createSourceFile('x.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+export function hardcoded(source: string, name = 'x.tsx'): { line: number; text: string }[] {
+  const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true, name.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const found: { line: number; text: string }[] = [];
   const say = (node: Node, text: string) =>
     BRAND.has(text.trim()) ||
@@ -180,7 +181,7 @@ describe('hard-coded text (the guard)', () => {
   it('writes no word in the JSX: every one goes through t()', () => {
     const found = sources(SRC).flatMap((path) => {
       const file = relative(SRC, path);
-      return ALLOWED.some((allowed) => allowed.file === file) ? [] : hardcoded(readFileSync(path, 'utf8')).map(({ line, text }) => `${file}:${line}  ${text}`);
+      return ALLOWED.some((allowed) => allowed.file === file) ? [] : hardcoded(readFileSync(path, 'utf8'), file).map(({ line, text }) => `${file}:${line}  ${text}`);
     });
     expect(found).toEqual([]);
   });

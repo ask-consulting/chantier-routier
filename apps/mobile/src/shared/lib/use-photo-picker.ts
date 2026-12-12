@@ -1,5 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Alert } from 'react-native';
+import { useI18n } from '@/shared/i18n/i18n-provider';
 
 export interface PickedPhoto {
   uri: string;
@@ -17,6 +18,7 @@ export interface PickedPhoto {
  * A refusal says what was refused instead of failing silently.
  */
 export function usePhotoPicker() {
+  const { t } = useI18n();
   const toPhotos = (result: ImagePicker.ImagePickerResult): PickedPhoto[] =>
     result.canceled
       ? []
@@ -30,7 +32,7 @@ export function usePhotoPicker() {
   const takePhoto = async (): Promise<PickedPhoto[]> => {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert("Appareil photo refusé", "Autorisez l'appareil photo dans les réglages du téléphone.");
+      Alert.alert(t('camera.refused'), t('camera.allow'));
       return [];
     }
     return toPhotos(await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 }));

@@ -1,4 +1,4 @@
-import { Bell, BrickWall, ChevronRight, Handshake, Mail, Truck, Wallet } from 'lucide-react-native';
+import { Bell, BrickWall, ChevronRight, Handshake, Truck, Wallet } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { I18nManager, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
@@ -18,8 +18,8 @@ import { AppText, Avatar, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 /**
  * The « Menu » tab: who you are, every other section as a tile, the settings.
  *
- * The sections exist on the web; on the phone, those without a screen yet are
- * tiles marked « Bientôt », so the menu already shows the whole product.
+ * Every tile has its screen here; without its right, it stays closed, marked
+ * « Bientôt ». Inviting people is done on the web (tech lead, 2026-12-12).
  */
 const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' | '/site-equipment' | '/site-materials' | '/site-costs' | '/clients'; needs?: Permission }[] = [
   { label: 'menu.notifications', Icon: Bell, href: '/notifications' },
@@ -31,7 +31,6 @@ const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' | '/
   { label: 'menu.materials', Icon: BrickWall, href: '/site-materials', needs: Permission.WORKSITE_READ },
   // What a worksite costs against its budget, online only — budget:read on the worksite chosen.
   { label: 'menu.costs', Icon: Wallet, href: '/site-costs', needs: Permission.BUDGET_READ },
-  { label: 'menu.invitations', Icon: Mail },
 ];
 
 export default function MenuScreen() {

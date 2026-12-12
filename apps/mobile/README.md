@@ -66,6 +66,10 @@ npx eas-cli@latest build -p android --profile preview
 EAS construit l'application dans le cloud et renvoie un lien vers l'APK, à
 ouvrir sur le téléphone. Les profils sont dans `eas.json`.
 
+Le profil `production` n'a **pas** d'adresse d'API, et c'est voulu : elle n'est
+pas décidée. Une application construite avec ce profil s'arrête au démarrage,
+plutôt que de parler au mauvais serveur.
+
 Le lien d'invitation `chantia://invitation#<jeton>` n'ouvre l'application que
 dans un APK : Expo Go ne connaît pas le schéma `chantia://`.
 
