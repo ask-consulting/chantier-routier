@@ -41,8 +41,8 @@ export interface NewHseEvent extends HseReportContent {
 export interface HsePort {
   /** The report kept under this key, of any worksite of the company. */
   byRequestId(requestId: string): Promise<HseEventRow | null>;
-  /** What a report corrected since first said: its version 1. */
-  asReported(eventId: string): Promise<HseReportContent>;
+  /** What a report corrected since first said: its version 1 — null when it is kept no more. */
+  asReported(eventId: string): Promise<HseReportContent | null>;
   /** A report of this worksite, or null — another's, unknown, or of another company alike. */
   event(worksiteId: string, eventId: string): Promise<HseEventRow | null>;
   /** The worksite's reports, newest first — only those by `reportedById` when named. */

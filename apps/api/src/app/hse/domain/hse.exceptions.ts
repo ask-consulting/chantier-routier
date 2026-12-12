@@ -18,7 +18,7 @@ export class VictimNotOnWorksiteException extends DomainException {
   }
 }
 
-/** 409, field `requestId`: the key is another author's, or another worksite's — never that row's id. */
+/** 409, field `requestId`: the key is another author's, another worksite's, or was used with another content — never that row's id. */
 export class HseRequestIdTakenException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
   constructor() {

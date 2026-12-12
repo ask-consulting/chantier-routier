@@ -2,7 +2,7 @@
 
 import { useState, type ComponentType } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { purchaseLineTotal, purchaseOrderTotal, type ICreatePurchaseOrder, type MaterialUnit } from '@chantia/shared';
+import { MAX_QUANTITY, purchaseLineTotal, purchaseOrderTotal, type ICreatePurchaseOrder, type MaterialUnit } from '@chantia/shared';
 import { Alert, Button, ConfirmDialog, Drawer, Field, Select } from '@/shared/ui';
 import { ApiError } from '@/shared/api/http-client';
 import { savedNothing } from '@/shared/lib/request-id';
@@ -67,7 +67,7 @@ export function PurchaseOrderDrawer({
   const [lines, setLines] = useState<Line[]>(() => [emptyLine()]);
 
   const parsed = lines.map((line) => {
-    const quantity = typed(line.quantity, 0.001);
+    const quantity = typed(line.quantity, 0.001, MAX_QUANTITY);
     const price = typed(line.price, 0);
     const unitPrice = price === null ? null : toStoredAmount(price);
     return {
@@ -80,6 +80,8 @@ export function PurchaseOrderDrawer({
   const complete = parsed.every((entry) => entry.line.materialId && entry.quantity !== null && entry.unitPrice !== null);
   const valid = supplierId !== '' && orderedOn !== '' && complete && (expectedOn === '' || expectedOn >= orderedOn);
   const total = complete ? purchaseOrderTotal(parsed.map((entry) => ({ lineTotal: entry.lineTotal ?? 0 }))) : null;
+  // Past what is counted exactly, the API has no such amount: not sent.
+  const tooMuch = total !== null && !Number.isSafeInteger(total);
 
   const change = (key: number, patch: Partial<Line>) =>
     setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
@@ -98,7 +100,7 @@ export function PurchaseOrderDrawer({
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!held && !valid) {
+    if (!held && (!valid || tooMuch)) {
       return;
     }
     const data: ICreatePurchaseOrder = held ?? {
@@ -122,7 +124,17 @@ export function PurchaseOrderDrawer({
       },
     });
   };
-  const leave = () => (held ? setLeaving(true) : onClose());
+  const leave = () => {
+    // Waiting for the network, nothing has left: that send is taken back. Gone meanwhile, it is waited for.
+    if (issue.isPaused && !issue.takeBack()) {
+      return;
+    }
+    if (held) {
+      setLeaving(true);
+    } else {
+      onClose();
+    }
+  };
   const giveUp = () => {
     // It may be there: the list says so before anyone types it again.
     refresh();
@@ -136,30 +148,32 @@ export function PurchaseOrderDrawer({
         title={t('createTitle')}
         closeLabel={t('close')}
         onClose={leave}
-        busy={issue.isPending}
+        busy={issue.isPending && !issue.isPaused}
+        // What the send came to is said by its button: at the top, it was out of sight of who pressed.
         footer={
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
-            {total !== null && (
-              <span className="text-sm text-fg-muted sm:me-auto">
-                {t('total')} <span className="font-semibold tabular-nums text-fg">{formatAmount(total, locale)}</span>
-              </span>
-            )}
-            <Button variant="secondary" onClick={leave} disabled={issue.isPending}>
-              {t(held ? 'giveUp' : 'cancel')}
-            </Button>
-            <Button variant="primary" type="submit" form="purchase-order-form" loading={issue.isPending} disabled={!held && !valid}>
-              {t(held ? 'sendAgain' : 'issue')}
-            </Button>
+          <div className="flex flex-col gap-3">
+            {held && <Alert tone="signal">{t('mayBeIssued')}</Alert>}
+            {/* Held, a refusal of the second send is said too: it tells nothing of the first. */}
+            {issue.isError && savedNothing(issue.error) && <Alert tone="danger">{why}</Alert>}
+            {tooMuch && <Alert tone="danger">{t('totalTooBig')}</Alert>}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+              {total !== null && (
+                <span className="text-sm text-fg-muted sm:me-auto">
+                  {t('total')} <span className="font-semibold tabular-nums text-fg">{formatAmount(total, locale)}</span>
+                </span>
+              )}
+              <Button variant="secondary" onClick={leave} disabled={issue.isPending && !issue.isPaused}>
+                {t(held ? 'giveUp' : 'cancel')}
+              </Button>
+              <Button variant="primary" type="submit" form="purchase-order-form" loading={issue.isPending} disabled={!held && (!valid || tooMuch)}>
+                {t(held ? 'sendAgain' : 'issue')}
+              </Button>
+            </div>
           </div>
         }
       >
         <form id="purchase-order-form" onSubmit={submit} className="flex flex-col gap-section">
-          {held && <Alert tone="signal">{t('mayBeIssued')}</Alert>}
-          {/* Held, a refusal of the second send is said too: it tells nothing of the first. */}
-          {issue.isError && savedNothing(issue.error) && <Alert tone="danger">{why}</Alert>}
-
           <fieldset disabled={fixed} className="flex min-w-0 flex-col gap-section">
-
             <fieldset className="flex min-w-0 flex-col gap-stack">
               <Select
                 label={t('supplier')}
@@ -186,7 +200,7 @@ export function PurchaseOrderDrawer({
 
             <fieldset className="flex min-w-0 flex-col gap-stack">
               <legend className="mb-2 text-sm font-semibold">{t('lines')}</legend>
-              {parsed.map(({ line, lineTotal }, index) => (
+              {parsed.map(({ line, quantity, unitPrice, lineTotal }, index) => (
                 <div key={line.key} className="flex flex-col gap-3 rounded-lg border border-border p-3">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium">{t('lineN', { n: index + 1 })}</span>
@@ -212,12 +226,14 @@ export function PurchaseOrderDrawer({
                       inputMode="decimal"
                       value={line.quantity}
                       onChange={(event) => change(line.key, { quantity: event.target.value })}
+                      error={line.quantity.trim() !== '' && quantity === null ? t('errors.quantityInvalid') : undefined}
                     />
                     <Field
                       label={t('unitPrice')}
                       inputMode="decimal"
                       value={line.price}
                       onChange={(event) => change(line.key, { price: event.target.value })}
+                      error={line.price.trim() !== '' && unitPrice === null ? t('errors.priceInvalid') : undefined}
                     />
                     <p className="self-end pb-2 text-sm tabular-nums text-fg-muted">
                       {lineTotal === null ? '—' : formatAmount(lineTotal, locale)}

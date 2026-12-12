@@ -370,7 +370,7 @@ export const ar = {
       meterBackwardsNext: 'الكونتور ما يفوتش {n} h، اللي تسجّلت نهار {day}.',
       meterJumpPrevious: 'أكثر من {hours} ساعة في النهار من {n} h، نهار {day}: ثبّت في الرقم.',
       meterJumpNext: 'أكثر من {hours} ساعة في النهار حتى لـ {n} h، نهار {day}: ثبّت في الرقم.',
-      fuelOutOfRange: 'القازوال من 0 لـ {fuel} لتر، بفاصل واحد على الأكثر.',
+      fuelOutOfRange: 'القازوال من 0 لـ {fuel} لتر، برقم واحد بعد الفاصلة على الأكثر.',
       fuelOverDay: 'الخزّان والكيوسك مع بعضهم يفوتو {fuel} لتر.',
       noteTooLong: 'الملاحظة {note} حرف على الأكثر.',
       dayInvalid: 'النهار هذا ما يوجدش.',

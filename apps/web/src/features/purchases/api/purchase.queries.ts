@@ -57,7 +57,7 @@ export function useEndPurchaseOrder() {
 /** The order, its list and its deliveries are read again. */
 export function useRecordDelivery() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: ({ orderId, data }: { orderId: string; data: ICreateDelivery }) => recordDelivery(orderId, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.all }),
   });

@@ -109,11 +109,15 @@ export class HseRepository implements HsePort {
     return row ? toRow(row) : null;
   }
 
-  async asReported(eventId: string): Promise<HseReportContent> {
-    const { victimIds, ...first } = await this.prisma.hseEventVersion.findFirstOrThrow({
+  async asReported(eventId: string): Promise<HseReportContent | null> {
+    const found = await this.prisma.hseEventVersion.findFirst({
       where: { eventId, version: 1 },
       select: { kind: true, severity: true, occurredAt: true, taskId: true, place: true, description: true, immediateActions: true, victimIds: true, photoIds: true },
     });
+    if (!found) {
+      return null;
+    }
+    const { victimIds, ...first } = found;
     return { ...first, kind: first.kind as HseEventKind, severity: first.severity as HseSeverity | null, victims: victimIds };
   }
 

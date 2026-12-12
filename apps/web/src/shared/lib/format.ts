@@ -16,6 +16,9 @@ import { getCurrency } from './currency';
  * a status, the sign of a variance — belongs to that feature's `model/` instead.
  */
 
+/** Instead of an amount past what a number holds exactly: said, never a dash, which reads « none ». */
+const TOO_BIG: Record<Locale, string> = { fr: 'montant trop grand', ar: 'مبلغ كبير برشا' };
+
 /**
  * `value` is an amount as the API stores it, in the currency's smallest unit.
  * Written by shared's `formatMoney`, the phone's format too (decided by the
@@ -29,7 +32,10 @@ export function formatAmount(value: number | null | undefined, locale: Locale): 
     return '—';
   }
   // A product computed on the screen (a preview) may carry a fraction of a millime: rounded once, as the API rounds.
-  return formatMoney(roundMinor(value), locale, getCurrency());
+  const minor = roundMinor(value);
+  // The API takes amounts up to that very bound: past it, only a product of what is typed
+  // here — and it must not bring the whole page down, as `formatMoney` would.
+  return Number.isSafeInteger(minor) ? formatMoney(minor, locale, getCurrency()) : TOO_BIG[locale];
 }
 
 /**
