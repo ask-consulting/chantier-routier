@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import MockAdapter from 'axios-mock-adapter';
 import { Alert, type AlertButton } from 'react-native';
 import { SessionProvider } from '@/features/session/session-provider';
+import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { apiClient, sessionClient, SessionChangedError, underThisSession } from '@/shared/api/http-client';
 import { signOut } from '@/shared/api/session';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -383,6 +384,28 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
       await again();
       await waitFor(() => expect(posted()).toHaveLength(3));
       expect(posted()[2]!.body!.requestId).not.toBe(posted()[0]!.body!.requestId);
+    });
+
+    it('no answer, then the right taken away and given back: nothing of the first one is left', async () => {
+      api.onPost(ACTIONS).networkErrorOnce();
+      api.onPost(ACTIONS).reply(201, {});
+      await startAdding();
+      await type('Baliser');
+      await send();
+      await screen.findByText(/^Pas de réponse/);
+      const now = async (permissions: Permission[]) => {
+        api.onGet(`${BASE}/me/access`).reply(200, access(permissions));
+        await act(async () => queries.invalidateQueries({ queryKey: MY_ACCESS_KEY }));
+      };
+      await now([Permission.HSE_READ]);
+      await waitFor(() => expect(screen.queryByLabelText('Ce qui doit être fait')).toBeNull());
+      await now(manager);
+      await fireEvent.press(await screen.findByText('Ajouter une suite'));
+      await screen.findByText('\u2068Karim Chef\u2069');
+      await type('Baliser');
+      await send();
+      await waitFor(() => expect(posted()).toHaveLength(2));
+      expect(posted()[1]!.body!.requestId).not.toBe(posted()[0]!.body!.requestId);
     });
 
     it('one saying the same was there before the sending: never taken for it', async () => {

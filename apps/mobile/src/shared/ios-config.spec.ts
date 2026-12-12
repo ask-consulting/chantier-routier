@@ -16,7 +16,8 @@ describe('the Info.plist Expo computes', () => {
   let plist: InfoPlist;
   let texts: Record<string, { ios: Record<string, string> }>;
   beforeAll(() => {
-    const computed = execFileSync('npx', ['expo', 'config', '--type', 'introspect', '--json'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+    // Its own limit: it holds the process, and Jest's could not stop it.
+    const computed = execFileSync('npx', ['--no-install', 'expo', 'config', '--type', 'introspect', '--json'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], timeout: 60_000 });
     const config = JSON.parse(computed) as { ios: { infoPlist: InfoPlist } };
     plist = config.ios.infoPlist;
     texts = { fr: jest.requireActual('../../locales/fr.json'), ar: jest.requireActual('../../locales/ar.json') };
