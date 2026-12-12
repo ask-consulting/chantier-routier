@@ -222,6 +222,4 @@ export class SubcontractRepository implements SubcontractPort {
       return 'removed';
     });
   }
-
-
 }

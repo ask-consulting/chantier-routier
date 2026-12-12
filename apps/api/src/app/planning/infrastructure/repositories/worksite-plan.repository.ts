@@ -23,9 +23,10 @@ const LEVEL_UNDER: Record<string, PlanNodeLevel | null> = {
 /**
  * What makes a lowest line used: anything on it a line under it would not
  * take — its progress, a control's checks, people, machines, materials,
- * budget, contract items, days, expenses, notes, rates, a lump sum paid.
+ * budget, contract items, days, expenses, notes, rates, a lump sum paid, a
+ * subcontract. `task-relations.sentinel.spec` holds it to every relation.
  */
-const USES = {
+export const USES = {
   workers: true,
   equipment: true,
   materials: true,
@@ -40,6 +41,8 @@ const USES = {
   consumptions: true,
   // A safety report on it (docs/36): a record, kept, cancelled or not.
   hseEvents: true,
+  // A subcontract covers lowest lines only (docs/35 §6): none is ever added under one it covers.
+  subcontractTasks: true,
 } as const;
 
 const day = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
@@ -201,8 +204,8 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           return 'paid';
         }
         // A day's history names one of its lines, before or after a move (docs/22);
-        // what a task used of the materials holds it too (docs/25).
-        if (constraint.includes('fk_timesheet_corrections_') || constraint.includes('fk_material_consumptions_')) {
+        // what a task used of the materials (docs/25), and a subcontract covering it (docs/35), hold it too.
+        if (['fk_timesheet_corrections_', 'fk_material_consumptions_', 'fk_subcontract_tasks_'].some((key) => constraint.includes(key))) {
           return 'records';
         }
         // A key none of the above knows: a record holds the planning all the same — never a 500, and said by its name.

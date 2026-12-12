@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { DEMO_ORGANIZATION_ID, SUBCONTRACT_AMOUNT_MAX, SUBCONTRACT_LABEL_MAX, SUBCONTRACT_RETENTION_MAX_BP, UserRole } from '@chantia/shared';
+import { DEMO_ORGANIZATION_ID, SUBCONTRACT_AMOUNT_MAX, SUBCONTRACT_ERRORS, SUBCONTRACT_LABEL_MAX, SUBCONTRACT_RETENTION_MAX_BP, UserRole } from '@chantia/shared';
 import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
 import { SubcontractRepository } from '../../src/app/subcontract/infrastructure/subcontract.repository';
 import { reset } from '../../src/scripts/seed/demo-seeder';
-import { harness } from './harness';
+import { atOnce, harness, ROUNDS } from './harness';
 
 /**
  * The contracts of a worksite in the database (docs/35 §6): the tables, their
@@ -122,6 +122,55 @@ describe('the subcontracts, in the database', () => {
       warned.mockRestore();
     }
     expect(await h.base.worksiteTask.count({ where: { id: line.id } })).toBe(1);
+  });
+
+  const under = (parentId: string) => ({ parentId, label: 'Dessous', afterId: null, plannedStart: null, plannedEnd: null });
+  const plan = () => new WorksitePlanRepository(h.prisma);
+
+  it('adds no line under one a contract covers: inUse — taken once the contract covers it no more', async () => {
+    const c = await aCompany();
+    const [covered, free] = [await c.task(), await c.task()];
+    const id = await created(c, [covered.id]);
+    const add = (parentId: string) => h.as(c.organizationId, () => plan().addLine(c.organizationId, c.first.id, under(parentId)));
+    expect(await add(covered.id)).toEqual({ kind: 'inUse' });
+    expect(await h.base.worksiteTask.count({ where: { parentId: covered.id } })).toBe(0);
+    await h.as(c.organizationId, () => repository().change({ organizationId: c.organizationId, worksiteId: c.first.id, id, version: 1, taskIds: [free.id], byId: c.accounts[1]!.id }));
+    expect((await add(covered.id)).kind).toBe('added');
+    expect(await add(free.id)).toEqual({ kind: 'inUse' });
+  });
+
+  it('keeps the whole planning while a contract covers one of its lines, by a key it knows', async () => {
+    const c = await aCompany();
+    const line = await c.task();
+    await c.task();
+    await created(c, [line.id]);
+    const warned = vi.spyOn(Logger.prototype, 'warn');
+    try {
+      expect(await h.as(c.organizationId, () => plan().deleteAll(c.first.id))).toBe('records');
+      expect(warned).not.toHaveBeenCalled();
+    } finally {
+      warned.mockRestore();
+    }
+    expect(await h.base.worksiteTask.count({ where: { worksiteId: c.first.id } })).toBe(2);
+  });
+
+  it('takes one of a line added under, and a contract made on, the same line at once — never both', async () => {
+    const c = await aCompany();
+    for (let round = 0; round < ROUNDS; round++) {
+      const line = await c.task();
+      const add = () => h.as(c.organizationId, () => plan().addLine(c.organizationId, c.first.id, under(line.id)));
+      const cover = () => created(c, [line.id]);
+      const [added, covered] = round % 2 ? await atOnce<unknown>([add, cover]) : (await atOnce<unknown>([cover, add])).reverse();
+      const below = await h.base.worksiteTask.count({ where: { parentId: line.id } });
+      const contracts = await h.base.subcontractTask.count({ where: { taskId: line.id } });
+      expect(below + contracts).toBe(1);
+      expect(added).toMatchObject({ status: 'fulfilled', value: { kind: below ? 'added' : 'inUse' } });
+      if (below) {
+        expect(covered).toMatchObject({ status: 'rejected', reason: { fieldErrors: [{ field: 'taskIds', code: SUBCONTRACT_ERRORS.taskNotLeaf }] } });
+      } else {
+        expect(covered!.status).toBe('fulfilled');
+      }
+    }
   });
 
   it('lets the demonstration’s purge take contracts, statements, amendments and their payments', async () => {

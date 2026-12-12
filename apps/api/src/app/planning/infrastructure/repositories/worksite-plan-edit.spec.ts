@@ -28,7 +28,7 @@ describe('editing a planning by hand, the repository', () => {
   const repository = new WorksitePlanRepository(prisma as unknown as TenantPrismaClient);
   const site = (status = 'in_progress') => tx.$queryRaw.mockResolvedValueOnce([{ status }]);
   const blank = { id: 'p', level: PlanNodeLevel.TASK, isControl: false, progress: 0, plannedStart: new Date('2026-03-02T00:00:00Z'), plannedEnd: new Date('2026-03-20T00:00:00Z'), budget: null };
-  const uses = { children: 0, workers: 0, equipment: 0, materials: 0, timesheets: 0, expenses: 0, journalEntries: 0, rateChanges: 0, contractItems: 0, controlChecks: 0, paidLumpSums: 0, consumptions: 0, hseEvents: 0 };
+  const uses = { children: 0, workers: 0, equipment: 0, materials: 0, timesheets: 0, expenses: 0, journalEntries: 0, rateChanges: 0, contractItems: 0, controlChecks: 0, paidLumpSums: 0, consumptions: 0, hseEvents: 0, subcontractTasks: 0 };
   const line = { parentId: 'p', label: 'Décapage', afterId: null, plannedStart: null, plannedEnd: null };
 
   beforeEach(() => {
@@ -55,7 +55,7 @@ describe('editing a planning by hand, the repository', () => {
       tx.$queryRaw.mockResolvedValueOnce([]);
       tx.worksiteTask.findFirst.mockResolvedValueOnce({ ...blank, level: PlanNodeLevel.SUBTASK, _count: uses });
       expect(await repository.addLine('o', 'ws', line)).toEqual({ kind: 'tooDeep' });
-      for (const used of [{ isControl: true }, { progress: 5 }, { budget: { taskId: 'p' } }, { _count: { ...uses, paidLumpSums: 1 } }]) {
+      for (const used of [{ isControl: true }, { progress: 5 }, { budget: { taskId: 'p' } }, { _count: { ...uses, paidLumpSums: 1 } }, { _count: { ...uses, subcontractTasks: 1 } }]) {
         site();
         tx.$queryRaw.mockResolvedValueOnce([]);
         tx.worksiteTask.findFirst.mockResolvedValueOnce({ ...blank, _count: uses, ...used });
