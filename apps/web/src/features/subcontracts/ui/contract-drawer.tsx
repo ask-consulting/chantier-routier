@@ -29,7 +29,7 @@ export function ContractDrawer({ worksiteId, leaves, onClose }: { worksiteId: st
   const set = (patch: Partial<ContractDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const local = contractProblems(draft);
-  const problems = shownProblems(tried && !sending.held, local, sending.held ? null : create.error, FIELDS, ALIASES);
+  const problems = shownProblems(sending.held, tried, local, create.error, FIELDS, ALIASES);
   const errorOf = (field: ContractField) => {
     const problem = problems.find((one) => one.field === field);
     return problem ? t(`errors.${problem.key}`, { max: problem.field === 'label' ? SUBCONTRACT_LABEL_MAX : SUBCONTRACT_REASON_MAX }) : undefined;

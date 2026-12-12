@@ -9,6 +9,8 @@ import { subcontractErrorKey, type FormProblem } from '../model/subcontract-form
  * refusal without fields (a network failure, a 500) says « try again ».
  */
 export function shownProblems<Field extends string>(
+  /** What was sent is held: its fields are closed, there is nothing to correct in them. */
+  held: boolean,
   tried: boolean,
   local: FormProblem<Field>[],
   error: unknown,
@@ -16,6 +18,9 @@ export function shownProblems<Field extends string>(
   /** The API's name of a field, where it differs from the form's: `amendmentReason` is the amendment's `reason`. */
   aliases: Readonly<Record<string, Field>> = {},
 ): FormProblem<Field | 'form'>[] {
+  if (held) {
+    return [];
+  }
   if (tried && local.length > 0) {
     return local;
   }

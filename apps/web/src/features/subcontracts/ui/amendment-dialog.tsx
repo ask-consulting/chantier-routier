@@ -31,7 +31,7 @@ export function AmendmentDialog({ subcontract, onClose }: { subcontract: ISubcon
   const set = (patch: Partial<AmendmentDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const local = amendmentProblems(draft, subcontract.certified);
-  const problems = shownProblems(tried && !sending.held, local, sending.held ? null : update.error, FIELDS, ALIASES);
+  const problems = shownProblems(sending.held, tried, local, update.error, FIELDS, ALIASES);
   const errorOf = (field: AmendmentField) => {
     const problem = problems.find((one) => one.field === field);
     return problem ? t(`errors.${problem.key}`, { max: SUBCONTRACT_REASON_MAX }) : undefined;

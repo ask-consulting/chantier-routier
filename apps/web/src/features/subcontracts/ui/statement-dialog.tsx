@@ -32,7 +32,7 @@ export function StatementDialog({ subcontract, basedOn, onClose }: { subcontract
 
   const todayIs = today();
   const local = statementProblems(draft, subcontract.lastStatement, todayIs);
-  const problems = shownProblems(tried && !sending.held, local, sending.held ? null : create.error, FIELDS);
+  const problems = shownProblems(sending.held, tried, local, create.error, FIELDS);
   const errorOf = (field: StatementField) => {
     const problem = problems.find((one) => one.field === field);
     return problem ? t(`errors.${problem.key}`, { max: SUBCONTRACT_REASON_MAX }) : undefined;

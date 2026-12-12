@@ -211,6 +211,8 @@ describe('Subcontracts', () => {
 
     expect(await within(dialog).findByText(SILENT)).toBeTruthy();
     expect(await within(dialog).findByText('Dernier constat : 90 %')).toBeTruthy();
+    // 70 % is now a step down: nothing to say of it, what was sent was right when it left.
+    expect(within(dialog).queryByText(/L’avancement baisse/)).toBeNull();
     expect(within(dialog).getByLabelText(/Avancement/).matches(':disabled')).toBe(true);
     expect(within(dialog).getByLabelText('Motif').matches(':disabled')).toBe(true);
     press(dialog, 'Renvoyer');
