@@ -191,18 +191,20 @@ export function MaterialsScreen() {
     <CurrentWorksite>
       {(worksite) => (
         <CompanyOnly>
-          <Section title={t('materials')} name={worksite.name}>
-            <Card>
-              <CardBody>
-                <TaskMaterials
-                  worksiteId={worksite.id}
-                  initialPhaseIndex={currentPhaseIndex(worksite)}
-                />
-              </CardBody>
-            </Card>
-            {/* What was used, beside what was planned: no price on it, whatever the right (docs/25). */}
-            {CONSUMPTION_READY && <UsedMaterials worksiteId={worksite.id} />}
-          </Section>
+          <Allowed permission={Permission.MATERIAL_READ}>
+            <Section title={t('materials')} name={worksite.name}>
+              <Card>
+                <CardBody>
+                  <TaskMaterials
+                    worksiteId={worksite.id}
+                    initialPhaseIndex={currentPhaseIndex(worksite)}
+                  />
+                </CardBody>
+              </Card>
+              {/* What was used, beside what was planned: no price on it, whatever the right (docs/25). */}
+              {CONSUMPTION_READY && <UsedMaterials worksiteId={worksite.id} />}
+            </Section>
+          </Allowed>
         </CompanyOnly>
       )}
     </CurrentWorksite>

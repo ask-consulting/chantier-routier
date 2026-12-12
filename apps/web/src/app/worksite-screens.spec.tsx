@@ -62,12 +62,13 @@ describe('worksite screens reached without the right', () => {
     ['the linear view, without worksite:read', LinearScreen, [Permission.CONTRACT_READ]],
     ['the schedule, without contract:read', ContractScreen, [Permission.WORKSITE_READ]],
     ['the costs, without worksite:read', CostsScreen, [Permission.BUDGET_READ, Permission.CONTRACT_READ]],
+    ['the materials, without material:read', MaterialsScreen, [Permission.WORKSITE_READ]],
     ['the journal, without journal:read', JournalScreen, [Permission.WORKSITE_READ, Permission.EXPENSE_READ]],
   ] as const)('says access is refused: %s', (_case, Screen, permissions) => {
     held = [...permissions];
     renderWithProviders(<Screen />);
     expect(screen.getByText('Accès refusé')).toBeTruthy();
-    expect(screen.queryByText(/bordereau|la route|les coûts|le journal/)).toBeNull();
+    expect(screen.queryByText(/bordereau|la route|les coûts|le journal|matières/)).toBeNull();
   });
 
   it.each([
