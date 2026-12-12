@@ -96,9 +96,13 @@ describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
     expect(screen.queryByText('6 photos au plus.')).toBeNull();
   });
 
-  it('an answer lost: tried again under the same key, its photo not sent twice', async () => {
+  it.each([0, 503])('an answer lost (%d): said so, tried again under the same key, its photo not sent twice', async (status) => {
     api.onPost(FILES).reply(201, { id: FILE_1 });
-    api.onPost(CHECKS).networkErrorOnce();
+    if (status) {
+      api.onPost(CHECKS).replyOnce(status);
+    } else {
+      api.onPost(CHECKS).networkErrorOnce();
+    }
     api.onPost(CHECKS).reply(200, check({ result: ControlResult.REFUSED, comment: 'Compacité insuffisante' }));
     api.onGet(CHECKS).reply(200, []);
     panel();
@@ -108,6 +112,9 @@ describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
     choose(photo('a.jpg'));
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le contrôle' }));
 
+    // It may be recorded: never « not sent ».
+    const said = await screen.findByText('Pas de réponse. Réessayez : le contrôle ne sera enregistré qu’une fois.');
+    expect(document.activeElement?.contains(said)).toBe(true);
     fireEvent.click(await screen.findByRole('button', { name: 'Réessayer' }));
     await screen.findByText('Aucun contrôle pour l’instant.');
     const [first, second] = posted();

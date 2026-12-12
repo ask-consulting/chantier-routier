@@ -2,7 +2,8 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { ClientType, type IClient } from '@chantia/shared';
-import { Alert, Button, Drawer, Field, Select } from '@/shared/ui';
+import { Alert, Button, CreationNotice, Drawer, Field, Select } from '@/shared/ui';
+import { isolate } from '@/shared/lib/told-apart';
 import { CreateIcon } from '@/shared/lib/icons';
 import { BILLING_COUNTRIES, CLIENT_TYPES, countryName } from '../model/client-display';
 import { useClientForm } from '../model/use-client-form';
@@ -20,14 +21,16 @@ export function ClientDrawer({
   open,
   client = null,
   onClose,
+  onOpen,
 }: {
   open: boolean;
   /** `null` creates; anything else edits that client. */
   client?: IClient | null;
   onClose: () => void;
+  /** To a client found in the list, instead of a creation. */
+  onOpen: (client: IClient) => void;
 }) {
   const t = useTranslations('clients');
-  const tCommon = useTranslations('common');
   const tType = useTranslations('clientType');
   const locale = useLocale();
   const form = useClientForm(client);
@@ -36,6 +39,11 @@ export function ClientDrawer({
   const close = (): void => {
     onClose();
     form.reset();
+  };
+  const closeWhen = async (sent: Promise<boolean>): Promise<void> => {
+    if (await sent) {
+      close();
+    }
   };
 
   const countries = BILLING_COUNTRIES.includes(form.values.country)
@@ -49,7 +57,21 @@ export function ClientDrawer({
       closeLabel={t('close')}
       onClose={close}
       busy={form.pending}
-      notice={form.error && <Alert tone={form.error === 'maybeSaved' ? 'signal' : 'danger'}>{form.error === 'maybeSaved' ? tCommon('maybeSaved') : t(`error.${form.error}`)}</Alert>}
+      notice={
+        form.error ? (
+          <Alert tone="danger">{t(`error.${form.error}`)}</Alert>
+        ) : (
+          form.unanswered && (
+            <CreationNotice
+              error={form.unanswered}
+              found={t('foundAgain', { name: isolate(form.found?.displayName ?? '') })}
+              onOpen={() => form.found && onOpen(form.found)}
+              onAnother={() => void closeWhen(form.addAnother())}
+              disabled={!form.isComplete || form.pending}
+            />
+          )
+        )
+      }
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={close} disabled={form.pending}>
@@ -70,11 +92,7 @@ export function ClientDrawer({
       <form
         id="client-form"
         onSubmit={(event) => {
-          void form.submit(event).then((succeeded) => {
-            if (succeeded) {
-              close();
-            }
-          });
+          void closeWhen(form.submit(event));
         }}
         className="flex flex-col gap-section"
       >

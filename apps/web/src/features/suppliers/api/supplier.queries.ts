@@ -2,9 +2,8 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useListPages } from '@/shared/api/list-pages';
-import { useSendOnce } from '@/shared/api/send-once';
-import { savedNothing } from '@/shared/lib/request-id';
-import type { ICreateSupplier } from '@chantia/shared';
+import { agrees, readsAs, useCreation } from '@/shared/api/create-again';
+import { normalizeTaxId, type ICreateSupplier, type ISupplier } from '@chantia/shared';
 import {
   createSupplier,
   deleteSupplier,
@@ -18,19 +17,26 @@ export function useSuppliers(params?: SupplierListParams) {
   return useListPages(supplierKeys.list(params), (page) => fetchSuppliers({ ...params, page }));
 }
 
-/** Creates without an id, updates with one — the drawer does not care which. */
-export function useSaveSupplier() {
+/** One of this name — and of this tax id and phone, when they were given. */
+async function findSupplier(sent: ICreateSupplier): Promise<ISupplier | undefined> {
+  const { items } = await fetchSuppliers({ paginated: false });
+  return items.find(
+    (supplier) =>
+      readsAs(sent.name, supplier.name) && agrees(normalizeTaxId(sent.taxId), supplier.taxId) && agrees(sent.phone, supplier.phone),
+  );
+}
+
+export function useCreateSupplier() {
   const queryClient = useQueryClient();
-  return useSendOnce({
-    mutationFn: ({ id, data }: { id?: string; data: ICreateSupplier }) =>
-      id ? updateSupplier(id, data) : createSupplier(data),
+  const readAgain = () => queryClient.invalidateQueries({ queryKey: supplierKeys.all });
+  return useCreation<ICreateSupplier, ISupplier>({ create: createSupplier, find: findSupplier, onSuccess: readAgain, readAgain });
+}
+
+export function useUpdateSupplier() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: ICreateSupplier }) => updateSupplier(id, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: supplierKeys.all }),
-    // It may be there: the list says so before anyone enters it again.
-    onError: (error) => {
-      if (!savedNothing(error)) {
-        void queryClient.invalidateQueries({ queryKey: supplierKeys.all });
-      }
-    },
   });
 }
 

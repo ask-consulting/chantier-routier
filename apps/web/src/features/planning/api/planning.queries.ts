@@ -1,9 +1,9 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCreation } from '@/shared/api/create-again';
 import { useSendOnce } from '@/shared/api/send-once';
-import { savedNothing } from '@/shared/lib/request-id';
-import type { IAddWorksiteTask, ICreateTaskLink, IInitializeWorksitePlan, IPlanProposalInput, IUpdateWorksiteTask } from '@chantia/shared';
+import type { IAddWorksiteTask, ICreateTaskLink, IInitializeWorksitePlan, IPlanProposalInput, IUpdateWorksiteTask, IWorksiteTask } from '@chantia/shared';
 import {
   addWorksiteTask,
   createPlanFromProposal,
@@ -94,19 +94,16 @@ export function useUpdateWorksiteTask(worksiteId: string) {
 /** A line added by hand: the plan and « Mes chantiers » read again, as for any change. */
 export function useAddWorksiteTask(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useSendOnce({
-    mutationFn: (payload: IAddWorksiteTask) => addWorksiteTask(worksiteId, payload),
+  return useCreation<IAddWorksiteTask, IWorksiteTask>({
+    create: (payload, sendId) => addWorksiteTask(worksiteId, payload, sendId),
+    // Not looked for: the plan is read again above the box, where the person sees the line if it is there.
+    find: async () => undefined,
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
         queryClient.invalidateQueries({ queryKey: MY_WORKSITES }),
       ]),
-    // It may be there: the list says so before anyone enters it again.
-    onError: (error) => {
-      if (!savedNothing(error)) {
-        void queryClient.invalidateQueries({ queryKey: planKey(worksiteId) });
-      }
-    },
+    readAgain: () => queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
   });
 }
 

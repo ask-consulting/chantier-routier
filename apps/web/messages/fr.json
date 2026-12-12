@@ -40,6 +40,9 @@
     "localeNotSaved": "La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard."
   },
   "common": {
+    "addAnother": "En ajouter un autre",
+    "openFile": "Ouvrir sa fiche",
+    "listUnread": "La liste n’a pas pu être relue : rien de nouveau n’a été envoyé. Réessayez.",
     "workerAlike": "Plusieurs ouvriers portent ce nom : demandez au bureau de préciser leur métier sur leur fiche.",
     "create": "Créer",
     "edit": "Modifier",
@@ -50,7 +53,7 @@
     "filter": "Filtrer",
     "export": "Exporter",
     "waitingForNetwork": "En attente du réseau",
-    "maybeSaved": "Pas de réponse : c’est peut-être déjà enregistré. Cherchez son nom dans la liste avant de recommencer.",
+    "maybeSaved": "Pas de réponse : c’est peut-être déjà enregistré. Réessayez : la liste sera relue avant tout nouvel envoi.",
     "seeMore": "Voir plus",
     "shownOf": "{shown} sur {total}",
     "moreFailed": "La suite de la liste n’a pas pu être chargée. Réessayez.",
@@ -127,6 +130,8 @@
     }
   },
   "clients": {
+    "pickFound": "Choisir ce client",
+    "foundAgain": "Un client porte ce nom : {name}. C’est peut-être celui que vous venez d’envoyer.",
     "title": "Clients",
     "create": "Nouveau client",
     "createTitle": "Créer une fiche client",
@@ -201,6 +206,7 @@
     "noClientYetCreate": "Aucune fiche client pour l’instant — créez-en une ici."
   },
   "suppliers": {
+    "foundAgain": "Un fournisseur porte ce nom : {name}. C’est peut-être celui que vous venez d’envoyer.",
     "title": "Fournisseurs",
     "create": "Nouveau fournisseur",
     "createTitle": "Nouveau fournisseur",
@@ -454,6 +460,7 @@
     "pickWorksite": "Ce profil agit sur des chantiers : cochez-en au moins un, ou choisissez tous les chantiers."
   },
   "workers": {
+    "foundAgain": "Un ouvrier porte ce nom : {name}. C’est peut-être celui que vous venez d’envoyer.",
     "title": "Ouvriers",
     "name": "Nom",
     "qualification": "Qualification",
@@ -539,6 +546,7 @@
     }
   },
   "equipment": {
+    "foundAgain": "Un engin porte ce nom : {name}. C’est peut-être celui que vous venez d’envoyer.",
     "title": "Matériel",
     "create": "Nouveau matériel",
     "createTitle": "Ajouter un matériel",
@@ -938,7 +946,7 @@
       "clientIdTaken": "Ce contrôle a déjà été envoyé avec d’autres valeurs. Recommencez.",
       "invalid": "Une valeur a été refusée. Vérifiez le contrôle, puis recommencez.",
       "tooMany": "Trop d’envois d’un coup. Réessayez dans un instant.",
-      "network": "Le contrôle n’est pas parti. Réessayez : il ne sera pas enregistré deux fois.",
+      "network": "Pas de réponse. Réessayez : le contrôle ne sera enregistré qu’une fois.",
       "failed": "Le contrôle n’a pas été enregistré. Réessayez."
     }
   },

@@ -50,7 +50,7 @@ describe('createOnce', () => {
 const CREATES: [file: string, hook: string, args: unknown[], variables: unknown][] = [
   ['workers/api/worker', 'useCreateWorker', [], {}],
   ['clients/api/client', 'useCreateClient', [], {}],
-  ['suppliers/api/supplier', 'useSaveSupplier', [], { data: {} }],
+  ['suppliers/api/supplier', 'useCreateSupplier', [], {}],
   ['equipment/api/equipment', 'useCreateEquipment', [], {}],
   ['planning/api/planning', 'useAddWorksiteTask', ['w'], {}],
 ];
