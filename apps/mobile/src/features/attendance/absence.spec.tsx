@@ -3,7 +3,6 @@ import { AbsenceKind, AbsencePart, Locale, Permission, type IAttendanceDay, type
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { Alert } from 'react-native';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -111,11 +110,10 @@ async function launch(count = '1 / 2') {
 }
 /** « Present » over a whole day of leave: asked first, here always answered yes (`leave.spec`). */
 const takeOff = async (label: RegExp) => {
-  const asked = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
   await fireEvent.press(screen.getByLabelText(label));
-  expect(asked).toHaveBeenCalledTimes(1);
-  await act(async () => asked.mock.lastCall![2]!.find((button) => button.style === 'destructive')!.onPress!());
-  asked.mockRestore();
+  // The reasons shown, the foreman can set it again: not said to be the office's.
+  expect(screen.queryByText('Une fois retiré, le bureau devra le reposer.') === null).toBe(mockReady);
+  await fireEvent.press(screen.getByText('Retirer le congé'));
 };
 const sent = async (count: number) => {
   await waitFor(() => expect(bodies).toHaveLength(count));

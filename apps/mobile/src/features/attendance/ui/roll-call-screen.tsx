@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
 import { keptSaid } from '@/features/journal/model/day';
-import { Alert, I18nManager, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { I18nManager, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission, useAccessKnown } from '@/features/session/use-permission';
@@ -188,6 +188,8 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const where = useRollCallPosition(canManage);
 
   const [confirming, setConfirming] = useState(false);
+  // Whose leave is about to be taken off: asked on the row — a window of the system would outlive the screen, and the session, with the name on it.
+  const [asking, setAsking] = useState<string | null>(null);
   const [askedAll, setAskedAll] = useState(false);
   // A message key, said at display: a change of language says it again.
   const [dayError, setDayError] = useState<string | null>(null);
@@ -240,6 +242,11 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const versionFor = (entry: Entry, sent: { present: boolean; absence?: IDayAbsence | null }) =>
     leaveChangeNeedsVersion(entry.absence ?? null, sent) && entry.updatedAt ? { expectedUpdatedAt: entry.updatedAt } : {};
 
+  const record = (entry: Entry, present: boolean, taskId?: string) => {
+    setAsking(null);
+    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present, ...(taskId === undefined ? {} : { taskId }), ...versionFor(entry, { present }) });
+  };
+
   const tap = (entry: Entry, taskId?: string) => {
     if (locked) {
       setDoubt(null);
@@ -248,16 +255,12 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
     }
     // Present: the task is left to the API, which takes the worker's only one.
     const next = taskId === undefined ? shown(entry) !== true : true;
-    const send = () => queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: next, ...(taskId === undefined ? {} : { taskId }), ...versionFor(entry, { present: next }) });
-    if (!onLeave(entry)) {
-      send();
+    // A whole day of leave would go: asked on the row first, and nothing changes without the answer.
+    if (onLeave(entry)) {
+      setAsking(entry.workerId);
       return;
     }
-    // A whole day of leave would go: asked first, and nothing changes without the answer.
-    Alert.alert(t('attendance.leave.ask'), isolated(entry.workerName), [
-      { text: t('attendance.leave.keep'), style: 'cancel' },
-      { text: t('attendance.leave.remove'), style: 'destructive', onPress: send },
-    ]);
+    record(entry, next, taskId);
   };
 
   // Under « Absent »: the same reason again takes it off; a part keeps the reason.
@@ -434,6 +437,21 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
               <ChevronRight size={22} color={colors.fgMuted} style={{ transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }] }} />
             </Pressable>
             </View>
+            {asking === entry.workerId && editable && !locked && onLeave(entry) ? (
+              <View accessibilityLiveRegion="polite" style={[styles.confirm, { borderColor: colors.borderStrong }]}>
+                <AppText style={{ fontWeight: '600' }}>{t('attendance.leave.ask')}</AppText>
+                {/* Where the reasons are shown, the foreman can set it again. */}
+                {ABSENCE_KIND_READY ? null : <AppText variant="muted">{t('attendance.leave.notGivenBack')}</AppText>}
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+                  <Button style={{ flexGrow: 1 }} onPress={() => setAsking(null)}>
+                    {t('attendance.leave.keep')}
+                  </Button>
+                  <Button style={{ flexGrow: 1 }} onPress={() => record(entry, true)}>
+                    {t('attendance.leave.remove')}
+                  </Button>
+                </View>
+              </View>
+            ) : null}
             {/* Several tasks that day: the foreman says which one the day is costed on. */}
             {here === true && !locked && !unread && canRecord && entry.tasks.length > 1 ? (
               <View style={styles.choices} accessibilityLabel={t('attendance.taskOf', { name: entry.workerName })}>

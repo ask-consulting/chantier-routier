@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { grantAllowsCompanyWide, PayBasis, Permission, siteToday, type IWorker } from '@chantia/shared';
 import { useAccessGrant } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
-import { savedNothing } from '@/shared/lib/request-id';
+import { foundRow, leftUnknown } from '@/shared/api/create-again';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { useCreateWorker, useUpdateWorker } from '../api/worker.queries';
@@ -16,7 +16,7 @@ import { payBody, payFailure, payProblem, WORKER_PAY_READY, type CurrentPay, typ
  * A key rather than a sentence, like `use-invite-form`: the hook decides *what
  * happened*, the component decides *how it reads*.
  */
-export type WorkerErrorKey = 'invalidInput' | 'unknown' | 'stale' | 'maybeSaved' | 'rateNeedsPayroll';
+export type WorkerErrorKey = 'invalidInput' | 'unknown' | 'stale' | 'rateNeedsPayroll';
 
 export interface WorkerFormValues {
   name: string;
@@ -84,9 +84,9 @@ export function useWorkerForm(worker: IWorker | null = null, current?: CurrentPa
   ) => {
     setValues((previous) => ({ ...previous, [field]: value }));
     // The refusal was about what was in the boxes; the moment one changes, it
-    // is stale. A send with no answer is not about them: the worker may be
-    // there already, whatever is typed next.
-    setError((said) => (said === 'maybeSaved' ? said : null));
+    // is stale. A send with no answer is not about them (`unanswered`): the
+    // worker may be there already, whatever is typed next.
+    setError(null);
     setPayError(null);
   }, []);
 
@@ -95,6 +95,7 @@ export function useWorkerForm(worker: IWorker | null = null, current?: CurrentPa
     setError(null);
     setPayError(null);
     create.reset();
+    create.forget();
     update.reset();
   }, [worker, current, today, create, update]);
 
@@ -124,8 +125,8 @@ export function useWorkerForm(worker: IWorker | null = null, current?: CurrentPa
    * Returns whether it worked, so the drawer knows to close — there is no
    * second state to show afterwards, unlike an invitation's link.
    */
-  async function submit(event: React.FormEvent): Promise<boolean> {
-    event.preventDefault();
+  async function submit(event?: React.FormEvent): Promise<boolean> {
+    event?.preventDefault();
     if (!isComplete || pending) {
       return false;
     }
@@ -160,7 +161,7 @@ export function useWorkerForm(worker: IWorker | null = null, current?: CurrentPa
       if (refused !== null) {
         setPayError(refused);
       } else {
-        setError(isEditing || savedNothing(caught) ? toErrorKey(caught) : 'maybeSaved');
+        setError(isEditing || leftUnknown(caught) === null ? toErrorKey(caught) : null);
       }
       return false;
     }
@@ -174,6 +175,14 @@ export function useWorkerForm(worker: IWorker | null = null, current?: CurrentPa
     isComplete,
     pending,
     error,
+    /** A creation's failure that leaves it unknown whether it was recorded. */
+    unanswered: leftUnknown(create.error) === null ? null : create.error,
+    found: foundRow<IWorker>(create.error),
+    /** The one found is somebody else: this one goes all the same. */
+    addAnother: (): Promise<boolean> => {
+      create.another();
+      return submit();
+    },
     isEditing,
     maySetRate,
     paidOtherwise,

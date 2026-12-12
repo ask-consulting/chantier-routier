@@ -4,9 +4,10 @@ import { useState, type KeyboardEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { ClientType, Permission, type IClient, type IClientSummary, clientNameIsComplete } from '@chantia/shared';
 import { usePermission } from '@/features/auth';
-import { Alert, Button, Field, Select } from '@/shared/ui';
+import { foundRow, leftUnknown } from '@/shared/api/create-again';
+import { isolate } from '@/shared/lib/told-apart';
+import { Alert, Button, CreationNotice, Field, Select } from '@/shared/ui';
 import { pickerLabels } from '@/shared/lib/naming';
-import { savedNothing } from '@/shared/lib/request-id';
 import { useClientOptions, useCreateClientToPick } from '../api/client.queries';
 import { CLIENT_TYPES } from '../model/client-display';
 
@@ -103,16 +104,19 @@ export function ClientSelect({
 function QuickClient({ onCreated, onCancel }: { /** Null: created, to be picked from the list. */ onCreated: (clientId: string | null) => void; onCancel: () => void }) {
   const t = useTranslations('clients');
   const tType = useTranslations('clientType');
-  const tCommon = useTranslations('common');
   const create = useCreateClientToPick();
   const [type, setType] = useState<ClientType>(ClientType.LEGAL_ENTITY);
   const [legalName, setLegalName] = useState('');
   const [lastName, setLastName] = useState('');
   const [firstName, setFirstName] = useState('');
+  const unanswered = leftUnknown(create.error) !== null;
+  const found = foundRow<IClient>(create.error);
   const isPerson = type === ClientType.INDIVIDUAL;
-  /** A name typed again: the last refusal no longer stands. */
+  /** A name typed again: the last refusal no longer stands — a send with no answer still does. */
   const typed = (set: (value: string) => void, value: string) => {
-    create.reset();
+    if (!unanswered) {
+      create.reset();
+    }
     set(value);
   };
   // Never `required`: these boxes sit inside the worksite's form, and a box
@@ -127,7 +131,7 @@ function QuickClient({ onCreated, onCancel }: { /** Null: created, to be picked 
       isPerson
         ? { type, lastName: lastName.trim(), firstName: firstName.trim(), legalName: null }
         : { type, legalName: legalName.trim(), firstName: null, lastName: null },
-      { onSuccess: onCreated },
+      { onSuccess: (client) => onCreated(client?.id ?? null) },
     );
   };
   const onEnter = (event: KeyboardEvent) => {
@@ -153,7 +157,21 @@ function QuickClient({ onCreated, onCancel }: { /** Null: created, to be picked 
       ) : (
         <Field label={t('legalName')} aria-required maxLength={200} value={legalName} onChange={(event) => typed(setLegalName, event.target.value)} onKeyDown={onEnter} />
       )}
-      {create.isError && <Alert tone={savedNothing(create.error) ? 'danger' : 'signal'}>{savedNothing(create.error) ? t('quickCreateFailed') : tCommon('maybeSaved')}</Alert>}
+      {unanswered ? (
+        <CreationNotice
+          error={create.error}
+          found={t('foundAgain', { name: isolate(found?.displayName ?? '') })}
+          onOpen={() => found && onCreated(found.id)}
+          openLabel={t('pickFound')}
+          onAnother={() => {
+            create.another();
+            send();
+          }}
+          disabled={!ready || create.isPending}
+        />
+      ) : (
+        create.isError && <Alert tone="danger">{t('quickCreateFailed')}</Alert>
+      )}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="secondary" onClick={onCancel} disabled={create.isPending}>
           {t('cancel')}

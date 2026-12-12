@@ -192,8 +192,9 @@ session et les droits sont vérifiés à chaque arrivée, avant la marque. Au-de
 compte ou de 5 000 en tout, la requête passe sans protection : un premier envoi n'est jamais refusé.
 
 **Limites.** Un redémarrage de l'API efface les marques, et deux instances ne les partagent pas, y
-compris pendant un déploiement. Un nouvel appui de la personne tire un autre identifiant : rien ne le
-relie au premier. C'est un filet, pas une clé.
+compris pendant un déploiement. C'est un filet, pas une clé : un formulaire du web resté ouvert renvoie
+le même contenu sous le même identifiant, et relit la liste avant tout nouvel envoi qui suit une réponse
+perdue.
 
 ## 8 bis. Nommage en base
 

@@ -2,10 +2,10 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useListPages } from '@/shared/api/list-pages';
+import { agrees, readsAs, useCreation } from '@/shared/api/create-again';
 import { useSendOnce } from '@/shared/api/send-once';
-import { savedNothing } from '@/shared/lib/request-id';
 import { isStaleEdit } from '@/shared/api/stale-edit';
-import type { IUpdateEquipment, IUpdateEquipmentAssignment } from '@chantia/shared';
+import type { ICreateEquipment, IEquipment, IUpdateEquipment, IUpdateEquipmentAssignment } from '@chantia/shared';
 import {
   createAssignment,
   createEquipment,
@@ -37,18 +37,22 @@ export function useEquipmentList(params?: EquipmentListParams) {
   return useListPages(equipmentKeys.list(params), (page) => fetchEquipmentList({ ...params, page }));
 }
 
+/** A machine that reads the same: its designation, and each of its numbers that was given. */
+async function findEquipment(sent: ICreateEquipment): Promise<IEquipment | undefined> {
+  const { items } = await fetchEquipmentList({ search: sent.designation, limit: 100 });
+  return items.find(
+    (machine) =>
+      readsAs(sent.designation, machine.designation) &&
+      agrees(sent.fleetNumber, machine.fleetNumber) &&
+      agrees(sent.registrationNumber, machine.registrationNumber) &&
+      agrees(sent.serialNumber, machine.serialNumber),
+  );
+}
+
 export function useCreateEquipment() {
   const queryClient = useQueryClient();
-  return useSendOnce({
-    mutationFn: createEquipment,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: equipmentKeys.all }),
-    // It may be there: the list says so before anyone enters it again.
-    onError: (error) => {
-      if (!savedNothing(error)) {
-        void queryClient.invalidateQueries({ queryKey: equipmentKeys.all });
-      }
-    },
-  });
+  const readAgain = () => queryClient.invalidateQueries({ queryKey: equipmentKeys.all });
+  return useCreation<ICreateEquipment, IEquipment>({ create: createEquipment, find: findEquipment, onSuccess: readAgain, readAgain });
 }
 
 export function useUpdateEquipment() {

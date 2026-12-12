@@ -1183,6 +1183,17 @@ describe('an entry not lost', () => {
     expect(await screen.findByText('Une autre réception')).toBeTruthy();
   });
 
+  it('back: answered once the screen is gone — the session over, say — nothing goes back', async () => {
+    const left = jest.fn();
+    const view = await open();
+    await type();
+    goBack(left);
+    expect(alert).toHaveBeenCalledTimes(1);
+    await view.unmount();
+    await answer('Abandonner la saisie');
+    expect(left).not.toHaveBeenCalled();
+  });
+
   it('back: asked while something is typed, not before, nor once it is recorded', async () => {
     const left = jest.fn();
     await open();

@@ -228,10 +228,12 @@ export async function apiFetch<T>(path: string, config: ApiRequestConfig = {}): 
  *
  * `null`: recorded, but the answer was lost on the way. A success, with
  * nothing to show of it: the caller reads its list again.
+ *
+ * `sendId`: kept by a form that sends the same content again (`useCreation`).
  */
-export async function createOnce<T>(path: string, data: unknown): Promise<T | null> {
+export async function createOnce<T>(path: string, data: unknown, sendId: string = crypto.randomUUID()): Promise<T | null> {
   try {
-    return await apiFetch<T>(path, { method: 'POST', data, headers: { [SEND_ID_HEADER]: crypto.randomUUID() } });
+    return await apiFetch<T>(path, { method: 'POST', data, headers: { [SEND_ID_HEADER]: sendId } });
   } catch (error) {
     if (error instanceof ApiError && error.fields?.[0]?.code === SEND_ERRORS.alreadyRecorded) {
       return null;

@@ -38,8 +38,8 @@ export function fetchWorkers(params?: WorkerListParams): Promise<Paginated<IWork
 }
 
 /** `null`: recorded, its answer lost. */
-export function createWorker(payload: ICreateWorker): Promise<IWorker | null> {
-  return createOnce<IWorker>('/workers', payload);
+export function createWorker(payload: ICreateWorker, sendId?: string): Promise<IWorker | null> {
+  return createOnce<IWorker>('/workers', payload, sendId);
 }
 
 export function updateWorker(id: string, payload: IUpdateWorker): Promise<IWorker> {

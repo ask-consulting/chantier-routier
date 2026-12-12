@@ -31,8 +31,8 @@ export function deleteWorksitePlan(worksiteId: string): Promise<void> {
 }
 
 /** A line added by hand (docs/22): a phase without `parentId`; 201 with the line, `null` recorded with its answer lost. */
-export function addWorksiteTask(worksiteId: string, payload: IAddWorksiteTask): Promise<IWorksiteTask | null> {
-  return createOnce<IWorksiteTask>(`/worksites/${worksiteId}/plan/tasks`, payload);
+export function addWorksiteTask(worksiteId: string, payload: IAddWorksiteTask, sendId?: string): Promise<IWorksiteTask | null> {
+  return createOnce<IWorksiteTask>(`/worksites/${worksiteId}/plan/tasks`, payload, sendId);
 }
 
 /** A line and everything under it (docs/22); refused while one of them holds a fact recorded. */
