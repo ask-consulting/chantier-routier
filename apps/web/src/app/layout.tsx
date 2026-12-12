@@ -12,6 +12,7 @@ import { AppHeader } from './app-header';
 import { AppSidebar } from './app-sidebar';
 import { AddSheetProvider } from './add-sheet';
 import { BottomNav } from './bottom-nav';
+import { OtherAccountNotice } from '@/features/auth';
 import { CurrentWorksiteProvider, WORKSITE_COOKIE, storedWorksiteId } from '@/features/my-worksites';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -61,6 +62,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   {/* `pb-28` below `lg`: the tab bar is fixed over the bottom of
                     * the page, and the last card must scroll clear of it. */}
                   <main className="mx-auto w-full max-w-content px-gutter pt-section pb-28 lg:px-gutter-lg lg:pb-section">
+                    <OtherAccountNotice />
                     {children}
                   </main>
                 </div>

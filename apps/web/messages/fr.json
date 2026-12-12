@@ -345,7 +345,8 @@
     "nameRequired": "Indiquez votre prénom et votre nom."
   },
   "session": {
-    "signOut": "Se déconnecter"
+    "signOut": "Se déconnecter",
+    "otherAccount": "Un autre compte est ouvert dans ce navigateur."
   },
   "invitationStatus": {
     "pending": "En attente",

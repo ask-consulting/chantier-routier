@@ -24,11 +24,15 @@ let refreshSession: (() => Promise<string | null>) | null = null;
 /** When the access token runs out; null when unknown or none. */
 let accessTokenExpiresAt: number | null = null;
 
+/** Whose token it is; null when unknown or none. */
+let accessTokenAccount: string | null = null;
+
 /** Renewed before a call once it has less than this left — back from a laptop's sleep, typically. */
 export const RENEW_BEFORE_MS = 60_000;
 
-export function setAccessToken(token: string | null, expiresIn?: number): void {
+export function setAccessToken(token: string | null, expiresIn?: number, account?: string): void {
   accessToken = token;
+  accessTokenAccount = token === null ? null : (account ?? null);
   accessTokenExpiresAt = token && expiresIn !== undefined ? Date.now() + expiresIn * 1000 : null;
 }
 
@@ -48,6 +52,18 @@ export { ApiError };
 export type { FieldError };
 
 /**
+ * The account in place is no longer the one the call was made under: it was
+ * not sent. Answered as a 401 — nothing was saved, and the session it belonged
+ * to is not here any more.
+ */
+export class AccountChangedError extends ApiError {
+  constructor() {
+    super(401, 'The account changed before this call was sent');
+    this.name = 'AccountChangedError';
+  }
+}
+
+/**
  * Where a 401 is the answer itself — a dead invitation, a wrong password —
  * never a session to renew (#171). The sign-in and the acceptances go
  * through Next's handlers; these are the ones that reach the API from here.
@@ -63,9 +79,11 @@ const NEVER_RENEW = /^\/auth\/(login|demo|change-password|accept-invitation|invi
 // Anchored at both ends where a route is whole: a later `/auth/login-…` is not public by chance.
 const NO_BEARER = /^\/auth\/(?:(?:login|demo|register)$|accept-invitation(?:\/existing-account)?$|invitation\/)/;
 
-/** Marks a request that already went through one refresh-and-retry cycle. */
 interface RetriableConfig extends InternalAxiosRequestConfig {
+  /** Marks a request that already went through one refresh-and-retry cycle. */
   _retried?: boolean;
+  /** The account it was first made under, kept through the retry: it never goes under another one. */
+  _account?: string | null;
 }
 
 /**
@@ -80,7 +98,7 @@ interface RetriableConfig extends InternalAxiosRequestConfig {
  */
 export const apiClient = axios.create({ baseURL: API_URL });
 
-apiClient.interceptors.request.use(async (config) => {
+apiClient.interceptors.request.use(async (config: RetriableConfig) => {
   // Axios defaults every POST/PUT/PATCH to `application/x-www-form-urlencoded`
   // when nothing else claims the header first — data or not. Fastify rejects
   // exactly that combination when there is no body, so a request with no
@@ -96,10 +114,17 @@ apiClient.interceptors.request.use(async (config) => {
   if (NO_BEARER.test(config.url ?? '')) {
     return config;
   }
+  // Read before any renewal, which may find another account in the browser's cookie.
+  if (config._account === undefined) {
+    config._account = accessTokenAccount;
+  }
   if (accessTokenStale() && refreshSession && !(await refreshSession())) {
     // Not renewed: the session is over. The call does not go with a dead
     // token — it is answered as the API would, a 401.
     throw new ApiError(401, 'Session expired');
+  }
+  if (config._account !== accessTokenAccount) {
+    throw new AccountChangedError();
   }
   if (accessToken) {
     config.headers.set('Authorization', `Bearer ${accessToken}`);
@@ -131,6 +156,7 @@ apiClient.interceptors.response.use(
     if (!renewed) {
       return Promise.reject(toApiError(error));
     }
+    // Sent again, it goes through the request's own check: under the account it was made under, or not at all.
 
     original._retried = true;
     return apiClient(original);
