@@ -43,7 +43,7 @@ const entry = (more: Partial<IJournalEntry>): IJournalEntry => ({
   ...more,
 });
 const DAY: IJournalDay = {
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   date: '2026-12-05',
   version: 1,
   weather: JournalWeather.RAIN,
@@ -70,7 +70,8 @@ beforeEach(async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [] });
+  // journal:read: the page is read under it (GET …/journal/:date) — what the phone kept of it goes without it.
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Lecture', permissions: [Permission.WORKSITE_READ, Permission.JOURNAL_READ], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
 });
 afterEach(() => {
   api.restore();
@@ -85,7 +86,7 @@ async function open(date = '2026-12-05', onDay = jest.fn(), locale: string | nul
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <SessionProvider>
         <I18nProvider accountLocale={locale} known>
-          <JournalDay worksiteId="rn7" date={date} onDay={onDay} />
+          <JournalDay worksiteId="00000000-0000-4000-8000-0000000007a7" date={date} onDay={onDay} />
         </I18nProvider>
       </SessionProvider>
     </QueryClientProvider>,
@@ -96,7 +97,7 @@ async function open(date = '2026-12-05', onDay = jest.fn(), locale: string | nul
 /** The page, walking from day to day as the route would. */
 function Walk({ from }: { from: string }) {
   const [date, setDate] = useState(from);
-  return <JournalDay worksiteId="rn7" date={date} onDay={setDate} />;
+  return <JournalDay worksiteId="00000000-0000-4000-8000-0000000007a7" date={date} onDay={setDate} />;
 }
 async function walk(from: string) {
   await render(
@@ -112,7 +113,7 @@ async function walk(from: string) {
 
 describe('a day’s page of the journal', () => {
   it('shows its weather, what the app knows of it, and its notes — withdrawn, corrected, late, as such', async () => {
-    api.onGet(/\/worksites\/rn7\/journal\/2026-12-05$/).reply(200, DAY);
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/journal\/2026-12-05$/).reply(200, DAY);
     await open();
     expect(await screen.findByText('Close par Amel B. à 17:30')).toBeTruthy();
     expect(screen.getByText(/Météo : Pluie/)).toBeTruthy();
@@ -131,12 +132,13 @@ describe('a day’s page of the journal', () => {
   });
 
   it('reads the page again for fresh photo links when one no longer loads — once, never in a loop', async () => {
-    api.onGet(/\/worksites\/rn7\/journal\/2026-12-05$/).reply(200, DAY);
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/journal\/2026-12-05$/).reply(200, DAY);
     await open();
     const photo = await screen.findByLabelText('Photo 1');
-    await fireEvent(photo, 'error');
+    expect(photo.props.cachePolicy).toBe('none');
+    await fireEvent(photo, 'error', { nativeEvent: { error: 'gone' } });
     await waitFor(() => expect(days()).toHaveLength(2));
-    await fireEvent(await screen.findByLabelText('Photo 1'), 'error');
+    await fireEvent(await screen.findByLabelText('Photo 1'), 'error', { nativeEvent: { error: 'gone' } });
     await new Promise((done) => setTimeout(done, 50));
     expect(days()).toHaveLength(2);
   });
@@ -156,10 +158,10 @@ describe('a day’s page of the journal', () => {
 
   it('keeps the page read online, and shows it offline with the time it was read — without photos nor weather', async () => {
     const today = siteToday();
-    api.onGet(/\/worksites\/rn7\/journal\//).replyOnce(200, { ...DAY, date: today }).onGet(/\/worksites\/rn7\/journal\//).networkError();
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/journal\//).replyOnce(200, { ...DAY, date: today }).onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/journal\//).networkError();
     await open(today);
     await screen.findByText('Tardive');
-    await waitFor(async () => expect(await readDay('u1', 'rn7', today)).not.toBeNull());
+    await waitFor(async () => expect(await readDay('u1', '00000000-0000-4000-8000-0000000007a7', today)).not.toBeNull());
     await screen.unmount();
 
     goOffline();
@@ -173,7 +175,7 @@ describe('a day’s page of the journal', () => {
   });
 
   it('shows the kept page when the server is down, as without network', async () => {
-    await keepDay('u1', 'rn7', DAY);
+    await keepDay('u1', '00000000-0000-4000-8000-0000000007a7', DAY);
     api.onGet(/\/journal\/2026-12-05$/).reply(503, {});
     await open();
     expect(await screen.findByText(/^Hors réseau : page lue à/)).toBeTruthy();
@@ -181,13 +183,13 @@ describe('a day’s page of the journal', () => {
   });
 
   it.each([403, 404])('never shows the kept page once the API refuses it (%i) — and takes it off the phone', async (status) => {
-    await keepDay('u1', 'rn7', DAY);
+    await keepDay('u1', '00000000-0000-4000-8000-0000000007a7', DAY);
     api.onGet(/\/journal\/2026-12-05$/).reply(status, {});
     // Its removal held back: what is shown never depends on it having gone first.
     const removed = jest.spyOn(AsyncStorage, 'removeItem').mockResolvedValue();
     await open();
     expect(await screen.findByText('La page n’a pas pu être lue. Vérifiez le réseau.')).toBeTruthy();
-    await waitFor(() => expect(removed).toHaveBeenCalledWith('chantia.device.u1.journal.day.rn7'));
+    await waitFor(() => expect(removed).toHaveBeenCalledWith('chantia.device.u1.journal.day.00000000-0000-4000-8000-0000000007a7'));
     await new Promise((done) => setTimeout(done, 50));
     expect(screen.queryByText('Couche de base, 120 m.')).toBeNull();
     expect(screen.queryByText(/^Hors réseau/)).toBeNull();
@@ -196,23 +198,23 @@ describe('a day’s page of the journal', () => {
 
   it('keeps today’s page only: the day before, read, never takes its place', async () => {
     const today = siteToday();
-    await keepDay('u1', 'rn7', { ...DAY, date: today });
-    api.onGet(/\/worksites\/rn7\/journal\/2026-12-05$/).reply(200, { ...DAY, closedAt: null, closedByLabel: null });
+    await keepDay('u1', '00000000-0000-4000-8000-0000000007a7', { ...DAY, date: today });
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/journal\/2026-12-05$/).reply(200, { ...DAY, closedAt: null, closedByLabel: null });
     await open('2026-12-05');
     await screen.findByText('Tardive');
     await new Promise((done) => setTimeout(done, 50));
-    expect((await readDay('u1', 'rn7', today))?.day.closedAt).toBe(DAY.closedAt);
-    expect(await readDay('u1', 'rn7', '2026-12-05')).toBeNull();
+    expect((await readDay('u1', '00000000-0000-4000-8000-0000000007a7', today))?.day.closedAt).toBe(DAY.closedAt);
+    expect(await readDay('u1', '00000000-0000-4000-8000-0000000007a7', '2026-12-05')).toBeNull();
   });
 
   it('reads the page again for fresh photo links once per day shown — another day starts afresh', async () => {
-    api.onGet(/\/worksites\/rn7\/journal\/2026-12-0\d$/).reply((config) => [200, { ...DAY, date: config.url!.slice(-10) }]);
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/journal\/2026-12-0\d$/).reply((config) => [200, { ...DAY, date: config.url!.slice(-10) }]);
     await walk('2026-12-05');
-    await fireEvent(await screen.findByLabelText('Photo 1'), 'error');
+    await fireEvent(await screen.findByLabelText('Photo 1'), 'error', { nativeEvent: { error: 'gone' } });
     await waitFor(() => expect(days()).toHaveLength(2));
     await fireEvent.press(screen.getByText('Jour d’avant'));
     await waitFor(() => expect(days()).toHaveLength(3));
-    await fireEvent(await screen.findByLabelText('Photo 1'), 'error');
+    await fireEvent(await screen.findByLabelText('Photo 1'), 'error', { nativeEvent: { error: 'gone' } });
     await waitFor(() => expect(days()).toHaveLength(4));
     expect(days().at(-1)).toMatch(/2026-12-04$/);
   });
@@ -220,7 +222,7 @@ describe('a day’s page of the journal', () => {
   it('says on which day the kept page was read, when it was not today', async () => {
     const yesterday = new Date(Date.now() - 86_400_000);
     const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(yesterday);
-    await keep('u1', 'journal.day.rn7', keptOf({ ...DAY, date }), yesterday.getTime());
+    await keep('u1', 'journal.day.00000000-0000-4000-8000-0000000007a7', keptOf({ ...DAY, date }), yesterday.getTime());
     goOffline();
     await open(date);
     expect(await screen.findByText(/^Hors réseau : page lue le .+ à \d\d:\d\d, sans les photos ni la météo\.$/)).toBeTruthy();
@@ -233,7 +235,7 @@ describe('a day’s page of the journal', () => {
   });
 
   it('speaks Arabic, the shared labels included', async () => {
-    api.onGet(/\/worksites\/rn7\/journal\/2026-12-05$/).reply(200, DAY);
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/journal\/2026-12-05$/).reply(200, DAY);
     await open('2026-12-05', jest.fn(), 'ar');
     expect(await screen.findByText('مسحوبة')).toBeTruthy();
     expect(screen.getByText('حادث')).toBeTruthy();
@@ -251,10 +253,10 @@ describe('the weather and the withdrawals, on an open day', () => {
     closedByLabel: null,
     entries: [entry({ id: 'mine', authorId: 'u1', authorLabel: 'Amel B.', text: 'Bordures posées.' }), entry({ id: 'theirs', text: 'Note de Karim.' })],
   };
-  const DAY_URL = /\/worksites\/rn7\/journal\/2026-12-05$/;
-  const WEATHER_URL = /\/worksites\/rn7\/journal\/2026-12-05\/weather$/;
+  const DAY_URL = /\/worksites\/00000000-0000-4000-8000-0000000007a7\/journal\/2026-12-05$/;
+  const WEATHER_URL = /\/worksites\/00000000-0000-4000-8000-0000000007a7\/journal\/2026-12-05\/weather$/;
   const as = (permissions: Permission[]) =>
-    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Profil', permissions, allWorksites: false, worksiteIds: ['rn7'] }] });
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Profil', permissions, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
   const WRITER = [Permission.WORKSITE_READ, Permission.JOURNAL_READ, Permission.JOURNAL_WRITE];
   const puts = () => api.history.put.map((request) => JSON.parse(request.data));
   const withdrawals = () => api.history.post.filter((request) => /\/withdraw$/.test(request.url ?? ''));

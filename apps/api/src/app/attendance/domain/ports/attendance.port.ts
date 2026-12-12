@@ -69,6 +69,8 @@ export interface CorrectionRow {
   correctedByLabel: string;
   reason: string;
   before: IAttendanceState;
+  /** False for an absence taken off a day not validated yet: traced, never told in the feed. */
+  ofValidatedDay: boolean;
 }
 
 export interface RecordRow {

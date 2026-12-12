@@ -113,6 +113,10 @@ describe('PurchaseOrderPage', () => {
     const link = await screen.findByRole('link', { name: 'Ouvrir la photo du bon' });
     expect(link.getAttribute('href')).toBe('https://files.test/signed?x=1');
     expect(link.getAttribute('rel')).toContain('noopener');
+    // Opened: the button is back, to ask for a fresh link.
+    link.addEventListener('click', (click) => click.preventDefault());
+    fireEvent.click(link);
+    expect(await screen.findByRole('button', { name: 'Photo du bon' })).toBeTruthy();
   });
 
   it('says a note with no photo, or one gone, rather than a link that fails', async () => {

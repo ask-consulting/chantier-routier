@@ -1,7 +1,11 @@
-import { FeedScreen } from '@/features/feed/ui/feed-screen';
 import { MyDay } from '@/features/my-day/my-day';
+import { Screen } from '@/shared/ui/kit';
 
-/** The home: the foreman's day first, real; then the feed, still a preview. */
+/** The home: the foreman's day. */
 export default function Home() {
-  return <FeedScreen header={<MyDay />} />;
+  return (
+    <Screen>
+      <MyDay />
+    </Screen>
+  );
 }

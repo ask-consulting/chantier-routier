@@ -56,7 +56,7 @@ export function OrderCard({ order, linked = false, children }: { order: IPurchas
             <Badge tone={open ? 'info' : cancelled ? 'danger' : 'neutral'}>{t(`status.${order.status}`)}</Badge>
             {!cancelled && <Badge tone={RECEIPT_TONE[order.receiptStatus]}>{t(`receipt.${order.receiptStatus}`)}</Badge>}
           </div>
-          {order.total !== undefined && <span className="font-semibold tabular-nums">{formatAmount(order.total, locale, 3)}</span>}
+          {order.total !== undefined && <span className="font-semibold tabular-nums">{formatAmount(order.total, locale)}</span>}
         </div>
         <p className="text-sm text-fg-muted">
           {t('orderedOnDate', { date: formatDate(order.orderedOn, locale) })}
@@ -78,7 +78,7 @@ export function OrderCard({ order, linked = false, children }: { order: IPurchas
                   </span>
                 )}
               </span>
-              {line.lineTotal !== undefined && <span className="tabular-nums text-fg-muted">{formatAmount(line.lineTotal, locale, 3)}</span>}
+              {line.lineTotal !== undefined && <span className="tabular-nums text-fg-muted">{formatAmount(line.lineTotal, locale)}</span>}
             </li>
           ))}
         </ul>

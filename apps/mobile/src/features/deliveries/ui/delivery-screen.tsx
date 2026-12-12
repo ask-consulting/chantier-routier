@@ -1,24 +1,28 @@
 import { Permission, type IDelivery, type IMyWorksite } from '@chantia/shared';
 import { randomUUID } from 'expo-crypto';
-import { Image as RemoteImage } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
 import { useState } from 'react';
-import { Image, StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { RightsPending } from '@/features/session/rights-pending';
 import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { useFormPhotos } from '@/shared/lib/use-form-photos';
+import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { discardFile } from '@/shared/offline/photo-store';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Chip, Notice, Screen } from '@/shared/ui/kit';
+import { TakenPhoto } from '@/shared/ui/taken-photo';
+import { RemotePhoto } from '@/shared/ui/remote-photo';
 import {
   deliveryOf,
   amountOf,
@@ -150,8 +154,10 @@ function OrderForm({
   onAnother: () => void;
 }) {
   const colors = useColors();
+  const words = useKeptWords('deliveries');
   const { t, locale } = useI18n();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const queue = useDeliveryQueue();
   const [keeping, setKeeping] = useState(false);
   const [notKept, setNotKept] = useState(false);
@@ -159,6 +165,7 @@ function OrderForm({
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [noteNumber, setNoteNumber] = useState('');
   const [photo, setPhoto] = useState<PreparedPhoto | null>(null);
+  const handOver = useFormPhotos(photo ? [photo] : []);
   const [error, setError] = useState<DeliveryError | null>(null);
   // This reception's key: every try of it carries the same one.
   const [clientId] = useState(() => randomUUID());
@@ -177,8 +184,8 @@ function OrderForm({
     const number = noteNumber.trim();
     setKeeping(true);
     setNotKept(false);
-    queue
-      .receive(
+    handOver(() =>
+      queue.receive(
         {
           key: clientId,
           worksiteId,
@@ -190,7 +197,8 @@ function OrderForm({
           ...(number ? { noteNumber: number } : {}),
         },
         photo?.uri ?? null,
-      )
+      ),
+    )
       .then(
         () => setReceived(true),
         () => setNotKept(true),
@@ -209,7 +217,7 @@ function OrderForm({
             {sent
               ? t('deliveries.done', { supplier: order.supplierName, reference: order.reference })
               : held
-                ? t(stateOf(held))
+                ? t(stateOf(held, words))
                 : t('deliveries.state.waiting')}
           </AppText>
         </View>
@@ -288,7 +296,7 @@ function OrderForm({
         <View style={[styles.note, { borderTopColor: colors.border }]}>
           <View style={[styles.preview, { backgroundColor: colors.surfaceMuted }]}>
             {photo ? (
-              <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} accessibilityLabel={t('deliveries.notePhoto')} />
+              <TakenPhoto photo={photo} style={StyleSheet.absoluteFill} label={t('deliveries.notePhoto')} />
             ) : (
               <Camera size={24} color={colors.fgMuted} />
             )}
@@ -301,8 +309,8 @@ function OrderForm({
             disabled={keeping}
             onPress={async () => {
               const [taken] = await takePhoto();
-              if (taken) {
-                const prepared = await preparePhoto(taken);
+              const prepared = taken && (await prepare(taken));
+              if (prepared) {
                 // The photo it replaces leaves the caches: one note, one copy.
                 if (photo && photo.uri !== prepared.uri) {
                   discardFile(photo.uri);
@@ -329,17 +337,19 @@ function OrderForm({
 }
 
 /** Where a reception waiting on the phone stands, in words. */
-function stateOf(reception: QueuedReception): string {
+function stateOf(reception: QueuedReception, words: (key: string) => string): string {
   if (reception.refused) {
     return `deliveries.send.${reception.refused}`;
   }
-  return reception.photoLost ? 'deliveries.state.photoLost' : 'deliveries.state.waiting';
+  return reception.photoLost ? 'deliveries.state.photoLost' : words('deliveries.state.waiting');
 }
 
 /** The receptions waiting on the phone, every worksite's: each with what can be done about it. */
 function Waiting() {
   const { t } = useI18n();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
+  const words = useKeptWords('deliveries');
   const { receptions, discard, retakePhoto, sendWithoutPhoto } = useDeliveryQueue();
   if (receptions.length === 0) {
     return null;
@@ -350,15 +360,17 @@ function Waiting() {
       {receptions.map((reception) => (
         <View key={reception.key} style={{ gap: space.xs }}>
           <AppText style={{ fontWeight: '600' }}>{`${reception.deliveredOn} · ${reception.orderReference} · ${reception.supplierName}`}</AppText>
-          <AppText variant="muted">{t(stateOf(reception))}</AppText>
+          <AppText variant="muted">{t(stateOf(reception, words))}</AppText>
           <View style={styles.wrap}>
             {reception.photoLost && (
               <>
                 <Button
                   onPress={async () => {
                     const [taken] = await takePhoto();
-                    if (taken) {
-                      await retakePhoto(reception.key, (await preparePhoto(taken)).uri);
+                    const prepared = taken && (await prepare(taken));
+                    if (prepared) {
+                      // Moved onto the row — or gone: nobody else holds it.
+                      await retakePhoto(reception.key, prepared.uri).catch(() => discardFile(prepared.uri));
                     }
                   }}
                 >
@@ -429,11 +441,10 @@ function NotePhoto({ accountId, delivery }: { accountId: string; delivery: IDeli
     return <AppText variant="muted">{t('deliveries.noteLoading')}</AppText>;
   }
   return (
-    <RemoteImage
-      source={{ uri: link.data }}
-      cachePolicy="none"
+    <RemotePhoto
+      url={link.data}
       contentFit="contain"
-      accessibilityLabel={t('deliveries.noteAlt', { reference: delivery.orderReference })}
+      label={t('deliveries.noteAlt', { reference: delivery.orderReference })}
       style={[styles.notePhoto, { backgroundColor: colors.surfaceMuted }]}
     />
   );

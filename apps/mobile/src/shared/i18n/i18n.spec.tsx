@@ -1,4 +1,5 @@
 import { isPlural, Locale, missingKeys, PLURAL_FORMS, type Messages } from '@chantia/shared';
+import { dt } from '@/test/money';
 import { render, screen, waitFor } from '@testing-library/react-native';
 import * as Updates from 'expo-updates';
 import { DevSettings, I18nManager, Text } from 'react-native';
@@ -157,18 +158,15 @@ describe('plurals and formats', () => {
     }
   });
 
-  it('says the unread notifications with the right plural, in both languages', () => {
-    expect(translate(Locale.FRENCH, 'tabs.notifications', { count: 1 })).toBe('Notifications, 1 nouvelle');
-    expect(translate(Locale.FRENCH, 'tabs.notifications', { count: 3 })).toBe('Notifications, 3 nouvelles');
-    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 2 })).toBe('الإشعارات، زوز إشعارات جدد');
-    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 5 })).toBe('الإشعارات، 5 إشعارات جدد');
-    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 11 })).toBe('الإشعارات، 11 إشعار جديد');
-    expect(translate(Locale.ARABIC, 'tabs.notifications', { count: 100 })).toBe('الإشعارات، 100 إشعار جديد');
+  it('says the entries waiting with the right plural, in both languages', () => {
+    const said = (locale: Locale, counts: number[]) => counts.map((count) => translate(locale, 'menu.pending', { count }).split(': ')[1]);
+    expect(said(Locale.FRENCH, [0, 1, 3])).toEqual(['0 saisie', '1 saisie', '3 saisies']);
+    expect(said(Locale.ARABIC, [0, 1, 2, 5, 11, 100])).toEqual(['حتى شي', 'إدخال واحد', 'زوز إدخالات', '5 إدخالات', '11 إدخال', '100 إدخال']);
   });
 
   it('formats amounts and times in the language — Latin digits in both', () => {
-    expect(formatAmount(1_230_000, 0, 'ar')).toBe('1\u00a0230\u00a0د.ت');
-    expect(formatAmount(1_230_000, 0, 'fr')).toBe('1\u00a0230\u00a0DT');
+    expect(formatAmount(1_230_000, 'ar')).toBe(dt('1 230,000 د.ت'));
+    expect(formatAmount(1_230_000, 'fr')).toBe(dt('1 230,000 DT'));
     expect(relativeTime(30, 'ar')).toBe('منذ 30\u00a0د');
     expect(relativeTime(24 * 60, 'ar')).toBe('أمس');
   });

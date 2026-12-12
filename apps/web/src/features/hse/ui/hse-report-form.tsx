@@ -1,25 +1,28 @@
 'use client';
 
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRequestId } from '@/shared/lib/request-id';
-import { HSE_LIMITS, HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
-import { ApiError } from '@/shared/api/http-client';
+import { HseEventKind, HseSeverity, Permission, siteToday, type IHseEvent } from '@chantia/shared';
 import { cn } from '@/shared/lib/cn';
-import { Alert, Button, Checkbox, Field, Select } from '@/shared/ui';
-import { useCorrectHseEvent, useCreateHseEvent } from '../api/hse.queries';
+import { intlLocale, type Locale } from '@/shared/i18n/config';
+import { Alert, Button, Checkbox, Field, Select, Skeleton } from '@/shared/ui';
+import { usePermission } from '@/features/auth';
+import { useCorrectHseEvent, useCreateHseEvent, useHseTeam } from '../api/hse.queries';
 import {
   correctionBody,
   correctionProblems,
   correctionTeam,
+  isolate,
   draftOf,
   hseBody,
   hseDraftProblems,
-  hseErrorKey,
+  hseRefusals,
   localInputValue,
   type HseDraft,
   type HseFormProblem,
   type HseTeamMember,
+  problemLimit,
 } from '../model/hse-form';
 
 const SEVERITIES = Object.values(HseSeverity);
@@ -64,8 +67,10 @@ export function TextArea({ label, hint, error, value, onChange, rows = 3 }: { la
  * has none, and no severity. Photos are the phone's for now: `hse_photo` is
  * not uploadable until the API claims it.
  *
- * `team`: the workers the report may name; `null` when it could not be read —
- * an accident cannot be reported then, a near miss still can.
+ * The workers a report may name: `GET …/hse-events/team` (`IHseTeamMember`),
+ * read under `hse:report` alone while the form is open — never the roll
+ * call, which asks `timesheet:read`. Unread, an accident cannot be reported;
+ * a near miss still can.
  *
  * `correcting`: a report read whole (`correctable`), corrected under
  * `hse:manage` — the whole report again, with why, on the clock of its
@@ -73,21 +78,27 @@ export function TextArea({ label, hint, error, value, onChange, rows = 3 }: { la
  */
 export function HseReportForm({
   worksiteId,
-  team: teamRead,
   onDone,
   correcting,
 }: {
   worksiteId: string;
-  team: readonly HseTeamMember[] | null;
   onDone: () => void;
   correcting?: IHseEvent;
 }) {
   const t = useTranslations('hse.form');
+  const locale = useLocale() as Locale;
   const kinds = useTranslations('hse.kind');
   const severities = useTranslations('hse.severity');
   // Kept after a cut or a 5xx — sent again, it is the same report; renewed after a refusal.
   const { requestId, afterFailure } = useRequestId();
-  const team = correcting ? correctionTeam(teamRead, correcting) : teamRead;
+  // The date only bounds the asking: the API answers who is assigned now (docs/36 §5.8).
+  // Never the accident's own day: past the limit, it would be refused. A corrector may not hold the route's right: not asked then.
+  const reports = usePermission(Permission.HSE_REPORT, worksiteId);
+  const read = useHseTeam(worksiteId, siteToday(new Date()), reports);
+  // Still being read (`undefined`): no victim can be picked yet, so an accident is held by the victims' own rule.
+  const teamRead: readonly HseTeamMember[] | null | undefined = read.isSuccess ? read.data : read.isError || !reports ? null : undefined;
+  // A correction offers the report's own victims too, whatever the read.
+  const team = correcting ? correctionTeam(teamRead ?? null, correcting) : teamRead;
   const [reason, setReason] = useState('');
   const [draft, setDraft] = useState<HseDraft>(() => correcting ? draftOf(correcting) : ({
     kind: HseEventKind.ACCIDENT,
@@ -108,14 +119,11 @@ export function HseReportForm({
   const set = (patch: Partial<HseDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const local = tried ? problemsOf(draft) : [];
-  const fromApi: HseFormProblem[] =
-    sending.error instanceof ApiError
-      ? (sending.error.fields ?? []).map((field) => ({ field: (field.field ?? 'form') as HseFormProblem['field'], key: hseErrorKey(field.code) }))
-      : [];
+  const fromApi: HseFormProblem[] = hseRefusals(sending.error).map((one) => ({ field: (one.field ?? 'form') as HseFormProblem['field'], key: one.key }));
   const problems = local.length > 0 ? local : fromApi;
   const errorOf = (field: HseFormProblem['field']) => {
     const problem = problems.find((one) => one.field === field);
-    return problem ? t(`errors.${problem.key}`, { max: HSE_LIMITS.victimsMax }) : undefined;
+    return problem ? t(`errors.${problem.key}`, problemLimit(problem.key)) : undefined;
   };
   const accident = draft.kind === HseEventKind.ACCIDENT;
 
@@ -145,9 +153,12 @@ export function HseReportForm({
           </label>
         ))}
       </fieldset>
+      {/* The browser draws this field in its own language, not the app's: `lang` is honoured by some only, so the moment chosen is also written below in the app's. */}
       <Field
         label={t('occurredAt')}
         type="datetime-local"
+        lang={locale}
+        hint={momentSaid(draft.occurredAt, locale)}
         value={draft.occurredAt}
         max={latest}
         onChange={(event) => set({ occurredAt: event.target.value })}
@@ -158,15 +169,17 @@ export function HseReportForm({
         <>
           <fieldset className="flex flex-col gap-2" aria-describedby={errorOf('victims') ? 'hse-victims-error' : undefined}>
             <legend className="mb-1.5 text-sm font-medium">{t('victims')}</legend>
-            {team === null ? (
+            {team === undefined ? (
+              <Skeleton className="h-10" />
+            ) : team === null ? (
               <Alert tone="signal">{t('teamUnreadable')}</Alert>
-            ) : team.length === 0 ? (
+            ) : team.length === 0 && teamRead ? (
               <p className="text-sm text-fg-muted">{t('teamEmpty')}</p>
             ) : (
               team.map((member) => (
                 <Checkbox
                   key={member.workerId}
-                  label={member.name}
+                  label={isolate(member.name)}
                   checked={draft.victims.includes(member.workerId)}
                   onChange={(event) =>
                     set({ victims: event.target.checked ? [...draft.victims, member.workerId] : draft.victims.filter((id) => id !== member.workerId) })
@@ -174,6 +187,8 @@ export function HseReportForm({
                 />
               ))
             )}
+            {/* The team unread, or not this account's to read: the report's own stay, nobody else can be picked. */}
+            {correcting && teamRead === null && <p className="text-xs text-fg-muted">{t('teamOnlyNamed')}</p>}
             {errorOf('victims') && (
               <p id="hse-victims-error" className="text-xs text-danger">
                 {errorOf('victims')}
@@ -198,7 +213,7 @@ export function HseReportForm({
       )}
       {unplaced.map((problem) => (
         <Alert key={`${problem.field}-${problem.key}`} tone="danger">
-          {t(`errors.${problem.key}`, { max: HSE_LIMITS.victimsMax })}
+          {t(`errors.${problem.key}`, problemLimit(problem.key))}
         </Alert>
       ))}
       {sending.isError && fromApi.length === 0 && <Alert tone="danger">{t('failed')}</Alert>}
@@ -212,4 +227,18 @@ export function HseReportForm({
       </div>
     </form>
   );
+}
+
+/**
+ * The moment typed in the field (`YYYY-MM-DDTHH:mm`, the device's clock),
+ * written in the app's language, Latin digits and 24 h: « 10 déc. 2026, 09:30 »,
+ * in Arabic too — never the browser's « 12/10/2026, 09:30 AM ». Nothing while
+ * the field is empty or half typed.
+ */
+export function momentSaid(value: string, locale: Locale): string | undefined {
+  const moment = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) ? new Date(value) : null;
+  if (!moment || Number.isNaN(moment.getTime())) {
+    return undefined;
+  }
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' }).format(moment);
 }

@@ -24,7 +24,7 @@ import { User } from '../../src/identity/domain/entities/user.entity';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
-import { harness } from './harness';
+import { harness, saidIn } from './harness';
 
 const SECRET = 'test-only-secret-for-the-cost-figures-spec-5e1b';
 const ISSUER = 'chantia-identity';
@@ -224,7 +224,7 @@ describe('the figures of a worksite, through HTTP', () => {
     expect(moneyKeysIn(figures)).toEqual([]);
     // Not a name only: no amount of the sources appears as a value either.
     for (const amount of ['900000000', '45000', '2250000', '60000', '12000']) {
-      expect(response.body).not.toContain(amount);
+      expect(saidIn(response.body)).not.toContain(amount);
     }
   });
 

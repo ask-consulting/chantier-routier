@@ -10,6 +10,7 @@ import {
   type IEquipment,
   type IEquipmentAssignment,
 } from '@chantia/shared';
+import { today } from '@/shared/lib/typed';
 import {
   Alert,
   Badge,
@@ -71,9 +72,6 @@ const PHASE_TONE: Record<AssignmentPhase, Tone> = {
   past: 'success',
 };
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 /** One machine's planning, on its page — a page of assignments at a time. */
 export function EquipmentPlanning({
   equipment,
@@ -182,7 +180,7 @@ function AssignmentRow({
             </p>
             {assignment.cost !== undefined && (
               <p className="text-fg-muted">
-                {t('assignmentCost', { amount: formatAmount(assignment.cost, locale, 3) })}
+                {t('assignmentCost', { amount: formatAmount(assignment.cost, locale) })}
               </p>
             )}
             {assignment.notes && <p className="text-xs text-fg-muted">{assignment.notes}</p>}
@@ -343,7 +341,7 @@ function AssignmentForm({
 
       {form.previewCost !== null && (
         <p className="rounded-control bg-surface-muted px-3 py-2 text-sm text-fg-muted">
-          {t('assignmentPreview', { amount: formatAmount(form.previewCost, locale, 3) })}
+          {t('assignmentPreview', { amount: formatAmount(form.previewCost, locale) })}
         </p>
       )}
 

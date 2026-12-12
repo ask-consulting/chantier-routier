@@ -1,0 +1,44 @@
+import { HseEventKind, type ICancelHseEvent, type ICorrectHseEvent, type IHseEvent } from '@chantia/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { cancelHseEvent, correctHseEvent, fetchHseEvents } from './api';
+
+const KINDS: readonly string[] = Object.values(HseEventKind);
+
+/** A kind this phone does not know yet is skipped, never shown as a raw code (as the feed, #629). */
+export const knownEvents = (events: readonly IHseEvent[]): IHseEvent[] => events.filter((event) => KINDS.includes(event.kind));
+
+/**
+ * The worksite's reports, **in memory only** (docs/36 §4, « rien de lu n'est
+ * gardé »): never through `fromApiOrPhone`, never written to the phone, and
+ * gone a minute after the screen is left. Offline, nothing is shown.
+ */
+export const hseEventsKey = (accountId: string, worksiteId: string) => ['hse', accountId, worksiteId] as const;
+
+export function useHseEvents(accountId: string, worksiteId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: hseEventsKey(accountId, worksiteId),
+    queryFn: async ({ signal }) => knownEvents(await fetchHseEvents(worksiteId, signal)),
+    enabled,
+    gcTime: 60_000,
+  });
+}
+
+/** Cancelling a report, online only; the list is read again whatever the answer — another may have cancelled it first. */
+export function useCancelHseEvent(accountId: string, worksiteId: string, eventId: string) {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ICancelHseEvent) => cancelHseEvent(worksiteId, eventId, body),
+    networkMode: 'always',
+    onSettled: () => queries.invalidateQueries({ queryKey: hseEventsKey(accountId, worksiteId) }),
+  });
+}
+
+/** Correcting a report, online only; the list is read again whatever the answer — a 409 says it changed in between. */
+export function useCorrectHseEvent(accountId: string, worksiteId: string, eventId: string) {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ICorrectHseEvent) => correctHseEvent(worksiteId, eventId, body),
+    networkMode: 'always',
+    onSettled: () => queries.invalidateQueries({ queryKey: hseEventsKey(accountId, worksiteId) }),
+  });
+}

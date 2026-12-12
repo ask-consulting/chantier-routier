@@ -29,7 +29,7 @@ import { IdentityPrismaService } from '../../src/identity/infrastructure/persist
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { ExportDaoImportHandler } from '../../src/app/dao/application/dao-export.handlers';
 import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
-import { harness } from './harness';
+import { harness, saidIn } from './harness';
 
 const SECRET = 'test-only-secret-for-the-dao-imports-spec-7c1e';
 const ISSUER = 'chantia-identity';
@@ -258,8 +258,8 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     expect(seen).not.toHaveProperty('amountExclTax');
     expect(seen).not.toHaveProperty('printedTotals');
     expect(seen.items[0]).not.toHaveProperty('unitPrice');
-    expect(hidden.body).not.toContain('12345');
-    expect(hidden.body).not.toContain('79767500');
+    expect(saidIn(hidden.body)).not.toContain('12345');
+    expect(saidIn(hidden.body)).not.toContain('79767500');
 
     const listed = (await call(a.noBudget, 'GET', '/dao-imports')).json() as IDaoImportSummary[];
     expect(listed.find(({ id }) => id === draft.id)).toMatchObject({ status: 'ready', itemCount: 1 });
@@ -351,7 +351,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     body.items = body.items.map((item) => ({ ...item, unitPrice: 1, label: `${item.label} (lu)` }));
     const kept = await put(a.maker, id, body);
     expect(kept.statusCode).toBe(200);
-    expect(kept.body).not.toContain('12500');
+    expect(saidIn(kept.body)).not.toContain('12500');
     const row = (await h.base.daoImport.findUniqueOrThrow({ where: { id } })).proposal as typeof proposal;
     expect(row.amountExclTax).toEqual(proposal.amountExclTax);
     expect(row.items.map(({ label, unitPrice }) => [label, unitPrice])).toEqual([['Déblai (lu)', 12_500], ['Remblai (lu)', 9_000]]);
@@ -408,7 +408,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
     expect(unpriced.json()).toMatchObject({ withPrices: false });
     expect(unpriced.json()).not.toHaveProperty('amountExclTax');
     expect(unpriced.json()).not.toHaveProperty('totals');
-    expect(unpriced.body).not.toMatch(/79767500|12345|Mismatch|missingPrice/);
+    expect(saidIn(unpriced.body)).not.toMatch(/79767500|12345|Mismatch|missingPrice/);
 
     // Another's draft without the right to all, another company's: as if none.
     for (const bearer of [a.oneSite, b.admin]) {

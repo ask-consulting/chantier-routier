@@ -12,6 +12,7 @@ import {
 } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
+import { contractKeys } from '../api/contract.api';
 import { ContractItems } from './contract-items';
 import { TaskQuantities } from './task-quantities';
 
@@ -26,8 +27,11 @@ import { TaskQuantities } from './task-quantities';
  */
 
 let granted = new Set<Permission>(Object.values(Permission));
+/** Whether the account's own rights are read: until then the role's base profile answers. */
+let grantRead = true;
 vi.mock('@/features/auth', () => ({
   usePermission: (permission: Permission) => granted.has(permission),
+  useAccessGrant: () => (grantRead ? {} : null),
 }));
 
 const item: IContractItem = {
@@ -92,6 +96,7 @@ let mock: MockAdapter;
 
 beforeEach(() => {
   granted = new Set(Object.values(Permission));
+  grantRead = true;
   mock = new MockAdapter(apiClient);
   mock.onGet('/worksites/ws-1/contract-items').reply(200, [item]);
   mock.onGet('/worksites/ws-1/plan').reply(200, { tasks: [task('p', 'Chaussée', [task('t-1', 'Couche de base')])] });
@@ -111,6 +116,59 @@ afterEach(() => {
 });
 
 describe('ContractItems', () => {
+  it('budget:read taken away while open: the prices go at once — never shown even from the cache — and the schedule is read again', async () => {
+    const view = renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    expect(await screen.findByText('Prix unitaire')).toBeTruthy();
+    const reads = () => mock.history.get.filter((call) => call.url === '/worksites/ws-1/contract-items').length;
+    expect(reads()).toBe(1);
+    // The API, asked again, now withholds them; the screen must not wait for it to hide them.
+    mock.onGet('/worksites/ws-1/contract-items').reply(() => new Promise(() => {}));
+    granted.delete(Permission.BUDGET_READ);
+    view.rerender(<ContractItems worksiteId="ws-1" />);
+    expect(screen.queryByText('Prix unitaire')).toBeNull();
+    expect(screen.queryByText(/DT|TND/)).toBeNull();
+    expect(screen.getByText('Couche de base en grave concassée')).toBeTruthy();
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+
+  it('budget:read falling on a schedule without any price: nothing read again — there was nothing to take away', async () => {
+    const reads = () => mock.history.get.filter((call) => call.url === '/worksites/ws-1/contract-items').length;
+    mock.onGet('/worksites/ws-1/contract-items').reply(200, [unpriced]);
+    const view = renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    expect(await screen.findByText('Couche de base en grave concassée')).toBeTruthy();
+    granted.delete(Permission.BUDGET_READ);
+    view.rerender(<ContractItems worksiteId="ws-1" />);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(reads()).toBe(1);
+  });
+
+  it('opened without budget:read on a copy cached while it was held: read again at once, its prices never drawn', async () => {
+    const reads = () => mock.history.get.filter((call) => call.url === '/worksites/ws-1/contract-items').length;
+    granted = new Set([Permission.CONTRACT_READ]);
+    mock.onGet('/worksites/ws-1/contract-items').reply(() => new Promise(() => {}));
+    const view = renderWithProviders(<p>avant</p>);
+    view.queryClient.setQueryDefaults(contractKeys.items('ws-1'), { staleTime: Infinity });
+    view.queryClient.setQueryData(contractKeys.items('ws-1'), [item]);
+    view.rerender(<ContractItems worksiteId="ws-1" />);
+    expect(screen.getByText('Couche de base en grave concassée')).toBeTruthy();
+    expect(screen.queryByText('Prix unitaire')).toBeNull();
+    expect(screen.queryByText(/DT|TND/)).toBeNull();
+    await waitFor(() => expect(reads()).toBe(1));
+  });
+
+  it('the account’s rights not read yet — the role’s guess holding budget:read: no price drawn, nothing read again; the real answer shows them', async () => {
+    grantRead = false;
+    const view = renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    expect(await screen.findByText('Couche de base en grave concassée')).toBeTruthy();
+    expect(screen.queryByText('Prix unitaire')).toBeNull();
+    expect(screen.queryByText(/DT|TND/)).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(mock.history.get.filter((call) => call.url === '/worksites/ws-1/contract-items')).toHaveLength(1);
+    grantRead = true;
+    view.rerender(<ContractItems worksiteId="ws-1" />);
+    expect(screen.getByText('Prix unitaire')).toBeTruthy();
+  });
+
   it('shows a foreman the quantities, no price and no action', async () => {
     granted = new Set([Permission.CONTRACT_READ]);
     mock.onGet('/worksites/ws-1/contract-items').reply(200, [unpriced]);
@@ -157,6 +215,23 @@ describe('ContractItems', () => {
       contractQuantity: 12.5,
       unitPrice: 1250,
     });
+  });
+});
+
+describe('ItemDialog before the account’s rights are read', () => {
+  it('neither asks for a price nor sends one on the role’s guess alone', async () => {
+    grantRead = false;
+    mock.onPost('/worksites/ws-1/contract-items').reply(201, item);
+    renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ajouter un article' }));
+    expect(screen.queryByLabelText(/Prix unitaire/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^N°/), { target: { value: '4.1' } });
+    fireEvent.change(screen.getByLabelText(/^Unité/), { target: { value: 'm2' } });
+    fireEvent.change(screen.getByLabelText(/Qté au marché/), { target: { value: '12,5' } });
+    fireEvent.change(screen.getByLabelText(/^Désignation/), { target: { value: 'Imprégnation' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]!.data as string)).not.toHaveProperty('unitPrice');
   });
 });
 
@@ -387,7 +462,8 @@ describe('TaskQuantities', () => {
         pkStartM: 1200,
         pkEndM: 1650,
         reason: 'Erreur de frappe',
-        createdAt: '2026-12-03T10:00:00.000Z',
+        // Half past midnight in Tunis: the 5th there, still the 4th in UTC.
+        createdAt: '2026-12-04T23:30:00.000Z',
       },
     ]);
     mock.onPost('/quantity-entries/q-1/corrections').reply(201, { ...entry, quantity: 0, corrections: 2 });
@@ -395,7 +471,7 @@ describe('TaskQuantities', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Corriger' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText(/Erreur de frappe/)).toBeTruthy();
+    expect((await within(dialog).findByText(/Erreur de frappe/)).textContent).toMatch(/^5 déc\. 2026 · chef@ex\.tn/);
     const save = within(dialog).getByRole('button', { name: 'Enregistrer la correction' });
     fireEvent.change(within(dialog).getByLabelText(/Quantité \(m3\)/), { target: { value: '0' } });
     // A correction says why.

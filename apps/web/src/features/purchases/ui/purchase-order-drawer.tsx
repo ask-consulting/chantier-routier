@@ -104,7 +104,7 @@ export function PurchaseOrderDrawer({
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
           {total !== null && (
             <span className="text-sm text-fg-muted sm:me-auto">
-              {t('total')} <span className="font-semibold tabular-nums text-fg">{formatAmount(total, locale, 3)}</span>
+              {t('total')} <span className="font-semibold tabular-nums text-fg">{formatAmount(total, locale)}</span>
             </span>
           )}
           <Button variant="secondary" onClick={onClose} disabled={issue.isPending}>
@@ -179,7 +179,7 @@ export function PurchaseOrderDrawer({
                   onChange={(event) => change(line.key, { price: event.target.value })}
                 />
                 <p className="self-end pb-2 text-sm tabular-nums text-fg-muted">
-                  {lineTotal === null ? '—' : formatAmount(lineTotal, locale, 3)}
+                  {lineTotal === null ? '—' : formatAmount(lineTotal, locale)}
                 </p>
               </div>
             </div>

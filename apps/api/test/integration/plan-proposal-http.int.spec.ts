@@ -24,7 +24,7 @@ import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-cont
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
-import { atOnce, harness, ROUNDS } from './harness';
+import { atOnce, harness, ROUNDS, saidIn } from './harness';
 
 const SECRET = 'test-only-secret-for-the-plan-proposal-spec-7c2e';
 const ISSUER = 'chantia-identity';
@@ -135,7 +135,7 @@ describe('the planning proposed from the schedule, through HTTP', () => {
     ]);
     expect(body.phases[1]!.tasks[0]).toEqual({ key: c.items.kerbs.id, contractItemId: c.items.kerbs.id, label: 'Bordures de trottoirs T2', number: 'B-1', unit: 'm2', quantity: 1350.5 });
     expect(body.skipped).toEqual([{ contractItemId: c.items.asphalt.id, number: 'A-3', label: 'Couche de roulement en enrobé', reason: 'zeroQuantity' }]);
-    expect(JSON.stringify(body)).not.toContain('12000');
+    expect(saidIn(body)).not.toContain('12000');
     expect(await h.base.worksiteTask.count({ where: { worksiteId: c.first.id } })).toBe(0);
   });
 

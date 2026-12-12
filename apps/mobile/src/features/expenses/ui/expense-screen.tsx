@@ -3,25 +3,32 @@ import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { BrickWall, Camera, CircleCheck, Ellipsis, Forklift, Fuel, Handshake, HardHat, Truck, UserRound, Wrench } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
-import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useKeptWords, useNotKept } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
 import { discardFile } from '@/shared/offline/photo-store';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { formatDay, siteTime } from '@/features/journal/model/day';
-import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { useFormPhotos } from '@/shared/lib/use-form-photos';
+import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
+import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { expenseKeys, fetchExpenseWorkers, fetchMyExpenses } from '../api';
 import { keepWorkers, readWorkers } from '../offline/storage';
 import { dayOf } from '@/shared/lib/site-day';
 import { useExpenseQueue } from '../offline/queue-provider';
+import { paysMachine } from '../model/machine';
+import { EXPENSE_EQUIPMENT_READY } from '../ready';
+import { MachinePicker, useExpenseMachines } from './machine-picker';
 
 const ICONS: Record<ExpenseType, typeof Fuel> = {
   [ExpenseType.FUEL]: Fuel,
@@ -58,12 +65,14 @@ const PAID_FROM = [ExpensePaidFrom.WORKSITE_CASH, ExpensePaidFrom.COMPANY, Expen
  */
 export function ExpenseScreen() {
   const colors = useColors();
+  const notKept = useNotKept('expenses');
   const { t, locale, formatAmount } = useI18n();
   const { user } = useSession();
   const accountId = user?.id ?? '';
   const allows = useAllows();
   const queue = useExpenseQueue();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const worksites = (useWorksites(accountId).data?.value ?? []).filter((worksite) => allows(Permission.EXPENSE_RECORD, worksite.id));
 
   const [amount, setAmount] = useState('');
@@ -71,6 +80,8 @@ export function ExpenseScreen() {
   const [chosen, setChosen] = useState<string | null>(null);
   // An advance's worker, chosen on that worksite: another worksite chosen, nobody is.
   const [worker, setWorker] = useState<{ worksiteId: string; id: string } | null>(null);
+  // The machine a fuel or repair expense pays, if one (docs/30 §12.4): of that day there, so another day, kind or worksite empties it.
+  const [machine, setMachine] = useState<{ on: string; id: string } | null>(null);
   const [paidFrom, setPaidFrom] = useState(ExpensePaidFrom.WORKSITE_CASH);
   const [daysBack, setDaysBack] = useState<0 | 1>(0);
   const [label, setLabel] = useState('');
@@ -79,18 +90,18 @@ export function ExpenseScreen() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ key: string; amount: number; type: ExpenseType; worksiteId: string } | null>(null);
   const [clientId, setClientId] = useState(() => randomUUID());
-  const kept = useRef<string | null>(null);
-  useEffect(() => {
-    kept.current = photo?.uri ?? null;
-  }, [photo]);
-  // Leaving the form: the prepared photo goes too.
-  useEffect(() => () => void (kept.current && discardFile(kept.current)), []);
+  const handOver = useFormPhotos(photo ? [photo] : []);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
   const advance = type === ExpenseType.ADVANCE;
   const team = useExpenseTeam(accountId, advance ? worksiteId : null);
   // Only one still in the team as last read: one gone from it since is chosen no more.
   const workerId = advance && worker && worker.worksiteId === worksiteId && team.data?.value.some((one) => one.id === worker.id) ? worker.id : null;
+  const spentOn = dayOf(new Date(), daysBack);
+  const asksMachine = EXPENSE_EQUIPMENT_READY && paysMachine(type);
+  const machines = useExpenseMachines(accountId, asksMachine ? worksiteId : null, spentOn);
+  // Only one still there that day as last read, as for the team.
+  const equipmentId = asksMachine && machine?.on === spentOn && machines.data?.value.some((one) => one.id === machine.id) ? machine.id : null;
   const millimes = parseExpenseAmount(amount);
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 
@@ -103,12 +114,28 @@ export function ExpenseScreen() {
       setError(`expense.errors.${missing}`);
       return;
     }
-    const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: dayOf(new Date(), daysBack), label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}) };
-    await queue.record(entry, photo?.uri ?? null);
-    // Moved to the queue: no longer this form's to discard.
-    kept.current = null;
+    // Midnight gone by since the screen was drawn: the machine was chosen for the other day.
+    const day = dayOf(new Date(), daysBack);
+    if (equipmentId && day !== spentOn) {
+      setMachine(null);
+      setError('expense.errors.dayChanged');
+      return;
+    }
+    const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: day, label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}), ...(equipmentId ? { equipmentId } : {}) };
+    try {
+      await handOver(() => queue.record(entry, photo?.uri ?? null));
+    } catch {
+      // The phone could not move the receipt: nothing is queued, all typed is still there.
+      setError('expense.errors.failed');
+      return;
+    }
     setPhoto(null);
     setSaved({ key: entry.key, amount: entry.amount, type: entry.type, worksiteId: entry.worksiteId });
+  };
+
+  const chooseDay = (back: 0 | 1) => {
+    setDaysBack(back);
+    setMachine(null);
   };
 
   /** Another entry: a new key, no photo, any worksite. */
@@ -130,12 +157,16 @@ export function ExpenseScreen() {
     const state = !queued ? 'sent' : queued.refused ? 'refused' : 'kept';
     return (
       <Screen edges={['bottom']}>
-        <View style={[styles.box, { backgroundColor: colors.successSubtle, flexDirection: 'row', gap: space.sm }]}>
-          <CircleCheck size={20} color={colors.successOnSubtle} />
-          <AppText style={{ color: colors.successOnSubtle, fontWeight: '600', flex: 1 }}>
-            {t(`expense.saved.${state}`, { amount: formatAmount(saved.amount, 3), type: EXPENSE_TYPE_LABELS[saved.type][locale] })}
-          </AppText>
-        </View>
+        {state === 'kept' && notKept ? (
+          <AppText style={{ color: colors.danger }}>{t('notKept.entry')}</AppText>
+        ) : (
+          <View style={[styles.box, { backgroundColor: colors.successSubtle, flexDirection: 'row', gap: space.sm }]}>
+            <CircleCheck size={20} color={colors.successOnSubtle} />
+            <AppText style={{ color: colors.successOnSubtle, fontWeight: '600', flex: 1 }}>
+              {t(`expense.saved.${state}`, { amount: formatAmount(saved.amount), type: EXPENSE_TYPE_LABELS[saved.type][locale] })}
+            </AppText>
+          </View>
+        )}
         {queued?.refused && <AppText style={{ color: colors.danger }}>{t(queued.refused)}</AppText>}
         <Button onPress={again}>{t('expense.another')}</Button>
         <Button variant="primary" onPress={() => router.back()}>
@@ -168,7 +199,7 @@ export function ExpenseScreen() {
         </View>
         {/* What will be recorded, read back before it is sent: « 12,500 » is twelve dinars and a half. */}
         <View accessibilityLiveRegion="polite">
-          <AppText variant="small">{millimes === null ? t('expense.amountHint') : t('expense.recognized', { amount: formatAmount(millimes, 3) })}</AppText>
+          <AppText variant="small">{millimes === null ? t('expense.amountHint') : t('expense.recognized', { amount: formatAmount(millimes) })}</AppText>
         </View>
       </Card>
 
@@ -185,6 +216,7 @@ export function ExpenseScreen() {
                 accessibilityState={{ selected: on }}
                 onPress={() => {
                   setType(key);
+                  setMachine(null);
                   setError(null);
                 }}
                 style={[
@@ -211,7 +243,10 @@ export function ExpenseScreen() {
         ) : (
           <View style={styles.wrap}>
             {worksites.map((worksite) => (
-                <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksite.name} onPress={() => setChosen(worksite.id)} />
+                <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksite.name} onPress={() => {
+                  setChosen(worksite.id);
+                  setMachine(null);
+                }} />
               ))}
           </View>
         )}
@@ -227,9 +262,19 @@ export function ExpenseScreen() {
         )}
         <AppText variant="muted">{t('expense.when')}</AppText>
         <View style={styles.wrap}>
-          <Chip on={daysBack === 0} label={t('expense.today')} onPress={() => setDaysBack(0)} />
-          <Chip on={daysBack === 1} label={t('expense.yesterday')} onPress={() => setDaysBack(1)} />
+          <Chip on={daysBack === 0} label={t('expense.today')} onPress={() => chooseDay(0)} />
+          <Chip on={daysBack === 1} label={t('expense.yesterday')} onPress={() => chooseDay(1)} />
         </View>
+        {asksMachine && worksiteId && (
+          <MachinePicker
+            machines={machines}
+            chosen={equipmentId}
+            onChoose={(id) => {
+              setMachine(id === null ? null : { on: spentOn, id });
+              setError(null);
+            }}
+          />
+        )}
         <AppText variant="muted">{t('expense.paidFrom')}</AppText>
         <View style={styles.wrap}>
           {PAID_FROM.map((key) => (
@@ -240,7 +285,7 @@ export function ExpenseScreen() {
         <TextInput value={supplier} onChangeText={setSupplier} accessibilityLabel={t('expense.supplier')} placeholder={t('expense.supplier')} placeholderTextColor={colors.fgSubtle} maxLength={200} style={field} />
         <View style={[styles.receipt, { borderTopColor: colors.border }]}>
           <View style={[styles.preview, { backgroundColor: colors.surfaceMuted }]}>
-            {photo ? <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} accessibilityLabel={t('expense.receipt')} /> : <Camera size={24} color={colors.fgMuted} />}
+            {photo ? <TakenPhoto photo={photo} style={StyleSheet.absoluteFill} label={t('expense.receipt')} /> : <Camera size={24} color={colors.fgMuted} />}
           </View>
           <View style={{ flex: 1 }}>
             <AppText style={{ fontWeight: '600' }}>{t('expense.receipt')}</AppText>
@@ -249,14 +294,8 @@ export function ExpenseScreen() {
           <Button
             onPress={async () => {
               const [taken] = await takePhoto();
-              if (taken) {
-                let prepared: PreparedPhoto;
-                try {
-                  prepared = await preparePhoto(taken);
-                } finally {
-                  // The camera's original carries its EXIF: gone, prepared or not.
-                  discardFile(taken.uri);
-                }
+              const prepared = taken && (await prepare(taken));
+              if (prepared) {
                 if (photo) discardFile(photo.uri);
                 setPhoto(prepared);
               }
@@ -336,9 +375,11 @@ function TeamPicker({ team, chosen, onChoose }: { team: ReturnType<typeof useExp
 /** The expenses on the phone not yet taken by the API: waiting for the network, or refused — given up by the person. */
 function Waiting() {
   const { t, locale, formatAmount } = useI18n();
+  const words = useKeptWords('expenses');
   const colors = useColors();
   const { takePhoto } = usePhotoPicker();
-  const { expenses, discard, restart, retakePhoto, sendWithoutPhoto } = useExpenseQueue();
+  const prepare = usePreparePhoto();
+  const { expenses, discard, restart, retakePhoto, sendWithoutPhoto, sendWithoutMachine } = useExpenseQueue();
   if (expenses.length === 0) {
     return null;
   }
@@ -351,25 +392,24 @@ function Waiting() {
             <AppText style={{ flex: 1 }}>
               {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.worksiteName}
             </AppText>
-            <AppText style={{ fontWeight: '600' }}>{formatAmount(expense.amount, 3)}</AppText>
+            <AppText style={{ fontWeight: '600' }}>{formatAmount(expense.amount)}</AppText>
           </View>
           <AppText variant="small" style={expense.refused || expense.photoLost ? { color: colors.danger } : undefined}>
-            {t(expense.refused ?? (expense.photoLost ? 'expense.photoLost' : 'expense.keptNote'))}
+            {t(expense.refused ?? (expense.photoLost ? 'expense.photoLost' : words('expense.keptNote')))}
           </AppText>
           <View style={styles.line}>
             {/* The key names another entry: the same expense, sent as a new one. */}
             {expense.refused === 'expense.errors.clientIdTaken' && <Button onPress={() => void restart(expense.key)}>{t('expense.restart')}</Button>}
+            {expense.refused === 'expense.errors.equipmentId' && <Button onPress={() => sendWithoutMachine(expense.key)}>{t('expense.sendWithoutMachine')}</Button>}
             {expense.photoLost && !expense.refused && (
               <>
                 <Button
                   onPress={async () => {
                     const [taken] = await takePhoto();
-                    if (taken) {
-                      try {
-                        await retakePhoto(expense.key, (await preparePhoto(taken)).uri);
-                      } finally {
-                        discardFile(taken.uri);
-                      }
+                    const prepared = taken && (await prepare(taken));
+                    if (prepared) {
+                      // Moved onto the row — or gone: nobody else holds it.
+                      await retakePhoto(expense.key, prepared.uri).catch(() => discardFile(prepared.uri));
                     }
                   }}
                 >
@@ -400,11 +440,15 @@ function MyExpenses({ accountId, worksiteId }: { accountId: string; worksiteId: 
       <AppText variant="title">{t('expense.mine')}</AppText>
       {recent.map((expense) => (
         <View key={expense.id} style={styles.line}>
-          <AppText style={{ flex: 1, textDecorationLine: expense.cancelledAt ? 'line-through' : 'none' }}>
-            {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.spentOn}
-          </AppText>
+          <View style={{ flex: 1 }}>
+            <AppText style={{ textDecorationLine: expense.cancelledAt ? 'line-through' : 'none' }}>
+              {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.spentOn}
+            </AppText>
+            {/* The machine it pays, as the API names it; absent from one that does not say it yet. */}
+            {expense.equipmentLabel ? <AppText variant="small">{`\u2068${expense.equipmentLabel}\u2069`}</AppText> : null}
+          </View>
           <AppText style={{ fontWeight: '600', color: expense.cancelledAt ? colors.fgMuted : colors.fg }}>
-            {expense.cancelledAt ? t('expense.cancelled') : formatAmount(expense.amount, 3)}
+            {expense.cancelledAt ? t('expense.cancelled') : formatAmount(expense.amount)}
           </AppText>
         </View>
       ))}

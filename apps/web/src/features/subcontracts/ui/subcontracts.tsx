@@ -67,7 +67,7 @@ function SubcontractCard({ subcontract, leaves, canOrder }: { subcontract: ISubc
   const last = subcontract.lastStatement;
   const planning = planningProgress(subcontract.taskIds, leaves);
   const seesMoney = subcontract.amount !== undefined;
-  const money = (value: number | undefined) => formatAmount(value, locale, 3);
+  const money = (value: number | undefined) => formatAmount(value, locale);
   const detailId = `subcontract-${subcontract.id}`;
   const basedOn = statements.data ? (statements.data[0]?.id ?? null) : undefined;
 

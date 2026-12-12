@@ -305,6 +305,20 @@ describe('the days that already happened', () => {
     expect(assignments.delete).not.toHaveBeenCalled();
   });
 
+  it('counts the first day as happened from midnight in Tunis, still that day in UTC: neither moved nor deleted', async () => {
+    vi.setSystemTime(new Date('2026-04-01T23:30:00Z'));
+    const { assignments, equipment } = setup();
+
+    await expect(
+      new UpdateEquipmentAssignmentHandler(assignments, equipment).execute(new UpdateEquipmentAssignmentCommand('as-1', { startDate: '2026-04-02' })),
+    ).rejects.toBeInstanceOf(AssignmentHistoryLockedException);
+    await expect(new DeleteEquipmentAssignmentHandler(assignments).execute(new DeleteEquipmentAssignmentCommand('as-1'))).rejects.toBeInstanceOf(
+      AssignmentHistoryLockedException,
+    );
+    expect(assignments.save).not.toHaveBeenCalled();
+    expect(assignments.delete).not.toHaveBeenCalled();
+  });
+
   it('lets whoever may correct history do both', async () => {
     const { assignments, equipment, saved } = setup();
 

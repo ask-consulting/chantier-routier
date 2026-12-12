@@ -1,5 +1,6 @@
 import { siteToday } from '../costs/figures';
-import { EQUIPMENT_LOG_ERRORS, EQUIPMENT_LOG_LIMITS, type EquipmentLogError, type IMeterReading } from '../interfaces/equipment-log.interface';
+import { EQUIPMENT_LOG_ERRORS, EQUIPMENT_LOG_LIMITS, type EquipmentLogError, type IEquipmentLog, type IMeterReading } from '../interfaces/equipment-log.interface';
+import { saysSomething } from '../text/says-something';
 
 /**
  * The bounds of a machine's day log (docs/30 §3), pure: the API refuses with
@@ -8,12 +9,12 @@ import { EQUIPMENT_LOG_ERRORS, EQUIPMENT_LOG_LIMITS, type EquipmentLogError, typ
  */
 
 export interface IEquipmentLogProblem {
-  field: 'date' | 'meterReading' | 'runningHours' | 'breakdownHours' | 'fuelLiters' | 'note';
+  field: 'date' | 'meterReading' | 'runningHours' | 'breakdownHours' | 'tankLiters' | 'stationLiters' | 'note' | 'reason';
   code: EquipmentLogError;
   params?: Record<string, string | number>;
 }
 
-const { hoursPerDay, hoursPerUnit, meterDecimals, meterMax, fuelMax, fuelDecimals, daysBack, noteMax } = EQUIPMENT_LOG_LIMITS;
+const { hoursPerDay, hoursPerUnit, meterDecimals, meterMax, fuelMax, fuelDecimals, daysBack, noteMax, reasonMax } = EQUIPMENT_LOG_LIMITS;
 
 /** `value` carries no more than `decimals` decimals — read as a person typed it, not as a float stores it. */
 function hasDecimals(value: number, decimals: number): boolean {
@@ -95,14 +96,29 @@ export function meterWithin(
   return null;
 }
 
-/** Fuel given in a day: none, or from zero to the largest tank, one decimal. */
-export function fuelWithin(liters: number | null): IEquipmentLogProblem | null {
+/** Fuel from one source in a day: none, or from zero to the largest tank, one decimal. */
+export function fuelWithin(liters: number | null, field: 'tankLiters' | 'stationLiters'): IEquipmentLogProblem | null {
   if (liters === null) {
     return null;
   }
   return Number.isFinite(liters) && liters >= 0 && liters <= fuelMax && hasDecimals(liters, fuelDecimals)
     ? null
-    : { field: 'fuelLiters', code: EQUIPMENT_LOG_ERRORS.fuelOutOfRange };
+    : { field, code: EQUIPMENT_LOG_ERRORS.fuelOutOfRange };
+}
+
+/**
+ * The fuel of a day, each fill with its source (docs/30 §11.2): each within
+ * the largest tank, then both together — compared in whole tenths, so
+ * 1200.1 + 799.9 is 2000, not 2000.0000000000002.
+ */
+export function fuelSourcesWithin(tankLiters: number | null, stationLiters: number | null): IEquipmentLogProblem | null {
+  const each = fuelWithin(tankLiters, 'tankLiters') ?? fuelWithin(stationLiters, 'stationLiters');
+  if (each) {
+    return each;
+  }
+  return tenths(tankLiters ?? 0) + tenths(stationLiters ?? 0) > tenths(fuelMax)
+    ? { field: 'stationLiters', code: EQUIPMENT_LOG_ERRORS.fuelOverDay, params: { max: fuelMax } }
+    : null;
 }
 
 export type SiteDay = { ok: true; date: string; clockAdjusted: boolean } | { ok: false; problem: IEquipmentLogProblem };
@@ -133,23 +149,93 @@ export interface IEquipmentLogValues {
   meterReading: number | null;
   runningHours: number;
   breakdownHours: number;
-  fuelLiters: number | null;
+  tankLiters: number | null;
+  stationLiters: number | null;
   note: string | null;
 }
 
-/** Every bound at once, the day first: what the phone shows before sending, what the API refuses. */
-export function equipmentLogProblems(
-  values: IEquipmentLogValues,
-  now: Date,
-  neighbours: { previous: IMeterReading | null; next: IMeterReading | null },
-): IEquipmentLogProblem[] {
+type Neighbours = { previous: IMeterReading | null; next: IMeterReading | null };
+
+const found = (problems: (IEquipmentLogProblem | null)[]): IEquipmentLogProblem[] => problems.filter((problem): problem is IEquipmentLogProblem => problem !== null);
+
+/** The bounds a log keeps however old it is: its meter, its hours, its fuel, its note. */
+const valueProblems = (values: IEquipmentLogValues, date: string, neighbours: Neighbours): (IEquipmentLogProblem | null)[] => [
+  meterWithin(values.meterReading, date, neighbours.previous, neighbours.next),
+  hoursWithinDay(values.runningHours, values.breakdownHours),
+  fuelSourcesWithin(values.tankLiters, values.stationLiters),
+  values.note !== null && values.note.length > noteMax ? { field: 'note', code: EQUIPMENT_LOG_ERRORS.noteTooLong } : null,
+];
+
+/** Every bound of a creation at once, the day first: what the phone shows before sending, what the API refuses. */
+export function equipmentLogProblems(values: IEquipmentLogValues, now: Date, neighbours: Neighbours): IEquipmentLogProblem[] {
   const day = siteDayOf(values.date, now);
-  const date = day.ok ? day.date : values.date;
-  return [
-    day.ok ? null : day.problem,
-    meterWithin(values.meterReading, date, neighbours.previous, neighbours.next),
-    hoursWithinDay(values.runningHours, values.breakdownHours),
-    fuelWithin(values.fuelLiters),
-    values.note !== null && values.note.length > noteMax ? { field: 'note' as const, code: EQUIPMENT_LOG_ERRORS.noteTooLong } : null,
-  ].filter((problem): problem is IEquipmentLogProblem => problem !== null);
+  return found([day.ok ? null : day.problem, ...valueProblems(values, day.ok ? day.date : values.date, neighbours)]);
+}
+
+/** Whether correcting or deleting the log of that day says why: one older than a creation takes — a cost already read changes with it. */
+export function logChangeNeedsReason(date: string, now: Date): boolean {
+  return daysFromTo(date, siteToday(now)) > daysBack;
+}
+
+/** The reason of a correction or a deletion, its ends trimmed: required past `daysBack`, `reasonMax` at most. */
+export function logChangeReasonProblem(date: string, reason: string | null | undefined, now: Date): IEquipmentLogProblem | null {
+  const said = reason?.trim() ?? '';
+  if (said.length > reasonMax) {
+    return { field: 'reason', code: EQUIPMENT_LOG_ERRORS.reasonTooLong, params: { max: reasonMax } };
+  }
+  return logChangeNeedsReason(date, now) && !saysSomething(said) ? { field: 'reason', code: EQUIPMENT_LOG_ERRORS.reasonRequired } : null;
+}
+
+/** Every bound of a correction at once: a creation's but the day's — a log is corrected however old — and its reason. */
+export function equipmentLogCorrectionProblems(
+  values: IEquipmentLogValues,
+  reason: string | null | undefined,
+  now: Date,
+  neighbours: Neighbours,
+): IEquipmentLogProblem[] {
+  return found([...valueProblems(values, values.date, neighbours), logChangeReasonProblem(values.date, reason, now)]);
+}
+
+/**
+ * Litres an hour over these logs — the tank's and the station's together — to
+ * one decimal. Null with no hour run, or no fill noted: nothing to say, never 0.
+ */
+export function litersPerHour(logs: readonly Pick<IEquipmentLog, 'runningHours' | 'tankLiters' | 'stationLiters'>[]): number | null {
+  const filled = logs.some((log) => log.tankLiters !== null || log.stationLiters !== null);
+  const liters = logs.reduce((sum, log) => sum + tenths(log.tankLiters ?? 0) + tenths(log.stationLiters ?? 0), 0);
+  const quarters = logs.reduce((sum, log) => sum + Math.round(log.runningHours * hoursPerUnit), 0);
+  return filled && quarters > 0 ? Math.round((liters * hoursPerUnit) / quarters) / 10 : null;
+}
+
+/**
+ * What the hour meter ran beyond the hours logged — below zero: less — by the
+ * day of each reading: the difference with the reading before it, less the
+ * running hours of every day since, its own included. Null when one of those
+ * days has no log — forgotten, or spent on another worksite — or no reading
+ * comes before: a day missing would pass for a gap. Something to show, never a refusal.
+ *
+ * `previous`: the last reading before the first log (`IEquipmentPeriodMachine.previousMeter`).
+ */
+export function meterGaps(
+  logs: readonly Pick<IEquipmentLog, 'date' | 'meterReading' | 'runningHours'>[],
+  previous: IMeterReading | null,
+): Map<string, number | null> {
+  const gaps = new Map<string, number | null>();
+  let last = previous;
+  let days = 0;
+  let quarters = 0;
+  for (const log of [...logs].sort((a, b) => dayNumber(a.date) - dayNumber(b.date))) {
+    days += 1;
+    quarters += Math.round(log.runningHours * hoursPerUnit);
+    if (log.meterReading === null) {
+      continue;
+    }
+    // Hundredths: the meter's tenths and the hours' quarters both whole.
+    const everyDay = last !== null && daysFromTo(last.on, log.date) === days;
+    gaps.set(log.date, everyDay ? ((tenths(log.meterReading) - tenths(last!.reading)) * 10 - quarters * (100 / hoursPerUnit)) / 100 : null);
+    last = { reading: log.meterReading, on: log.date };
+    days = 0;
+    quarters = 0;
+  }
+  return gaps;
 }

@@ -1,11 +1,12 @@
 import { keep, read, whenExpired } from '@/shared/offline/device-store';
+import { SHELVES } from '@/shared/offline/kept-under-rights';
 import { givenUpList } from '@/shared/offline/given-up';
 import { forgetPhoto, forgetPhotosExcept } from '@/shared/offline/photo-store';
 import type { ReceivableOrder } from '../model/delivery';
 import { isQueuedReception, splitByAge, type QueuedReception } from './queue';
 
 const QUEUE = 'deliveries.queue';
-const ordersName = (worksiteId: string) => `deliveries.orders.${worksiteId}`;
+const ordersName = (worksiteId: string) => `${SHELVES.deliveryOrders}${worksiteId}`;
 
 /** The keys of the receptions given up, until the person has read so. */
 const dropped = givenUpList('deliveries.dropped', /^[A-Za-z0-9-]{1,64}$/);

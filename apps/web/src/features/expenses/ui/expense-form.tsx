@@ -19,8 +19,10 @@ import { useSession } from '@/features/auth';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { recordExpense, uploadReceipt } from '../api/expense-entry.api';
-import { expenseKeys, useExpenseWorkers } from '../api/expense.queries';
+import { expenseKeys, useExpenseEquipment, useExpenseWorkers } from '../api/expense.queries';
 import { entryError, latestExpenseDay, RESTART_AFTER, siteDay } from '../model/expense-entry';
+import { machineName, paysMachine } from '../model/expense-equipment';
+import { EXPENSE_EQUIPMENT_READY } from '../model/ready';
 
 /**
  * One try at recording an expense: its key, the worksite it is for, and the
@@ -64,6 +66,8 @@ export function ExpenseForm({
   const [taskId, setTaskId] = useState('');
   // An advance's worker: it comes off their pay of the month (docs/21 §3).
   const [workerId, setWorkerId] = useState('');
+  // The machine a fuel or repair expense pays, if one (docs/30 §12.4): of that day, so another day or kind empties it.
+  const [equipmentId, setEquipmentId] = useState('');
   const [receipt, setReceipt] = useState<File | null>(null);
   // Changed to empty the file field: a file input cannot be cleared through its value.
   const [fileField, setFileField] = useState(0);
@@ -78,6 +82,7 @@ export function ExpenseForm({
   const advance = type === ExpenseType.ADVANCE;
   const team = useExpenseWorkers(worksiteId, advance);
   const workerField = useId();
+  const machineField = useId();
   // The worker's own refusal is said under its field too, where a screen reader looks.
   const workerFailure = failure === 'worker' || failure === 'workerId' ? failure : null;
   // From the first send, what was sent is held: an answer lost, the same key
@@ -86,6 +91,9 @@ export function ExpenseForm({
   // « start again » and « another expense » free it.
   const held = attempt !== null;
   const latest = latestExpenseDay(new Date());
+  // A day being typed (« 0002-12-06 ») asks nothing.
+  const asksMachine = EXPENSE_EQUIPMENT_READY && paysMachine(type);
+  const machines = useExpenseEquipment(worksiteId, spentOn, asksMachine && spentOn >= '2000' && spentOn <= latest);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -138,6 +146,7 @@ export function ExpenseForm({
         receiptFileId,
         // On an advance only: on any other kind, the API refuses it.
         ...(advance ? { workerId } : {}),
+        ...(asksMachine && equipmentId ? { equipmentId } : {}),
       }, signal);
       setRecorded(expense);
       await queryClient.invalidateQueries({ queryKey: expenseKeys.ofWorksite(current.worksiteId) });
@@ -163,6 +172,11 @@ export function ExpenseForm({
 
   /** After a refusal that says nothing was recorded: the same entry, under a new key, open to change. */
   const restart = () => {
+    if (failure === 'equipmentId') {
+      // Not there that day any more: chosen again, from the list read again.
+      setEquipmentId('');
+      void machines.refetch();
+    }
     setAttempt(null);
     setFailure(null);
   };
@@ -175,6 +189,7 @@ export function ExpenseForm({
     setSupplier('');
     setTaskId('');
     setWorkerId('');
+    setEquipmentId('');
     setReceipt(null);
     setFileField((field) => field + 1);
     setAttempt(null);
@@ -188,7 +203,7 @@ export function ExpenseForm({
         <CardBody className="flex flex-col gap-3">
           <Alert tone="success">
             {t('recorded', {
-              amount: formatAmount(recorded.amount, locale, 3),
+              amount: formatAmount(recorded.amount, locale),
               type: EXPENSE_TYPE_LABELS[recorded.type][locale],
               worksite: attempt?.worksiteName ?? worksiteName,
             })}
@@ -224,7 +239,10 @@ export function ExpenseForm({
             {t('type')}
             <select
               value={type}
-              onChange={(event) => setType(event.target.value as ExpenseType)}
+              onChange={(event) => {
+                setType(event.target.value as ExpenseType);
+                setEquipmentId('');
+              }}
               required
               disabled={held}
               className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
@@ -302,9 +320,53 @@ export function ExpenseForm({
             disabled={held}
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
-            hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale, 3) }) : t('amountHint')}
+            hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale) }) : t('amountHint')}
           />
-          <Field label={t('spentOn')} type="date" required disabled={held} max={latest} value={spentOn} onChange={(event) => setSpentOn(event.target.value)} />
+          <Field
+            label={t('spentOn')}
+            type="date"
+            required
+            disabled={held}
+            max={latest}
+            value={spentOn}
+            onChange={(event) => {
+              setSpentOn(event.target.value);
+              setEquipmentId('');
+            }}
+          />
+
+          {asksMachine && (
+            <div className="flex flex-col gap-1.5 text-sm font-medium">
+              <label htmlFor={machineField}>{t('machine')}</label>
+              <select
+                id={machineField}
+                value={equipmentId}
+                onChange={(event) => setEquipmentId(event.target.value)}
+                aria-invalid={failure === 'equipmentId' ? true : undefined}
+                aria-describedby={`${machineField}-said`}
+                disabled={held || !machines.data?.length}
+                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+              >
+                <option value="">{t('noMachine')}</option>
+                {machines.data?.map((machine) => (
+                  <option key={machine.id} value={machine.id}>
+                    {machineName(machine)}
+                  </option>
+                ))}
+              </select>
+              <span id={`${machineField}-said`} className={`text-xs font-normal ${machines.isError || failure === 'equipmentId' ? 'text-danger' : 'text-fg-muted'}`}>
+                {t(failure === 'equipmentId' ? 'errors.equipmentId' : machines.isError ? 'machinesError' : machines.data?.length === 0 ? 'noMachineThatDay' : 'machineHint')}
+              </span>
+              {machines.isError && (
+                <div>
+                  <Button variant="secondary" size="sm" loading={machines.isFetching} onClick={() => void machines.refetch()}>
+                    {t('teamRetry')}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
           <Field label={t('label')} disabled={held} maxLength={EXPENSE_LABEL_MAX} value={label} onChange={(event) => setLabel(event.target.value)} />
           <Field label={t('supplier')} disabled={held} maxLength={EXPENSE_SUPPLIER_MAX} value={supplier} onChange={(event) => setSupplier(event.target.value)} />
 

@@ -1,6 +1,6 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { UserKind } from '@chantia/shared';
+import { UserKind, UserRole } from '@chantia/shared';
 import { ACCESS_SYNC, AccessSync } from '@shared/auth';
 import { WORKER_LOOKUP, WorkerLookup } from '@shared/workers/worker-lookup.port';
 import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
@@ -16,6 +16,7 @@ import {
 } from '../../domain/ports/user-repository.port';
 import {
   ExternalAccountFieldException,
+  RoleWithoutProfileException,
   SelfTargetedActionException,
   UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
@@ -72,6 +73,10 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
     // Only an administrator manages an administrator, or makes one — checked
     // now, and again under the lock when the role or the activation changes.
     await this.access.assertMayManage(actorId, userId, { role: data.role });
+    // Moved to `worker`, an account would keep nothing: it has no base profile.
+    if (data.role === UserRole.WORKER && data.role !== user.role) {
+      throw new RoleWithoutProfileException('role');
+    }
 
     // Changed by someone else since it was read for this change: refused —
     // but only after every right is checked, so that a caller without the
@@ -94,6 +99,11 @@ export class UpdateUserHandler implements ICommandHandler<UpdateUserCommand> {
         throw new SelfTargetedActionException(ownActivation ? 'change the activation of' : 'change the role of');
       }
       await this.access.assertMayManage(actorId, userId, { role: data.role }, tx);
+      // Moved to `worker` as the account stands now: another administrator may
+      // have moved it off `worker` since it was read, and its accesses would go.
+      if (data.role === UserRole.WORKER && current.role !== UserRole.WORKER) {
+        throw new RoleWithoutProfileException('role');
+      }
     });
 
     // Off: the next request answers 401 — every request reads the account's

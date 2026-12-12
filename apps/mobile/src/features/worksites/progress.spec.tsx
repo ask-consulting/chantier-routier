@@ -6,10 +6,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { files } from '@/test/file-system';
-import { picked, resetMocks, router } from '@/test/mocks';
+import { files, File, holdMoves } from '@/test/file-system';
+import { holdPreparation, manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { stopWrites, resumeWrites } from '@/shared/offline/outbox';
 import { goOffline, goOnline } from '@/test/network';
+import { fillPhone } from '@/test/phone-full';
 import { progressLines, stepped } from './model/progress';
 import { isQueuedCheck, type QueuedCheck } from './offline/control-queue';
 import { ControlQueueProvider } from './offline/control-queue-provider';
@@ -55,7 +56,7 @@ const PLAN: IWorksitePlan = {
     }),
   ],
 };
-const PLAN_URL = `${BASE}/worksites/rn7/plan`;
+const PLAN_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`;
 const progressOf = (id: string) => `${BASE}/worksite-tasks/${id}/progress`;
 const FOREMAN = [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD];
 
@@ -78,7 +79,7 @@ afterEach(() => {
 });
 
 async function open(ui: React.ReactElement, permissions: Permission[] = FOREMAN, locale: string | null = null) {
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: ['rn7'] }] });
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
   await render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <SessionProvider>
@@ -96,7 +97,7 @@ describe('the progress of a worksite’s tasks', () => {
   it('enters a lowest line’s progress, sends the value shown, and reads the plan again', async () => {
     api.onGet(PLAN_URL).replyOnce(200, PLAN).onGet(PLAN_URL).reply(200, { tasks: [{ ...PLAN.tasks[0]!, children: [task('base', 'Couche de base', { progress: 60 }), ...PLAN.tasks[0]!.children.slice(1)] }] });
     api.onPatch(progressOf('base')).reply(204);
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
 
     expect(await screen.findByText('Chaussée › Couche de base')).toBeTruthy();
     // A line with lines under it takes its progress from them: not offered.
@@ -116,7 +117,7 @@ describe('the progress of a worksite’s tasks', () => {
   it('marks a task done, and can go back on a change before it is sent', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
     api.onPatch(progressOf('base')).reply(204);
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await screen.findByText('Chaussée › Couche de base');
     await fireEvent.press(screen.getByText('−10 %'));
     expect(screen.getByText('Enregistrer 30 %')).toBeTruthy();
@@ -134,7 +135,7 @@ describe('the progress of a worksite’s tasks', () => {
 
   it('keeps today’s screen while the box is off (DONE_READY false), even once the API says where progress comes from', async () => {
     api.onGet(PLAN_URL).reply(200, { tasks: [task('install', 'Installation de chantier', { progress: 40, progressBy: 'done', completionId: null, doneAt: null, doneByLabel: null })] });
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await screen.findByText('Installation de chantier');
     // Neither the box nor nothing: the ± and « Terminée » stay until the box is on.
     expect(screen.getByText('+10 %')).toBeTruthy();
@@ -144,7 +145,7 @@ describe('the progress of a worksite’s tasks', () => {
 
   it('never offers to enter a line whose progress comes from its quantities, nor a control — its result sets it', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await screen.findByText('Chaussée › Enrobés');
     expect(screen.getByText('L’avancement d’un contrôle suit son résultat : il ne se saisit pas ici.')).toBeTruthy();
     // One line only to enter: the base course.
@@ -155,7 +156,7 @@ describe('the progress of a worksite’s tasks', () => {
   it('says a refusal in its own words, and starts again from the plan read again', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
     api.onPatch(progressOf('base')).reply(400, { message: 'x', errors: [{ field: 'progress', code: 'form.errors.progressFromQuantities', message: 'x' }] });
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await fireEvent.press((await screen.findAllByText('+10 %'))[0]!);
     await fireEvent.press(screen.getByText('Enregistrer 50 %'));
     expect(await screen.findByText('Cette tâche prend son avancement des quantités du métré : rien n’a été changé.')).toBeTruthy();
@@ -165,7 +166,7 @@ describe('the progress of a worksite’s tasks', () => {
   it('says a percentage no longer entered by hand (410 manualRemoved) as final — never « no answer », which would have one try again', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
     api.onPatch(progressOf('base')).reply(410, { message: 'x', errors: [{ field: 'progress', code: 'progress.errors.manualRemoved', message: 'x' }] });
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await fireEvent.press((await screen.findAllByText('−10 %'))[0]!);
     await fireEvent.press(screen.getByText('Enregistrer 30 %'));
     expect(await screen.findByText(/ne se baisse plus à la main, rien n’a été changé/)).toBeTruthy();
@@ -176,7 +177,7 @@ describe('the progress of a worksite’s tasks', () => {
     const now = { tasks: [{ ...PLAN.tasks[0]!, children: [task('base', 'Couche de base', { progress: 70 }), ...PLAN.tasks[0]!.children.slice(1)] }] };
     api.onGet(PLAN_URL).replyOnce(200, PLAN).onGet(PLAN_URL).reply(200, now);
     api.onPatch(progressOf('base')).reply(409, { message: 'x', errors: [{ field: 'previousProgress', code: 'planning.errors.progressChanged', message: 'x' }] });
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await fireEvent.press((await screen.findAllByText('+10 %'))[0]!);
     await fireEvent.press(screen.getByText('Enregistrer 50 %'));
     expect(await screen.findByText('Quelqu’un d’autre a changé cet avancement entre-temps : rien n’a été écrit. Voici la valeur actuelle, à revoir.')).toBeTruthy();
@@ -189,14 +190,14 @@ describe('the progress of a worksite’s tasks', () => {
   it('says so when the line became a control since it was read — its checks set it now', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
     api.onPatch(progressOf('base')).reply(400, { message: 'x', errors: [{ field: 'progress', code: 'planning.errors.controlByCheck', message: 'x' }] });
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await fireEvent.press((await screen.findAllByText('+10 %'))[0]!);
     await fireEvent.press(screen.getByText('Enregistrer 50 %'));
     expect(await screen.findByText('L’avancement d’un contrôle suit son résultat : rien n’a été changé.')).toBeTruthy();
   });
 
   it('asks nothing of one who does not record progress there, and nothing offline', async () => {
-    await open(<ProgressScreen worksiteId="rn7" />, [Permission.WORKSITE_READ]);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, [Permission.WORKSITE_READ]);
     expect(await screen.findByText('Vous ne saisissez pas l’avancement de ce chantier.')).toBeTruthy();
     expect(plans()).toEqual([]);
     await screen.unmount();
@@ -204,7 +205,7 @@ describe('the progress of a worksite’s tasks', () => {
     // Offline, and no planning kept on the phone: nothing to enter, said so.
     goOffline();
     api.onGet(PLAN_URL).networkError();
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('L’avancement se saisit en ligne : la valeur envoyée doit être celle que vous voyez.')).toBeTruthy();
     api.onGet(PLAN_URL).reply(200, PLAN);
     goOnline();
@@ -213,21 +214,21 @@ describe('the progress of a worksite’s tasks', () => {
   });
 
   it('is opened from the worksite by whoever records progress there, and only by them', async () => {
-    const worksite = { id: 'rn7', code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 40, plannedProgress: 40, delayDays: 0, phases: [], nextSteps: [], memberCount: 3 } as IMyWorksite;
-    api.onGet(`${BASE}/my-worksites/rn7`).reply(200, worksite);
-    await open(<WorksiteScreen id="rn7" />);
+    const worksite = { id: '00000000-0000-4000-8000-0000000007a7', code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 40, plannedProgress: 40, delayDays: 0, phases: [], nextSteps: [], memberCount: 3 } as IMyWorksite;
+    api.onGet(`${BASE}/my-worksites/00000000-0000-4000-8000-0000000007a7`).reply(200, worksite);
+    await open(<WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />);
     await fireEvent.press(await screen.findByText('Saisir l’avancement'));
-    expect(router.push).toHaveBeenCalledWith({ pathname: '/progress', params: { worksite: 'rn7' } });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/progress', params: { worksite: '00000000-0000-4000-8000-0000000007a7' } });
     await screen.unmount();
 
-    await open(<WorksiteScreen id="rn7" />, [Permission.WORKSITE_READ]);
+    await open(<WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />, [Permission.WORKSITE_READ]);
     await screen.findByText('RN7 nord');
     expect(screen.queryByText('Saisir l’avancement')).toBeNull();
   });
 
   it('speaks Arabic', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
-    await open(<ProgressScreen worksiteId="rn7" />, FOREMAN, 'ar');
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, FOREMAN, 'ar');
     await fireEvent.press((await screen.findAllByText('كمّلت'))[0]!);
     expect(screen.getByText('سجّل 100 %')).toBeTruthy();
   });
@@ -269,13 +270,13 @@ describe('the progress, offline (docs/24 §4)', () => {
 
   it('shows the planning kept for the planning screen: its lines, a check’s result and day — nobody named, nothing to enter but checks', async () => {
     api.onGet(PLAN_URL).reply(200, KEPT_PLAN);
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText(/le samedi 5 décembre 2026 à 10:30 par Karim T\./)).toBeTruthy();
     await screen.unmount();
 
     goOffline();
     api.onGet(PLAN_URL).networkError();
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText(/^Planning lu le /)).toBeTruthy();
     expect(screen.getByText('Chaussée › Couche de base')).toBeTruthy();
     // Its result and day, read from the phone: not who made it, not its comment, not its photos.
@@ -302,7 +303,7 @@ describe('a control, checked on the site', () => {
     ],
   };
   const CHECK_URL = /\/worksite-tasks\/plaque\/control-checks$/;
-  const FILES_URL = /\/worksites\/rn7\/files$/;
+  const FILES_URL = /\/worksites\/00000000-0000-4000-8000-0000000007a7\/files$/;
   const checks = () => api.history.post.filter((call) => CHECK_URL.test(call.url ?? '')).map((call) => JSON.parse(call.data));
   const uploads = () => api.history.post.filter((call) => FILES_URL.test(call.url ?? ''));
   const photo = async () => {
@@ -312,7 +313,7 @@ describe('a control, checked on the site', () => {
     await screen.findByLabelText('Photo 1');
   };
   const begin = async () => {
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await fireEvent.press((await screen.findAllByText('Valider le contrôle'))[0]!);
   };
   beforeEach(() => {
@@ -322,7 +323,7 @@ describe('a control, checked on the site', () => {
 
   it('shows the latest check of each control line, or that none was made', async () => {
     api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
-    await open(<ProgressScreen worksiteId="rn7" />);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('Pas encore contrôlé.')).toBeTruthy();
     expect(screen.getByText('Refusé le samedi 5 décembre 2026 à 10:30 par Karim T.')).toBeTruthy();
     expect(screen.getByText('Densité insuffisante au PK 12.')).toBeTruthy();
@@ -357,6 +358,72 @@ describe('a control, checked on the site', () => {
     expect((uploads()[0]!.data as FormData).get('kind')).toBe('control_photo');
     await waitFor(() => expect(plans()).toHaveLength(2));
     // Sent: its photo leaves the phone too.
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('left right after it is saved, its photo still being moved: the photo stays with it', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await screen.unmount();
+    letGo();
+    await waitFor(() => expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/')]));
+  });
+
+  it('left right after it is saved, and the photo cannot be moved: no copy stays on the phone', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await screen.unmount();
+    letGo('refused');
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('a second photo that cannot be moved: the check is kept, says it is to be made again, and is never sent', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    picked.photos = [{ uri: 'file:///camera/b.jpg', name: 'b.jpg' }];
+    files.set('file:///camera/b.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    await screen.findByLabelText('Photo 2');
+    await act(async () => goOffline());
+    const real = File.prototype.move;
+    let moves = 0;
+    const move = jest.spyOn(File.prototype, 'move').mockImplementation(function (this: File, target: File) {
+      moves += 1;
+      return moves === 1 ? real.call(this, target) : Promise.reject(new Error('disk is full'));
+    });
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText(/^Une photo a quitté le téléphone avant l’envoi : refaites le contrôle/)).toBeTruthy();
+    move.mockRestore();
+    expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/u1/controls-')]);
+    await act(async () => goOnline());
+    expect([...uploads(), ...checks()]).toEqual([]);
+    // Given up: the photo that was moved goes with it.
+    await fireEvent.press(screen.getByText('Abandonner ce contrôle'));
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('left while its photo is made ready: no copy stays on the phone', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    const finish = holdPreparation();
+    files.set('file:///camera/late.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///camera/late.jpg', name: 'late.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await screen.unmount();
+    await act(async () => finish());
     await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 
@@ -395,6 +462,24 @@ describe('a control, checked on the site', () => {
     await act(async () => goOnline());
     await waitFor(() => expect(checks()).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText(/pas encore envoyé/)).toBeNull());
+  });
+
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+      // Above the lines, and on the check's own row.
+      await waitFor(() => expect(screen.getAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).toHaveLength(2));
+      expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/ardé sur le téléphone/)).toBeNull();
+    } finally {
+      free();
+    }
   });
 
   it('sends the same check under the same key after a server error, its photo not sent twice', async () => {
@@ -533,7 +618,7 @@ describe('a check kept on the phone', () => {
   const NOW = Date.UTC(2026, 11, 7, 9);
   const kept = (more: Partial<QueuedCheck> = {}): QueuedCheck => ({
     key: '00000000-0000-4000-8000-000000000101',
-    worksiteId: 'rn7',
+    worksiteId: '00000000-0000-4000-8000-0000000007a7',
     taskId: 'plaque',
     taskLabel: 'Essai de plaque',
     result: ControlResult.ACCEPTED,

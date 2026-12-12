@@ -1,4 +1,4 @@
-import { DEFAULT_CURRENCY, fromMinorUnits, toMinorUnits } from '@chantia/shared';
+import { DEFAULT_CURRENCY, formatMoney, toMinorUnits } from '@chantia/shared';
 import type { Tone } from '@/shared/theme/tokens';
 
 /**
@@ -70,25 +70,15 @@ function relativeTimeAr(minutes: number): string {
   return days === 1 ? 'أمس' : `منذ ${days}\u00a0ي`;
 }
 
-/** A share, 0–100, rounded and capped. */
-export function percent(part: number, whole: number): number {
-  return whole <= 0 ? 0 : Math.min(100, Math.round((part / whole) * 100));
-}
-
 /**
- * Millimes → « 1 230 DT », « 350,500 DT ».
- *
- * By hand too: number formatting through `Intl` depends on how much ICU data
- * the phone's engine ships, and a dinar amount is the last thing that should
- * render differently from one phone to the next.
+ * Millimes → « 1 230,000 DT », « 350,500 د.ت »: shared's `formatMoney`, the
+ * same on the web and the phone (PO, 2026-12-11) — the millimes always
+ * written, a narrow no-break space between thousands, Latin digits, wrapped
+ * in an isolate so an amount never turns an Arabic sentence around. No `Intl`:
+ * the same on every phone, whatever ICU its engine ships.
  */
-export function formatAmount(minor: number, digits = 0, locale: 'fr' | 'ar' = 'fr'): string {
-  const value = fromMinorUnits(minor, DEFAULT_CURRENCY);
-  const [whole, fraction] = Math.abs(value).toFixed(digits).split('.');
-  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
-  // Latin digits in both languages, as on the web; the dinar's own sign in Arabic.
-  const currency = locale === 'ar' ? 'د.ت' : 'DT';
-  return `${value < 0 ? '-' : ''}${grouped}${fraction ? `,${fraction}` : ''}\u00a0${currency}`;
+export function formatAmount(minor: number, locale: 'fr' | 'ar' = 'fr'): string {
+  return formatMoney(minor, locale);
 }
 
 /** « 350 », « 350,5 », « 1 250.750 » → millimes; `null` for anything not a positive amount. */

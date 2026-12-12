@@ -1,5 +1,7 @@
 'use client';
 
+import { useAccessSettled } from '@/features/auth';
+import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   IPutWorksiteContract,
@@ -22,6 +24,7 @@ import {
   createContractItem,
   deleteContractItem,
   fetchContractItems,
+  fetchContractSections,
   fetchCorrections,
   fetchLinearView,
   fetchPlan,
@@ -46,8 +49,26 @@ function refresh(queryClient: QueryClient, worksiteId: string) {
   ]);
 }
 
-export function useContractItems(worksiteId: string) {
-  return useQuery({ queryKey: contractKeys.items(worksiteId), queryFn: () => fetchContractItems(worksiteId) });
+/** Asked only under `contract:read` on the worksite (`enabled`); an import read again with the rest (`contractKeys.all`). */
+export function useContractSections(worksiteId: string, enabled: boolean) {
+  return useQuery({ queryKey: contractKeys.sections(worksiteId), queryFn: () => fetchContractSections(worksiteId), enabled });
+}
+
+/** `enabled` false — `contract:read` not held on the worksite: never asked. */
+export function useContractItems(worksiteId: string, enabled = true) {
+  return useQuery({ queryKey: contractKeys.items(worksiteId), queryFn: () => fetchContractItems(worksiteId), enabled });
+}
+
+/**
+ * `contract:read` held on no worksite any more: everything read under it, on
+ * every worksite, leaves the cache at once — the schedules, their chapters,
+ * the shares, the quantities and their corrections, the linear view, the
+ * market sheet and its amounts. Every route behind `contractKeys.all` asks
+ * that right (security's note on #694). Called by the screens that stay — the
+ * ones under the right are gone with it.
+ */
+export function useForgetContractWhenDenied(allowed: boolean): void {
+  useForgetWhenDenied(contractKeys.all, allowed);
 }
 
 export function usePlanTasks(worksiteId: string) {
@@ -162,9 +183,23 @@ export function usePutWorksiteContract(worksiteId: string) {
   });
 }
 
-/** The amounts, read only when the account has `budget:read` on the worksite: otherwise never asked for. */
+/**
+ * The amounts, read only when the account has `budget:read` on the worksite: otherwise never asked for.
+ * Asked only with the rights settled — never alongside a reading of `/me/access` that may take the right
+ * away (a focus back on the window): what is kept stays shown meanwhile.
+ */
 export function useWorksiteContractAmounts(worksiteId: string, enabled: boolean) {
-  return useQuery({ queryKey: contractKeys.amounts(worksiteId), queryFn: () => fetchWorksiteContractAmounts(worksiteId), enabled });
+  const settled = useAccessSettled();
+  // Never read again on a focus back: react-query would send it in the same pass as `/me/access`,
+  // before `settled` is read again (the tester's 403). The rights' reading turns `enabled` off; their
+  // answer turns it on again, and react-query reads the stale amounts then — once, and only if this
+  // screen still holds budget:read, or it is gone and asks nothing.
+  return useQuery({
+    queryKey: contractKeys.amounts(worksiteId),
+    queryFn: () => fetchWorksiteContractAmounts(worksiteId),
+    enabled: enabled && settled,
+    refetchOnWindowFocus: false,
+  });
 }
 
 /** The amount excluding tax: whatever the answer, the amounts are read again. */

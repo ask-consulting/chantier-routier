@@ -1,16 +1,17 @@
 'use client';
 
 import { ACTIVITY_FEED_READY, ActivityFeed } from '@/features/activity';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Permission, siteToday, taskOptions, WorksiteStatus } from '@chantia/shared';
 import { Card, CardBody, EmptyState } from '@/shared/ui';
-import { Can, usePermission } from '@/features/auth';
+import { Can, useEveryPermission, usePermission } from '@/features/auth';
 import { ClientContacts, ClientSelect } from '@/features/clients';
-import { ContractItems, ExpectedLatePenalty, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
+import { ContractItems, ExpectedLatePenalty, useForgetContractWhenDenied, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
 import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
 import { WorksiteEquipment } from '@/features/equipment';
+import { EquipmentLogs } from '@/features/equipment-logs';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import { MeasurementStatement, MeasurementStatements } from '@/features/measurements';
 import { ExpenseForm, WorksiteExpenses } from '@/features/expenses';
@@ -25,7 +26,7 @@ import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
 import { PurchaseOrders } from '@/features/purchases';
 import { Subcontracts } from '@/features/subcontracts';
 import { TeamPage, useAttendanceDay, WorkerMonth } from '@/features/team';
-import { HseEvents } from '@/features/hse';
+import { HseEvents, SafetyTalks } from '@/features/hse';
 import { useWorksite, WorksitePage } from '@/features/worksites';
 import { TaskBudgets, WorksiteCostDashboard } from '@/features/costs';
 
@@ -159,6 +160,22 @@ export function EquipmentScreen() {
   );
 }
 
+/** What the worksite's machines did, day by day (docs/30 §12.1): under `worksite:read` on this worksite. */
+export function EquipmentLogsScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Allowed permission={Permission.WORKSITE_READ} worksiteId={worksite.id}>
+          <Section title={t('equipmentLogs')} name={worksite.name}>
+            <EquipmentLogs worksiteId={worksite.id} />
+          </Section>
+        </Allowed>
+      )}
+    </CurrentWorksite>
+  );
+}
+
 export function MaterialsScreen() {
   const t = useTranslations('worksiteNav');
   return (
@@ -234,6 +251,9 @@ function SubcontractsWithPlan({ worksiteId }: { worksiteId: string }) {
 export function ContractScreen() {
   const t = useTranslations('worksiteNav');
   const tc = useTranslations('contract');
+  // The screen stays when the right goes everywhere: what was read under it goes now.
+  // The same answer as the gate below (`Can`, held on some worksite).
+  useForgetContractWhenDenied(useEveryPermission([Permission.CONTRACT_READ]));
   return (
     <Allowed permission={Permission.CONTRACT_READ}>
       <CurrentWorksite>
@@ -354,6 +374,8 @@ export function MeasurementScreen({ id }: { id: string }) {
 /** Along the road: where each layer was planned, and where it is done. */
 export function LinearScreen() {
   const t = useTranslations('worksiteNav');
+  // The screen stays when the right goes everywhere: what was read under it goes now.
+  useForgetContractWhenDenied(useEveryPermission([Permission.CONTRACT_READ]));
   return (
     <Allowed permission={[Permission.WORKSITE_READ, Permission.CONTRACT_READ]}>
       <CurrentWorksite>
@@ -423,9 +445,25 @@ export function WorksiteSettingsScreen() {
  */
 function HseOnSite({ worksiteId }: { worksiteId: string }) {
   const reports = usePermission(Permission.HSE_REPORT, worksiteId);
-  const day = useAttendanceDay(reports ? worksiteId : null, siteToday(new Date()), { brief: true });
-  const team = day.isSuccess ? day.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName })) : null;
-  return <HseEvents worksiteId={worksiteId} team={team} />;
+  // The report's victims come from its own route (`…/hse-events/team`, hse:report alone): no roll call read for it.
+  // The talk's day: its roll call offers who was there (docs/36 §3) — read under timesheet:read only, while the form is open.
+  const readsTeam = usePermission(Permission.TIMESHEET_READ, worksiteId);
+  const [talkDay, setTalkDay] = useState(() => siteToday(new Date()));
+  const [holding, setHolding] = useState(false);
+  const talkRead = useAttendanceDay(reports && readsTeam && holding ? worksiteId : null, talkDay, { brief: true });
+  const talkTeam = !readsTeam
+    ? null
+    : talkRead.isSuccess
+      ? talkRead.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName, present: entry.present }))
+      : talkRead.isError
+        ? null
+        : undefined;
+  return (
+    <div className="flex flex-col gap-section">
+      <HseEvents worksiteId={worksiteId} />
+      <SafetyTalks worksiteId={worksiteId} day={talkDay} onDay={setTalkDay} team={talkTeam} onHolding={setHolding} />
+    </div>
+  );
 }
 
 /** The page itself answers 404 while `HSE_READY` is closed (`app/hse/page.tsx`). */

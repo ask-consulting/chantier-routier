@@ -177,6 +177,20 @@ export class ExternalWithoutAccessException extends DomainException {
   }
 }
 
+/**
+ * `worker` has no base profile (PO, 2026-12-11): an account of that role gets
+ * only the accesses it is given — invited without any, or moved to it, it would
+ * hold nothing. Refused: give it a profile instead.
+ */
+export class RoleWithoutProfileException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor(field: 'accesses' | 'role') {
+    const message = 'This role has no base profile: give the account a profile';
+    super(message, [{ field, code: 'access.errors.roleWithoutProfile', message }]);
+  }
+}
+
 /** An outside party has no staff role and no worker record: those are the company's people. */
 export class ExternalAccountFieldException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';
@@ -225,14 +239,15 @@ export class InvalidInvitationCodeException extends DomainException {
 }
 
 /**
- * Too many wrong codes for this invited address today (#126): neutral, and the
- * way out is an administrator — who resends the invitation, or clears the count.
+ * Too many wrong codes for this invited address today (#126): neutral. The way
+ * out is the next day, or an administrator who clears the count — sending the
+ * invitation again does not start it over.
  */
 export class TooManyInvitationCodeTriesException extends DomainException {
   readonly kind: DomainErrorKind = 'unauthenticated';
 
   constructor() {
-    const message = 'Too many tries: ask your administrator to send the invitation again';
+    const message = 'Too many tries: try again tomorrow, or ask your administrator to clear them';
     super(message, [{ field: 'code', code: 'invitation.errors.tooManyCodeTries', message }]);
   }
 }

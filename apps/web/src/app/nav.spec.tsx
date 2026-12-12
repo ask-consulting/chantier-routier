@@ -19,6 +19,10 @@ describe('the worksite’s sections', () => {
     expect(NAV.map((entry) => entry.href)).not.toContain('/hse');
   });
 
+  it('has no equipment log entry while EQUIPMENT_LOGS_READY is closed', () => {
+    expect(NAV.map((entry) => entry.href)).not.toContain('/equipment-logs');
+  });
+
   it('shows an entry with any one of its permissions, and hides it with none', () => {
     const entry = { href: '/hse', anyPermission: ['hse:report', 'hse:read'] } as unknown as Parameters<typeof NavGate>[0]['entry'];
     for (const held of [['hse:report'], ['hse:read'], ['hse:read', 'hse:report']]) {

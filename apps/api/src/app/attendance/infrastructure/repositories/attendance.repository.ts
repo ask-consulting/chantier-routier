@@ -2,8 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import { AbsenceKind, AbsencePart, DatedRate, IAttendanceCorrection, IDayAbsence, isoDay, PayMode, RateChangeScope, siteToday } from '@chantia/shared';
 import { Prisma } from '@prisma/client';
 import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
+import { ActivityLog } from '@shared/activity/activity-log';
 import { toDatedRates } from '@shared/infrastructure/rate-history/rate-history';
-import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
+import { TENANT_PRISMA, TenantPrismaClient, type TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 import {
   AttendancePort,
   DayKey,
@@ -242,12 +243,13 @@ export class AttendanceRepository implements AttendancePort {
         absencePart: row.absence?.part ?? null,
       };
       // The validation stamp is left as it is: a correction keeps the day locked.
-      let timesheetId: string;
+      const written = { id: true, updatedAt: true } as const;
+      let saved: { id: string; updatedAt: Date };
       if (found) {
-        timesheetId = (await tx.timesheet.update({ where: { id: found.id }, data: day, select: { id: true } })).id;
+        saved = await tx.timesheet.update({ where: { id: found.id }, data: day, select: written });
       } else {
         try {
-          timesheetId = (await tx.timesheet.create({ data: { organizationId: row.organizationId, ...key, ...day }, select: { id: true } })).id;
+          saved = await tx.timesheet.create({ data: { organizationId: row.organizationId, ...key, ...day }, select: written });
         } catch (error) {
           // Created by another request since the lock found nothing: decided on a day that was not that one.
           if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -262,7 +264,7 @@ export class AttendanceRepository implements AttendancePort {
       await tx.timesheetCorrection.create({
         data: {
           organizationId: row.organizationId,
-          timesheetId,
+          timesheetId: saved.id,
           correctedById: correction.correctedById,
           correctedByLabel: correction.correctedByLabel,
           previousPresent: correction.before.present,
@@ -277,6 +279,22 @@ export class AttendanceRepository implements AttendancePort {
           absencePart: row.absence?.part ?? null,
           reason: correction.reason,
         },
+      });
+      // The feed says whose day was corrected — never why, never what it says
+      // now: the worker by id only, named at reading under timesheet:read.
+      // A day not validated yet has no correction to tell: its absence taken
+      // off by « Present » is the accountant's trace, not the feed's.
+      if (!correction.ofValidatedDay) {
+        return;
+      }
+      await ActivityLog.record(tx as unknown as TenantTransaction, row.organizationId, {
+        worksiteId: row.worksiteId,
+        kind: 'timesheet.corrected',
+        occurredAt: saved.updatedAt,
+        actorId: correction.correctedById,
+        task: null,
+        subject: { id: row.workerId, label: null },
+        params: { date: row.date },
       });
     });
   }
@@ -317,8 +335,8 @@ export class AttendanceRepository implements AttendancePort {
     absentWorkerIds: readonly string[],
   ): Promise<void> {
     const day = asDate(date);
-    await this.prisma.$transaction([
-      this.prisma.timesheet.createMany({
+    await this.prisma.$transaction(async (tx) => {
+      await tx.timesheet.createMany({
         data: absentWorkerIds.map((workerId) => ({
           organizationId,
           worksiteId,
@@ -328,11 +346,29 @@ export class AttendanceRepository implements AttendancePort {
           hoursWorked: 0,
         })),
         skipDuplicates: true,
-      }),
-      this.prisma.timesheet.updateMany({
-        where: { worksiteId, date: day },
-        data: { validatedAt: new Date(), validatedById },
-      }),
-    ]);
+      });
+      // Only rows not validated yet: two validations at once, the second waits
+      // on the first's rows and finds none left — and tells nothing.
+      const at = new Date();
+      const { count } = await tx.timesheet.updateMany({
+        where: { worksiteId, date: day, validatedAt: null },
+        data: { validatedAt: at, validatedById },
+      });
+      if (count === 0) {
+        return;
+      }
+      // One line a day, never one a worker, never the kind of an absence.
+      const counts = await tx.timesheet.groupBy({ by: ['present'], where: { worksiteId, date: day }, _count: { _all: true } });
+      const of = (present: boolean) => counts.find((one) => one.present === present)?._count._all ?? 0;
+      await ActivityLog.record(tx as unknown as TenantTransaction, organizationId, {
+        worksiteId,
+        kind: 'timesheet.validated',
+        occurredAt: at,
+        actorId: validatedById,
+        task: null,
+        subject: null,
+        params: { date, present: of(true), absent: of(false) },
+      });
+    });
   }
 }

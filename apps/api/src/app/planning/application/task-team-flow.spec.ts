@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { IAccessGrant, PayBasis, PayMode, Permission, PlanNodeLevel } from '@chantia/shared';
+import { IAccessGrant, PayBasis, PayMode, Permission, PlanNodeLevel, siteToday } from '@chantia/shared';
 import { MonthlyWorkerModeException } from '@shared/domain/exceptions/monthly-worker-mode.exception';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
@@ -365,7 +365,7 @@ describe('raising a worker on a task or on the worksite', () => {
     payMode: PayMode.DAY,
     rate: 52000,
   };
-  const TODAY = new Date().toISOString().slice(0, 10);
+  const TODAY = siteToday(new Date());
 
   beforeEach(() => {
     team.findTaskWorker.mockResolvedValue(ASSIGNMENT);

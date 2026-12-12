@@ -1,5 +1,5 @@
-import { formatAmount, initialsOf, parseAmount, percent, relativeTime, toneFor } from './format';
-import { toggled } from './sets';
+import { formatAmount, initialsOf, parseAmount, relativeTime, toneFor } from './format';
+import { dt } from '@/test/money';
 
 describe('initialsOf', () => {
   it('takes two letters at most, and nothing from nothing', () => {
@@ -35,18 +35,10 @@ describe('relativeTime', () => {
     delete globalThis.Intl;
     try {
       expect(relativeTime(120)).toBe('il y a 2\u00a0h');
-      expect(formatAmount(184_500_000)).toBe('184\u00a0500\u00a0DT');
+      expect(formatAmount(184_500_000)).toBe(dt('184 500,000 DT'));
     } finally {
       globalThis.Intl = intl;
     }
-  });
-});
-
-describe('percent', () => {
-  it('rounds, caps at 100, and gives 0 without a whole', () => {
-    expect(percent(120, 200)).toBe(60);
-    expect(percent(250, 200)).toBe(100);
-    expect(percent(1, 0)).toBe(0);
   });
 });
 
@@ -59,17 +51,10 @@ describe('amounts', () => {
   });
 
   it('writes millimes as dinars', () => {
-    expect(formatAmount(184_500_000)).toBe('184\u00a0500\u00a0DT');
-    expect(formatAmount(350_500, 3)).toBe('350,500\u00a0DT');
-    expect(formatAmount(-1_500_000)).toBe('-1\u00a0500\u00a0DT');
-  });
-});
-
-describe('toggled', () => {
-  it('adds or removes, and leaves the input alone', () => {
-    const start = new Set(['a']);
-    expect([...toggled(start, 'b')]).toEqual(['a', 'b']);
-    expect([...toggled(start, 'a')]).toEqual([]);
-    expect([...start]).toEqual(['a']);
+    expect(formatAmount(184_500_000)).toBe(dt('184 500,000 DT'));
+    expect(formatAmount(350_500)).toBe(dt('350,500 DT'));
+    expect(formatAmount(-1_500_000)).toBe(dt('-1 500,000 DT'));
+    // Spelled out once, char by char: the helper itself cannot drift.
+    expect(formatAmount(1_234_567, 'ar')).toBe('\u2068\u20661\u202f234,567\u2069\u00a0\u062f.\u062a\u2069');
   });
 });

@@ -149,6 +149,8 @@ Une application Expo, décidée le 27 septembre 2026 (voir `14-etat-des-lieux.md
 pour iOS et Android.
 
 - Connexion, « ma journée », pointage, photos, contrôles, bons de livraison.
+- Corriger une quantité déjà saisie reste sur le web : le profil de chef de chantier n'a pas ce
+  droit (tech lead, 12 décembre 2026).
 - Fonctionne hors ligne pour tout ce qui se saisit sur le terrain.
 
 ### 3.7 Contrôle qualité
@@ -171,7 +173,9 @@ pour iOS et Android.
 > quel (200), l'heure du téléphone comprise dans l'empreinte ; elle est ramenée entre la
 > réception et huit jours avant, sans refus. L'historique (`GET`, `worksite:read`) et le
 > dernier contrôle de chaque ligne dans le planning (`lastCheck`) suffisent au MVP ; les
-> listes de contrôle et le passage outre de l'admin viendront après.
+> listes de contrôle et le passage outre de l'admin viendront après. L'historique se lit sur le
+> web ; le mobile enregistre un contrôle mais ne relit pas les anciens (décision provisoire du
+> tech lead, 12 décembre 2026).
 >
 > **Décision provisoire (tech lead, décembre 2026)** : les intervenants extérieurs invités sur
 > le chantier (maître d'œuvre, bureau de contrôle, laboratoire…) lisent l'historique des
@@ -210,6 +214,9 @@ pour iOS et Android.
 
 - Fiche, travaux confiés par tâche, avancement constaté, montants dus et payés.
 
+> **Décision provisoire (tech lead, 12 décembre 2026)** : l'avancement d'un sous-traitant se
+> constate sur le web seulement pour le MVP, pas depuis le téléphone.
+
 ### 3.11 Coût total, prévisions, alertes
 
 - Coût réel par tâche et par chantier : main-d'œuvre, matières, engins, sous-traitance, divers.
@@ -231,6 +238,8 @@ pour iOS et Android.
 
 - Rapport journalier (avancement, photos, incidents) envoyé au client sur WhatsApp, rédigé
   par l'assistant IA à partir des données du jour (§3.18).
+  La première version est un texte court, relu et partagé depuis le téléphone, sans photo ni
+  incident ([`38`](38-rapport-du-jour-partage.md)).
 - Note vocale en tounsi transformée en saisie (§3.18).
 
 ### 3.14 Marché, bordereau et métrés

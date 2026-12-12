@@ -1,5 +1,5 @@
 import { Inject } from '@nestjs/common';
-import { frozenFieldTouched } from '@chantia/shared';
+import { frozenFieldTouched, siteToday } from '@chantia/shared';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { EquipmentAssignment } from '../../domain/entities/equipment-assignment.entity';
@@ -44,7 +44,7 @@ export class UpdateEquipmentAssignmentHandler
     }
 
     if (!mayCorrectHistory) {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = siteToday(new Date());
       const touched = frozenFieldTouched(current, data, today);
       if (touched) {
         throw new AssignmentHistoryLockedException(touched);

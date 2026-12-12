@@ -1,10 +1,11 @@
 import { intlLocale, type Locale } from '@/shared/i18n/config';
-import { fromStoredAmount, getCurrency } from './currency';
+import { formatMoney, roundMinor } from '@chantia/shared';
+import { getCurrency } from './currency';
 
 /**
  * Money and dates, formatted for the reading language.
  *
- * Arabic resolves to `ar-MA-u-nu-latn` — Latin digits. Eastern Arabic numerals
+ * Arabic resolves to `ar-TN` — Latin digits. Eastern Arabic numerals
  * are correct for the Middle East but are not what Maghreb business writing
  * uses, and a French-speaking site manager reading the same table would lose it
  * entirely. See `shared/i18n/config.ts`.
@@ -15,36 +16,38 @@ import { fromStoredAmount, getCurrency } from './currency';
  * a status, the sign of a variance — belongs to that feature's `model/` instead.
  */
 
-/** `value` is an amount as the API stores it, in the currency's smallest unit. */
-export function formatAmount(
-  value: number | null | undefined,
-  locale: Locale,
-  /**
-   * Zero by default — a worksite budget in the tens of thousands does not
-   * want millimes. An hourly rate does: 6,500 DT rounded to 7 DT is not a
-   * display choice, it is 500 millimes lost on every hour the person works,
-   * silently compounding across a payroll. Pass 3 for anything paid by the hour.
-   */
-  maximumFractionDigits = 0,
-): string {
+/**
+ * `value` is an amount as the API stores it, in the currency's smallest unit.
+ * Written by shared's `formatMoney`, the phone's format too (decided by the
+ * PO, 2026-12-11): « 1 234,567 DT », the
+ * millimes always shown — a rounded cost is a choice the reader cannot see.
+ * Isolated: it keeps its place in a sentence of either direction.
+ */
+export function formatAmount(value: number | null | undefined, locale: Locale): string {
   // An em dash for a missing amount — never `0 DT`, which is a real figure.
-  if (value === null || value === undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
-  return new Intl.NumberFormat(intlLocale(locale), {
-    style: 'currency',
-    currency: getCurrency(),
-    maximumFractionDigits,
-  }).format(fromStoredAmount(value));
+  // A product computed on the screen (a preview) may carry a fraction of a millime: rounded once, as the API rounds.
+  return formatMoney(roundMinor(value), locale, getCurrency());
 }
 
+/**
+ * A day as it is written (`YYYY-MM-DD`), whatever the reader's zone: read as an
+ * instant, « 5 December » became the 4th on a browser set to America. An
+ * instant is said by its day on the site's clock, as the API counts them.
+ */
 export function formatDate(value: string | null | undefined, locale: Locale): string {
   if (!value) {
     return '—';
   }
-  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium' }).format(
-    new Date(value),
-  );
+  const timeZone = /^\d{4}-\d{2}-\d{2}$/.test(value) ? 'UTC' : 'Africa/Tunis';
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeZone }).format(new Date(value));
+}
+
+/** An instant with its time, on the site's clock too: « 5 déc. 2026, 00:30 ». */
+export function formatMoment(value: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(value));
 }
 
 /**

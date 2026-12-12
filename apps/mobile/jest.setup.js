@@ -9,7 +9,6 @@ jest.mock('./src/shared/lib/use-photo-picker', () => {
   return {
     usePhotoPicker: () => ({
       takePhoto: async () => picked.photos,
-      pickPhotos: async () => picked.photos,
     }),
   };
 });
@@ -34,9 +33,29 @@ jest.mock('react-native-safe-area-context', () => require('react-native-safe-are
 
 // The API of the tests: any https address — no request leaves the test.
 process.env.EXPO_PUBLIC_API_URL = 'https://api.test';
+// Jest runs with __DEV__ true: a shell's EXPO_PUBLIC_ALL_READY=1 would open every closed flag in the tests (#656).
+delete process.env.EXPO_PUBLIC_ALL_READY;
 
 // The phone's plain storage, in memory: the library's own mock.
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
 // The network, online unless a test says otherwise: see src/test/network.ts.
 jest.mock('@react-native-community/netinfo', () => require('./src/test/network').netInfo);
+
+// The tests start at noon in Tunis, on the day they are run, and the clock goes
+// on from there: a file loaded before midnight and run after it read two days.
+// The day itself stays the real one, so that a date written in a test still goes
+// stale in sight. Around midnight: `src/features/after-midnight.spec.tsx`.
+{
+  const RealDate = Date;
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new RealDate());
+  const ahead = RealDate.parse(`${day}T12:00:00+01:00`) - RealDate.now();
+  global.Date = class Date extends RealDate {
+    constructor(...args) {
+      super(...(args.length === 0 ? [RealDate.now() + ahead] : args));
+    }
+    static now() {
+      return RealDate.now() + ahead;
+    }
+  };
+}

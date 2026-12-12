@@ -139,6 +139,11 @@ Les règles qui comptent :
    `worksite:read`, et la gravité est peut-être une donnée de santé (§8) : elle reste sous
    `hse:read`. Même règle que pour une
    ligne de planning : rien qui nomme une personne n'y est figé.
+   **L'entrée du fil garde la sorte d'origine** : elle est écrite à la déclaration et n'est
+   jamais réécrite. Un presqu'accident corrigé ensuite en accident reste « Presqu'accident
+   déclaré » dans le fil ; la fiche, sous `hse:read`, dit la sorte corrigée et garde la
+   version d'avant. Une correction n'écrit rien au fil (pas de sorte prévue). À trancher par
+   le PO s'il veut qu'une correction de la sorte soit dite au fil.
 4. **Un ouvrier** (`WORKER`) ne voit rien de la HSE dans le MVP. Qu'une victime puisse lire sa
    propre déclaration est une question au PO (§8).
 5. **Un intervenant extérieur** (§3.17) ne voit jamais un événement HSE dans le MVP. Si un
@@ -152,6 +157,25 @@ Les règles qui comptent :
    conservation suit la décision du PO (§8).
 7. **La causerie** : les participants sont lisibles avec `timesheet:read` ou `hse:read`.
    Ce n'est pas une donnée de santé, mais c'est une liste de personnes.
+8. **Le choix des victimes** passe par `GET /worksites/:worksiteId/hse-events/team?date=`,
+   sous `hse:report` sur le chantier. L'appel du jour demande `timesheet:read` : sans cette
+   route, un profil qui n'a que `hse:report` ne pourrait jamais déclarer un accident. Elle
+   sert ce choix et rien d'autre.
+   - Elle renvoie les ouvriers **affectés au chantier au moment de la lecture**, la même
+     source que le contrôle `victimNotOnWorksite`, et pas le pointage. Les affectations sont
+     supprimées sans historique : on ne peut pas savoir qui était affecté un jour passé, et la
+     route ne le prétend pas. La date sert seulement à borner la demande.
+   - Chaque ligne ne contient que `{ workerId, name }` : ni taux, ni fonction, ni téléphone,
+     ni présence.
+   - La date est bornée comme la déclaration (`reportDateInRange`). Hors de la plage, la
+     route répond 400 `reportDateOutOfRange`.
+   - Le droit seul décide : le profil de base `WORKER` n'a pas `hse:report`, donc il reçoit
+     403, sans exception codée sur un nom de profil. Un intervenant extérieur reçoit 403 aussi.
+   - Ordre des réponses : 404 pour un chantier hors de portée ou d'une autre entreprise, puis
+     403 pour le droit, puis 400 pour la date.
+   - La réponse porte `Cache-Control: no-store`.
+   - Contrat : `IHseTeamMember` (tech lead, 11 décembre 2026). Le back l'implémente après
+     HSE-2.
 
 La sécurité relira en particulier les points 1, 2, 3 et 6.
 
@@ -216,7 +240,7 @@ et trouve `null`, la déclaration entière gardée.
   `occurredInFuture`, `occurredTooLongAgo`, `tooManyPhotos`, `participantNotOnWorksite`,
   `cancelNeedsReason`, `requestIdTaken` (409) ;
 - `ACTIVITY_KINDS` : `hse.reported` (params `{ kind }`, **sans la gravité**, §5 point 3) et
-  `safety_talk.held` (params `{ topic, count }`).
+  `safety_talk.held` (params `{ topic }` : le code du sujet, `'other'` pour un texte libre, §7.1).
 
 ## 7. Ce que la base doit porter
 
@@ -296,6 +320,9 @@ Quatre règles en plus (tech lead, 11 décembre 2026) :
      `immediate_actions` mis à NULL, et la suppression de ses versions, de ses photos et de
      ses victimes (et, pour une causerie, `anonymising_safety_talk(<talk_id>)` : `notes` et
      `topic_text` à NULL, la photo de la feuille signée et les participants supprimés).
+     **Le job d'anonymisation est écrit en SQL**, jamais par Prisma : `@updatedAt`
+     changerait `updated_at`, que le déclencheur compare aussi. La colonne reste dans la
+     comparaison : une anonymisation ne dit pas qu'une déclaration a été modifiée.
      **Le déclencheur vérifie** que `to_jsonb(NEW)` moins les colonnes prévues est égal à
      `to_jsonb(OLD)` moins ces mêmes colonnes, **et** que ces colonnes sont NULL dans NEW. Il
      compare un uuid typé : une valeur vide ou mal formée donne faux, jamais vrai. **Seule la
@@ -405,6 +432,16 @@ causerie.
 | Une victime peut-elle lire sa propre déclaration dans l'app ? | Non dans le MVP. Le rôle `WORKER` ne voit rien de la HSE. |
 | Faut-il prévenir quelqu'un tout de suite pour un accident `serious` ? | Une notification au conducteur et à l'admin du chantier, sans nom de victime. La seule notification de la note. |
 | « Presqu'accident » en tounsi ? | « كاد يصير حادث », à confirmer par le PO. |
+
+### 8.1 Ce qu'il faut avant d'ouvrir `HSE_READY` (décision provisoire du tech lead, 12 décembre 2026)
+
+- **Les routes** que les écrans appellent déjà :
+  - choisir la victime : `GET …/hse-events/team` ;
+  - les causeries : `GET` et `POST …/safety-talks` ;
+  - les suites et la clôture : `…/actions`, `…/actions/:id/done`, `…/owners`, `…/close`. On ne les masque pas : une déclaration d'accident sans suite ni clôture ne sert pas au suivi.
+- **La photo de la feuille signée** d'une causerie, lue sous `hse:read`, dans une PR de contrat à part.
+- **Le texte de confidentialité** : la liste des photos (chantier, reçu, contrôle, journal) ne cite pas encore les déclarations de sécurité. Elle les citera, en français et en tounsi, dans l'application et sur le site, **le jour de l'ouverture** : pas avant, puisque l'écran est fermé, et pas après.
+- **En production**, le drapeau reste fermé jusqu'à l'avis juridique (tableau ci-dessus). Ces routes permettent de l'ouvrir sur l'environnement de test seulement.
 
 ## 9. Découpage proposé, après la validation de la note
 

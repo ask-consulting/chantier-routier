@@ -11,6 +11,7 @@ import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { fillPhone } from '@/test/phone-full';
 import { byChapter, dayBefore, entryOf, quantityError, type QuantityForm } from './model/quantity';
 import { bodyOf, isQueuedQuantity, nextDue, outcomeOf, type QueuedQuantity } from './offline/queue';
 import { PlanningScreen } from '@/features/planning/ui/planning-screen';
@@ -33,7 +34,7 @@ jest.mock('expo-secure-store', () => ({
 
 const BASE = 'https://api.test';
 const ITEMS_URL = `${BASE}/worksite-tasks/enrobe/contract-items`;
-const RECENT_URL = `${BASE}/worksites/rn7/quantities`;
+const RECENT_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/quantities`;
 const recordUrl = (shareId: string) => `${BASE}/task-contract-items/${shareId}/quantities`;
 const full = (url?: string) => (url?.startsWith('http') ? url : `${BASE}${url}`);
 const FOREMAN = [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD, Permission.CONTRACT_READ, Permission.QUANTITY_RECORD];
@@ -56,7 +57,7 @@ const share = (id: string, more: Partial<ITaskContractItem> = {}): ITaskContract
 });
 const entry = (more: Partial<IQuantityEntry> = {}): IQuantityEntry => ({
   id: 'q1',
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   taskId: 'enrobe',
   contractItemId: 'item-s1',
   taskContractItemId: 's1',
@@ -98,8 +99,8 @@ const later = async () => {
 };
 
 let client: QueryClient;
-async function open(ui: React.ReactElement = <QuantityScreen worksiteId="rn7" taskId="enrobe" taskLabel="Chaussée › Enrobés" />, permissions = FOREMAN, locale: string | null = null) {
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: ['rn7'] }] });
+async function open(ui: React.ReactElement = <QuantityScreen worksiteId="00000000-0000-4000-8000-0000000007a7" taskId="enrobe" taskLabel="Chaussée › Enrobés" />, permissions = FOREMAN, locale: string | null = null) {
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await render(
     <QueryClientProvider client={client}>
@@ -239,11 +240,11 @@ describe('the quantities of the day, on the phone', () => {
     await open();
     expect(await screen.findByText(`Prévu ${ltr('100 ml')} · fait ${ltr('40 ml')} · reste ${ltr('60 ml')}`)).toBeTruthy();
     const kept = client.getQueryCache().findAll({ queryKey: ['quantities'] }).map((query) => query.state.data);
-    expect(JSON.stringify(kept)).not.toMatch(/unitPrice|plannedValue|45000|4500000/);
+    expect(JSON.stringify(kept)).not.toMatch(/(?<!\d)(?:45000|4500000)(?!\d)|unitPrice|plannedValue/);
     // Nor on the phone, where the items are kept for an entry without network.
     const stored = await AsyncStorage.multiGet(await AsyncStorage.getAllKeys());
-    expect(stored.some(([key]) => key.includes('quantities.items.enrobe'))).toBe(true);
-    expect(JSON.stringify(stored)).not.toMatch(/unitPrice|plannedValue|45000|4500000/);
+    expect(stored.some(([key]) => key.includes('quantities.items.00000000-0000-4000-8000-0000000007a7.enrobe'))).toBe(true);
+    expect(JSON.stringify(stored)).not.toMatch(/(?<!\d)(?:45000|4500000)(?!\d)|unitPrice|plannedValue/);
     expect(screen.queryByText(/45/)).toBeNull();
   });
 
@@ -418,6 +419,21 @@ describe('the quantities of the day, on the phone', () => {
     await waitFor(() => expect(screen.queryByText(/pas encore envoyée/)).toBeNull());
   });
 
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    api.onGet(ITEMS_URL).reply(200, [share('s1')]);
+    await open();
+    await fireEvent.changeText(await screen.findByLabelText('Quantité réalisée, en ml'), '5');
+    await act(async () => goOffline());
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByText('Enregistrer la quantité'));
+      expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/^Quantité gardée/)).toBeNull();
+    } finally {
+      free();
+    }
+  });
+
   it('enters without network on the items read last, and says when they were read', async () => {
     api.onGet(ITEMS_URL).replyOnce(200, [share('s1')]).onGet(ITEMS_URL).networkError();
     await open();
@@ -474,17 +490,17 @@ describe('from the progress of a task by its quantities', () => {
   };
 
   it('opens the entry of that task — only where quantities are recorded', async () => {
-    api.onGet(`${BASE}/worksites/rn7/plan`).reply(200, PLAN);
-    await open(<ProgressScreen worksiteId="rn7" />);
+    api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`).reply(200, PLAN);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     expect(await screen.findByText('Enrobés')).toBeTruthy();
     expect(screen.getAllByText('Saisir une quantité')).toHaveLength(1);
     await fireEvent.press(screen.getByText('Saisir une quantité'));
-    expect(router.push).toHaveBeenCalledWith({ pathname: '/quantities', params: { worksite: 'rn7', task: 'enrobe', label: 'Enrobés' } });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/quantities', params: { worksite: '00000000-0000-4000-8000-0000000007a7', task: 'enrobe', label: 'Enrobés' } });
   });
 
   it('is not offered to whoever does not record quantities', async () => {
-    api.onGet(`${BASE}/worksites/rn7/plan`).reply(200, PLAN);
-    await open(<ProgressScreen worksiteId="rn7" />, [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD]);
+    api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`).reply(200, PLAN);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD]);
     expect(await screen.findByText('Enrobés')).toBeTruthy();
     expect(screen.queryByText('Saisir une quantité')).toBeNull();
   });
@@ -493,7 +509,7 @@ describe('from the progress of a task by its quantities', () => {
 describe('the entries kept on the phone', () => {
   const queued = (more: Partial<QueuedQuantity> = {}): QueuedQuantity => ({
     key: '00000000-0000-4000-8000-000000000001',
-    worksiteId: 'rn7',
+    worksiteId: '00000000-0000-4000-8000-0000000007a7',
     taskId: 'enrobe',
     taskLabel: 'Enrobés',
     shareId: 's1',
@@ -518,7 +534,7 @@ describe('the entries kept on the phone', () => {
         task('bordures', 'Bordures', { progressBy: 'quantities', measure: { planned: 50, done: 10, unit: 'ml' } }),
       ],
     };
-    api.onGet(`${BASE}/worksites/rn7/plan`).reply(200, plan);
+    api.onGet(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`).reply(200, plan);
     // No answer from the API: two stay waiting on Enrobés. One refused is said in « En attente », not here.
     const RECORD = /task-contract-items/;
     api.onPost(RECORD).networkError();
@@ -527,7 +543,7 @@ describe('the entries kept on the phone', () => {
       queued({ key: '00000000-0000-4000-8000-0000000000aa' }),
       queued({ key: '00000000-0000-4000-8000-0000000000bb', refused: 'dayInFuture' }),
     ]);
-    await open(<PlanningScreen worksiteId="rn7" />);
+    await open(<PlanningScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     // In the tree: beside the API's figures, never in their place; the refused one not counted.
     expect(await screen.findByText('Réalisé \u206630 / 100 t\u2069 · 2 en attente')).toBeTruthy();
     expect(screen.getByLabelText('Enrobés, sans dates, Réalisé 30 / 100 t · 2 en attente, avancement 30 %')).toBeTruthy();
@@ -535,7 +551,7 @@ describe('the entries kept on the phone', () => {
     expect(screen.getByLabelText('Bordures, sans dates, Réalisé 10 / 50 ml, avancement 30 %')).toBeTruthy();
     await screen.unmount();
 
-    await open(<ProgressScreen worksiteId="rn7" />, [...FOREMAN, Permission.PROGRESS_RECORD]);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />, [...FOREMAN, Permission.PROGRESS_RECORD]);
     expect(await screen.findByText('Réalisé \u206630 / 100 t\u2069 · 2 en attente')).toBeTruthy();
 
     // Sent once the network is back: « en attente » goes, the value stays the API's.

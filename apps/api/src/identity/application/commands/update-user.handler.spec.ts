@@ -5,6 +5,7 @@ import { UserRepositoryPort } from '../../domain/ports/user-repository.port';
 import { RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port';
 import {
   ExternalAccountFieldException,
+  RoleWithoutProfileException,
   SelfTargetedActionException,
   UnknownWorkerException,
 } from '../../domain/exceptions/identity.exceptions';
@@ -139,6 +140,17 @@ describe('UpdateUserHandler — acting on somebody else', () => {
     expect(updated.role).toBe(UserRole.ADMIN);
   });
 
+  it('moves nobody to worker — it has no base profile (PO, 2026-12-11) — but takes it resent unchanged', async () => {
+    const { handler, users } = build(aUser({ id: 'other', role: UserRole.FOREMAN }));
+    const refused = await handler.execute(new UpdateUserCommand('other', { role: UserRole.WORKER }, 'me')).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(RoleWithoutProfileException);
+    expect((refused as RoleWithoutProfileException).fieldErrors).toEqual([expect.objectContaining({ field: 'role', code: 'access.errors.roleWithoutProfile' })]);
+    expect(users.change).not.toHaveBeenCalled();
+
+    const already = build(aUser({ id: 'other', role: UserRole.WORKER }));
+    await expect(already.handler.execute(new UpdateUserCommand('other', { role: UserRole.WORKER, firstName: 'Ada' }, 'me'))).resolves.toMatchObject({ role: UserRole.WORKER });
+  });
+
   it('lets nobody but an administrator promote, demote or deactivate an administrator', async () => {
     const promote = build(aUser({ id: 'other', role: UserRole.FOREMAN }), { actorIsAdmin: false });
     await expect(
@@ -256,6 +268,14 @@ describe('UpdateUserHandler — acting on somebody else', () => {
     await expect(
       deactivated.handler.execute(new UpdateUserCommand('me', { active: true }, 'me')),
     ).rejects.toBeInstanceOf(SelfTargetedActionException);
+  });
+
+  it('refuses worker on the account as it stands under the lock, not as it was read — resending worker to one made a foreman meanwhile', async () => {
+    const moved = build(aUser({ id: 'other', role: UserRole.WORKER }), { underLock: aUser({ id: 'other', role: UserRole.FOREMAN }) });
+    await expect(moved.handler.execute(new UpdateUserCommand('other', { role: UserRole.WORKER }, 'admin'))).rejects.toBeInstanceOf(RoleWithoutProfileException);
+    // Still worker under the lock: resending it is no change, and passes.
+    const kept = build(aUser({ id: 'other', role: UserRole.WORKER }));
+    await expect(kept.handler.execute(new UpdateUserCommand('other', { role: UserRole.WORKER }, 'admin'))).resolves.toBeDefined();
   });
 
   it('links an account to a worker of the company only', async () => {

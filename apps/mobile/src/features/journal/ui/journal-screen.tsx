@@ -2,21 +2,25 @@ import { saysSomething, taskOptions, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_PHOTOS_M
 import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { Image, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useKeptWords } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { useFormPhotos } from '@/shared/lib/use-form-photos';
+import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { dayOf } from '@/shared/lib/site-day';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { discardFile } from '@/shared/offline/photo-store';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
+import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { fetchPlan } from '../api';
-import { held } from '../offline/queue';
+import { held, heldPhoto } from '../offline/queue';
 import { readDay } from '../offline/kept-day';
 import { InvalidNote, useJournalQueue } from '../offline/queue-provider';
 
@@ -35,6 +39,7 @@ export function JournalScreen() {
   const allows = useAllows();
   const queue = useJournalQueue();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const worksites = (useWorksites(user?.id ?? '').data?.value ?? []).filter((worksite) => allows(Permission.JOURNAL_WRITE, worksite.id));
 
   const [chosen, setChosen] = useState<string | null>(null);
@@ -42,13 +47,9 @@ export function JournalScreen() {
   const [words, setWords] = useState('');
   const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
   const [said, setSaid] = useState<string | null>(null);
+  const keptWords = useKeptWords('journal');
   const [busy, setBusy] = useState(false);
-  // Leaving the form: its prepared photos go too.
-  const kept = useRef<PreparedPhoto[]>([]);
-  useEffect(() => {
-    kept.current = photos;
-  }, [photos]);
-  useEffect(() => () => kept.current.forEach((photo) => discardFile(photo.uri)), []);
+  const handOver = useFormPhotos(photos);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
   // Today's page, as last read: closed, a note taken now is added as late — said before it is taken.
@@ -83,13 +84,12 @@ export function JournalScreen() {
       return;
     }
     try {
-      const prepared = await preparePhoto(taken);
-      setPhotos((current) => [...current, prepared]);
+      const prepared = await prepare(taken);
+      if (prepared) {
+        setPhotos((current) => [...current, prepared]);
+      }
     } catch {
-      setSaid(t('journal.photoFailed'));
-    } finally {
-      // The camera's original carries its EXIF and GPS: gone, prepared or not.
-      discardFile(taken.uri);
+      setSaid('journal.photoFailed');
     }
   }
 
@@ -100,19 +100,20 @@ export function JournalScreen() {
     setBusy(true);
     try {
       const now = new Date();
-      await queue.record(
-        { key: randomUUID(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId, notedAt: now.toISOString() },
-        photos.map((photo) => photo.uri),
+      await handOver(() =>
+        queue.record(
+          { key: randomUUID(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId, notedAt: now.toISOString() },
+          photos.map((photo) => photo.uri),
+        ),
       );
-      // Moved to the queue: no longer this form's.
       setPhotos([]);
       setWords('');
       setKind(null);
       setTask(null);
-      setSaid(t('journal.kept'));
+      setSaid('journal.kept');
     } catch (error) {
       // Refused as written, or the phone could not write it: not the same thing to tell.
-      setSaid(t(error instanceof InvalidNote ? 'journal.errors.invalid' : 'journal.notKept'));
+      setSaid(error instanceof InvalidNote ? 'journal.errors.invalid' : 'journal.notKept');
     } finally {
       setBusy(false);
     }
@@ -129,7 +130,7 @@ export function JournalScreen() {
     <Screen>
       <Waiting />
       <TasksDropped />
-      {said && <AppText>{said}</AppText>}
+      {said && <AppText>{t(said === 'journal.kept' ? keptWords(said) : said)}</AppText>}
       <View style={styles.wrap}>
         {worksites.length > 1 && worksites.map((worksite) => <Chip key={worksite.id} on={worksite.id === worksiteId} label={worksite.name} onPress={() => setChosen(worksite.id)} />)}
       </View>
@@ -159,7 +160,7 @@ export function JournalScreen() {
       <View style={styles.wrap}>
         {photos.map((photo, at) => (
           <View key={photo.uri} style={{ gap: 4 }}>
-            <Image source={{ uri: photo.uri }} style={styles.thumb} accessibilityLabel={t('journal.photo', { number: at + 1 })} />
+            <TakenPhoto photo={photo} style={styles.thumb} label={t('journal.photo', { number: at + 1 })} />
             <Button
               onPress={() => {
                 discardFile(photo.uri);
@@ -200,6 +201,7 @@ function TasksDropped() {
 /** The notes on the phone not yet taken by the API: waiting, held for their photos, or refused. */
 function Waiting() {
   const { t, locale } = useI18n();
+  const keptWords = useKeptWords('journal');
   const colors = useColors();
   const { notes, discard, restart, sendWithoutHeldPhotos } = useJournalQueue();
   if (notes.length === 0) {
@@ -210,17 +212,19 @@ function Waiting() {
       <AppText variant="title">{t('journal.waiting', { count: notes.length })}</AppText>
       {notes.map((note) => {
         const holding = note.refused === undefined && held(note);
+        // What goes when the person sends it as it is: said, never « without the photos » when some do.
+        const remaining = note.photos.filter((photo) => !heldPhoto(photo)).length;
         return (
           <View key={note.key} style={{ gap: 4 }}>
             <AppText numberOfLines={2}>
               {JOURNAL_ENTRY_KIND_LABELS[note.kind][locale]} · {note.text}
             </AppText>
             <AppText variant="small" style={note.refused || holding ? { color: colors.danger } : undefined}>
-              {t(note.refused ?? (holding ? 'journal.held' : 'journal.keptNote'))}
+              {t(note.refused ?? (holding ? (remaining > 0 ? 'journal.heldSome' : 'journal.held') : keptWords('journal.keptNote')))}
             </AppText>
             <View style={styles.wrap}>
               {note.refused === 'journal.errors.clientIdTaken' && <Button onPress={() => restart(note.key)}>{t('journal.restart')}</Button>}
-              {holding && <Button onPress={() => sendWithoutHeldPhotos(note.key)}>{t('journal.sendWithoutPhotos')}</Button>}
+              {holding && <Button onPress={() => sendWithoutHeldPhotos(note.key)}>{remaining > 0 ? t('journal.sendWithRemaining', { count: remaining }) : t('journal.sendWithoutPhotos')}</Button>}
               <Button onPress={() => discard(note.key)}>{t('journal.discard')}</Button>
             </View>
           </View>

@@ -11,6 +11,7 @@ import {
   ExpenseIcon,
   JournalIcon,
   HomeIcon,
+  EquipmentLogIcon,
   LinearIcon,
   MaterialIcon,
   MeasurementIcon,
@@ -25,6 +26,8 @@ import {
 } from '@/shared/lib/icons';
 import { SidebarNavItem } from '@/shared/ui';
 import { Can, usePermissions } from '@/features/auth';
+import { ACTIVITY_FEED_READY } from '@/features/activity';
+import { EQUIPMENT_LOGS_READY } from '@/features/equipment-logs';
 import { HSE_READY } from '@/features/hse';
 import { SUBCONTRACTS_READY } from '@/features/subcontracts';
 
@@ -46,6 +49,8 @@ export const NAV = [
   { href: '/planning', key: 'planning', Icon: CalendarIcon },
   { href: '/team', key: 'team', Icon: AttendanceIcon },
   { href: '/equipment', key: 'equipment', Icon: RollerIcon, permission: Permission.EQUIPMENT_READ },
+  // Behind its flag until the API serves the logs (docs/30 §12.1).
+  ...(EQUIPMENT_LOGS_READY ? [{ href: '/equipment-logs', key: 'equipmentLogs', Icon: EquipmentLogIcon, permission: Permission.WORKSITE_READ }] : []),
   { href: '/materials', key: 'materials', Icon: MaterialIcon, permission: Permission.MATERIAL_READ },
   { href: '/purchases', key: 'purchases', Icon: PurchaseIcon, permission: Permission.PURCHASE_READ },
   // Behind its flag until the API serves the contracts (docs/35, step 3).
@@ -69,6 +74,12 @@ export const NAV = [
   { href: '/feed', key: 'feed', Icon: PhotoIcon },
   { href: '/notifications', key: 'notifications', Icon: NotificationIcon },
 ] as const;
+
+/** The demo's screens, with no API behind them: shown only until the real feed is open (docs/26). */
+const DEMO_HREFS: ReadonlySet<string> = new Set(['/feed', '/notifications']);
+
+/** The sections offered: the demo's left out once the real feed is open — nothing invented is shown. */
+export const shownNav = () => NAV.filter(({ href }) => !(ACTIVITY_FEED_READY && DEMO_HREFS.has(href)));
 
 /** An entry shown with any one of its permissions, held somewhere — the page itself checks this worksite. */
 function AnyOf({ permissions, children }: { permissions: readonly Permission[]; children: ReactNode }) {
@@ -94,7 +105,7 @@ export function NavLinks() {
 
   return (
     <>
-      {NAV.map((entry) => (
+      {shownNav().map((entry) => (
         <NavGate key={entry.href} entry={entry}>
           <SidebarNavItem href={entry.href} label={t(entry.key)} icon={entry.Icon} />
         </NavGate>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useIsFetching, useQuery } from '@tanstack/react-query';
 import {
   grantAllows,
   grantedPermissions,
@@ -38,6 +38,19 @@ export function useAccessGrant(): IAccessGrant | null {
     staleTime: 60_000,
   });
   return user ? (query.data ?? null) : null;
+}
+
+/**
+ * True once the account's rights are read and not being read again — a focus
+ * back on the window reads `/me/access` anew. A request only a right allows
+ * (the market's amounts under budget:read) waits for this, rather than leaving
+ * with a right that may just have been taken away and coming back with a 403.
+ */
+export function useAccessSettled(): boolean {
+  const { user } = useSession();
+  const grant = useAccessGrant();
+  const reading = useIsFetching({ queryKey: MY_ACCESS_KEY }) > 0;
+  return user !== null && grant !== null && !reading;
 }
 
 export function usePermissions(): readonly Permission[] {

@@ -109,3 +109,19 @@ export async function atOnce<T>(tasks: (() => Promise<T>)[]): Promise<PromiseSet
 
 /** How many times each race is run: once proves little. */
 export const ROUNDS = 10;
+
+/**
+ * What an answer says, without what is drawn at random in it: ids, the short
+ * codes the specs make from them (a worksite's `RN-350a9e`, a profile's
+ * `p-350a9ec2` — those two alone: `DT-350500` is an amount), digests, and the
+ * time of an instant — its day stays. To look for an amount that must not be there: « 350 » in the
+ * whole text is found in an id one run out of a few hundred.
+ */
+export function saidIn(answer: unknown): string {
+  return (typeof answer === 'string' ? answer : JSON.stringify(answer))
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<id>')
+    .replace(/\b[0-9a-f]{64}\b/g, '<digest>')
+    .replace(/\bRN-[0-9a-f]{6}\b/g, 'RN-<code>')
+    .replace(/\bp-[0-9a-f]{8}\b/g, 'p-<code>')
+    .replace(/(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, '$1T<time>');
+}

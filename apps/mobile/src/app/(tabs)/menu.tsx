@@ -1,8 +1,10 @@
-import { Bell, BrickWall, ChevronRight, Handshake, Mail, Truck, Wallet } from 'lucide-react-native';
+import { BrickWall, ChevronRight, Handshake, Truck, Wallet } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { I18nManager, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
+import { Permission } from '@chantia/shared';
 import { useSession } from '@/features/session/session-provider';
+import { useAccessKnown, useAllows } from '@/features/session/use-permission';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { CompanySwitcher } from '@/features/session/ui/company-switcher';
 import { usePendingWrites } from '@/shared/offline/outbox';
@@ -10,21 +12,23 @@ import { usePendingRows } from '@/shared/offline/pending-rows';
 import { UnsentConfirm } from '@/shared/offline/unsent-confirm';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
-import { AppText, Avatar, Badge, Button, Card, Screen } from '@/shared/ui/kit';
+import { AppText, Avatar, Button, Card, Screen } from '@/shared/ui/kit';
 
 /**
  * The « Menu » tab: who you are, every other section as a tile, the settings.
  *
- * The sections exist on the web; on the phone, those without a screen yet are
- * tiles marked « Bientôt », so the menu already shows the whole product.
+ * A tile is there for whoever holds its right, and only for them, as the web's
+ * menu. Inviting people is done on the web (tech lead, 2026-12-12).
  */
-const SECTIONS: { label: string; Icon: typeof Bell; href?: '/notifications' }[] = [
-  { label: 'menu.notifications', Icon: Bell, href: '/notifications' },
-  { label: 'menu.clients', Icon: Handshake },
-  { label: 'menu.equipment', Icon: Truck },
-  { label: 'menu.materials', Icon: BrickWall },
-  { label: 'menu.costs', Icon: Wallet },
-  { label: 'menu.invitations', Icon: Mail },
+const SECTIONS: { label: string; Icon: typeof Truck; href: '/site-equipment' | '/site-materials' | '/site-costs' | '/clients'; needs: Permission }[] = [
+  // The company's clients and whom to call there, read only, online only — client:read.
+  { label: 'menu.clients', Icon: Handshake, href: '/clients', needs: Permission.CLIENT_READ },
+  // The machines on a worksite, read only — with the fleet's right (docs/02 §3.9).
+  { label: 'menu.equipment', Icon: Truck, href: '/site-equipment', needs: Permission.EQUIPMENT_READ },
+  // What the worksite's tasks plan of each material, read only, never a price.
+  { label: 'menu.materials', Icon: BrickWall, href: '/site-materials', needs: Permission.WORKSITE_READ },
+  // What a worksite costs against its budget, online only — budget:read on the worksite chosen.
+  { label: 'menu.costs', Icon: Wallet, href: '/site-costs', needs: Permission.BUDGET_READ },
 ];
 
 export default function MenuScreen() {
@@ -36,6 +40,8 @@ export default function MenuScreen() {
   // Refusals included: they wait for the person, not for the network.
   const pending = usePendingRows().length;
   const [confirming, setConfirming] = useState(false);
+  const allows = useAllows();
+  const access = useAccessKnown();
   const name = user ? `${user.firstName} ${user.lastName}`.trim() : '';
   return (
     <Screen>
@@ -57,19 +63,24 @@ export default function MenuScreen() {
         </Card>
       )}
       <CompanySwitcher />
+      {/* No tile and no word would read as « nothing for you »: unreadable rights are said. */}
+      {access.state === 'failed' && (
+        <Card style={{ padding: space.lg, gap: space.sm }}>
+          <AppText variant="muted">{t('menu.rightsUnread')}</AppText>
+          <Button onPress={access.retry}>{t('notKnown.again')}</Button>
+        </Card>
+      )}
       <View style={styles.grid}>
-        {SECTIONS.map(({ label, Icon, href }) => (
+        {SECTIONS.filter(({ needs }) => allows(needs)).map(({ label, Icon, href }) => (
           <Pressable
             key={label}
-            accessibilityRole={href ? 'link' : undefined}
-            accessibilityLabel={href ? t(label) : t('menu.soonLabel', { label: t(label) })}
-            disabled={!href}
-            onPress={() => href && router.push(href)}
+            accessibilityRole="link"
+            accessibilityLabel={t(label)}
+            onPress={() => router.push(href)}
             style={[styles.tile, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}
           >
             <Icon size={24} color={colors.primary} />
             <AppText style={{ fontWeight: '700' }}>{t(label)}</AppText>
-            {!href && <Badge>{t('menu.soon')}</Badge>}
           </Pressable>
         ))}
       </View>

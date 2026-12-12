@@ -4,12 +4,14 @@ import { ArrowLeft, HardHat } from 'lucide-react-native';
 import { useState } from 'react';
 import { I18nManager, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ACTIVITY_FEED_READY } from '@/features/activity/ready';
 import { ActivityFeed } from '@/features/activity/ui/activity-feed';
 import { rememberWorksite } from '@/features/attendance/last-worksite';
 import { formatDay, keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
+import { HSE_READY } from '@/features/hse/hse-ready';
+import { useSeesSiteMachines } from '@/features/site-equipment/queries';
+import { useSeesClientContacts } from '@/features/client-contacts/queries';
 import { EQUIPMENT_DAY_READY } from '@/features/equipment-day/ready';
 import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
@@ -65,14 +67,22 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
   const insets = useSafeAreaInsets();
   const { t, locale } = useI18n();
   const seesCosts = usePermission(Permission.BUDGET_READ, worksite.id);
+  // The feed's route asks worksite:read on this worksite: a worksite kept offline, the right gone since, asks nothing.
+  const readsWorksite = usePermission(Permission.WORKSITE_READ, worksite.id);
   const seesContract = usePermission(Permission.CONTRACT_READ, worksite.id);
   const seesStatements = usePermission(Permission.MEASUREMENT_READ, worksite.id);
+  const seesMachines = useSeesSiteMachines(worksite.id);
+  const seesContacts = useSeesClientContacts(worksite.id);
+  // The safety reports: read under hse:read, the author's own under hse:report (docs/36 §5).
+  const readsSafety = usePermission(Permission.HSE_READ, worksite.id);
+  const reportsSafety = usePermission(Permission.HSE_REPORT, worksite.id);
+  const seesSafety = readsSafety || reportsSafety;
   const canRecord = usePermission(Permission.TIMESHEET_RECORD, worksite.id);
   const canProgress = usePermission(Permission.PROGRESS_RECORD, worksite.id);
   const logsMachines = usePermission(Permission.EQUIPMENT_LOG, worksite.id);
   const [chosen, setChosen] = useState<Tab>('phases');
   // A tab that is not offered is never shown, even if it was chosen.
-  const tabs: Tab[] = [...(ACTIVITY_FEED_READY ? (['activity'] as const) : []), 'phases', 'next', 'figures', ...(seesCosts ? (['costs'] as const) : [])];
+  const tabs: Tab[] = [...(readsWorksite ? (['activity'] as const) : []), 'phases', 'next', 'figures', ...(seesCosts ? (['costs'] as const) : [])];
   const tab: Tab = tabs.includes(chosen) ? chosen : 'phases';
 
   const tone = toneFor(worksite.id);
@@ -171,6 +181,15 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
           ) : null}
           {EQUIPMENT_DAY_READY && logsMachines ? (
             <Button onPress={() => router.push({ pathname: '/equipment-day', params: { worksite: worksite.id } })}>{t('equipmentDay.enter')}</Button>
+          ) : null}
+          {HSE_READY && seesSafety ? (
+            <Button onPress={() => router.push({ pathname: '/hse-events', params: { worksite: worksite.id } })}>{t('hse.read.open')}</Button>
+          ) : null}
+          {seesContacts ? (
+            <Button onPress={() => router.push({ pathname: '/client-contacts', params: { worksite: worksite.id } })}>{t('clientContacts.open')}</Button>
+          ) : null}
+          {seesMachines ? (
+            <Button onPress={() => router.push({ pathname: '/site-equipment', params: { worksite: worksite.id } })}>{t('siteEquipment.open')}</Button>
           ) : null}
           {/* Read with worksite:read alone (docs/24). */}
           <Button onPress={() => router.push({ pathname: '/planning', params: { worksite: worksite.id } })}>{t('worksites.detail.planning')}</Button>

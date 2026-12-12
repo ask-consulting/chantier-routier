@@ -28,7 +28,8 @@
     "themeLight": "Thème clair",
     "themeDark": "Thème sombre",
     "themeSystem": "Thème système",
-    "language": "Langue"
+    "language": "Langue",
+    "localeNotSaved": "La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard."
   },
   "common": {
     "create": "Créer",
@@ -53,7 +54,7 @@
     "status": "Statut",
     "budget": "Budget",
     "variance": "Écart",
-    "unratedDays": "{count, plural, one {# jour pointé sans taux : la main-d'œuvre est sous-estimée.} other {# jours pointés sans taux : la main-d'œuvre est sous-estimée.}}",
+    "unratedDays": "{count, plural, one {# jour pointé sans taux : la main-d’œuvre est sous-estimée.} other {# jours pointés sans taux : la main-d’œuvre est sous-estimée.}}",
     "unpricedAssignments": "{count, plural, one {# engin affecté sans prix : le matériel est sous-estimé.} other {# engins affectés sans prix : le matériel est sous-estimé.}}",
     "loadError": "Impossible de charger les chantiers : {reason}",
     "unknownError": "erreur inconnue",
@@ -222,8 +223,8 @@
     "suspended": "Suspendu"
   },
   "clientType": {
-    "individual": "Personne physique",
-    "legal_entity": "Personne morale"
+    "individual": "Particulier",
+    "legal_entity": "Société"
   },
   "userRole": {
     "admin": "Administrateur",
@@ -332,11 +333,12 @@
     "codeIntro": "Pour accepter, il faut un code envoyé à {email}.",
     "sendCode": "M’envoyer le code",
     "sendCodeAgain": "Renvoyer un code",
-    "codeSent": "Si cette invitation est valide, un code vient d’être envoyé. Pensez à regarder dans les indésirables. Il est valable 15 minutes.",
+    "codeSent": "Si cette invitation est valide, un code arrive par email, 3 fois par heure au plus. Il est valable 15 minutes. Rien reçu ? Regardez dans les indésirables, ou réessayez dans une heure.",
     "code": "Code reçu (6 chiffres)",
     "codeRefused": "Ce code est incorrect ou n’est plus valable : demandez-en un nouveau.",
     "codeTooMany": "Trop de demandes pour ce lien. Réessayez dans un quart d’heure, ou demandez à votre administrateur de renvoyer l’invitation.",
-    "tooManyCodeTries": "Trop d’essais pour cette adresse. Demandez à votre administrateur de vous renvoyer l’invitation.",
+    "codeNetwork": "Pas de connexion. Vérifiez le réseau.",
+    "tooManyCodeTries": "Trop d’essais pour cette adresse. Demandez à votre administrateur de débloquer le code, ou réessayez demain.",
     "nameIntro": "Vérifiez votre nom : c’est celui que verront toutes les entreprises où vous travaillez.",
     "firstName": "Prénom",
     "lastName": "Nom",
@@ -366,6 +368,19 @@
     "resend": "Renvoyer",
     "resendFor": "Renvoyer l’invitation à {name}",
     "resent": "Invitation renvoyée",
+    "unlock": "Débloquer le code",
+    "unlockFor": "Débloquer le code de {name}",
+    "unlockTitle": "Débloquer le code de cette invitation ?",
+    "unlockDescription": "{name} pourra demander un nouveau code depuis le même lien. C’est possible une fois par jour.",
+    "unlockConfirm": "Débloquer",
+    "unlocked": "Code débloqué",
+    "unlockRefused": {
+      "today": "Déjà débloqué il y a moins d’un jour. Réessayez demain.",
+      "forbidden": "Seul un administrateur peut débloquer un code.",
+      "notPending": "Cette invitation n’est plus en attente : elle a été acceptée, ou elle a expiré.",
+      "gone": "Cette invitation n’existe plus.",
+      "failed": "Le code n’a pas été débloqué. Réessayez."
+    },
     "cancel": "Supprimer",
     "cancelFor": "Supprimer l’invitation de {name}",
     "cancelTitle": "Supprimer cette invitation ?",
@@ -396,6 +411,7 @@
     "localeHint": "Langue du mail et de l’interface.",
     "error": {
       "emailAlreadyUsed": "Cette adresse est déjà utilisée par un compte.",
+      "roleWithoutProfile": "Choisissez un profil pour ce compte.",
       "invalidInput": "Vérifiez les champs : l’un d’eux n’est pas accepté.",
       "unknown": "L’invitation n’a pas pu être créée."
     },
@@ -816,6 +832,10 @@
   },
   "activity": {
     "title": "Activité du chantier",
+    "delivery": {
+      "title": "Livraison reçue (bon {order}) :",
+      "line": "{quantity} {unit} de {subject}"
+    },
     "trackedSince": "Suivie depuis le {date}",
     "refresh": "Actualiser",
     "more": "Voir plus",
@@ -829,13 +849,13 @@
     "anAccount": "Un compte",
     "kinds": {
       "timesheet_validated": "Pointage du {date} validé : {present, plural, one {# présent} other {# présents}}, {absent, plural, one {# absent} other {# absents}}",
-      "timesheet_corrected": "Pointage de {subject} du {date} corrigé",
+      "timesheet_corrected": "Pointage {named, select, yes {de {subject}} other {d’un ouvrier}} du {date} corrigé",
       "task_done": "« {task} » marquée faite",
       "task_reopened": "« {task} » rouverte",
       "quantity_recorded": "{quantity} {unit} de « {subject} » sur « {task} »{hasPk, select, both { (PK {pkStart} à {pkEnd})} one { (PK {pkStart})} other {}}",
       "control_checked": "Contrôle de « {task} » : {result}, {photoCount, plural, one {# photo} other {# photos}}",
-      "expense_recorded": "Dépense enregistrée : {type}, sur « {task} »",
-      "expense_cancelled": "Dépense annulée : {type}, sur « {task} »",
+      "expense_recorded": "Dépense enregistrée : {type}{hasTask, select, yes {, sur « {task} »} other {}}",
+      "expense_cancelled": "Dépense annulée : {type}{hasTask, select, yes {, sur « {task} »} other {}}",
       "consumption_recorded": "{quantity} {unit} de {subject} consommés sur « {task} »",
       "equipment_assigned": "{subject} affecté à partir du {from}{hasTo, select, yes { jusqu’au {to}} other {}}",
       "equipment_released": "{subject} libéré le {date}",
@@ -845,7 +865,9 @@
       "journal_noted": "Note au journal du {date}",
       "measurement_submitted": "Attachement n° {number} envoyé, arrêté au {periodEnd}",
       "measurement_signed": "Attachement n° {number} visé{mode, select, offline { sur papier} other {}}",
-      "measurement_refused": "Attachement n° {number} refusé"
+      "measurement_refused": "Attachement n° {number} refusé",
+      "hse_reported": "{kind, select, accident {Accident déclaré} other {Presqu’accident déclaré}}",
+      "safety_talk_held": "Causerie sécurité tenue : {topic, select, traffic {circulation et signalisation} machines {engins et machines} trenches {tranchées et fouilles} heat {chaleur} ppe {équipements de protection} lifting {levage} products {produits dangereux} housekeeping {ordre et propreté} other {autre sujet}}"
     }
   },
   "controlCheck": {
@@ -1111,8 +1133,31 @@
       "kg": "kg",
       "l": "L",
       "bag": "{count, plural, one {sac} other {sacs}}",
-      "piece": "u"
+      "piece": "{count, plural, one {unité} other {unités}}"
     }
+  },
+  "equipmentLogs": {
+    "months": "Mois",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "loadError": "Impossible de charger le carnet d'engins.",
+    "retry": "Réessayer",
+    "empty": "Aucun engin sur ce chantier ce mois-ci.",
+    "gapHint": "L'écart est ce que l'horomètre a compté en plus (+) ou en moins (-) des heures de marche notées depuis le relevé précédent. Il manque s'il y a un jour sans relevé entre les deux.",
+    "missingDays": "{count, plural, one {# jour sans relevé} other {# jours sans relevé}}",
+    "showDays": "{count, plural, one {Voir le détail : # jour} other {Voir le détail : # jours}}",
+    "day": "Jour",
+    "meter": "Horomètre (h)",
+    "gap": "Écart (h)",
+    "runningHours": "Marche (h)",
+    "breakdownHours": "Panne (h)",
+    "tankLiters": "Cuve (L)",
+    "stationLiters": "Station (L)",
+    "litersPerHour": "Litres par heure",
+    "note": "Note",
+    "by": "Relevé par",
+    "noLog": "Pas de relevé",
+    "deletedAccount": "Compte supprimé"
   },
   "subcontracts": {
     "create": "Nouveau contrat",
@@ -1469,6 +1514,7 @@
     "planning": "Planning",
     "team": "Équipe et pointage",
     "equipment": "Matériel",
+    "equipmentLogs": "Carnet d'engins",
     "materials": "Matières",
     "purchases": "Achats",
     "subcontracts": "Sous-traitance",
@@ -1867,6 +1913,7 @@
     "recordTitle": "Quantité du jour",
     "recorded": "Quantité enregistrée.",
     "item": "Article",
+    "noSection": "Hors chapitre",
     "doneOn": "Jour",
     "quantityIn": "Quantité ({unit})",
     "pkStart": "PK début",
@@ -2301,12 +2348,18 @@
       "invalid": "Un champ n’est pas accepté. Vérifiez la saisie.",
       "network": "Pas de réponse. Renvoyez : la dépense ne sera enregistrée qu’une fois.",
       "failed": "L’enregistrement a échoué. Renvoyez.",
+      "equipmentId": "Cet engin n'est pas affecté à ce chantier ce jour-là. Choisissez-en un autre, ou aucun.",
       "worker": "Choisissez l'ouvrier qui reçoit l'avance.",
       "workerId": "Cet ouvrier ne peut pas recevoir d'avance sur ce chantier. Choisissez-en un de l'équipe."
     },
     "restart": "Recommencer avec une nouvelle saisie",
     "task": "Tâche",
     "generalCosts": "Frais généraux du chantier",
+    "machine": "Engin (facultatif)",
+    "noMachine": "Aucun en particulier",
+    "machineHint": "Parmi les engins affectés à ce chantier ce jour-là.",
+    "noMachineThatDay": "Aucun engin affecté à ce chantier ce jour-là.",
+    "machinesError": "Impossible de charger les engins du chantier.",
     "worker": "Ouvrier qui la reçoit",
     "chooseWorker": "Choisir l'ouvrier…",
     "workerHint": "Elle sera déduite de sa paie du mois.",
@@ -2441,23 +2494,29 @@
     },
     "state": {
       "open": "Suites en cours",
-      "closed": "Clos"
+      "closed": "Close"
     },
-    "cancelled": "Annulé",
+    "cancelled": "Annulée",
     "anonymised": "Le détail a été retiré à la fin de sa conservation.",
     "victims": "Blessés :",
     "victimSeparator": ", ",
     "immediateActions": "Fait tout de suite :",
     "photos": "{count, plural, one {# photo} other {# photos}}",
-    "reportedBy": "Déclaré par {name} le {date}",
-    "reportedNoAuthor": "Déclaré le {date}",
-    "cancelledOn": "Annulé le {date}.",
-    "correctedOn": "Corrigé le {date}.",
+    "photo": "Photo {number}",
+    "openPhoto": "Ouvrir la photo {number}",
+    "photoFailed": "Photo {number} indisponible, réessayer",
+    "photoGone": "Photo {number} introuvable",
+    "reportedBy": "Déclarée par {name} le {date}",
+    "reportedNoAuthor": "Déclarée le {date}",
+    "cancelledOn": "Annulée le {date}.",
+    "correctedOn": "Corrigée le {date}.",
     "actions": "Suites décidées",
     "actionDone": "Faite",
     "actionOpen": "À faire",
     "actionOwner": "par {name}",
     "actionDue": "pour le {date}",
+    "actionDoneBy": "faite par {name} le {date}",
+    "actionDoneOn": "faite le {date}",
     "notification": "Accident déclaré sur {worksite}",
     "correct": "Corriger la déclaration",
     "cancelReport": "Annuler la déclaration",
@@ -2473,8 +2532,9 @@
       "description": "Ce qui s’est passé",
       "descriptionHint": "Les faits, pas un jugement.",
       "victims": "Qui a été touché",
-      "teamUnreadable": "L’équipe du jour n’a pas pu être lue : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.",
-      "teamEmpty": "Personne n’est pointé sur ce chantier aujourd’hui.",
+      "teamOnlyNamed": "Vous pouvez garder ou retirer les personnes déjà nommées, pas en choisir d’autres.",
+      "teamUnreadable": "L’équipe du chantier n’a pas pu être lue : un accident ne peut pas être déclaré d’ici. Un presqu’accident, si.",
+      "teamEmpty": "Aucun ouvrier n’est affecté à ce chantier.",
       "severity": "Gravité",
       "severityChoose": "Choisir",
       "place": "Où",
@@ -2496,11 +2556,82 @@
         "severityRequired": "Dites la gravité.",
         "occurredInFuture": "Cette heure n’est pas encore passée.",
         "occurredTooLongAgo": "Arrivé il y a plus de 7 jours : trop ancien pour l’application.",
-        "tooManyPhotos": "6 photos au plus.",
+        "tooManyPhotos": "{max} photos au plus.",
+        "photoRemoved": "Une photo de la déclaration manque : relisez-la, puis recommencez.",
         "requestIdTaken": "Cette déclaration a déjà été envoyée avec un autre contenu. Fermez le formulaire et recommencez.",
         "reasonRequired": "Dites pourquoi.",
-        "stale": "La déclaration a changé entre-temps : relisez-la, puis recommencez."
+        "stale": "La déclaration a changé entre-temps : relisez-la, puis recommencez.",
+        "actionTextRequired": "Dites ce qui doit être fait.",
+        "actionAlreadyDone": "Cette suite était déjà marquée faite : la liste est relue.",
+        "notClosable": "Cet accident ne peut plus être clos sans suite : la liste est relue.",
+        "ownerNotOnWorksite": "Cette personne n’a plus accès au chantier : choisissez-en une autre."
       }
+    },
+    "addAction": "Ajouter une suite",
+    "closeWithoutAction": "Clore sans suite",
+    "closedOn": "Close sans suite le {date}.",
+    "talk": {
+      "title": "Causeries sécurité",
+      "hold": "Tenir une causerie",
+      "empty": "Aucune causerie enregistrée.",
+      "ownOnly": "Vous voyez les causeries que vous avez tenues.",
+      "loadError": "Les causeries n’ont pas pu être lues. Réessayez.",
+      "forbidden": "Vous n’avez plus accès aux causeries de ce chantier.",
+      "more": "Plus anciennes",
+      "topic": "Le sujet",
+      "topics": {
+        "traffic": "Circulation et signalisation",
+        "machines": "Engins et machines",
+        "trenches": "Tranchées et fouilles",
+        "heat": "Chaleur",
+        "ppe": "Équipements de protection",
+        "lifting": "Levage",
+        "products": "Produits dangereux",
+        "housekeeping": "Ordre et propreté"
+      },
+      "otherTopic": "Autre sujet",
+      "ownTopic": "Le sujet, en quelques mots",
+      "day": "Le jour",
+      "who": "Qui était là",
+      "whoHint": "Les présents du pointage de ce jour sont cochés : décochez qui n’y était pas, cochez qui y était sans être pointé.",
+      "teamEmpty": "Personne n’est sur le pointage de ce chantier ce jour-là.",
+      "teamNotAllowed": "Qui était là vient du pointage du jour, que vous ne pouvez pas lire sur ce chantier : la causerie ne peut pas être enregistrée d’ici. Demandez le droit de lire le pointage.",
+      "teamUnreadable": "L’équipe de ce jour n’a pas pu être lue : la causerie ne peut pas être enregistrée.",
+      "notes": "Remarques (facultatif)",
+      "save": "Enregistrer la causerie",
+      "cancel": "Fermer",
+      "saved": "Causerie enregistrée.",
+      "replayed": "Cette causerie était déjà enregistrée : la voici dans la liste.",
+      "failed": "La causerie n’a pas pu être enregistrée. Réessayez.",
+      "participants": "{count, plural, one {# participant} other {# participants}}",
+      "ledBy": "Tenue par {name} le {date}",
+      "ledNoAuthor": "Tenue le {date}",
+      "errors": {
+        "talkTopicRequired": "Choisissez un sujet, ou écrivez-le.",
+        "talkParticipants": "Cochez qui était là : de 1 à {max} personnes.",
+        "talkDateOutOfRange": "Une causerie se note sur les {max} derniers jours, jamais à l’avance.",
+        "participantNotOnWorksite": "Un participant n’est plus dans l’équipe du chantier : vérifiez la liste.",
+        "requestIdTaken": "Cette causerie a déjà été envoyée avec un autre contenu. Fermez le formulaire et recommencez.",
+        "invalid": "Un champ de la causerie n’est pas valide.",
+        "tooLong": "Trop long.",
+        "forbidden": "Vous ne pouvez plus enregistrer de causerie sur ce chantier."
+      }
+    },
+    "actionReplayed": "Cette suite était déjà enregistrée : la voici dans la liste.",
+    "markDone": "Marquer faite",
+    "actionForm": {
+      "text": "Ce qui doit être fait",
+      "owner": "Qui s’en charge",
+      "ownerNone": "Personne pour l’instant",
+      "ownersUnreadable": "La liste des responsables n’a pas pu être lue : la suite peut être ajoutée sans responsable.",
+      "dueOn": "Pour quand",
+      "send": "Ajouter la suite"
+    },
+    "closeForm": {
+      "explain": "Un accident sans suite à donner se clôt avec la raison ; une suite ajoutée plus tard le rouvre.",
+      "reason": "Pourquoi aucune suite",
+      "keep": "Garder ouvert",
+      "confirm": "Clore sans suite"
     }
   },
   "payroll": {
@@ -2835,7 +2966,42 @@
       "tooLong": "Une période de {max} jours au plus."
     },
     "cancelledOn": "Annulé le {date}",
-    "replacedOn": "Corrigé le {date}"
+    "replacedOn": "Corrigé le {date}",
+    "actions": "Actions",
+    "cancel": {
+      "short": "Annuler",
+      "action": "Annuler la ligne {name}",
+      "title": "Annuler cette ligne ?",
+      "description": "La ligne {name} sort des totaux. Elle reste listée, barrée, avec qui l’a annulée et quand.",
+      "confirm": "Annuler la ligne",
+      "keep": "Garder"
+    },
+    "correct": {
+      "short": "Corriger",
+      "action": "Corriger la ligne {name}",
+      "title": "Corriger : {name}",
+      "hint": "La ligne actuelle est annulée et remplacée par celle-ci. Pour une autre matière, saisissez une nouvelle ligne depuis le téléphone.",
+      "task": "Tâche",
+      "quantity": "Quantité",
+      "usedOn": "Date",
+      "save": "Corriger",
+      "quantityProblem": {
+        "required": "Indiquez la quantité.",
+        "positive": "La quantité doit être un nombre plus grand que zéro.",
+        "tooMany": "Cette quantité est trop grande.",
+        "tooPrecise": "Trois décimales au plus."
+      }
+    },
+    "errors": {
+      "notYours": "Cette ligne n’est plus accessible.",
+      "taskHasChildren": "Cette tâche a maintenant des sous-tâches : choisissez-en une.",
+      "worksiteCompleted": "Le chantier est terminé : ses consommations ne changent plus.",
+      "materialUnknown": "Cette matière n’existe plus ou a été archivée.",
+      "usedOnOutOfRange": "Une ligne se corrige ou s’annule dans les 7 jours, jamais pour un jour à venir.",
+      "alreadyCancelled": "Cette ligne a déjà été annulée ou corrigée.",
+      "clientIdTaken": "Cette correction n’a pas pu être enregistrée. Fermez, puis recommencez.",
+      "failed": "L’opération n’a pas abouti. Réessayez."
+    }
   },
   "daoImports": {
     "title": "Lire un DAO",
@@ -2928,7 +3094,8 @@
       "errors": {
         "notReady": "La lecture n’est pas terminée : l’export viendra après.",
         "gone": "Ce DAO n’est plus là, ou vous n’y avez plus accès.",
-        "failed": "L’export n’a pas pu être fait. Réessayez."
+        "notExportable": "Une ligne du bordereau a une quantité ou un montant qui ne s’écrit pas : corrigez-la dans la proposition, puis exportez.",
+      "failed": "L’export n’a pas pu être fait. Réessayez."
       }
     },
     "review": {

@@ -1,4 +1,4 @@
-import { ICorrectQuantity, IRecordQuantity, latestEntryDay, PK_MAX_METRES } from '@chantia/shared';
+import { ICorrectQuantity, IRecordQuantity, latestEntryDay, PK_MAX_METRES, siteToday } from '@chantia/shared';
 import { digestOf } from '@shared/digest/request-digest';
 import { InvalidQuantityEntryException } from './contract.exceptions';
 
@@ -25,13 +25,13 @@ function isRealDay(day: string): boolean {
 }
 
 /**
- * A year back — or further, to the worksite's planned start when that is
+ * A year back from the site's today — or further, to the worksite's planned start when that is
  * older: the earlier of the two, so that a worksite begun ahead of its plan
  * records its first quantities. (No actual start is stored yet; it will join
  * this choice when it is.)
  */
 function earliestEntryDay(worksiteStartsOn: string | null, now: Date): string {
-  const yearAgo = new Date(now);
+  const yearAgo = new Date(`${siteToday(now)}T00:00:00Z`);
   yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
   const floor = yearAgo.toISOString().slice(0, 10);
   return worksiteStartsOn && worksiteStartsOn < floor ? worksiteStartsOn : floor;

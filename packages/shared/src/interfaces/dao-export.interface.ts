@@ -15,7 +15,9 @@ import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite
  * Seen as `GET /dao-imports/:id` sees the draft (`contract:manage` on every
  * worksite, else 404), once `ready` — validated or not; before, 409
  * `DAO_IMPORT_ERRORS.notReady`. Prices and amounts only with `budget:read` on
- * every worksite, as the reading. Sent `Cache-Control: no-store`.
+ * every worksite, as the reading. Sent `Cache-Control: no-store`. A line the
+ * CSV cannot write (`csvNumber` or `csvDinars` throws): 422
+ * `DAO_IMPORT_ERRORS.notExportable`, the whole file refused, never cut short.
  */
 
 /** The CSV's columns, in order: fixed keys, never translated. */

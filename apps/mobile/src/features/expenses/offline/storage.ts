@@ -1,7 +1,8 @@
 import { keep, read, whenExpired } from '@/shared/offline/device-store';
+import { SHELVES } from '@/shared/offline/kept-under-rights';
 import { givenUpList } from '@/shared/offline/given-up';
 import { forgetPhoto, forgetPhotosExcept } from '@/shared/offline/photo-store';
-import type { IExpenseWorker } from '@chantia/shared';
+import type { IExpenseEquipment, IExpenseWorker } from '@chantia/shared';
 import { isQueuedExpense, KEY, splitByAge, type QueuedExpense } from './queue';
 
 const QUEUE = 'expenses.queue';
@@ -37,7 +38,7 @@ export async function readQueue(accountId: string, now: number = Date.now()): Pr
 export const acknowledgeDropped = (accountId: string) => dropped.acknowledge(accountId);
 export const keepQueue = (accountId: string, queue: readonly QueuedExpense[], now: number = Date.now()) => keep(accountId, QUEUE, queue, now);
 
-const workersName = (worksiteId: string) => `expenses.workers.${worksiteId}`;
+const workersName = (worksiteId: string) => `${SHELVES.expenseWorkers}${worksiteId}`;
 
 /** A worker as the picker keeps it: an id and a name, nothing more. */
 export function isKeptWorker(value: unknown): value is IExpenseWorker {
@@ -54,4 +55,30 @@ export const keepWorkers = (accountId: string, worksiteId: string, workers: read
 export async function readWorkers(accountId: string, worksiteId: string): Promise<{ value: IExpenseWorker[]; savedAt: number } | null> {
   const stored = await read<unknown>(accountId, workersName(worksiteId));
   return stored && Array.isArray(stored.value) && stored.value.every(isKeptWorker) ? { value: stored.value, savedAt: stored.savedAt } : null;
+}
+
+const machinesName = (worksiteId: string, on: string) => `${SHELVES.expenseMachines}${worksiteId}.${on}`;
+
+/** A machine as the picker keeps it: an id and its two names, nothing more. */
+export function isKeptMachine(value: unknown): value is IExpenseEquipment {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const machine = value as Record<string, unknown>;
+  const name = (one: unknown) => typeof one === 'string' && one.length > 0 && one.length <= 200;
+  return (
+    Object.keys(machine).sort().join(',') === 'designation,fleetNumber,id' &&
+    typeof machine.id === 'string' &&
+    KEY.test(machine.id) &&
+    name(machine.designation) &&
+    (machine.fleetNumber === null || name(machine.fleetNumber))
+  );
+}
+
+/** The worksite's machines of one day, for an expense entered without network: never another day's, they move. */
+export const keepMachines = (accountId: string, worksiteId: string, on: string, machines: readonly IExpenseEquipment[]) => keep(accountId, machinesName(worksiteId, on), machines);
+
+export async function readMachines(accountId: string, worksiteId: string, on: string): Promise<{ value: IExpenseEquipment[]; savedAt: number } | null> {
+  const stored = await read<unknown>(accountId, machinesName(worksiteId, on));
+  return stored && Array.isArray(stored.value) && stored.value.every(isKeptMachine) ? { value: stored.value, savedAt: stored.savedAt } : null;
 }

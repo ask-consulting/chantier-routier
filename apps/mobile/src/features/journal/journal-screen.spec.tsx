@@ -9,9 +9,10 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { pendingWrites, resumeWrites } from '@/shared/offline/outbox';
-import { files } from '@/test/file-system';
-import { manipulator, picked, resetMocks } from '@/test/mocks';
+import { files, File, holdMoves } from '@/test/file-system';
+import { holdPreparation, manipulator, picked, resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { fillPhone } from '@/test/phone-full';
 import { JournalQueueProvider } from './offline/queue-provider';
 import { keepDay } from './offline/kept-day';
 import { readQueue } from './offline/storage';
@@ -32,10 +33,10 @@ jest.mock('expo-secure-store', () => ({
 const BASE = 'https://api.test';
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null };
 const worksite = (id: string, name: string) => ({ id, code: id.toUpperCase(), name, client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 0, plannedProgress: 0, delayDays: 0, phases: [], nextSteps: [], memberCount: 3 }) as IMyWorksite;
-/** Writes the journal of rn7; on villa, only reads the worksite. */
+/** Writes the journal of 00000000-0000-4000-8000-0000000007a7; on villa, only reads the worksite. */
 const WRITER = {
   accesses: [
-    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.JOURNAL_WRITE], allWorksites: false, worksiteIds: ['rn7'] },
+    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.JOURNAL_WRITE, Permission.JOURNAL_READ], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] },
     { profileId: 'p2', profileName: 'Lecture', permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['villa'] },
   ],
 };
@@ -55,7 +56,7 @@ beforeEach(async () => {
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, ME);
   api.onGet(`${BASE}/me/access`).reply(200, WRITER);
-  api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('villa', 'Villa Gammarth'), worksite('rn7', 'RN7 nord')]);
+  api.onGet(`${BASE}/my-worksites`).reply(200, [worksite('villa', 'Villa Gammarth'), worksite('00000000-0000-4000-8000-0000000007a7', 'RN7 nord')]);
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -79,15 +80,15 @@ async function open(locale: string | null = null) {
   );
 }
 const posted = () => api.history.post.filter((request) => /\/journal\/\d{4}-\d{2}-\d{2}\/entries$/.test(request.url ?? '')).map((request) => JSON.parse(request.data as string));
-const uploads = () => api.history.post.filter((request) => request.url?.endsWith('/worksites/rn7/files'));
+const uploads = () => api.history.post.filter((request) => request.url?.endsWith('/worksites/00000000-0000-4000-8000-0000000007a7/files'));
 
 describe('the site journal, a note', () => {
   it('is taken without network, with a photo, and leaves when the network is back — on the worksite it may write to', async () => {
-    api.onPost(/\/worksites\/rn7\/files$/).reply(201, { id: 'f1' });
+    api.onPost(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/files$/).reply(201, { id: 'f1' });
     api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
     await open();
     await screen.findByText('Incident');
-    // Only rn7 is writable: no worksite to choose.
+    // Only 00000000-0000-4000-8000-0000000007a7 is writable: no worksite to choose.
     expect(screen.queryByText('Villa Gammarth')).toBeNull();
     await act(async () => goOffline());
 
@@ -116,6 +117,24 @@ describe('the site journal, a note', () => {
     expect([...files.keys()]).toEqual([]);
   });
 
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    await open();
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByText('Garder la note'));
+      expect(await screen.findByText('1 note pas encore envoyée')).toBeTruthy();
+      // Under the form, and on the note's own row.
+      expect(await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).toHaveLength(2);
+      expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/ardée sur le téléphone/)).toBeNull();
+    } finally {
+      free();
+    }
+  });
+
   it('keeps nothing made of punctuation only: the API would refuse it, as the web does', async () => {
     await open();
     await screen.findByText('Incident');
@@ -127,19 +146,43 @@ describe('the site journal, a note', () => {
     expect(screen.queryByText('Un champ de la note n’est pas accepté. Vérifiez la saisie.')).toBeNull();
   });
 
-  it('says the phone could not keep the note — not that the note was refused', async () => {
-    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
-    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+  it('a second photo that cannot be moved: the note is kept with the first, says one is lost, and goes without it when asked', async () => {
+    api.onPost(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/files$/).reply(201, { id: 'f1' });
+    api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
     await open();
-    await screen.findByText('Incident');
-    await fireEvent.press(screen.getByText('Incident'));
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
     await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
-    await fireEvent.press(screen.getByText('Ajouter une photo'));
-    await screen.findByLabelText('Photo 1');
-    // The phone full: the prepared photo cannot be moved to the queue.
-    files.clear();
+    for (const [at, name] of ['a', 'b'].entries()) {
+      picked.photos = [{ uri: `file:///camera/${name}.jpg`, name: `${name}.jpg` }];
+      files.set(`file:///camera/${name}.jpg`, { modificationTime: 0 });
+      await fireEvent.press(screen.getByText('Ajouter une photo'));
+      await screen.findByLabelText(`Photo ${at + 1}`);
+    }
+    const real = File.prototype.move;
+    let moves = 0;
+    const move = jest.spyOn(File.prototype, 'move').mockImplementation(function (this: File, target: File) {
+      moves += 1;
+      return moves === 1 ? real.call(this, target) : Promise.reject(new Error('disk is full'));
+    });
     await fireEvent.press(screen.getByText('Garder la note'));
-    expect(await screen.findByText('La note n’a pas pu être gardée sur le téléphone. Libérez de la place, puis réessayez.')).toBeTruthy();
+    expect(await screen.findByText(/Une photo n’est plus sur le téléphone/)).toBeTruthy();
+    move.mockRestore();
+    // Kept: the words are not typed again. The first photo on its shelf, no copy of the second.
+    expect(screen.getByLabelText('Texte de la note').props.value).toBe('');
+    const [kept] = (await readQueue('u1')).queue;
+    expect(kept).toMatchObject({ text: 'Canalisation touchée.', photos: [{ id: expect.any(String) }, { id: expect.any(String), lost: true }] });
+    expect(kept!.photos[0]).not.toHaveProperty('lost');
+    expect([...files.keys()]).toEqual([expect.stringMatching(new RegExp(`/chantia-photos/u1/journal-${kept!.photos[0]!.id}\\.jpg$`))]);
+
+    await act(async () => goOnline());
+    expect(posted()).toHaveLength(0);
+    // One photo goes: never said to leave without them.
+    expect(screen.queryByText('Envoyer sans les photos')).toBeNull();
+    expect(screen.getByText(/la note peut partir avec le reste/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Envoyer avec la photo qui reste'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0].photoFileIds).toEqual(['f1']);
   });
 
   it('keeps nothing until a kind and words are given — spaces are no words', async () => {
@@ -152,7 +195,7 @@ describe('the site journal, a note', () => {
   });
 
   it('offers to send without its photos, or give up, a note held for a photo gone from the phone', async () => {
-    api.onPost(/\/worksites\/rn7\/files$/).reply(201, { id: 'f1' });
+    api.onPost(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/files$/).reply(201, { id: 'f1' });
     api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
     await open();
     await screen.findByText('Incident');
@@ -187,6 +230,51 @@ describe('the site journal, a note', () => {
     expect(files.has('file:///camera/a.jpg')).toBe(false);
   });
 
+  it('left right after it is saved, its photo still being moved: the photo stays with it', async () => {
+    await open();
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await screen.unmount();
+    letGo();
+    await waitFor(() => expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/')]));
+  });
+
+  it('left right after it is saved, and the photo cannot be moved: no copy stays on the phone', async () => {
+    await open();
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await screen.unmount();
+    letGo('refused');
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('left while its photo is made ready: no copy stays on the phone', async () => {
+    await open();
+    await screen.findByText('Incident');
+    const finish = holdPreparation();
+    files.set('file:///camera/late.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///camera/late.jpg', name: 'late.jpg' }];
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await screen.unmount();
+    await act(async () => finish());
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
   it('leaves no photo behind when the form is left without keeping the note', async () => {
     picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
     files.set('file:///camera/a.jpg', { modificationTime: 0 });
@@ -201,15 +289,15 @@ describe('the site journal, a note', () => {
 
   it('says before it is taken that a note on a day read as closed will be added as late', async () => {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
-    const day = { worksiteId: 'rn7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedByLabel: null };
-    await keepDay('u1', 'rn7', { ...day, closedAt: new Date().toISOString() });
+    const day = { worksiteId: '00000000-0000-4000-8000-0000000007a7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedByLabel: null };
+    await keepDay('u1', '00000000-0000-4000-8000-0000000007a7', { ...day, closedAt: new Date().toISOString() });
     await open();
     expect(await screen.findByText('Journée close : votre note sera ajoutée comme tardive.')).toBeTruthy();
   });
 
   it('says nothing of the kind when the day read was not closed', async () => {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
-    await keepDay('u1', 'rn7', { worksiteId: 'rn7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedAt: null, closedByLabel: null });
+    await keepDay('u1', '00000000-0000-4000-8000-0000000007a7', { worksiteId: '00000000-0000-4000-8000-0000000007a7', date: today, version: 0, weather: null, badWeatherDay: false, badWeatherReason: null, facts: { present: 0, absent: 0, notRecorded: 0, attendanceValidated: false, equipment: 0, deliveries: [] }, entries: [], closedAt: null, closedByLabel: null });
     await open();
     await screen.findByText('Incident');
     await new Promise((done) => setTimeout(done, 50));
@@ -226,7 +314,7 @@ describe('the site journal, a note', () => {
   const DEBLAIS = '22222222-2222-4222-8222-222222222222';
 
   it('names the task the note is on, as the plan names it — none chosen, the note is the day’s', async () => {
-    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/plan$/).reply(200, PLAN);
     api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
     await open();
     await fireEvent.press(await screen.findByText('Terrassement › Déblais'));
@@ -246,8 +334,8 @@ describe('the site journal, a note', () => {
   });
 
   it('never sends one worksite’s task with a note on another', async () => {
-    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ ...WRITER.accesses[0], worksiteIds: ['rn7', 'villa'] }] });
-    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ ...WRITER.accesses[0], worksiteIds: ['00000000-0000-4000-8000-0000000007a7', 'villa'] }] });
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/plan$/).reply(200, PLAN);
     api.onGet(/\/worksites\/villa\/plan$/).reply(200, { tasks: [] });
     api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
     await open();
@@ -262,7 +350,7 @@ describe('the site journal, a note', () => {
   });
 
   it('says a note was kept without its task, gone from the plan meanwhile — until read', async () => {
-    api.onGet(/\/worksites\/rn7\/plan$/).reply(200, PLAN);
+    api.onGet(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/plan$/).reply(200, PLAN);
     api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: true });
     await open();
     await fireEvent.press(await screen.findByText('Terrassement › Déblais'));

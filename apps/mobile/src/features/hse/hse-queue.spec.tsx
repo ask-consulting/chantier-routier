@@ -13,6 +13,8 @@ import { goOffline, goOnline } from '@/test/network';
 import { bodyOf, isQueuedReport, LOCAL_ERROR_TRIES, outcomeOf, splitByAge, type QueuedReport } from './offline/queue';
 import { HseQueueProvider, useHseQueue, type NewReport } from './offline/queue-provider';
 import { keepQueue, readQueue } from './offline/storage';
+import { files } from '@/test/file-system';
+import { hasPhoto, keepPhoto } from '@/shared/offline/photo-store';
 
 let mockReady = true;
 jest.mock('./hse-ready', () => ({
@@ -185,7 +187,8 @@ describe('a safety report, sent from the phone (docs/36 §4)', () => {
 
   it('closed: no queue — nothing sent, even a report kept on the phone before', async () => {
     mockReady = false;
-    await keepQueue(ME.id, [queued()]);
+    // Made now, not at `NOW`: seven days after `NOW`, reading the queue drops it as too old, and the test failed from 18/12.
+    await keepQueue(ME.id, [queued({ queuedAt: Date.now(), nextTryAt: Date.now() })]);
     api.onPost(URL).reply(answer(201));
     // Nothing under the flag reads the queue: only the session is mounted.
     const view = await mount(() => null);
@@ -255,5 +258,237 @@ describe('a queued report read from the phone', () => {
     expect(outcomeOf(new Error('bug'), 0)).toEqual({ kind: 'retry', lost: false });
     expect(outcomeOf(new Error('bug'), LOCAL_ERROR_TRIES - 1)).toEqual({ kind: 'refused', reason: 'hse.refused.app' });
     expect(bodyOf(queued({ place: undefined, immediateActions: undefined }))).toEqual({ requestId: K(1), kind: 'accident', occurredAt: accident.occurredAt, description: accident.description, victims: [W1], severity: 'first_aid' });
+  });
+});
+
+describe('a report’s photos (docs/36 §4, HSE-3)', () => {
+  const FILES = `${BASE}/worksites/${WS}/files`;
+  const F1 = '11111111-1111-4111-8111-111111111111';
+  const F2 = '22222222-2222-4222-8222-222222222222';
+  const uploads = () => api.history.post.filter((call) => call.url === FILES || `${BASE}${call.url}` === FILES);
+  const kinds = () => uploads().map((call) => (call.data as FormData).get('kind'));
+  const shelf = () => [...files.keys()].filter((name) => name.includes('/hse-'));
+  beforeEach(() => {
+    files.clear();
+    files.set('file:///ready/a.jpg', { modificationTime: Date.now() });
+    files.set('file:///ready/b.jpg', { modificationTime: Date.now() });
+  });
+
+  it('each sent first as an hse_photo, then the report points at them — and once sent, off the phone', async () => {
+    let n = 0;
+    api.onPost(FILES).reply(() => [201, { id: [F1, F2][n++] }]);
+    api.onPost(URL).reply(answer(201));
+    const view = await mount();
+    await act(() => view.result.current.report(accident, ['file:///ready/a.jpg', 'file:///ready/b.jpg']));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(kinds()).toEqual(['hse_photo', 'hse_photo']);
+    expect(bodies[0]).toMatchObject({ photoIds: [F1, F2] });
+    // Moved, never copied: the prepared files are gone at once; sent, the shelf is empty.
+    expect(files.has('file:///ready/a.jpg')).toBe(false);
+    await waitFor(() => expect(shelf()).toEqual([]));
+    await view.unmount();
+  });
+
+  it('a report sent again after a cut: its photos are not sent twice', async () => {
+    api.onPost(FILES).reply(201, { id: F1 });
+    api.onPost(URL).replyOnce(answer(503)).onPost(URL).reply(answer(201));
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg']));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    const start = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start + 10 * 60_000);
+    await act(async () => goOffline());
+    await act(async () => goOnline());
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    clock.mockRestore();
+    expect(uploads()).toHaveLength(1);
+    expect(bodies[1]).toMatchObject({ photoIds: [F1] });
+    await view.unmount();
+  });
+
+  it('its photos not taken (400 on photoIds): sent again from the phone, a few times, then said refused', async () => {
+    api.onPost(FILES).reply(201, { id: F1 });
+    api.onPost(URL).reply(answer(400, [{ field: 'photoIds', code: 'form.errors.invalid' }]));
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg']));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    const start = Date.now();
+    const clock = jest.spyOn(Date, 'now');
+    for (let at = 1; at < LOCAL_ERROR_TRIES; at += 1) {
+      clock.mockReturnValue(start + at * 30 * 60_000);
+      await act(async () => goOffline());
+      await act(async () => goOnline());
+      await waitFor(() => expect(bodies).toHaveLength(at + 1));
+    }
+    await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.photos'));
+    clock.mockRestore();
+    // Each time sent again from the phone, as a new hse_photo.
+    expect(uploads()).toHaveLength(LOCAL_ERROR_TRIES);
+    await view.unmount();
+  });
+
+  describe('refused for its photos', () => {
+    const refusedForPhotos = () => queued({ key: K(9), queuedAt: Date.now(), nextTryAt: Date.now(), photos: [{ id: K(301) }], resent: LOCAL_ERROR_TRIES, refused: 'hse.refused.photos' });
+    beforeEach(async () => {
+      await keepPhoto(ME.id, K(301), 'file:///ready/a.jpg', 'hse');
+      await keepQueue(ME.id, [refusedForPhotos()]);
+      api.onPost(FILES).reply(201, { id: F1 });
+    });
+
+    it('started again: its sends counted from none, not refused at the first', async () => {
+      api.onPost(URL).reply(answer(400, [{ field: 'photoIds', code: 'form.errors.invalid' }]));
+      const view = await mount();
+      await waitFor(() => expect(view.result.current.reports).toHaveLength(1));
+      await act(() => view.result.current.restart(K(9)));
+      await waitFor(() => expect(view.result.current.reports[0]?.resent).toBe(1));
+      expect(view.result.current.reports[0]?.refused).toBeUndefined();
+      await view.unmount();
+    });
+
+    it('or sent without them, and they leave the phone', async () => {
+      api.onPost(URL).reply(answer(201));
+      const view = await mount();
+      await waitFor(() => expect(view.result.current.reports).toHaveLength(1));
+      await act(() => view.result.current.sendWithoutPhotos(K(9)));
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).not.toHaveProperty('photoIds');
+      expect(uploads()).toEqual([]);
+      expect(shelf()).toEqual([]);
+      await view.unmount();
+    });
+  });
+
+  it('a photo that cannot be moved never costs the report: kept, waiting for the person', async () => {
+    // Said at once, without waiting for the network.
+    goOffline();
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss, ['file:///ready/gone.jpg', 'file:///ready/a.jpg']));
+    expect(view.result.current.reports[0]?.photoLost).toBe(true);
+    expect((await readQueue(ME.id)).queue).toHaveLength(1);
+    expect(bodies).toEqual([]);
+    await view.unmount();
+  });
+
+  it.each([
+    [400, 'form.errors.unsupportedFile'],
+    [400, 'form.errors.heicNotSupported'],
+    [400, 'form.errors.fileTooLarge'],
+  ])('a photo the API does not take (%s %s): the report held, not refused — sent without it on demand, the other with it', async (status, code) => {
+    api.onPost(FILES).replyOnce(status, { statusCode: status, message: 'x', errors: [{ field: 'file', code, message: 'x' }] }).onPost(FILES).reply(201, { id: F2 });
+    api.onPost(URL).reply(answer(201));
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg', 'file:///ready/b.jpg']));
+    await waitFor(() => expect(view.result.current.reports[0]?.photoLost).toBe(true));
+    expect(view.result.current.reports[0]?.refused).toBeUndefined();
+    expect(bodies).toEqual([]);
+    // Never sent again: off the phone at once, the other one still there.
+    expect(shelf()).toHaveLength(1);
+    // Read back as written: never taken for a value the app did not make.
+    expect((await readQueue(ME.id)).queue).toHaveLength(1);
+    await act(() => view.result.current.sendWithoutPhotos(view.result.current.reports[0]!.key));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ photoIds: [F2] });
+    expect(uploads()).toHaveLength(2);
+    await waitFor(() => expect(shelf()).toEqual([]));
+    await view.unmount();
+  });
+
+  describe('the company’s space full (409 storageQuotaExceeded)', () => {
+    const full = { statusCode: 409, message: 'x', errors: [{ field: 'file', code: 'form.errors.storageQuotaExceeded', message: 'x' }] };
+
+    it('every photo stays on the phone; tried again on demand, under the same key, the one already sent not sent twice', async () => {
+      api.onPost(FILES).replyOnce(201, { id: F1 }).onPost(FILES).replyOnce(409, full).onPost(FILES).reply(201, { id: F2 });
+      api.onPost(URL).reply(answer(201));
+      const view = await mount();
+      await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg', 'file:///ready/b.jpg']));
+      await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.space'));
+      const { key } = view.result.current.reports[0]!;
+      expect(bodies).toEqual([]);
+      expect(shelf()).toHaveLength(2);
+      expect((await readQueue(ME.id)).queue).toHaveLength(1);
+
+      await act(() => view.result.current.restart(key));
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).toMatchObject({ requestId: key, photoIds: [F1, F2] });
+      expect(uploads()).toHaveLength(3);
+      await waitFor(() => expect(shelf()).toEqual([]));
+      await view.unmount();
+    });
+
+    it('sent without those not sent yet on demand, the one already sent with it', async () => {
+      api.onPost(FILES).replyOnce(201, { id: F1 }).onPost(FILES).reply(409, full);
+      api.onPost(URL).reply(answer(201));
+      const view = await mount();
+      await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg', 'file:///ready/b.jpg']));
+      await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.space'));
+      await act(() => view.result.current.sendWithoutPhotos(view.result.current.reports[0]!.key));
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).toMatchObject({ photoIds: [F1] });
+      await waitFor(() => expect(shelf()).toEqual([]));
+      await view.unmount();
+    });
+  });
+
+  it('an upload refused for another reason keeps its own words', async () => {
+    api.onPost(FILES).reply(403, { statusCode: 403, message: 'x' });
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg']));
+    await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.forbidden'));
+    expect(view.result.current.reports[0]?.photoLost).toBeUndefined();
+    await view.unmount();
+  });
+
+  it('too many photos: refused, never sent again', () => {
+    expect(outcomeOf(new ApiError(400, 'x', [{ field: 'photoIds', code: HSE_ERRORS.tooManyPhotos, message: 'x' }]), 0)).toEqual({ kind: 'refused', reason: 'hse.refused.photos' });
+  });
+
+  it('a photo gone from the phone before it was sent: the report waits for the person, never sent without it', async () => {
+    api.onPost(FILES).reply(201, { id: F1 });
+    api.onPost(URL).reply(answer(201));
+    goOffline();
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg']));
+    files.clear();
+    await act(async () => goOnline());
+    await waitFor(() => expect(view.result.current.reports[0]?.photoLost).toBe(true));
+    expect(bodies).toEqual([]);
+    expect(uploads()).toEqual([]);
+    await view.unmount();
+  });
+
+  it('taken off by the person: its photos with it', async () => {
+    api.onPost(URL).reply(answer(400, [{ field: 'description', code: 'form.errors.invalid' }]));
+    api.onPost(FILES).reply(201, { id: F1 });
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg']));
+    await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.other'));
+    const name = view.result.current.reports[0]!.photos![0]!.id;
+    expect(hasPhoto(ME.id, name, 'hse')).toBe(true);
+    await act(async () => view.result.current.discard(view.result.current.reports[0]!.key));
+    expect(hasPhoto(ME.id, name, 'hse')).toBe(false);
+    await view.unmount();
+  });
+
+  it('read back: a photo no report waits for goes, and those of a report past seven days with it', async () => {
+    await keepPhoto(ME.id, K(201), 'file:///ready/a.jpg', 'hse');
+    await keepPhoto(ME.id, K(202), 'file:///ready/b.jpg', 'hse');
+    await keepQueue(ME.id, [queued({ key: K(2), photos: [{ id: K(201) }] })], NOW);
+    await readQueue(ME.id, NOW);
+    expect(hasPhoto(ME.id, K(201), 'hse')).toBe(true);
+    expect(hasPhoto(ME.id, K(202), 'hse')).toBe(false);
+    await readQueue(ME.id, NOW + 8 * 24 * 3_600_000);
+    expect(hasPhoto(ME.id, K(201), 'hse')).toBe(false);
+  });
+
+  it('kept only as this app writes it: 0 to 6 photos by id, each once, nothing more', () => {
+    const photo = (n: number) => ({ id: K(100 + n) });
+    expect(isQueuedReport(queued({ photos: [photo(1), { ...photo(2), fileId: F1 }] }))).toBe(true);
+    expect(isQueuedReport(queued({ photos: [1, 2, 3, 4, 5, 6, 7].map(photo) }))).toBe(false);
+    expect(isQueuedReport(queued({ photos: [] }))).toBe(false);
+    expect(isQueuedReport(queued({ photos: [photo(1), photo(1)] }))).toBe(false);
+    expect(isQueuedReport({ ...queued(), photos: [{ ...photo(1), url: 'https://x' }] })).toBe(false);
+    expect(isQueuedReport({ ...queued(), photos: [{ id: '../x' }] })).toBe(false);
+    expect(bodyOf(queued(), [F1])).toMatchObject({ photoIds: [F1] });
+    expect(bodyOf(queued())).not.toHaveProperty('photoIds');
   });
 });

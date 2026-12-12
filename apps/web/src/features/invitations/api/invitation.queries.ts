@@ -8,6 +8,7 @@ import {
   fetchProfiles,
   fetchWorksiteOptions,
   resendInvitation,
+  unlockInvitationCode,
   type InvitationListParams,
 } from './invitation.api';
 import { invitationKeys } from './invitation.keys';
@@ -47,6 +48,11 @@ export function useResendInvitation() {
     mutationFn: resendInvitation,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: invitationKeys.all }),
   });
+}
+
+/** Nothing the list shows changes: nothing to refresh. */
+export function useUnlockInvitationCode() {
+  return useMutation({ mutationFn: unlockInvitationCode });
 }
 
 export function useCancelInvitation() {

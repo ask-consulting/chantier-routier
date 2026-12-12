@@ -133,7 +133,7 @@ function TaskPanel({ worksiteId, taskId, plannedDays }: { worksiteId: string; ta
                     </Badge>
                   )}
                   {share.plannedValue !== undefined && (
-                    <span className="ms-2 text-fg-muted">{formatAmount(share.plannedValue, locale, 3)}</span>
+                    <span className="ms-2 text-fg-muted">{formatAmount(share.plannedValue, locale)}</span>
                   )}
                 </span>
               </li>
@@ -482,7 +482,7 @@ function CorrectDialog({
             <ul className="flex flex-col gap-1">
               {past.data.map((line) => (
                 <li key={line.id}>
-                  {formatDate(line.createdAt.slice(0, 10), locale)} · {line.correctedByLabel} ·{' '}
+                  {formatDate(line.createdAt, locale)} · {line.correctedByLabel} ·{' '}
                   <span className="tabular-nums">
                     {formatQuantity(line.previous.quantity, locale)} → {formatQuantity(line.quantity, locale)}
                   </span>{' '}

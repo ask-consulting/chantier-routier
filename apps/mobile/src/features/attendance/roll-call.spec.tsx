@@ -29,8 +29,8 @@ jest.mock('expo-secure-store', () => ({
 
 const BASE = 'https://api.test';
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn' };
-const WS1 = { id: 'ws-1', code: 'RN7', name: 'RN7 nord' };
-const WS2 = { id: 'ws-2', code: 'RR117', name: 'RR117 Sousse' };
+const WS1 = { id: '00000000-0000-4000-8000-0000000007a1', code: 'RN7', name: 'RN7 nord' };
+const WS2 = { id: '00000000-0000-4000-8000-0000000007a2', code: 'RR117', name: 'RR117 Sousse' };
 const TODAY = siteDay();
 
 /** A name in a sentence shown: isolated, first strong. */
@@ -112,7 +112,7 @@ const puts = () =>
   api.history.put.map((call) => ({ url: call.url, body: JSON.parse(call.data as string) as Record<string, unknown> }));
 
 describe('the roll call, on the API', () => {
-  it('shows the day of the only worksite, with no banner of made-up data, and records a tap', async () => {
+  it('shows the day of the only worksite, and records a tap', async () => {
     api.onGet(`${BASE}${DAY_URL}`).reply(200, dayOf([entry('w1', 'Hedi Jaziri'), entry('w2', 'Sami Gharbi')]));
     api
       .onPut(`${BASE}${DAY_URL}/workers/w1`)
@@ -124,7 +124,6 @@ describe('the roll call, on the API', () => {
     await open();
 
     expect(await screen.findByText('0 / 2')).toBeTruthy();
-    expect(screen.queryByTestId('preview-banner')).toBeNull();
     expect(screen.getByText(new RegExp(dayLabel(TODAY)))).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('Hedi Jaziri, pas encore pointé'));
@@ -209,7 +208,7 @@ describe('the roll call, on the API', () => {
   });
 
   it('keeps the worksite chosen by this account, and forgets one the account is no longer on', async () => {
-    api.onGet(new RegExp(`${BASE}/worksites/ws-\\d/attendance/`)).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
+    api.onGet(new RegExp(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a\\d/attendance/`)).reply(200, dayOf([entry('w1', 'Hedi Jaziri')]));
     await open(FOREMAN, [WS1, WS2]);
 
     expect(await screen.findByText('Choisissez le chantier à pointer.')).toBeTruthy();

@@ -1,10 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isKnownName } from './shelf-names';
 
 /**
  * What the phone keeps for an account so that it works without network.
  *
  * - Plain storage (not encrypted), so the least that can do the job: the
- *   callers store names and states, never an amount, a wage or a phone number.
+ *   callers store names and states, never an amount nor a wage. One phone
+ *   number kind only: the client's contacts, to call from a site without
+ *   network (tech lead, #663), purged with `client:read`.
  * - Every key carries the account's id: another account on the same phone
  *   never reads it.
  * - Kept seven days at most: older is thrown away at start-up and on read.
@@ -60,7 +63,8 @@ export function reopen(accountId: string): void {
 export function isClosed(accountId: string): boolean {
   return closed.has(accountId);
 }
-const keyOf = (accountId: string, name: string) => `${prefixOf(accountId)}${name}`;
+/** The storage key of a name kept for an account — exported for `test/kept-raw` only, so both write the same key. */
+export const keyOf = (accountId: string, name: string) => `${prefixOf(accountId)}${name}`;
 
 /**
  * Whether a date kept on the phone is a real one, and recent. A date to come
@@ -71,14 +75,37 @@ export function withinAge(at: unknown, now: number): boolean {
   return typeof at === 'number' && Number.isFinite(at) && now - at <= MAX_AGE_MS;
 }
 
-export async function keep<T>(accountId: string, name: string, value: T, now: number = Date.now()): Promise<void> {
-  if (closed.has(accountId)) {
-    return;
+/** What became of a write: on the phone; not written, the account having been left; or refused by the phone. */
+export type Kept = 'kept' | 'closed' | 'failed';
+
+/** The last write asked of each key: one that failed late undoes nothing written since. */
+const lastWrite = new Map<string, symbol>();
+
+/**
+ * Writes a value whole, over the one before. An empty list the phone refuses
+ * — a queue all sent — has its key removed instead: what was kept before would
+ * stay, and be read again at the next start.
+ */
+export async function keep<T>(accountId: string, name: string, value: T, now: number = Date.now()): Promise<Kept> {
+  // A shelf no purge knows of: said at once in development and in the tests, never in a release.
+  if (__DEV__ && !isKnownName(name)) {
+    throw new Error(`Kept under a name no purge knows of: ${name} — add it to shared/offline/shelf-names.ts`);
   }
+  if (closed.has(accountId)) {
+    return 'closed';
+  }
+  const key = keyOf(accountId, name);
+  const mine = Symbol(key);
+  lastWrite.set(key, mine);
   try {
-    await AsyncStorage.setItem(keyOf(accountId, name), JSON.stringify({ savedAt: now, value } satisfies Stored<T>));
+    await AsyncStorage.setItem(key, JSON.stringify({ savedAt: now, value } satisfies Stored<T>));
+    return 'kept';
   } catch {
-    // Not kept: offline, the screen has nothing to show — nothing worse.
+    // What was read: offline, the screen has nothing to show. What was entered: its queue says so (`not-kept.ts`).
+    if (Array.isArray(value) && value.length === 0 && lastWrite.get(key) === mine) {
+      await forget(accountId, name);
+    }
+    return 'failed';
   }
 }
 
@@ -108,6 +135,23 @@ export async function forget(accountId: string, name: string): Promise<void> {
     // Nothing to do.
   }
 }
+
+/** The names kept for the account that start with `prefix` — a shelf per worksite, say. */
+export async function keptNames(accountId: string, prefix: string): Promise<string[]> {
+  try {
+    const start = keyOf(accountId, prefix);
+    return (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(start)).map((key) => key.slice(prefixOf(accountId).length));
+  } catch {
+    return [];
+  }
+}
+
+/** The account the session holds now — set by the session, `null` signed out. */
+let current: string | null = null;
+export const holdAccount = (accountId: string | null) => {
+  current = accountId;
+};
+export const heldAccount = () => current;
 
 /** Everything kept for the account. */
 export async function forgetAccount(accountId: string): Promise<void> {

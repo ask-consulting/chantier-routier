@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Permission, UserRole, type IWorkerRate } from '@chantia/shared';
+import { Permission, siteToday, UserRole, type IWorkerRate } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
@@ -210,7 +210,7 @@ describe('the rates are the pay’s, through HTTP', () => {
       expect((await get(c.pay.token, '/payroll/rates')).json()).toEqual([{ workerId: zied.id, hourlyRate: null, payBasis: 'month', rate: 1_200_000 }]);
 
       // Its day comes (written back to today here): the file reads it from the history.
-      await h.base.workerRateChange.updateMany({ where: { workerId: zied.id }, data: { effectiveFrom: new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z') } });
+      await h.base.workerRateChange.updateMany({ where: { workerId: zied.id }, data: { effectiveFrom: new Date(`${siteToday(new Date())}T00:00:00Z`) } });
       expect((await get(c.pay.token, `/workers/${zied.id}`)).json()).toMatchObject({ payBasis: 'month', rate: 1_400_000 });
       expect((await get(c.pay.token, '/payroll/rates')).json()).toEqual([{ workerId: zied.id, hourlyRate: null, payBasis: 'month', rate: 1_400_000 }]);
     });
@@ -281,6 +281,34 @@ describe('the rates are the pay’s, through HTTP', () => {
         expect(item).not.toHaveProperty('hourlyRate');
       }
     }
+  });
+
+  it('refuses an hourly rate out of bounds with a 400 rateInvalid — never the base\'s refusal', async () => {
+    const c = await aCompany();
+    const zied = await c.worker('Zied', 18_500n);
+    for (const [method, url] of [['PATCH', `/workers/${zied.id}`], ['POST', '/workers']] as const) {
+      const refused = await send(c.pay.token, method, url, { name: 'Zied', hourlyRate: 1_000_000_001 });
+      expect(refused.statusCode).toBe(400);
+      expect((refused.json() as Refusal).errors).toEqual([expect.objectContaining({ field: 'hourlyRate', code: 'payroll.errors.rateInvalid' })]);
+    }
+    expect(Number((await h.base.worker.findUniqueOrThrow({ where: { id: zied.id } })).hourlyRate)).toBe(18_500);
+  });
+
+  it('shows no pay for a file whose old rate is out of bounds, and lets its first change clear it', async () => {
+    const c = await aCompany();
+    const above = await c.worker('Haut', 2_000_000_000n);
+    await h.base.workerRateChange.create({
+      data: { organizationId: c.organizationId, workerId: above.id, scope: 'worker', payMode: 'hour', rate: 2_000_000_000n, effectiveFrom: new Date('2026-01-01T00:00:00Z') },
+    });
+
+    expect(((await get(c.pay.token, '/payroll/rates')).json() as IWorkerRate[]).find((rate) => rate.workerId === above.id)).toEqual({ workerId: above.id, hourlyRate: null, payBasis: null, rate: null });
+    const file = (await get(c.pay.token, `/workers/${above.id}`)).json() as Record<string, unknown>;
+    expect(file).not.toHaveProperty('payBasis');
+    expect(file.rate).toBeNull();
+
+    // Its pay is to set again (docs/21): any change of the file writes the old rate away.
+    expect((await send(c.pay.token, 'PATCH', `/workers/${above.id}`, { qualification: 'Maçon' })).statusCode).toBe(200);
+    expect(await h.base.worker.findUniqueOrThrow({ where: { id: above.id } })).toMatchObject({ hourlyRate: null, payBasis: null, rate: null });
   });
 
   it('lets payroll:manage set a rate, and refuses the budget everywhere or the pay on a list — 403 rateNeedsPayroll', async () => {

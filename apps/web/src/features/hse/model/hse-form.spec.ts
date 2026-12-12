@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
+import { createTranslator } from 'next-intl';
+import fr from '../../../../messages/fr.json';
+import ar from '../../../../messages/ar.json';
+import { ApiError, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
 import {
+  hseRefusals,
+  problemLimit,
+  actionBody,
+  actionProblems,
   cancelBody,
+  closable,
+  closeBody,
+  closeReasonProblems,
   correctable,
   correctionBody,
   correctionProblems,
@@ -86,6 +96,7 @@ describe('what is said before sending', () => {
   it('says a code it does not know as « invalid », never the raw code', () => {
     expect(hseErrorKey(HSE_ERRORS.victimNotOnWorksite)).toBe('victimNotOnWorksite');
     expect(hseErrorKey(HSE_ERRORS.requestIdTaken)).toBe('requestIdTaken');
+    expect(hseErrorKey(HSE_ERRORS.photoRemoved)).toBe('photoRemoved');
     expect(hseErrorKey('hse.errors.somethingNew')).toBe('invalid');
   });
 });
@@ -151,5 +162,93 @@ describe('correcting a report (docs/36 §2.1)', () => {
     expect(correctionBody(draft, read, ' Heure ')).toMatchObject({ reason: 'Heure', updatedAt: read.updatedAt, taskId: null, photoIds: [] });
     expect('requestId' in correctionBody(draft, read, 'x')).toBe(false);
     expect(cancelBody(' Doublon ')).toEqual({ reason: 'Doublon' });
+  });
+});
+
+describe('what follows a report (docs/36 §2.2)', () => {
+  const accident = (over: Partial<IHseEvent> = {}): IHseEvent => ({
+    id: 'e-1',
+    worksiteId: 'ws-1',
+    kind: HseEventKind.ACCIDENT,
+    occurredAt: '2026-12-10T08:30:00.000Z',
+    taskId: null,
+    place: null,
+    description: 'Chute',
+    victims: null,
+    severity: HseSeverity.FIRST_AID,
+    immediateActions: null,
+    photos: null,
+    photoCount: 0,
+    reportedByLabel: null,
+    reportedAt: '2026-12-10T09:00:00.000Z',
+    cancelled: null,
+    closing: null,
+    corrections: [],
+    actions: [],
+    state: 'open' as IHseEvent['state'],
+    updatedAt: '2026-12-10T09:00:00.000Z',
+    ...over,
+  });
+
+  it('an action says what, bounded; nobody and no date are null', () => {
+    expect(actionProblems({ text: '  ', ownerId: '', dueOn: '' })).toEqual([{ field: 'text', key: 'actionTextRequired' }]);
+    expect(actionProblems({ text: 'x'.repeat(HSE_LIMITS.actionTextMax + 1), ownerId: '', dueOn: '' })).toEqual([{ field: 'text', key: 'tooLong' }]);
+    expect(actionBody({ text: ' Garde-corps ', ownerId: '', dueOn: '' }, 'k-1')).toEqual({ requestId: 'k-1', text: 'Garde-corps', ownerId: null, dueOn: null });
+    expect(actionBody({ text: 'x', ownerId: 'u-2', dueOn: '2026-12-20' }, 'k-1')).toEqual({ requestId: 'k-1', text: 'x', ownerId: 'u-2', dueOn: '2026-12-20' });
+  });
+
+  it('closes with no action an accident only — none cancelled, none with an action, none closed already', () => {
+    expect(closable(accident())).toBe(true);
+    expect(closable(accident({ kind: HseEventKind.NEAR_MISS }))).toBe(false);
+    expect(closable(accident({ actions: [{ id: 'a', text: 'x', dueOn: null, ownerLabel: null, doneAt: null, doneByLabel: null }] }))).toBe(false);
+    expect(closable(accident({ cancelled: { at: '2026-12-10T10:00:00.000Z', byLabel: null, reason: null } }))).toBe(false);
+    expect(closable(accident({ closing: { at: '2026-12-10T10:00:00.000Z', byLabel: null, reason: null } }))).toBe(false);
+    expect(closeReasonProblems(' ')).toEqual([{ field: 'reason', key: 'reasonRequired' }]);
+    expect(closeReasonProblems('x'.repeat(HSE_LIMITS.actionTextMax + 1))).toEqual([{ field: 'reason', key: 'tooLong' }]);
+    expect(closeBody(' Rien à changer ')).toEqual({ reason: 'Rien à changer' });
+  });
+
+  it('words the refusals of the follow-up routes', () => {
+    expect(hseErrorKey(HSE_ERRORS.actionAlreadyDone)).toBe('actionAlreadyDone');
+    expect(hseErrorKey(HSE_ERRORS.notClosable)).toBe('notClosable');
+    expect(hseErrorKey(HSE_ERRORS.ownerNotOnWorksite)).toBe('ownerNotOnWorksite');
+    expect(hseErrorKey(HSE_ERRORS.reasonTooLong)).toBe('tooLong');
+  });
+});
+
+describe('hseRefusals', () => {
+  it('a known code keeps its words, on its field; an unknown 400 says the form is wrong', () => {
+    expect(hseRefusals(new ApiError(400, 'x', [{ field: 'reason', code: HSE_ERRORS.reasonTooLong, message: 'x' }]))).toEqual([{ field: 'reason', key: 'tooLong' }]);
+    expect(hseRefusals(new ApiError(400, 'x', [{ field: 'place', code: 'hse.errors.somethingNew', message: 'x' }]))).toEqual([{ field: 'place', key: 'invalid' }]);
+  });
+
+  it('a 409 with an unknown code, or none, is « changed in between »; a known 409 code keeps its own words', () => {
+    expect(hseRefusals(new ApiError(409, 'x', [{ field: 'eventId', code: 'hse.errors.alreadyCancelled', message: 'x' }]))).toEqual([{ field: 'eventId', key: 'stale' }]);
+    expect(hseRefusals(new ApiError(409, 'x'))).toEqual([{ field: undefined, key: 'stale' }]);
+    expect(hseRefusals(new ApiError(409, 'x', [{ field: 'actionId', code: HSE_ERRORS.actionAlreadyDone, message: 'x' }]))).toEqual([{ field: 'actionId', key: 'actionAlreadyDone' }]);
+  });
+
+  it('nothing for what is not the API’s refusal', () => {
+    expect(hseRefusals(new Error('network'))).toEqual([]);
+    expect(hseRefusals(null)).toEqual([]);
+  });
+});
+
+describe('the limit a problem speaks of: its own, from shared, never written in', () => {
+  it.each([
+    ['fr', fr],
+    ['ar', ar],
+  ] as const)('%s', (locale, messages) => {
+    const t = createTranslator({ locale, messages, namespace: 'hse.form.errors' });
+    expect(t('tooManyPhotos', problemLimit('tooManyPhotos'))).toContain(String(HSE_LIMITS.photosMax));
+    expect(t('victimsRequired', problemLimit('victimsRequired'))).toContain(String(HSE_LIMITS.victimsMax));
+    // No figure in the words themselves: the limit comes from shared.
+    for (const [key, limit] of [
+      ['tooManyPhotos', HSE_LIMITS.photosMax],
+      ['victimsRequired', HSE_LIMITS.victimsMax],
+    ] as const) {
+      expect(messages.hse.form.errors[key]).toContain('{max}');
+      expect(messages.hse.form.errors[key]).not.toContain(String(limit));
+    }
   });
 });

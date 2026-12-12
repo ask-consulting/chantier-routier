@@ -43,11 +43,11 @@ function Mine({ data }: { data: IMyReimbursements }) {
     <>
       <Card style={styles.card}>
         <AppText variant="small">{t('myReimbursements.owed')}</AppText>
-        <AppText variant="heading">{formatAmount(data.owed, 3)}</AppText>
+        <AppText variant="heading">{formatAmount(data.owed)}</AppText>
         {data.since !== null ? <AppText variant="muted">{t('myReimbursements.since', { day: day(data.since) })}</AppText> : null}
         {data.owed < 0 ? <AppText variant="muted">{t('myReimbursements.overPaid')}</AppText> : null}
         <AppText variant="small">
-          {t('myReimbursements.totals', { spent: formatAmount(data.ownPocketTotal, 3), back: formatAmount(data.reimbursedTotal, 3) })}
+          {t('myReimbursements.totals', { spent: formatAmount(data.ownPocketTotal), back: formatAmount(data.reimbursedTotal) })}
         </AppText>
       </Card>
       {nothing ? <AppText variant="muted">{t('myReimbursements.nothing')}</AppText> : null}
@@ -61,7 +61,7 @@ function Mine({ data }: { data: IMyReimbursements }) {
                 <AppText>{expense.label === null ? t('myReimbursements.noLabel') : isolate(expense.label)}</AppText>
                 <AppText variant="small">{`${day(expense.spentOn)} · ${isolate(expense.worksiteName)}`}</AppText>
               </View>
-              <AppText>{formatAmount(expense.amount, 3)}</AppText>
+              <AppText>{formatAmount(expense.amount)}</AppText>
             </View>
           ))}
           {data.expensesTruncated ? <AppText variant="muted">{t('myReimbursements.truncated')}</AppText> : null}
@@ -78,7 +78,7 @@ function Mine({ data }: { data: IMyReimbursements }) {
                 <AppText variant="small">{t(`myReimbursements.via.${payback.via}`)}</AppText>
                 {payback.cancelled ? <Badge tone="neutral">{t('myReimbursements.cancelled')}</Badge> : null}
               </View>
-              <AppText style={payback.cancelled ? styles.cancelled : undefined}>{formatAmount(payback.amount, 3)}</AppText>
+              <AppText style={payback.cancelled ? styles.cancelled : undefined}>{formatAmount(payback.amount)}</AppText>
             </View>
           ))}
         </Card>
@@ -93,7 +93,7 @@ function Mine({ data }: { data: IMyReimbursements }) {
                 <AppText>{day(advance.date)}</AppText>
                 <AppText variant="small">{isolate(advance.worksiteName)}</AppText>
               </View>
-              <AppText>{formatAmount(advance.amount, 3)}</AppText>
+              <AppText>{formatAmount(advance.amount)}</AppText>
             </View>
           ))}
         </Card>

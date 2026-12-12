@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { ApiError, daoSourceUnit, duplicateItemNumbers, contractTotals, type IDaoImport, type IDaoProposal, type IDaoProposedItem, type IDaoSource, daoProposalWarnings, DAO_PROPOSAL_WARNINGS, Permission, type DaoImportFileKind } from '@chantia/shared';
+import { ApiError, daoSourceUnit, duplicateItemNumbers, contractTotals, type IDaoImport, type IDaoProposal, type IDaoProposedItem, type IDaoSource, daoProposalWarnings, DAO_PROPOSAL_WARNINGS, Permission, type DaoImportFileKind, formatQuantity as sharedQuantity } from '@chantia/shared';
 import { usePermissionEverywhere } from '@/features/auth';
-import { intlLocale, type Locale } from '@/shared/i18n/config';
+import type { Locale } from '@/shared/i18n/config';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import { Alert, Button, Card, CardBody, CardHeader, CardTitle, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { usePutDaoProposal } from '../api/dao-imports.queries';
@@ -149,7 +149,7 @@ function Source({ source, fileNames }: { source: IDaoSource | null; fileNames: F
   );
 }
 
-const number = (value: number, locale: Locale) => new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 3 }).format(value);
+const number = (value: number, locale: Locale) => sharedQuantity(value, locale);
 
 function Facts({ proposal, fileNames, withPrices }: { proposal: IDaoProposal; fileNames: FileNames; withPrices: boolean }) {
   const t = useTranslations('contract.sheet');
@@ -172,7 +172,7 @@ function Facts({ proposal, fileNames, withPrices }: { proposal: IDaoProposal; fi
     { key: 'priceRevision', term: t('priceRevision'), value: facts.priceRevision ? t(facts.priceRevision.value ? 'revisable' : 'firm') : null, source: facts.priceRevision?.source ?? null },
   ];
   if (withPrices) {
-    rows.push({ key: 'amountExclTax', term: r('amountExclTax'), value: proposal.amountExclTax ? formatAmount(proposal.amountExclTax.value, locale, 3) : null, source: proposal.amountExclTax?.source ?? null });
+    rows.push({ key: 'amountExclTax', term: r('amountExclTax'), value: proposal.amountExclTax ? formatAmount(proposal.amountExclTax.value, locale) : null, source: proposal.amountExclTax?.source ?? null });
   }
   return (
     <Card>
@@ -333,8 +333,8 @@ function Items({ proposal, read, fileNames, withPrices, edit }: { proposal: IDao
                       <bdi>{item.unit}</bdi>
                     </TD>
                     <TD numeric>{number(item.contractQuantity, locale)}</TD>
-                    {withPrices && <TD numeric>{formatAmount(item.unitPrice, locale, 3)}</TD>}
-                    {withPrices && <TD numeric>{formatAmount(lineValue(item), locale, 3)}</TD>}
+                    {withPrices && <TD numeric>{formatAmount(item.unitPrice, locale)}</TD>}
+                    {withPrices && <TD numeric>{formatAmount(lineValue(item), locale)}</TD>}
                     <TD className="text-xs">
                       <Source source={item.source} fileNames={fileNames} />
                     </TD>
@@ -475,7 +475,7 @@ function Totals({ proposal }: { proposal: IDaoProposal }) {
   const c = useTranslations('contract.importTotals');
   const locale = useLocale() as Locale;
   const computed = contractTotals(proposal.items, proposal.facts.vatPermille?.value ?? null);
-  const money = (value: number | null | undefined) => formatAmount(value, locale, 3);
+  const money = (value: number | null | undefined) => formatAmount(value, locale);
   return (
     <Card>
       <CardHeader>

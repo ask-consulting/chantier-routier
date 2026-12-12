@@ -97,6 +97,32 @@ describe('the files sent and never claimed', () => {
     }
   });
 
+  it('removes a safety photo no report claimed for eight days — never one a report holds, cancelled or not', async () => {
+    const one = await aCompany();
+    const loose = await one.file(9, 'hse_photo');
+    const young = await one.file(7, 'hse_photo');
+    const held = await one.file(30, 'hse_photo');
+    // Written with its report, in one statement, as the trigger takes it.
+    const event = await h.base.hseEvent.create({
+      data: { organizationId: one.organizationId, worksiteId: one.worksite.id, requestId: randomUUID(), kind: 'near_miss', occurredAt: new Date(), description: 'x', photos: { create: [{ fileId: held.id, position: 0 }] } },
+    });
+    await h.base.hseEvent.update({ where: { id: event.id }, data: { cancelledAt: new Date(), cancelReason: 'Doublon' } });
+
+    const found = (await rows.findUnclaimed('hse_photo', new Date(Date.now() - 8 * DAY), 10_000)).map((file) => file.id);
+    expect(found).toContain(loose.id);
+    expect(found).not.toContain(young.id);
+    expect(found).not.toContain(held.id);
+    await expect(rows.deleteIfUnclaimed(held.id, 'hse_photo')).resolves.toBe(false);
+
+    await service.purgeUnclaimed();
+    expect(await exists(loose.id)).toBe(false);
+    expect(deleted).toContain(loose.storageKey);
+    for (const kept of [young, held]) {
+      expect(await exists(kept.id)).toBe(true);
+      expect(deleted).not.toContain(kept.storageKey);
+    }
+  });
+
   it('keeps a receipt claimed after it was found: the claim is checked in the delete itself', async () => {
     const one = await aCompany();
     const late = await one.file(10);

@@ -13,7 +13,7 @@ const NOW = Date.UTC(2026, 11, 7, 9);
 const K = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const note = (more: Partial<QueuedNote> = {}): QueuedNote => ({
   key: K(1),
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   date: '2026-12-07',
   kind: JournalEntryKind.WORK_DONE,
   text: 'Couche de base posée, 120 m.',

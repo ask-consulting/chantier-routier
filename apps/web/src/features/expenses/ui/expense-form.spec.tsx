@@ -12,6 +12,13 @@ import { ExpenseForm } from './expense-form';
 const session = vi.hoisted(() => ({ ending: new AbortController() }));
 vi.mock('@/features/auth', () => ({ useSession: () => ({ sessionSignal: () => session.ending.signal }) }));
 
+const flag = vi.hoisted(() => ({ machines: false }));
+vi.mock('../model/ready', () => ({
+  get EXPENSE_EQUIPMENT_READY() {
+    return flag.machines;
+  },
+}));
+
 describe('the day of an expense', () => {
   it('counts the day on the site’s clock', () => {
     const lateEvening = new Date('2026-12-06T22:30:00Z'); // 23:30 in Tunis
@@ -44,6 +51,7 @@ let api: MockAdapter;
 let keys = 0;
 beforeEach(() => {
   session.ending = new AbortController();
+  flag.machines = false;
   keys = 0;
   vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `00000000-0000-4000-8000-00000000000${(keys += 1)}` as `${string}-${string}-${string}-${string}-${string}`);
   setCurrency('TND');
@@ -72,7 +80,7 @@ describe('entering an expense', () => {
   it('says what amount it understood before anything is sent — and sends nothing it did not understand', async () => {
     renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
     fill('12,500');
-    expect(screen.getByText(/Compris : 12,5/)).toBeTruthy();
+    expect(screen.getByText(/Compris : \W*12,5/)).toBeTruthy();
 
     fill('1 234');
     send();
@@ -87,7 +95,7 @@ describe('entering an expense', () => {
     fill('12,500', photo());
     send();
 
-    expect(await screen.findByText(/Dépense de 12,5.* enregistrée sur RN7 nord/)).toBeTruthy();
+    expect(await screen.findByText(/Dépense de \W*12,5.* enregistrée sur RN7 nord/)).toBeTruthy();
     expect(uploads()).toHaveLength(1);
     expect(posted()).toEqual([
       {
@@ -386,5 +394,104 @@ describe('an advance and its worker (docs/21 §3)', () => {
 
     expect(await screen.findAllByText(/ne peut pas recevoir d'avance sur ce chantier/)).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Recommencer avec une nouvelle saisie' })).toBeTruthy();
+  });
+});
+
+describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
+  const GRADER = { id: '5f0c7c1e-5d2f-4a8b-9c7d-1e2f3a4b5c6d', designation: 'Niveleuse', fleetNumber: 'NIV-2' };
+  const ROLLER = { id: '6a1d8d2f-5d2f-4a8b-9c7d-1e2f3a4b5c6d', designation: 'Compacteur', fleetNumber: null };
+  const TODAY = siteDay(new Date());
+  const asking = (on: string) => `/worksites/w-1/expenses/equipment?on=${on}`;
+  const asked = () => api.history.get.map((request) => request.url ?? '').filter((url) => url.includes('/expenses/equipment'));
+  const picker = () => screen.getByRole('combobox', { name: 'Engin (facultatif)' }) as HTMLSelectElement;
+  const choose = async (name: string, id: string) => {
+    await screen.findByRole('option', { name });
+    fireEvent.change(picker(), { target: { value: id } });
+  };
+  const open = () => renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+  beforeEach(() => {
+    flag.machines = true;
+    api.onGet(/\/expenses\/equipment/).reply(200, [ROLLER, GRADER]);
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+  });
+
+  it('closed: nothing shown, asked nor sent', async () => {
+    flag.machines = false;
+    open();
+    fill();
+    expect(screen.queryByRole('combobox', { name: 'Engin (facultatif)' })).toBeNull();
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).not.toHaveProperty('equipmentId');
+    expect(asked()).toEqual([]);
+  });
+
+  it('offers the machines of that day, in the API’s order, and sends the one chosen — for a fuel or repair expense only', async () => {
+    open();
+    for (const type of Object.values(ExpenseType).filter((one) => one !== ExpenseType.FUEL && one !== ExpenseType.REPAIR)) {
+      fireEvent.change(screen.getByLabelText('Nature'), { target: { value: type } });
+      expect(screen.queryByRole('combobox', { name: 'Engin (facultatif)' })).toBeNull();
+    }
+    expect(asked()).toEqual([]);
+    fireEvent.change(screen.getByLabelText('Nature'), { target: { value: ExpenseType.REPAIR } });
+    fireEvent.change(screen.getByLabelText('Montant (DT)'), { target: { value: '80' } });
+    await choose('Niveleuse · NIV-2', GRADER.id);
+    expect([...picker().options].map((option) => option.textContent)).toEqual(['Aucun en particulier', 'Compacteur', 'Niveleuse · NIV-2']);
+    expect(asked()).toEqual([asking(TODAY)]);
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).toMatchObject({ type: 'repair', equipmentId: GRADER.id });
+  });
+
+  it('goes without one: it is optional, and no field is sent', async () => {
+    open();
+    fill();
+    await screen.findByRole('option', { name: 'Compacteur' });
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).not.toHaveProperty('equipmentId');
+  });
+
+  it('another kind, or another day, empties the choice — and the other day’s machines are asked', async () => {
+    open();
+    fill();
+    await choose('Compacteur', ROLLER.id);
+    fireEvent.change(screen.getByLabelText('Nature'), { target: { value: ExpenseType.REPAIR } });
+    expect(picker().value).toBe('');
+    await choose('Compacteur', ROLLER.id);
+    fireEvent.change(screen.getByLabelText('Payée le'), { target: { value: '2026-12-01' } });
+    await waitFor(() => expect(asked()).toEqual([asking(TODAY), asking('2026-12-01')]));
+    await screen.findByRole('option', { name: 'Compacteur' });
+    expect(picker().value).toBe('');
+    // A year half typed asks nothing.
+    fireEvent.change(screen.getByLabelText('Payée le'), { target: { value: '0002-12-01' } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked()).toHaveLength(2);
+  });
+
+  it('says there was none that day, or that they could not be read — the expense still goes', async () => {
+    api.onGet(/\/expenses\/equipment/).reply(500);
+    open();
+    fill();
+    expect(await screen.findByText('Impossible de charger les engins du chantier.')).toBeTruthy();
+    api.onGet(/\/expenses\/equipment/).reply(200, []);
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByText('Aucun engin affecté à ce chantier ce jour-là.')).toBeTruthy();
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+  });
+
+  it('refused (400 on equipmentId): said under the field; started again, it is chosen again from the list read again', async () => {
+    api.onPost('/worksites/w-1/expenses').reply(400, { message: 'x', errors: [{ field: 'equipmentId', code: EXPENSE_ERRORS.invalid, message: 'x' }] });
+    open();
+    fill();
+    await choose('Niveleuse · NIV-2', GRADER.id);
+    send();
+    expect((await screen.findAllByText(/n'est pas affecté à ce chantier ce jour-là/)).length).toBeGreaterThan(0);
+    expect(picker().getAttribute('aria-invalid')).toBe('true');
+    const before = asked().length;
+    fireEvent.click(screen.getByRole('button', { name: 'Recommencer avec une nouvelle saisie' }));
+    expect(picker().value).toBe('');
+    await waitFor(() => expect(asked().length).toBeGreaterThan(before));
   });
 });

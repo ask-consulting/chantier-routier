@@ -355,6 +355,14 @@ L'API arrive en quatre PR, dans l'ordre **A → D → B → C**, une migration �
 - **La fiche ne porte que la paie en vigueur** (décision du tech lead, 2026-12-11). Un changement daté plus tard va seulement dans l'historique. La fiche, `GET /payroll/rates` et les affectations le lisent à sa date (`filePayInForce` : la dernière ligne de la fiche arrivée à échéance, sinon les colonnes), sans tâche planifiée. Une affectation créée avant cette date prend donc le salaire en vigueur, jamais le futur.
 - **Une autre base commence aujourd'hui** : une base différente datée plus tard donne 400 `basisChangeFromToday`, champ `pay.effectiveFrom`. Seul le montant peut être daté plus tard. Sinon, les affectations faites dans l'intervalle dans l'ancien mode contrediraient la fiche à cette date.
 - **`hourlyRate: null` est refusé** (400, champ `hourlyRate`) : il ne retire jamais la paie d'une fiche. Dans le domaine, un `hourlyRate` nul veut dire « inchangé ».
+- **Reprise des fiches existantes** : une fiche qui avait un `hourly_rate` passe à l'heure avec ce taux, s'il est entre 1 et `PAYROLL_AMOUNT_MAX`. `hourly_rate` n'a jamais été borné. Une fiche dont le taux sort de ces bornes reste donc sans base, et sa paie est à ressaisir. La migration lève un `RAISE NOTICE` avec leur nombre, mais Prisma ne l'affiche pas. Après le déploiement, on le lit par `select count(*) from workers where hourly_rate is not null and pay_basis is null`. Pour la paie, un taux hors bornes vaut un taux absent, partout où on le lit, et l'historique, qui avait recopié ce taux tel quel, ne fait pas exception :
+  - la fiche et `GET /payroll/rates` ne montrent aucune paie ;
+  - une affectation n'en recopie pas le taux ;
+  - le pointage compte le jour « sans taux », comme un jour sans tarif (décision du tech lead, 2026-12-11).
+  
+  Si la dernière ligne due de l'historique est hors bornes, la fiche n'a aucune paie : on ne reprend jamais une ligne plus ancienne à sa place.
+- **À la première modification d'une fiche sans base**, quel que soit le champ, `hourly_rate` passe à NULL. C'est voulu : la paie est à ressaisir, et l'ancien taux hors bornes ne revient plus.
+- **`hourlyRate` borné comme `pay.rate`** : au-dessus de 0, au plus `PAYROLL_AMOUNT_MAX`. Sinon, 400 `rateInvalid` sur le champ `hourlyRate`, au lieu du refus de `ck_workers_rate` par la base.
 - **L'ancien chemin `hourlyRate`** (un nombre) sur un ouvrier à l'heure, sans motif, est toléré pour les anciens clients (**décision provisoire**). Il prend fin avec la migration qui supprime `hourly_rate`.
 - **Le motif d'une validation**, en base : jamais vide, 500 caractères au plus (`ck_payroll_line_validations_reason_text`), et obligatoire si le montant retenu diffère du calcul.
 - **Le nom du validateur** (`validated_by_id`) se lira dans l'annuaire filtré par entreprise (C).
@@ -377,6 +385,37 @@ Toutes les questions de la première version sont tranchées :
 6. Le comptable valide chaque ligne, avec une correction motivée au besoin.
 
 Le front a relu la note. Validée provisoirement par le tech lead le 2026-12-10, elle est validée par le PO le 2026-12-11.
+
+## Pointage : un ancien appui ne remplace pas une correction plus récente (décision provisoire)
+
+Validée par le tech lead le 12 décembre 2026, sur une note du mobile vue avec le back. À coder par-dessus l'étape B de la paie, pas avant.
+
+**Aujourd'hui**, hors journée validée, la dernière demande arrivée gagne. Un appui fait hors réseau et envoyé des heures après remplace donc une correction faite entre-temps, sans que personne le sache. Le pointage sert à la paie : la personne doit le voir et choisir.
+
+**La règle** : le client renvoie la version de la ligne qu'il a lue, `expectedUpdatedAt`. `null` veut dire « rien n'était saisi ». Ce n'est pas l'heure de l'appui, qui dépend de l'horloge du téléphone.
+
+L'API décide dans cet ordre, sous le verrou de la ligne, dans la transaction qui écrit :
+1. La journée validée, le motif, puis le congé : les règles de l'étape B ne changent pas. Un congé changé exige toujours la version, et son refus est sur le champ `absence`.
+2. La ligne est déjà dans l'état demandé : 200, rien n'est écrit, la version ne change pas. Une demande renvoyée parce que sa réponse s'est perdue est donc sans effet. L'état se juge une fois la tâche et les heures déduites. Si seul le taux figé a changé, l'API l'écrit, sans refus.
+3. La version n'est pas celle de la ligne, ou elle est `null` alors qu'une ligne existe, ou une version est envoyée alors qu'aucune ligne n'existe : 409 `form.errors.stale`, sur `expectedUpdatedAt`.
+4. La version est absente : acceptée, comme aujourd'hui, pour les anciennes applications. Voir « Fin de la tolérance ».
+
+La réponse du PUT porte en plus la version que l'API vient d'écrire, dans un champ optionnel de shared. Si l'état était déjà identique, c'est la version de la ligne, lue sous le même verrou : l'appui suivant en file en a besoin, et c'est sans danger puisque l'état est celui demandé. La journée rendue avec elle est relue après l'écriture : elle peut déjà porter la correction de quelqu'un d'autre.
+
+**Sur le téléphone**
+- La version part seulement si la lecture de la journée a donné `updatedAt`, `null` compris : une API d'avant refuse un champ inconnu (400). Le téléphone garde donc la différence entre `null` et un champ absent.
+- Après un envoi réussi, l'appui suivant en file sur le même ouvrier prend la version rendue par l'API dans ce champ. Rien ne reprend seul la version d'une lecture ou d'un refus.
+- Un 409 ne touche que la ligne de cet ouvrier. Les autres appuis de la file continuent de partir.
+- L'écran montre les deux valeurs, celle de l'appui et celle enregistrée, et propose « Garder » (la valeur enregistrée) ou « Remplacer ». Le refus ne porte aujourd'hui ni la valeur ni la version : le téléphone relit la journée pour les montrer, et « Remplacer » renvoie l'appui avec la version de la ligne affichée. Hors réseau, le choix attend cette lecture.
+- L'auteur est montré si le contrat le dit. Aujourd'hui, il ne le dit que pour la correction d'une journée validée (`corrections`).
+
+**Sur le web** : la même règle, dans une PR à part. Une page restée ouverte pose le même problème.
+
+**Fin de la tolérance** : une version absente est acceptée jusqu'au premier build distribué qui envoie la version. Elle est refusée ensuite, une fois que le web l'envoie aussi.
+
+**Tests exigés** : deux envois en même temps sur la même ligne, avec la même version et **deux états différents**, un seul écrit et l'autre reçoit 409 (avec le même état, le second reçoit 200) ; le même envoi deux fois, 200 sans écriture ; un refus au milieu de la file, les suivants partent ; « Remplacer » après une nouvelle correction, encore 409.
+
+**Ordre** : shared et API avec l'étape B, puis le mobile, puis le web.
 
 ## Questions ouvertes (décisions provisoires)
 

@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
-import { Camera, NotebookPen, Receipt, TriangleAlert, Truck, UserCheck } from 'lucide-react-native';
+import { NotebookPen, Receipt, ShieldCheck, TriangleAlert, Truck, UserCheck } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HSE_READY } from '@/features/hse/hse-ready';
+import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
 import { space, toneColors, type Tone } from '@/shared/theme/tokens';
 import { AppText, Badge } from '@/shared/ui/kit';
@@ -10,29 +11,33 @@ import { AppText, Badge } from '@/shared/ui/kit';
 /**
  * The « + » sheet: every way to add something to a worksite.
  *
- * The roll call, a photo, an expense and a delivery have a screen; a problem
+ * The roll call, an expense and a delivery have a screen; a problem
  * is listed, marked « Bientôt » and disabled — the same promise as the web's
  * sheet, kept honest the same way.
  */
-const ACTIONS: { key: string; label: string; hint: string; tone: Tone; Icon: typeof Camera; href?: '/team' | '/publish' | '/expense' | '/delivery' | '/journal' | '/hse' }[] = [
-  { key: 'attendance', label: "Pointer l'équipe", hint: 'Qui est là ce matin', tone: 'info', Icon: UserCheck, href: '/team' },
-  { key: 'photo', label: 'Photo du chantier', hint: 'Montrer où en sont les travaux', tone: 'success', Icon: Camera, href: '/publish' },
-  { key: 'expense', label: 'Dépense', hint: 'Un achat, une facture', tone: 'signal', Icon: Receipt, href: '/expense' },
-  { key: 'delivery', label: 'Livraison de matières', hint: 'Ce qui est arrivé sur le chantier', tone: 'signal', Icon: Truck, href: '/delivery' },
-  { key: 'journal', label: 'Journal de chantier', hint: 'Travaux faits, incident, visite', tone: 'info', Icon: NotebookPen, href: '/journal' },
+const ACTIONS: { key: string; tone: Tone; Icon: typeof Truck; href: '/team' | '/expense' | '/delivery' | '/journal' | '/hse' | '/safety-talk'; ready?: () => boolean }[] = [
+  { key: 'attendance', tone: 'info', Icon: UserCheck, href: '/team' },
+  { key: 'expense', tone: 'signal', Icon: Receipt, href: '/expense' },
+  { key: 'delivery', tone: 'signal', Icon: Truck, href: '/delivery' },
+  { key: 'journal', tone: 'info', Icon: NotebookPen, href: '/journal' },
   // A safety report once the API serves it (docs/36 §4); « Bientôt » until then.
-  { key: 'problem', label: 'Signaler un problème', hint: 'Panne, retard, accident', tone: 'danger', Icon: TriangleAlert, ...(HSE_READY ? { href: '/hse' as const } : {}) },
+  { key: 'problem', tone: 'danger', Icon: TriangleAlert, href: '/hse', ready: () => HSE_READY },
+  // The day's safety talk (docs/36 §3), on the same flag.
+  { key: 'talk', tone: 'success', Icon: ShieldCheck, href: '/safety-talk', ready: () => HSE_READY },
 ];
 
 export default function AddSheet() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   return (
     <View style={[styles.sheet, { backgroundColor: colors.surfaceRaised, paddingBottom: space.xl + insets.bottom }]}>
       <AppText variant="heading" style={{ marginBottom: space.sm }}>
-        Ajouter
+        {t('compose.title')}
       </AppText>
-      {ACTIONS.map(({ key, label, hint, tone, Icon, href }) => {
+      {ACTIONS.map(({ key, tone, Icon, ready, ...action }) => {
+        // Read at each showing, not when the module loads.
+        const href = !ready || ready() ? action.href : undefined;
         const { bg, fg } = toneColors(colors, tone);
         return (
           <Pressable
@@ -52,10 +57,10 @@ export default function AddSheet() {
               <Icon size={20} color={fg} />
             </View>
             <View style={{ flex: 1, opacity: href ? 1 : 0.6 }}>
-              <AppText style={{ fontWeight: '700' }}>{label}</AppText>
-              <AppText variant="muted">{hint}</AppText>
+              <AppText style={{ fontWeight: '700' }}>{t(`compose.${key}.label`)}</AppText>
+              <AppText variant="muted">{t(`compose.${key}.hint`)}</AppText>
             </View>
-            {!href && <Badge>Bientôt</Badge>}
+            {!href && <Badge>{t('menu.soon')}</Badge>}
           </Pressable>
         );
       })}

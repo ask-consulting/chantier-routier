@@ -26,10 +26,10 @@ jest.mock('expo-secure-store', () => ({
 
 const BASE = 'https://api.test';
 const ME = { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null };
-const FILES_URL = `${BASE}/worksites/rn7/files`;
-const ENTRIES_URL = `${BASE}/worksites/rn7/journal/2026-12-07/entries`;
+const FILES_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`;
+const ENTRIES_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/journal/2026-12-07/entries`;
 const NOTE_KEY = '0b7c2f4e-9a1d-4c3b-8e5f-6a7b8c9d0e1f';
-const NOTE: NewNote = { key: NOTE_KEY, worksiteId: 'rn7', date: '2026-12-07', kind: JournalEntryKind.INCIDENT, text: 'Canalisation touchée au PK 12.', taskId: 't1', notedAt: '2026-12-07T08:30:00.000Z' };
+const NOTE: NewNote = { key: NOTE_KEY, worksiteId: '00000000-0000-4000-8000-0000000007a7', date: '2026-12-07', kind: JournalEntryKind.INCIDENT, text: 'Canalisation touchée au PK 12.', taskId: 't1', notedAt: '2026-12-07T08:30:00.000Z' };
 const taken = (over: object = {}) => ({ id: 'n1', date: '2026-12-07', late: false, clockAdjusted: false, taskDropped: false, ...over });
 
 let api: MockAdapter;
@@ -87,7 +87,7 @@ async function takeOffline(...photos: string[]) {
   }
   await act(() => q().record(NOTE, photos));
 }
-const uploads = () => api.history.post.filter((request) => request.url?.endsWith('/worksites/rn7/files'));
+const uploads = () => api.history.post.filter((request) => request.url?.endsWith('/worksites/00000000-0000-4000-8000-0000000007a7/files'));
 const posted = () => api.history.post.filter((request) => request.url?.endsWith('/journal/2026-12-07/entries')).map((request) => JSON.parse(request.data as string));
 const shelf = () => [...files.keys()].filter((uri) => uri.includes('/journal-'));
 const back = () => act(async () => goOnline());

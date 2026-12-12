@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { MeasurementStatus, Permission, PRESET_PROFILES, SignatureMode, UserRole, visibleStatuses } from '@chantia/shared';
 import { AccessRepository } from '../../src/app/access/infrastructure/access.repository';
 import { ContractRepository } from '../../src/app/contract/infrastructure/contract.repository';
@@ -18,6 +18,7 @@ import { StaleEditException } from '../../src/app/shared/domain/exceptions/stale
 import { DEMO_ORGANIZATION_ID } from '@chantia/shared';
 import { reset } from '../../src/scripts/seed/demo-seeder';
 import { atOnce, harness, ROUNDS } from './harness';
+import { User } from '../../src/identity/domain/entities/user.entity';
 
 /**
  * Measurement statements on a real Postgres: periods that follow one another
@@ -41,9 +42,25 @@ describe('measurement statements, on a real database', () => {
   async function aSite(given?: string) {
     // The demo's company has a fixed id: made here, with no account.
     const { organizationId, accounts } = given
-      ? await h.base.organization
-          .create({ data: { id: given, name: 'Démo' } })
-          .then(() => ({ organizationId: given, accounts: [{ id: randomUUID() }] }))
+      ? await h.base.organization.create({ data: { id: given, name: 'Démo' } }).then(async () => {
+          // One account, as the feed's author must be one (fk_activity_events_app_users).
+          const account = await h.as(given, () =>
+            h.users.save(
+              User.create({
+                id: randomUUID(),
+                organizationId: given,
+                email: `${randomUUID().slice(0, 8)}@demo.int.test`,
+                passwordHash: 'scrypt$test',
+                firstName: 'Amel',
+                lastName: 'Ben Salah',
+                role: UserRole.ADMIN,
+                active: true,
+                joinedAt: new Date(),
+              }),
+            ),
+          );
+          return { organizationId: given, accounts: [{ id: account.id }] };
+        })
       : await h.company([{ role: UserRole.ADMIN }]);
     const db = h.base;
     const worksite = await db.worksite.create({
@@ -114,6 +131,17 @@ describe('measurement statements, on a real database', () => {
     expect(second).toMatchObject({ number: 2, periodStart: '2026-11-16', periodEnd: '2026-11-30' });
     // Cumulative, less what the first kept: 800 − 300 of 3.1; nothing new of 3.2, so no line.
     expect(second.lines).toEqual([expect.objectContaining({ number: '3.1', proposedQuantity: 500, quantity: 500 })]);
+  });
+
+  it('ends a period on tomorrow’s day in Tunis at the latest, from midnight there', async () => {
+    const s = await aSite();
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-04T23:30:00.000Z') });
+    try {
+      await expect(s.as(() => statements.create(s.organizationId, s.worksite.id, '2026-12-07', s.writer))).rejects.toBeInstanceOf(InvalidPeriodEndException);
+      expect((await s.as(() => statements.create(s.organizationId, s.worksite.id, '2026-12-06', s.writer))).periodEnd).toBe('2026-12-06');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows a cut made after a signature in the next statement, as a deduction that says why — never below nothing', async () => {
@@ -296,7 +324,7 @@ describe('measurement statements, on a real database', () => {
     await h.as(other, () => access['ensureBaseProfiles'](other));
     await h.as(other, () => access['ensureBaseProfiles'](other));
     expect(await h.base.accessProfile.count({ where: { organizationId: other, presetKey: { not: null } } })).toBe(0);
-    expect(await h.base.accessProfile.count({ where: { organizationId: other, baseKey: { not: null } } })).toBe(4);
+    expect(await h.base.accessProfile.count({ where: { organizationId: other, baseKey: { not: null } } })).toBe(3); // no Ouvrier (PO, 2026-12-11)
     const named = await h.base.accessProfile.findMany({ where: { organizationId: other, name: "Maître d'œuvre" } });
     expect(named).toHaveLength(1);
     expect(named[0]).toMatchObject({ presetKey: null, permissions: [Permission.WORKSITE_READ] });
@@ -375,8 +403,8 @@ describe('measurement statements, on a real database', () => {
         organizationId: org,
         month: '2026-10',
         closedAt: new Date(),
-        closedById: demo.writer.id,
-        closedByLabel: 'Demo',
+        // The demo's company has no account: closed by no one, as once its closer is erased.
+        closedById: null,
         lines: { create: [{ organizationId: org, workerId: worker.id, workerName: 'Zied', presentDays: 1, hours: 8, extraHours: 0, gross: 1n, lumpSums: 0n, reimbursements: 0n, advances: 0n, carriedOwed: 0n, regularization: 0n, net: 1n, owedNext: 0n, unvalidatedDays: 0, unratedDays: 0, pendingLumpSumTasks: 0 }] },
         lumpSums: { create: [{ organizationId: org, workerId: worker.id, taskId: task.id, taskLabel: 'Bordures', worksiteName: 'RN7', completedOn: new Date('2026-10-20T00:00:00Z'), amount: 1n }] },
         regularizations: { create: [{ workerId: worker.id, sourceMonth: '2026-09', amount: -1n }] },

@@ -12,11 +12,12 @@ import {
   hasReason,
   hoursFor,
   IAttendanceDay,
-  isoDay,
+  siteToday,
   IWorkerAttendanceMonth,
   monthBounds,
   extraHoursOf,
   monthPay,
+  isPayrollAmount,
   rateOn,
   grantAllows,
   Permission,
@@ -61,7 +62,7 @@ async function reachWorksite(port: AttendancePort, caller: Caller, worksiteId: s
 }
 
 /** Today and the past only: tomorrow's roll call is a guess, not a record. */
-function assertNotFuture(date: string, today: string = isoDay(new Date())) {
+function assertNotFuture(date: string, today: string = siteToday(new Date())) {
   if (date > today) {
     throw new AttendanceInFutureException();
   }
@@ -177,10 +178,12 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
     }
 
     // The rate in force that day, frozen on the row: a raise dated later does
-    // not reach it, and a correction of a past day keeps that day's rate.
-    const rate = data.present
-      ? rateOn(await this.port.findRateHistory(workerId, worksiteId, taskId), date)
-      : null;
+    // not reach it, and a correction of a past day keeps that day's rate. One
+    // out of bounds, copied from an old `hourly_rate`, is no rate: the day is
+    // said « at no rate », to set again (decision of the tech lead, 2026-12-11).
+    const inForce = data.present ? rateOn(await this.port.findRateHistory(workerId, worksiteId, taskId), date) : null;
+    const rate = inForce !== null && isPayrollAmount(inForce.rate, { aboveZero: true }) ? inForce : null;
+
     const hours = hoursFor(data.present, data.hours);
 
     // What depends on the worker's own row is decided under its lock, in the
@@ -216,6 +219,7 @@ export class RecordAttendanceHandler implements ICommandHandler<RecordAttendance
               correctedByLabel: (await namedAuthor(this.accounts, caller.id)).label,
               reason: validatedAt ? data.reason!.trim() : ATTENDANCE_AUTO_REASONS.presentOnAbsence,
               before,
+              ofValidatedDay: validatedAt !== null,
             }
           : undefined;
       return {

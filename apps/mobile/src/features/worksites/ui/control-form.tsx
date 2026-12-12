@@ -1,14 +1,16 @@
 import { CONTROL_COMMENT_MAX, CONTROL_PHOTOS_MAX, CONTROL_RESULT_LABELS, ControlResult, isControlCheckBody } from '@chantia/shared';
 import { randomUUID } from 'expo-crypto';
-import { useEffect, useRef, useState } from 'react';
-import { Image, StyleSheet, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { useFormPhotos } from '@/shared/lib/use-form-photos';
+import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
-import { discardFile } from '@/shared/offline/photo-store';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Chip } from '@/shared/ui/kit';
+import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { InvalidCheck, useControlQueue } from '../offline/control-queue-provider';
 
 /** A placeholder id, to check a draft against the route's rules before its photos are sent. */
@@ -24,17 +26,13 @@ export function ControlForm({ worksiteId, taskId, taskLabel, onSettled }: { work
   const { t, locale } = useI18n();
   const colors = useColors();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const [result, setResult] = useState<ControlResult | null>(null);
   const [comment, setComment] = useState('');
   const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
   const [busy, setBusy] = useState(false);
   const queue = useControlQueue();
-  // Leaving the form: its prepared photos go too.
-  const kept = useRef<PreparedPhoto[]>([]);
-  useEffect(() => {
-    kept.current = photos;
-  }, [photos]);
-  useEffect(() => () => kept.current.forEach((photo) => discardFile(photo.uri)), []);
+  const handOver = useFormPhotos(photos);
 
   const words = comment.trim() === '' ? null : comment.trim();
   const draft = result && { result, comment: words, photoFileIds: draftIds(photos.length), checkedAt: new Date().toISOString(), clientId: DRAFT_ID };
@@ -45,12 +43,9 @@ export function ControlForm({ worksiteId, taskId, taskLabel, onSettled }: { work
     if (!taken) {
       return;
     }
-    try {
-      const prepared = await preparePhoto(taken);
+    const prepared = await prepare(taken);
+    if (prepared) {
       setPhotos((current) => [...current, prepared]);
-    } finally {
-      // The camera's original carries its EXIF and GPS: gone, prepared or not.
-      discardFile(taken.uri);
     }
   }
 
@@ -61,9 +56,7 @@ export function ControlForm({ worksiteId, taskId, taskLabel, onSettled }: { work
     setBusy(true);
     try {
       // One key per check, drawn when it is kept: sent again, the same check comes back.
-      await queue.record({ key: randomUUID(), worksiteId, taskId, taskLabel, result, comment: words, checkedAt: new Date().toISOString() }, photos.map((photo) => photo.uri));
-      // Moved to the queue: no longer this form's to discard.
-      kept.current = [];
+      await handOver(() => queue.record({ key: randomUUID(), worksiteId, taskId, taskLabel, result, comment: words, checkedAt: new Date().toISOString() }, photos.map((photo) => photo.uri)));
       setPhotos([]);
       onSettled('controls.kept', true);
     } catch (error) {
@@ -91,7 +84,7 @@ export function ControlForm({ worksiteId, taskId, taskLabel, onSettled }: { work
       />
       <View style={styles.wrap}>
         {photos.map((photo, at) => (
-          <Image key={photo.uri} source={{ uri: photo.uri }} style={styles.thumb} accessibilityLabel={t('controls.photo', { number: at + 1 })} />
+          <TakenPhoto key={photo.uri} photo={photo} style={styles.thumb} label={t('controls.photo', { number: at + 1 })} />
         ))}
       </View>
       {photos.length === 0 && <AppText variant="small">{t('controls.photoRequired')}</AppText>}

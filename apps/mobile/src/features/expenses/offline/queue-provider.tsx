@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
-import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
+import { discardFile, forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordExpense, uploadReceipt } from '../api';
@@ -27,6 +27,8 @@ interface QueueValue {
   retakePhoto(key: string, uri: string): Promise<void>;
   /** Sends one whose photo was lost without it, as the person chose. */
   sendWithoutPhoto(key: string): void;
+  /** Sends one refused for its machine without naming any, as the person chose: nothing was recorded under its key. */
+  sendWithoutMachine(key: string): void;
 }
 
 const QueueContext = createContext<QueueValue | null>(null);
@@ -132,6 +134,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     async (expense: NewExpense, photo: string | null) => {
       const who = owner();
       if (!who) {
+        if (photo) discardFile(photo);
         return;
       }
       // The receipt first, moved — never copied: an expense never points at a photo not there.
@@ -179,6 +182,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     async (key: string, uri: string) => {
       const who = owner();
       if (!who) {
+        // The session ended meanwhile: the photo just taken is no one's.
+        discardFile(uri);
         return;
       }
       await keepPhoto(who, key, uri, SHELF);
@@ -200,9 +205,20 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [owner, flush, update],
   );
 
+  const sendWithoutMachine = useCallback(
+    (key: string) => {
+      const who = owner();
+      if (who) {
+        const now = Date.now();
+        void update(who, key, ({ equipmentId: _gone, refused: _refused, ...expense }) => ({ ...expense, attempts: 0, nextTryAt: now })).then(() => flush());
+      }
+    },
+    [owner, flush, update],
+  );
+
   const value = useMemo<QueueValue>(
-    () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto }),
-    [expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto],
+    () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto, sendWithoutMachine }),
+    [expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto, sendWithoutMachine],
   );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }

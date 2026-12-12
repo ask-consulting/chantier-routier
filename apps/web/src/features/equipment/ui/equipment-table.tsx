@@ -123,7 +123,7 @@ function EquipmentTable({ equipment, onEdit, onPlan }: RowsProps) {
                 {priceToSet(machine) ? (
                   <Badge tone="signal">{t('priceToSet')}</Badge>
                 ) : (
-                  formatAmount(machine.dailyCost, locale, 3)
+                  formatAmount(machine.dailyCost, locale)
                 )}
               </TD>
             )}
@@ -178,7 +178,7 @@ function EquipmentCards({ equipment, onEdit, onPlan }: RowsProps) {
                   <Badge tone="signal">{t('priceToSet')}</Badge>
                 ) : (
                   <p className="text-xs text-fg-muted">
-                    {t('dailyCostValue', { amount: formatAmount(machine.dailyCost, locale, 3) })}
+                    {t('dailyCostValue', { amount: formatAmount(machine.dailyCost, locale) })}
                   </p>
                 ))}
 

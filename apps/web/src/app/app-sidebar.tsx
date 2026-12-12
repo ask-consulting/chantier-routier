@@ -5,7 +5,7 @@ import { Logo } from '@/shared/brand';
 import { Sidebar } from '@/shared/ui';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
-import { UserMenu, useSession } from '@/features/auth';
+import { UserMenu, useSession, useSaveLocale } from '@/features/auth';
 import { WorksiteSwitcher } from '@/features/my-worksites';
 import { NavLinks, SettingsLink } from './nav';
 
@@ -21,6 +21,8 @@ import { NavLinks, SettingsLink } from './nav';
  * foot, Paramètres — everything that is not about one worksite.
  */
 export function AppSidebar({ defaultCollapsed }: { defaultCollapsed: boolean }) {
+  // The language chosen, kept on the account too: notifications and emails follow it.
+  const saveLocale = useSaveLocale();
   const t = useTranslations('nav');
   const { user } = useSession();
 
@@ -53,7 +55,7 @@ export function AppSidebar({ defaultCollapsed }: { defaultCollapsed: boolean }) 
             {/* Both stack rather than disappear: a setting you cannot reach
               * without expanding the menu first is a setting you have lost. */}
             <ThemeToggle orientation={collapsed ? 'column' : 'row'} />
-            <LocaleSwitcher orientation={collapsed ? 'column' : 'row'} />
+            <LocaleSwitcher orientation={collapsed ? 'column' : 'row'} onChosen={saveLocale} />
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
 import { Permission, type IContractItem, type IUpdateContractItem } from '@chantia/shared';
 import { Alert, Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
@@ -9,9 +10,11 @@ import { formatAmount } from '@/shared/lib/format';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { typed } from '@/shared/lib/typed';
 import type { Locale } from '@/shared/i18n/config';
-import { usePermission } from '@/features/auth';
-import { useContractItems, useDeleteContractItem, useSaveContractItem } from '../api/contract.queries';
-import { formatQuantity, refusal } from '../model/contract-display';
+import { useAccessGrant, usePermission } from '@/features/auth';
+import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
+import { contractKeys } from '../api/contract.api';
+import { useContractItems, useContractSections, useDeleteContractItem, useSaveContractItem } from '../api/contract.queries';
+import { bySection, formatQuantity, refusal } from '../model/contract-display';
 import { ContractImportDialog } from './contract-import';
 
 /**
@@ -22,16 +25,37 @@ import { ContractImportDialog } from './contract-import';
 export function ContractItems({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('contract');
   const tForm = useTranslations('form.errors');
+  const tNav = useTranslations('worksiteNav');
   const locale = useLocale() as Locale;
-  const items = useContractItems(worksiteId);
+  // The schedule and its chapters, under contract:read on this worksite only: without it,
+  // never asked — and taken away while open, what was read leaves the cache at once.
+  const readsContract = usePermission(Permission.CONTRACT_READ, worksiteId);
+  const items = useContractItems(worksiteId, readsContract);
+  const sections = useContractSections(worksiteId, readsContract);
+  useForgetWhenDenied(contractKeys.items(worksiteId), readsContract);
+  useForgetWhenDenied(contractKeys.sections(worksiteId), readsContract);
   const canManage = usePermission(Permission.CONTRACT_MANAGE, worksiteId);
   const [editing, setEditing] = useState<IContractItem | 'new' | null>(null);
   const [removing, setRemoving] = useState<IContractItem | null>(null);
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState<number | null>(null);
   const remove = useDeleteContractItem(worksiteId);
-  const priced = items.data?.some((item) => item.unitPrice !== undefined) ?? false;
+  // budget:read taken away while open: the prices and amounts go from the screen at once, and the
+  // schedule is read again, without them — never kept on screen nor in the cache under a right gone.
+  // The account's own rights, read: until then the role's base profile answers, which may hold
+  // budget:read where the administrator gave none — prices wait for the real answer, and so does
+  // the reading again (a guess is no reason to ask). Kept while read anew: no flicker on a focus back.
+  const grantRead = useAccessGrant() !== null;
+  const budgetHeld = usePermission(Permission.BUDGET_READ, worksiteId);
+  const seesBudget = grantRead && budgetHeld;
+  const carriesPrices = items.data?.some((item) => item.unitPrice !== undefined) ?? false;
+  useRereadWhenDenied(worksiteId, seesBudget || !grantRead, carriesPrices);
+  const priced = seesBudget && carriesPrices;
   const why = refusal(remove.error, (key) => tForm.has(key));
+
+  if (!readsContract) {
+    return <EmptyState title={tNav('noAccess')} description={tNav('noAccessDescription')} />;
+  }
 
   const add = canManage && (
     <div className="flex flex-wrap justify-end gap-2">
@@ -101,7 +125,31 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
             </tr>
           </THead>
           <tbody>
-            {items.data.map((item) => (
+            {bySection(items.data, readsContract ? (sections.data ?? []) : []).map((group) => [
+              // A chapter's heading: its number left to right, its title isolated — an Arabic title keeps its place.
+              (sections.data?.length ?? 0) > 0 && (
+                <tr key={`section:${group.section?.id ?? 'none'}`} className="border-t border-border bg-surface-muted">
+                  <TH scope="colgroup" colSpan={6 + (priced ? 2 : 0) + (canManage ? 1 : 0)} className="text-start text-sm">
+                    {group.section === null ? (
+                      t('noSection')
+                    ) : (
+                      <>
+                        {/* A real space, not a margin: a margin inside the ltr number falls on
+                            the wrong side in Arabic, and the number sticks to the title. */}
+                        {group.section.number !== null && (
+                          <>
+                            <span className="tabular-nums" dir="ltr">
+                              {group.section.number}
+                            </span>{' '}
+                          </>
+                        )}
+                        {`\u2068${group.section.label}\u2069`}
+                      </>
+                    )}
+                  </TH>
+                </tr>
+              ),
+              ...group.items.map((item) => (
               <TRow key={item.id}>
                 <TD className="font-medium tabular-nums" dir="ltr">
                   {item.number}
@@ -116,8 +164,8 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
                   </div>
                 </TD>
                 <TD numeric className="whitespace-nowrap">{formatQuantity(item.done, locale)}</TD>
-                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.unitPrice, locale, 3)}</TD>}
-                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.contractValue, locale, 3)}</TD>}
+                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.unitPrice, locale)}</TD>}
+                {priced && <TD numeric className="whitespace-nowrap">{formatAmount(item.contractValue, locale)}</TD>}
                 {canManage && (
                   <TD className="whitespace-nowrap text-end">
                     <Button variant="ghost" size="sm" aria-label={t('editItem', { number: item.number })} title={t('edit')} onClick={() => setEditing(item)}>
@@ -136,12 +184,27 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
                   </TD>
                 )}
               </TRow>
-            ))}
+              )),
+            ])}
           </tbody>
         </Table>
       )}
     </div>
   );
+}
+
+/**
+ * Prices in hand without budget:read — the right fallen while open, or a copy
+ * cached while it was held: the schedule read again, as the API now sends it.
+ * Once, not in a loop: an answer that still carried them changes nothing here.
+ */
+function useRereadWhenDenied(worksiteId: string, seesBudget: boolean, carriesPrices: boolean): void {
+  const queries = useQueryClient();
+  useEffect(() => {
+    if (!seesBudget && carriesPrices) {
+      void queries.invalidateQueries({ queryKey: contractKeys.items(worksiteId) });
+    }
+  }, [queries, worksiteId, seesBudget, carriesPrices]);
 }
 
 /**
@@ -153,7 +216,10 @@ function ItemDialog({ worksiteId, item, onClose }: { worksiteId: string; item: I
   const t = useTranslations('contract');
   const tForm = useTranslations('form.errors');
   const save = useSaveContractItem(worksiteId);
-  const seesPrices = usePermission(Permission.BUDGET_READ, worksiteId);
+  // As the table: the role's guess before the account's rights are read is never enough to ask for, nor send, a price.
+  const grantRead = useAccessGrant() !== null;
+  const budgetHeld = usePermission(Permission.BUDGET_READ, worksiteId);
+  const seesPrices = grantRead && budgetHeld;
   const [number, setNumber] = useState(item?.number ?? '');
   const [label, setLabel] = useState(item?.label ?? '');
   const [unit, setUnit] = useState(item?.unit ?? '');

@@ -32,14 +32,15 @@ const DAY = 24 * 60 * 60 * 1000;
 const today = siteDay();
 const entry = (more: Partial<QueuedLog> = {}): QueuedLog => ({
   key: '00000000-0000-4000-8000-000000000001',
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   equipmentId: 'niv-1',
   designation: 'Niveleuse',
   date: today,
   meterReading: 4512,
   runningHours: 7.5,
   breakdownHours: 0,
-  fuelLiters: null,
+  tankLiters: null,
+  stationLiters: null,
   note: null,
   queuedAt: Date.now(),
   attempts: 1,
@@ -60,8 +61,8 @@ beforeEach(async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, { id: 'u1', firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['rn7'] }] });
-  api.onGet(`${BASE}/my-worksites`).reply(200, [{ id: 'rn7', code: 'RN7', name: 'RN7 nord', status: 'in_progress' }]);
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
+  api.onGet(`${BASE}/my-worksites`).reply(200, [{ id: '00000000-0000-4000-8000-0000000007a7', code: 'RN7', name: 'RN7 nord', status: 'in_progress' }]);
 });
 afterEach(() => {
   api.restore();

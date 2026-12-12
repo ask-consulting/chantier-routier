@@ -52,7 +52,7 @@ const PLAN: IWorksitePlan = {
 const DONE = (doneByLabel: string | null): IWorksitePlan => ({
   tasks: [{ ...NOT_DONE, progress: 100, completionId: 'ev-2', doneAt: '2026-12-07T10:00:00.000Z', doneByLabel }, ...PLAN.tasks.slice(1)],
 });
-const PLAN_URL = `${BASE}/worksites/rn7/plan`;
+const PLAN_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/plan`;
 const DONE_URL = `${BASE}/worksite-tasks/install/done`;
 const FOREMAN = [Permission.WORKSITE_READ, Permission.PROGRESS_RECORD];
 
@@ -77,7 +77,7 @@ afterEach(async () => {
 
 type Access = { permissions: Permission[]; worksiteIds: string[] };
 async function open(locale: string | null = null, more: Access[] = []) {
-  const accesses = [{ permissions: FOREMAN, worksiteIds: ['rn7'] }, ...more].map((access, at) => ({ profileId: `p${at}`, profileName: 'Chef', allWorksites: false, ...access }));
+  const accesses = [{ permissions: FOREMAN, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }, ...more].map((access, at) => ({ profileId: `p${at}`, profileName: 'Chef', allWorksites: false, ...access }));
   api.onGet(`${BASE}/me/access`).reply(200, { accesses });
   await render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -85,7 +85,7 @@ async function open(locale: string | null = null, more: Access[] = []) {
         <I18nProvider accountLocale={locale} known>
           <ControlQueueProvider>
             <DoneQueueProvider>
-              <ProgressScreen worksiteId="rn7" />
+              <ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />
             </DoneQueueProvider>
           </ControlQueueProvider>
         </I18nProvider>
@@ -228,7 +228,7 @@ describe('a line marked done meanwhile (410 manualRemoved)', () => {
 });
 
 describe('a mark kept on the phone', () => {
-  const entry: QueuedDone = { key: '00000000-0000-4000-8000-000000000009', worksiteId: 'rn7', taskId: 'install', taskLabel: 'Installation', basedOn: null, queuedAt: 1, attempts: 0, nextTryAt: 1 };
+  const entry: QueuedDone = { key: '00000000-0000-4000-8000-000000000009', worksiteId: '00000000-0000-4000-8000-0000000007a7', taskId: 'install', taskLabel: 'Installation', basedOn: null, queuedAt: 1, attempts: 0, nextTryAt: 1 };
 
   it('is read back only as this app writes it', () => {
     expect(isQueuedDone(entry)).toBe(true);
@@ -342,7 +342,7 @@ describe('a mark refused, said', () => {
 
 describe('reopening a line marked done (docs/27)', () => {
   const REOPEN_URL = `${BASE}/worksite-tasks/install/reopen`;
-  const REOPENER: Access = { permissions: [Permission.PROGRESS_REOPEN], worksiteIds: ['rn7'] };
+  const REOPENER: Access = { permissions: [Permission.PROGRESS_REOPEN], worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] };
   const reopens = () => api.history.post.filter((call) => call.url === REOPEN_URL || `${BASE}${call.url}` === REOPEN_URL).map((call) => JSON.parse(call.data));
   const plans = () => api.history.get.filter((call) => call.url === PLAN_URL || `${BASE}${call.url}` === PLAN_URL).length;
   const BUTTON = 'Rouvrir : Installation de chantier';

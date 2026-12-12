@@ -51,6 +51,8 @@ export class S3BlobStore implements BlobStore {
         Key: key,
         ResponseContentType: contentType,
         ResponseContentDisposition: dispositionFor(contentType),
+        // As the API's own answers: a company's file is kept by no cache. Signed with the rest, whenever the file was sent.
+        ResponseCacheControl: 'no-store',
       }),
       { expiresIn: ttlSeconds },
     );

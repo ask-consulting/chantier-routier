@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Put } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { IMyWorksite, IWorksiteMember, Permission } from '@chantia/shared';
+import { IMyWorksite, IWorksiteMember, Permission, siteToday } from '@chantia/shared';
 import { AuthenticatedUser, CurrentUser, RequirePermissions } from '@shared/auth';
 import {
   GetMyWorksiteQuery,
@@ -12,7 +12,7 @@ import {
 import { UpdateWorksiteMembersDto } from '../dto/worksite-plan.dto';
 import { UuidPipe } from '@shared/validation/uuid';
 
-const today = (): string => new Date().toISOString().slice(0, 10);
+const today = (): string => siteToday(new Date());
 
 /**
  * « Mes chantiers »: the worksites one can switch to — those the caller's

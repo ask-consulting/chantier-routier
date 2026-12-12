@@ -1,16 +1,10 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { IActivityItemReceived, IActivityPage } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { ActivityFeed } from './activity-feed';
-
-// Shared, once docs/36's kinds are in, lets `hse.reported` through; this screen has no words for it yet.
-vi.mock('@chantia/shared', async (original) => {
-  const actual = await original<typeof import('@chantia/shared')>();
-  return { ...actual, knownActivity: (item: { kind: string }) => (item.kind === 'hse.reported' ? item : actual.knownActivity(item as never)) };
-});
 
 const WS = '11111111-1111-4111-8111-111111111111';
 const URL = `/worksites/${WS}/activity`;
@@ -41,6 +35,49 @@ const BARE = { normalizer: (text: string) => text.replace(/[\u2068\u2069]/g, '')
 
 const rows = () => within(screen.getByRole('list', { name: 'Activité du chantier' })).getAllByRole('listitem');
 
+const received = (id: string, material: string, quantity: number, at: string, order: string | null = 'BC-2026-0042', actor = 'u1'): IActivityItemReceived => ({
+  id,
+  kind: 'delivery.received',
+  occurredAt: at,
+  actor: { id: actor, label: actor === 'u1' ? 'Hedi B.' : 'Sami K.' },
+  task: null,
+  subjectLabel: material,
+  subjectId: 'd1',
+  params: { quantity, unit: 't', order },
+});
+
+describe('a delivery, one block listing its materials (docs/26, #707)', () => {
+  it('lines of one delivery — same author, same order, within the same second — read as one block, in the order’s order', async () => {
+    // Newest first, as the API sends them: each line a millisecond after the one before.
+    api.onGet(FIRST).reply(200, page([
+      received('l3', 'Sable', 5, '2026-12-09T08:00:00.002Z'),
+      received('l2', 'Gravier', 12, '2026-12-09T08:00:00.001Z'),
+      received('l1', 'Grave 0/20', 30, '2026-12-09T08:00:00.000Z'),
+      done('a1', 'Regards'),
+    ]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    expect(await screen.findByText('Livraison reçue (bon BC-2026-0042) :', BARE)).toBeTruthy();
+    expect(rows().filter((row) => row.parentElement?.getAttribute('aria-label') === 'Activité du chantier')).toHaveLength(2);
+    const materials = within(rows()[0]!).getAllByRole('listitem').map((line) => line.textContent?.replace(/[\u2068\u2069]/g, ''));
+    expect(materials).toEqual(['30 t de Grave 0/20', '12 t de Gravier', '5 t de Sable']);
+    expect(screen.queryByText(/^Livraison reçue :/, BARE)).toBeNull();
+  });
+
+  it('never together: another order, another author, more than a second apart, no order at all — each stays its own line', async () => {
+    api.onGet(FIRST).reply(200, page([
+      received('l6', 'Sable', 5, '2026-12-09T08:00:03.000Z', null),
+      received('l5', 'Sable', 5, '2026-12-09T08:00:02.500Z', null),
+      received('l4', 'Gravier', 12, '2026-12-09T08:00:01.000Z'),
+      received('l3', 'Gravier', 12, '2026-12-09T08:00:00.002Z', 'BC-2026-0042', 'u2'),
+      received('l2', 'Grave 0/20', 30, '2026-12-09T08:00:00.001Z', 'BC-2026-0043'),
+      received('l1', 'Grave 0/20', 30, '2026-12-09T08:00:00.000Z'),
+    ]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    expect(await screen.findAllByText(/^Livraison reçue : /, BARE)).toHaveLength(6);
+    expect(screen.queryByText(/^Livraison reçue \(bon/, BARE)).toBeNull();
+  });
+});
+
 describe('the worksite’s activity feed (docs/26)', () => {
   it('words each event, says who and when on the site’s clock, and since when the feed is kept', async () => {
     api.onGet(FIRST).reply(200, page([done('a2', 'Bordures T2'), done('a1', 'Regards', null)]));
@@ -57,13 +94,24 @@ describe('the worksite’s activity feed (docs/26)', () => {
     expect(api.history.get[0]!.url).toBe(FIRST);
   });
 
-  it('skips a kind shared knows and this screen does not word yet — no blank row, never a raw key (docs/26, docs/36)', async () => {
-    const unworded = { ...done('h', 'x'), kind: 'hse.reported', task: null, params: { kind: 'accident' } } as IActivityItemReceived;
+  it('skips a kind this screen does not know — no blank row, never a raw key (docs/26)', async () => {
+    const unworded = { ...done('h', 'x'), kind: 'fuel.stolen', task: null, params: { litres: 40 } } as IActivityItemReceived;
     api.onGet(FIRST).reply(200, page([done('a2', 'Bordures T2'), unworded, done('a1', 'Regards')]));
     renderWithProviders(<ActivityFeed worksiteId={WS} />);
     expect(await screen.findByText('« Bordures T2 » marquée faite', BARE)).toBeTruthy();
     expect(rows()).toHaveLength(2);
-    expect(screen.queryByText(/kinds\.|hse/)).toBeNull();
+    expect(screen.queryByText(/kinds\.|fuel/)).toBeNull();
+  });
+
+  it('a safety report: « Accident déclaré » and nothing more — a severity slipped in is not read (docs/36 §5.3)', async () => {
+    const reported = { ...done('h', 'x'), kind: 'hse.reported', task: null, params: { kind: 'accident', severity: 'serious' } } as IActivityItemReceived;
+    const reportedRight = { ...reported, id: 'h2', params: { kind: 'accident' } } as IActivityItemReceived;
+    api.onGet(FIRST).reply(200, page([done('a2', 'Bordures T2'), reported, reportedRight]));
+    renderWithProviders(<ActivityFeed worksiteId={WS} />);
+    expect(await screen.findAllByText('Accident déclaré', BARE)).toHaveLength(1);
+    // The one off the contract is skipped whole (knownActivity), never shown half.
+    expect(rows()).toHaveLength(2);
+    expect(screen.queryByText(/grave|serious/i)).toBeNull();
   });
 
   it('says « Un compte » for an account named by nothing — never a blank', async () => {

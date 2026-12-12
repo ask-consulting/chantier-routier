@@ -14,6 +14,7 @@ Note de conception, **sans code**. **Validée sur le principe par le tech lead l
 - **Jamais le type d'une absence** (congé payé, sans solde, non justifiée, docs/21) : le fil dit seulement « absent », et les compteurs du pointage disent « N absents ».
 - **Une ligne de planning ne nomme jamais une personne** (relecture de sécurité du 11 décembre 2026). Le fil lit une ligne de planning dans `task.label`, figé au moment de l'événement (§3), alors que le nom d'une personne ne l'est jamais. Un nom n'arrive donc que par `actor`, et, pour `timesheet.corrected` seulement, par `subjectLabel`, tous deux lus au moment de la lecture. Le web ne met dans la place de la ligne que `task.label`, et le nom de l'ouvrier seulement dans `timesheet.corrected`. Un test le vérifie pour chaque sorte (`activity-text.spec.ts`).
 - **Les tiers extérieurs** (maître d'ouvrage, bureau de contrôle : un accès marqué extérieur) ne voient que **l'avancement et le planning** : les sortes `task.done`, `task.reopened`, `control.checked` et `plan.edited`, et les attachements (`measurement.*`, §4). Cette liste est fixe dans le contrat (`ACTIVITY_OUTSIDE_KINDS`) ; elle ne dépend pas de leurs droits. Ranger `control.checked` dans l'avancement est **provisoire** : un contrôle dit où en est une ligne, pas ce qu'elle coûte. **`quantity.recorded` n'en fait pas partie** (décision provisoire, relecture de sécurité du 10 décembre 2026). Additionnés, les relevés redonneraient les quantités de l'entreprise, que l'attachement lui cache (`forOutsideParty`, #552), ainsi que les libellés du marché, lus sous `contract:read`. L'extérieur suit l'avancement par les attachements.
+- **Les quantités relevées restent visibles à toute l'équipe du chantier** (`worksite:read`) : la quantité, l'unité, les PK, la ligne du planning et le libellé de l'article du marché, **jamais un prix**. Le lien vers l'article (`subjectId`) n'est donné qu'avec `contract:read`. **Décision du PO du 11 décembre 2026.**
 
 ## 2. Les sources
 
@@ -21,7 +22,7 @@ Toutes les sortes se lisent sous `worksite:read` (§1). La colonne « extérieur
 
 | Sorte (`kind`) | Ce qu'on affiche | Extérieurs | Auteur connu aujourd'hui ? |
 | --- | --- | --- | --- |
-| `timesheet.validated` | « Pointage du 7 déc. validé : 12 présents, 2 absents » : **un événement par jour validé**, pas un par ouvrier, jamais le type d'absence | non | oui (`validated_by_id`) |
+| `timesheet.validated` | « Pointage du 7 déc. validé : 12 présents, 2 absents » : **une entrée par jour validé, écrite une fois**, pas une par ouvrier, jamais le type d'absence. Les comptes sont ceux du jour au moment de la validation. Un ouvrier pointé après la validation est une correction du jour validé (avec un motif) : il écrit un `timesheet.corrected`, jamais une seconde validation, car un jour validé ne se valide pas deux fois | non | oui (`validated_by_id`) |
 | `timesheet.corrected` | « Pointage de Ali du 5 déc. corrigé », **sans le motif**, jamais le type d'absence ni le taux | non | oui |
 | `task.done` / `task.reopened` | « Pose des regards marquée faite », « … rouverte » (docs/27 ; le motif reste dans l'historique de la tâche, pas dans le fil) | oui | oui (`task_completions`) |
 | `quantity.recorded` | « 120 ml de bordures T2 sur Bordures », PK de/à | non (§1) | oui (`entered_by_id`) |
@@ -110,6 +111,8 @@ Le client traduit `activity.<kind>` en fr et en ar avec `params`, sur le modèle
 4. Web : la page d'accueil (en-tête et fil), puis le mobile.
 
 **Les drapeaux restent fermés tant que la route n'existe pas** (tech lead, 10 décembre 2026). `ACTIVITY_FEED_READY` côté web, et son pendant côté mobile, ne s'ouvrent pas avant que l'API réponde à `GET /worksites/:id/activity`. On peut écrire et relire les écrans avant, mais pas les montrer.
+
+**Ouverture** (tech lead, 11 décembre 2026) : le web et le mobile ouvrent leur drapeau dans deux PR fusionnées ensemble, **après** le déploiement de l'API sur dev, quand `GET /worksites/:id/activity` y répond. Le testeur passe ensuite sur les deux. Sur le mobile, l'onglet « Activité » est proposé, mais le chantier s'ouvre toujours sur « Phases » : le fil n'est lu qu'une fois son onglet choisi, en ligne seulement.
 
 Une seule migration ouverte à la fois : celle-ci passe après les consommations et le mode de paie, sauf décision contraire du tech lead.
 

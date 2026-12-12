@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { AcquisitionMethod, grantAllowsCompanyWide, IAccessGrant, Permission } from '@chantia/shared';
+import { AcquisitionMethod, grantAllowsCompanyWide, IAccessGrant, Permission, siteToday } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateEquipmentCommand } from '../../application/commands/create-equipment.command';
@@ -31,7 +31,7 @@ import { UuidPipe } from '@shared/validation/uuid';
 
 /** Today, as the day the computed figures are for. */
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return siteToday(new Date());
 }
 
 /**

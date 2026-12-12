@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { carriesCompanyPrivilege, Permission, type IAccessProfile, type IUser, type IWorksiteMember } from '@chantia/shared';
+import { carriesCompanyPrivilege, Permission, UserRole, type IAccessProfile, type IUser, type IWorksiteMember } from '@chantia/shared';
 import { Alert, Badge, Button, Checkbox, Dialog, Select, Skeleton } from '@/shared/ui';
 import { WorkerIcon } from '@/shared/lib/icons';
 import { ApiError } from '@/shared/api/http-client';
@@ -10,14 +10,23 @@ import { usePermission, useSession } from '@/features/auth';
 import { useAccounts, useMembers, useProfiles, useSetMembers } from '../api/my-worksites.queries';
 
 /**
- * The profile a newly ticked person starts with: the one made from their role,
- * else the first that is not the administrator's.
+ * What may be given on one worksite: never the administrator's profile, nor
+ * one that changes the company — those are given on every worksite, in
+ * Paramètres — nor the old base « Ouvrier » (`worker`): a worker has no
+ * account (PO, 2026-12-11), and the profile, still in the companies made
+ * before, is never given again.
  */
-function defaultProfile(account: IUser, profiles: readonly IAccessProfile[]): string | undefined {
-  return (
-    profiles.find((profile) => profile.baseKey === account.role && !profile.isAdmin) ??
-    profiles.find((profile) => !profile.isAdmin)
-  )?.id;
+export const offeredOnWorksite = (profiles: readonly IAccessProfile[]) =>
+  profiles.filter((profile) => !profile.isAdmin && !carriesCompanyPrivilege(profile.permissions) && profile.baseKey !== UserRole.WORKER);
+
+/**
+ * The profile a newly ticked person starts with, among those offered: the one
+ * made from their role, else the first. A `worker` account has no base profile
+ * any more (#693): the first offered, never none and never one not offered.
+ */
+export function defaultProfile(account: IUser, profiles: readonly IAccessProfile[]): string | undefined {
+  const offered = offeredOnWorksite(profiles);
+  return (offered.find((profile) => profile.baseKey === account.role) ?? offered[0])?.id;
 }
 
 function TeamEditor({
@@ -47,11 +56,7 @@ function TeamEditor({
   const everywhere = new Map(
     members.filter((member) => member.allWorksites).map((member) => [member.userId, member.profileName]),
   );
-  // What may be given on one worksite: never the administrator's profile, nor
-  // one that changes the company — those are given on every worksite, in Paramètres.
-  const options = (profiles.data ?? [])
-    .filter((profile) => !profile.isAdmin && !carriesCompanyPrivilege(profile.permissions))
-    .map((profile) => ({ value: profile.id, label: profile.name }));
+  const options = offeredOnWorksite(profiles.data ?? []).map((profile) => ({ value: profile.id, label: profile.name }));
   const refused = save.error instanceof ApiError && save.error.status === 403;
 
   const toggle = (account: IUser) =>

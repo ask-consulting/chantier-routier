@@ -11,6 +11,8 @@ import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { usePutWorksiteContractAmounts, useWorksiteContractAmounts } from '../api/contract.queries';
+import { contractKeys } from '../api/contract.api';
+import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
 
 /**
  * The market's amounts (docs/28), under `budget:read` on the worksite: without
@@ -20,6 +22,8 @@ import { usePutWorksiteContractAmounts, useWorksiteContractAmounts } from '../ap
  */
 export function MarketAmounts({ worksiteId, sheet }: { worksiteId: string; sheet: IWorksiteContract }) {
   const seesBudget = usePermission(Permission.BUDGET_READ, worksiteId);
+  // budget:read taken away while open: the amounts leave the cache at once, the card with them (as the phone, #708).
+  useForgetWhenDenied(contractKeys.amounts(worksiteId), seesBudget);
   if (!seesBudget) {
     return null;
   }
@@ -89,7 +93,7 @@ type Figured = Pick<IWorksiteContractAmounts, 'amountExclTax' | 'vat' | 'amountI
 function Figures({ figures }: { figures: Figured }) {
   const t = useTranslations('contract.sheet.amounts');
   const locale = useLocale() as Locale;
-  const money = (value: number | null) => (value === null ? t('notWorkedOut') : formatAmount(value, locale, 3));
+  const money = (value: number | null) => (value === null ? t('notWorkedOut') : formatAmount(value, locale));
   const rows: [string, number | null][] = [
     [t('exclTax'), figures.amountExclTax],
     [t('vat'), figures.vat],

@@ -19,6 +19,7 @@ import { ContractItems } from './contract-items';
 let granted = new Set<Permission>(Object.values(Permission));
 vi.mock('@/features/auth', () => ({
   usePermission: (permission: Permission) => granted.has(permission),
+  useAccessGrant: () => ({}),
 }));
 
 const item: IContractItem = {
@@ -350,7 +351,7 @@ describe('ContractImportDialog — the lines at 0 and the warnings (docs/28, B2)
 });
 
 describe('ContractImportDialog — the totals (docs/28, B2-3), under budget:read', () => {
-  const money = (millimes: number) => formatAmount(millimes, 'fr', 3);
+  const money = (millimes: number) => formatAmount(millimes, 'fr');
   const texts = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].map((node) => node.textContent);
 
   it('shows the totals printed beside those worked out, and says each gap — on its row, or the market sheet’s', async () => {

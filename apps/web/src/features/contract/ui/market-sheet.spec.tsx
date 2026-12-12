@@ -8,8 +8,8 @@ import { renderWithProviders } from '@/test/render';
 import { contractKeys } from '../api/contract.api';
 import { factsOf, formOf } from '../model/market-sheet';
 
-const held = vi.hoisted(() => ({ granted: new Set<string>() }));
-vi.mock('@/features/auth', () => ({ usePermission: (permission: string) => held.granted.has(permission) }));
+const held = vi.hoisted(() => ({ granted: new Set<string>(), settled: true }));
+vi.mock('@/features/auth', () => ({ usePermission: (permission: string) => held.granted.has(permission), useAccessSettled: () => held.settled }));
 import { MarketSheet } from './market-sheet';
 
 const URL = '/worksites/ws-1/contract';
@@ -40,6 +40,7 @@ const save = () => fireEvent.click(within(dialog()).getByRole('button', { name: 
 let mock: MockAdapter;
 beforeEach(() => {
   held.granted = new Set([Permission.CONTRACT_READ, Permission.CONTRACT_MANAGE]);
+  held.settled = true;
   mock = new MockAdapter(apiClient);
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.setAttribute('open', '');
@@ -208,7 +209,7 @@ describe('the market’s amounts (docs/28), under budget:read', () => {
   const amountsSent = () => (mock.history.put ?? []).filter((call) => call.url === AMOUNTS_URL).map((call) => JSON.parse(call.data as string));
   const reads = () => mock.history.get.filter((call) => call.url === AMOUNTS_URL).length;
   /** An amount in millimes as the screen writes it, to the millime. */
-  const money = (millimes: number) => formatAmount(millimes, 'fr', 3);
+  const money = (millimes: number) => formatAmount(millimes, 'fr');
   /** The cells' texts as written, their no-break spaces kept: a text query would fold them. */
   const cells = (root: ParentNode = document) => [...root.querySelectorAll('dd')].map((cell) => cell.textContent);
 
@@ -229,6 +230,20 @@ describe('the market’s amounts (docs/28), under budget:read', () => {
     expect(await screen.findByText('Montants du marché')).toBeTruthy();
     expect(cells()).toContain(money(833_000_000));
     expect(screen.queryByRole('button', { name: 'Modifier le montant' })).toBeNull();
+  });
+
+  it('budget:read taken away while open: the card goes and its amounts leave the cache — the sheet stays (as the phone, #708)', async () => {
+    held.granted = new Set([Permission.CONTRACT_READ, Permission.BUDGET_READ]);
+    mock.onGet(URL).reply(200, SHEET);
+    mock.onGet(AMOUNTS_URL).reply(200, AMOUNTS);
+    const view = renderWithProviders(<MarketSheet worksiteId="ws-1" />);
+    expect(await screen.findByText('Montants du marché')).toBeTruthy();
+    await waitFor(() => expect(view.queryClient.getQueryData(contractKeys.amounts('ws-1'))).toEqual(AMOUNTS));
+    held.granted.delete(Permission.BUDGET_READ);
+    view.rerender(<MarketSheet worksiteId="ws-1" />);
+    expect(screen.queryByText('Montants du marché')).toBeNull();
+    expect(view.queryClient.getQueryData(contractKeys.amounts('ws-1'))).toBeUndefined();
+    expect(view.queryClient.getQueryData(contractKeys.sheet('ws-1'))).toEqual(SHEET);
   });
 
   it('changes the amount against its own date as opened, with the preview at the sheet’s rates', async () => {

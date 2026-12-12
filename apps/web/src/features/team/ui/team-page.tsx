@@ -13,9 +13,9 @@ import {
 } from '@chantia/shared';
 import { Alert, Avatar, Button, ButtonLink, Card, Dialog, EmptyState, Skeleton, toneFor } from '@/shared/ui';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, SuccessIcon } from '@/shared/lib/icons';
-import { formatDate } from '@/shared/lib/format';
+import { formatDate, formatMoment } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
-import { directionOf, intlLocale, type Locale } from '@/shared/i18n/config';
+import { directionOf, type Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 import { usePermission } from '@/features/auth';
 import {
@@ -100,10 +100,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   };
 
   const words = { absent: t('absent'), onWorksite: t('onWorksite'), removedTask: t('removedTask') };
-  const timeOf = (iso: string) =>
-    new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short' }).format(
-      new Date(iso),
-    );
+  const timeOf = (iso: string) => formatMoment(iso, locale);
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3">

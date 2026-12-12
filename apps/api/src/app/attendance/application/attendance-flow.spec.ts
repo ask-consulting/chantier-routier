@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AbsenceKind, AbsencePart, ATTENDANCE_AUTO_REASONS, baseGrant, DEFAULT_WORK_HOURS, IRecordAttendance, PayMode, UserRole } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, ATTENDANCE_AUTO_REASONS, baseGrant, DEFAULT_WORK_HOURS, IRecordAttendance, PayMode, Permission, UserRole } from '@chantia/shared';
 import { StaleEditException } from '@shared/domain/exceptions/stale-edit.exception';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
@@ -190,7 +190,9 @@ describe('the roll call of a day', () => {
   });
 
   it('is not taken by whoever may not manage the timesheets there', async () => {
-    await expect(read({ id: 'u', grant: baseGrant(UserRole.WORKER, ['ws']) })).rejects.toThrow(
+    // Reads and records hours, never manages them: what the Ouvrier profile held.
+    const records = { accesses: [{ permissions: [Permission.WORKSITE_READ, Permission.TIMESHEET_READ, Permission.TIMESHEET_RECORD], allWorksites: false, worksiteIds: ['ws'] }] };
+    await expect(read({ id: 'u', grant: records })).rejects.toThrow(
       RollCallNotForWorkersException,
     );
   });
@@ -244,6 +246,21 @@ describe('tapping a worker', () => {
     await record('karim', { present: true }, { date: '2026-12-01' });
 
     expect(recorded.mock.calls.map((call) => call[0].rate)).toEqual([128_000, 140_000]);
+  });
+
+  it('freezes no rate from a line out of bounds — copied from an old hourly rate: the day is at no rate', async () => {
+    port.findRateHistory.mockResolvedValue([
+      { payMode: PayMode.HOUR, rate: 18_500, effectiveFrom: '2026-01-01' },
+      { payMode: PayMode.HOUR, rate: 2_000_000_000, effectiveFrom: '2026-11-01' },
+    ]);
+    await record('karim', { present: true });
+    await record('karim', { present: true }, { date: '2026-10-31' });
+
+    // Not the older line in its place: no rate, to set again.
+    expect(recorded.mock.calls.map((call) => [call[0].payMode, call[0].rate])).toEqual([
+      [null, null],
+      [PayMode.HOUR, 18_500],
+    ]);
   });
 
   it('freezes no rate on an absence', async () => {
@@ -317,6 +334,17 @@ describe('tapping a worker', () => {
     );
   });
 
+  it('takes today’s roll call from midnight in Tunis, still the day before in UTC — and not tomorrow’s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-04T23:30:00.000Z') });
+    try {
+      await record('karim', { present: true }, { date: '2026-12-05' });
+      expect(port.record).toHaveBeenCalledTimes(1);
+      await expect(record('karim', { present: true }, { date: '2026-12-06' })).rejects.toThrow(AttendanceInFutureException);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('refuses to change a validated day, unless the caller may correct it', async () => {
     port.findDay.mockResolvedValue([row({ validatedAt: new Date('2026-11-20T17:00:00.000Z') })]);
 
@@ -351,6 +379,7 @@ describe('tapping a worker', () => {
         correctedByLabel: 'Amel Ben Salah',
         reason: 'Absent, oublié le matin',
         before: { present: true, hours: 8, taskId: 'base', absence: null },
+        ofValidatedDay: true,
       });
     });
 
@@ -427,6 +456,7 @@ describe('tapping a worker', () => {
       expect(recorded.mock.calls[0]?.[1]).toMatchObject({
         reason: ATTENDANCE_AUTO_REASONS.presentOnAbsence,
         before: { present: false, absence: PAID_FULL },
+        ofValidatedDay: false,
       });
     });
 

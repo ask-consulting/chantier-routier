@@ -25,11 +25,12 @@ import { DroppedEquipmentLogsBanner } from '@/features/equipment-day/ui/dropped-
 import { followTheNetwork } from '@/shared/api/online';
 import type { SessionEnd } from '@/shared/api/session';
 import { forgetExpired } from '@/shared/offline/device-store';
-import { forgetExpiredPhotos } from '@/shared/offline/photo-store';
+import { forgetExpiredPhotos, sweepPhotoCaches } from '@/shared/offline/photo-store';
 import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { dark, light } from '@/shared/theme/tokens';
 import { Notice } from '@/shared/ui/kit';
+import { NotKeptBanner } from '@/shared/offline/not-kept-banner';
 import { TopBanners } from '@/shared/ui/top-banners';
 import { OfflineBanner } from '@/features/pending/offline-banner';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -42,6 +43,8 @@ void SplashScreen.preventAutoHideAsync();
 followTheNetwork();
 void forgetExpired();
 forgetExpiredPhotos();
+// Nothing is being taken yet: what the camera left when the app was killed goes.
+sweepPhotoCaches();
 
 /**
  * The app's frame: the five tabs, and what opens over them — the « + » sheet,
@@ -137,6 +140,8 @@ function Screens() {
         {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
         {/* The network lost, the writes waiting or to take up again: said above every screen of the account. */}
         {signedIn && <OfflineBanner />}
+        {/* Entries the phone could not keep: in memory only, until sent. */}
+        {signedIn && <NotKeptBanner />}
         {/* Writes given up past seven days — taps of the roll call, receptions: said on every screen until read. */}
         {signedIn && <DroppedTapsBanner />}
         {signedIn && <DroppedReceptionsBanner />}
@@ -156,7 +161,6 @@ function Screens() {
           <Stack.Protected guard={signedIn}>
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="worksites/[id]" options={{ headerShown: false }} />
-            <Stack.Screen name="publish" options={{ title: t('screens.publish'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="expense" options={{ title: t('screens.expense'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="delivery" options={{ title: t('screens.delivery'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="journal" options={{ title: t('screens.journal'), headerBackTitle: t('screens.back') }} />
@@ -165,8 +169,6 @@ function Screens() {
             <Stack.Screen name="quantities" options={{ title: t('screens.quantities'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="consumption" options={{ title: t('screens.consumption'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="equipment-day" options={{ title: t('screens.equipmentDay'), headerBackTitle: t('screens.back') }} />
-            <Stack.Screen name="posts/[id]" options={{ title: t('screens.comments'), headerBackTitle: t('screens.back') }} />
-            <Stack.Screen name="notifications" options={{ title: t('screens.notifications'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="my-reimbursements" options={{ title: t('screens.myReimbursements'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="pending" options={{ title: t('screens.pending'), headerBackTitle: t('screens.back') }} />

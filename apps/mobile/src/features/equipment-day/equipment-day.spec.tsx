@@ -30,7 +30,7 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
-const DAY_URL = `${BASE}/worksites/rn7/equipment-day`;
+const DAY_URL = `${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/equipment-day`;
 const LOG_URL = `${BASE}/equipment-logs`;
 const FOREMAN = [Permission.WORKSITE_READ, Permission.EQUIPMENT_LOG];
 const today = siteDay();
@@ -55,7 +55,7 @@ const DAY = {
       fleetNumber: null,
       previousMeter: null,
       nextMeter: null,
-      log: { id: 'l1', worksiteId: 'rn7', equipmentId: 'cyl-1', date: today, meterReading: null, runningHours: 6, breakdownHours: 0, fuelLiters: null, note: null, byLabel: 'Amel B.', clockAdjusted: false, updatedAt: '2026-12-10T17:00:00.000Z' },
+      log: { id: 'l1', worksiteId: '00000000-0000-4000-8000-0000000007a7', equipmentId: 'cyl-1', date: today, meterReading: null, runningHours: 6, breakdownHours: 0, tankLiters: null, stationLiters: null, note: null, byLabel: 'Amel B.', clockAdjusted: false, updatedAt: '2026-12-10T17:00:00.000Z' },
     },
   ],
 } as unknown as IEquipmentDay;
@@ -81,14 +81,14 @@ afterEach(() => {
 });
 
 async function open(permissions: string[] = FOREMAN, locale: string | null = null) {
-  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: ['rn7'] }] });
+  api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <SessionProvider>
         <I18nProvider accountLocale={locale} known>
           <EquipmentDayQueueProvider>
-            <EquipmentDayScreen worksiteId="rn7" />
+            <EquipmentDayScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />
           </EquipmentDayQueueProvider>
         </I18nProvider>
       </SessionProvider>
@@ -97,13 +97,14 @@ async function open(permissions: string[] = FOREMAN, locale: string | null = nul
 }
 const posts = () => api.history.post.filter((call) => call.url?.endsWith('/equipment-logs')).map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
 
-async function enter(values: { meter?: string; running?: string; breakdown?: string; fuel?: string }) {
+async function enter(values: { meter?: string; running?: string; breakdown?: string; tank?: string; station?: string }) {
   await fireEvent.press(await screen.findByLabelText('Relever : Niveleuse N12'));
   const name = 'Niveleuse N12';
   if (values.meter !== undefined) await fireEvent.changeText(screen.getByLabelText(`Horomètre du soir (h), ${name}`), values.meter);
   if (values.running !== undefined) await fireEvent.changeText(screen.getByLabelText(`Heures de marche, ${name}`), values.running);
   if (values.breakdown !== undefined) await fireEvent.changeText(screen.getByLabelText(`Heures de panne, ${name}`), values.breakdown);
-  if (values.fuel !== undefined) await fireEvent.changeText(screen.getByLabelText(`Gasoil délivré (L), ${name}`), values.fuel);
+  if (values.tank !== undefined) await fireEvent.changeText(screen.getByLabelText(`Gasoil pris à la cuve (L), ${name}`), values.tank);
+  if (values.station !== undefined) await fireEvent.changeText(screen.getByLabelText(`Gasoil pris à la station (L), ${name}`), values.station);
   await fireEvent.press(screen.getByText('Enregistrer'));
 }
 
@@ -112,8 +113,8 @@ describe('the machines of the day (docs/30 §6)', () => {
     await open();
     expect(await screen.findByText('À relever')).toBeTruthy();
     expect(screen.getByText('Relevé : 6 heures de marche')).toBeTruthy();
-    await waitFor(async () => expect((await readDay('u1', 'rn7', today))?.value).toHaveLength(2));
-    expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toMatch(/dailyRate|120000|byLabel|Amel B/);
+    await waitFor(async () => expect((await readDay('u1', '00000000-0000-4000-8000-0000000007a7', today))?.value).toHaveLength(2));
+    expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toMatch(/(?<!\d)(?:120000)(?!\d)|dailyRate|byLabel|Amel B/);
     await screen.unmount();
   });
 
@@ -128,7 +129,7 @@ describe('the machines of the day (docs/30 §6)', () => {
     await open();
     await screen.findByText('À relever');
     await fireEvent.press(screen.getByText('Hier'));
-    await waitFor(() => expect(api.history.get.some((call) => call.url?.endsWith('/worksites/rn7/equipment-day') && call.params?.date === yesterday)).toBe(true));
+    await waitFor(() => expect(api.history.get.some((call) => call.url?.endsWith('/worksites/00000000-0000-4000-8000-0000000007a7/equipment-day') && call.params?.date === yesterday)).toBe(true));
     await screen.unmount();
   });
 });
@@ -151,23 +152,33 @@ describe('the bounds, checked before sending', () => {
     expect(posts()).toHaveLength(0);
     await screen.unmount();
   });
+
+  it('the tank and the station together past the day’s bound: said, nothing kept', async () => {
+    await open();
+    await enter({ running: '7', tank: '1 900', station: '100,1' });
+    expect(screen.getByText('Cuve et station ensemble dépassent 2000 litres.')).toBeTruthy();
+    expect(posts()).toHaveLength(0);
+    expect((await readQueue('u1')).queue).toHaveLength(0);
+    await screen.unmount();
+  });
 });
 
 describe('sending', () => {
   it('logs under a key of its own: the contract’s body', async () => {
     api.onPost(LOG_URL).reply(201, {});
     await open();
-    await enter({ meter: '4 512', running: '7', breakdown: '1', fuel: '120' });
+    await enter({ meter: '4 512', running: '7', breakdown: '1', tank: '100', station: '20,5' });
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]).toEqual({
       clientId: expect.stringMatching(/^00000000-0000-4000-8000-\d{12}$/),
-      worksiteId: 'rn7',
+      worksiteId: '00000000-0000-4000-8000-0000000007a7',
       equipmentId: 'niv-1',
       date: today,
       meterReading: 4512,
       runningHours: 7,
       breakdownHours: 1,
-      fuelLiters: 120,
+      tankLiters: 100,
+      stationLiters: 20.5,
       note: null,
     });
     await screen.unmount();
@@ -178,8 +189,8 @@ describe('sending', () => {
     await screen.findByText('À relever');
     goOffline();
     api.onPost(LOG_URL).reply(201, {});
-    await enter({ meter: '4512', running: '7', breakdown: '1', fuel: '120' });
-    expect(await screen.findByText('Pas encore envoyé : horomètre 4512, 7 heures de marche, 1 heure de panne, 120 litres')).toBeTruthy();
+    await enter({ meter: '4512', running: '7', breakdown: '1', station: '120' });
+    expect(await screen.findByText('Pas encore envoyé : horomètre 4512, 7 heures de marche, 1 heure de panne, 120 litres à la station')).toBeTruthy();
     expect(posts()).toHaveLength(0);
     await act(async () => goOnline());
     await waitFor(() => expect(posts()).toHaveLength(1));
@@ -220,11 +231,15 @@ describe('what the phone keeps', () => {
   it('a machine as written, and nothing more: a price slipped in rejects it', () => {
     expect(isKeptMachine(machine)).toBe(true);
     expect(isKeptMachine({ ...machine, dailyRate: 120_000 })).toBe(false);
-    expect(isKeptMachine({ ...machine, log: { id: 'l1', meterReading: null, runningHours: 6, breakdownHours: 0, fuelLiters: null, note: null, updatedAt: 'x', byLabel: 'Amel B.' } })).toBe(false);
+    const log = { id: 'l1', meterReading: null, runningHours: 6, breakdownHours: 0, tankLiters: 100, stationLiters: 20, note: null, updatedAt: 'x' };
+    expect(isKeptMachine({ ...machine, log })).toBe(true);
+    expect(isKeptMachine({ ...machine, log: { ...log, stationLiters: '20' } })).toBe(false);
+    expect(isKeptMachine({ ...machine, log: { ...log, tankLiters: '100' } })).toBe(false);
+    expect(isKeptMachine({ ...machine, log: { id: 'l1', meterReading: null, runningHours: 6, breakdownHours: 0, tankLiters: null, stationLiters: null, note: null, updatedAt: 'x', byLabel: 'Amel B.' } })).toBe(false);
   });
 
   it('a queued entry with a field more is never sent', async () => {
-    const entry: QueuedLog = { key: 'k1', worksiteId: 'rn7', equipmentId: 'niv-1', designation: 'Niveleuse', date: today, meterReading: null, runningHours: 7, breakdownHours: 0, fuelLiters: null, note: null, queuedAt: Date.now(), attempts: 0, nextTryAt: Date.now() };
+    const entry: QueuedLog = { key: 'k1', worksiteId: '00000000-0000-4000-8000-0000000007a7', equipmentId: 'niv-1', designation: 'Niveleuse', date: today, meterReading: null, runningHours: 7, breakdownHours: 0, tankLiters: null, stationLiters: null, note: null, queuedAt: Date.now(), attempts: 0, nextTryAt: Date.now() };
     await keepQueue('u1', [entry, { ...entry, key: 'k2', cost: 5 } as QueuedLog]);
     expect((await readQueue('u1')).queue.map((one) => one.key)).toEqual(['k1']);
   });
@@ -232,10 +247,10 @@ describe('what the phone keeps', () => {
   it('is gone when the account signs out', async () => {
     await open();
     await screen.findByText('À relever');
-    await waitFor(async () => expect(await readDay('u1', 'rn7', today)).not.toBeNull());
+    await waitFor(async () => expect(await readDay('u1', '00000000-0000-4000-8000-0000000007a7', today)).not.toBeNull());
     await screen.unmount();
     sessionEnded('signed-out', 'u1', () => undefined);
-    await waitFor(async () => expect(await readDay('u1', 'rn7', today)).toBeNull());
+    await waitFor(async () => expect(await readDay('u1', '00000000-0000-4000-8000-0000000007a7', today)).toBeNull());
     reopen('u1');
   });
 });
@@ -282,14 +297,14 @@ describe('logs entered day after day without network', () => {
 describe('the switch', () => {
   it('stays closed until the API serves the routes: the worksite offers no way in, even with equipment:log', async () => {
     expect(jest.requireActual<typeof import('./ready')>('./ready').EQUIPMENT_DAY_READY).toBe(false);
-    const RN7: IMyWorksite = { id: 'rn7', code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 40, plannedProgress: 45, delayDays: 0, phases: [], nextSteps: [], memberCount: 6 };
-    api.onGet(`${BASE}/my-worksites/rn7`).reply(200, RN7);
-    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: FOREMAN, allWorksites: false, worksiteIds: ['rn7'] }] });
+    const RN7: IMyWorksite = { id: '00000000-0000-4000-8000-0000000007a7', code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 40, plannedProgress: 45, delayDays: 0, phases: [], nextSteps: [], memberCount: 6 };
+    api.onGet(`${BASE}/my-worksites/00000000-0000-4000-8000-0000000007a7`).reply(200, RN7);
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions: FOREMAN, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
     await render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <SessionProvider>
           <I18nProvider accountLocale={null} known>
-            <WorksiteScreen id="rn7" />
+            <WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />
           </I18nProvider>
         </SessionProvider>
       </QueryClientProvider>,

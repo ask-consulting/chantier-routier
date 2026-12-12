@@ -49,6 +49,12 @@ describe('a quantity, as recorded', () => {
     expect(quantityEntry({ doneOn: '2025-12-04', quantity: 1 }, null, now).doneOn).toBe('2025-12-04');
   });
 
+  it('counts the year back from the day in Tunis, half past midnight there', () => {
+    const past = new Date('2026-12-04T23:30:00Z');
+    expect(quantityEntry({ doneOn: '2025-12-05', quantity: 1 }, null, past).doneOn).toBe('2025-12-05');
+    expect(field(() => quantityEntry({ doneOn: '2025-12-04', quantity: 1 }, null, past))).toBe('form.errors.dayTooEarly');
+  });
+
   it('wants both ends of a stretch, in order', () => {
     expect(field(() => quantityEntry({ doneOn: '2026-12-04', quantity: 1, pkStartM: 100 }, null, now))).toBe('form.errors.pkBothEnds');
     expect(field(() => quantityEntry({ doneOn: '2026-12-04', quantity: 1, pkStartM: 500, pkEndM: 100 }, null, now))).toBe(

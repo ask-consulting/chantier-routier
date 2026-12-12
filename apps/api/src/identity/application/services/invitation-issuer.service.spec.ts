@@ -22,7 +22,7 @@ function setup(reissued: boolean) {
     invitations as unknown as InvitationRepositoryPort,
     { findById: async () => ({ id: 'org-1', name: 'Batimed' }) } as unknown as OrganizationRepositoryPort,
     {
-      issueInvitationToken: () => ({ token: 'clear', tokenHash: 'hash', expiresAt: new Date('2026-12-11T00:00:00Z') }),
+      issueInvitationToken: () => ({ token: 'clear', tokenHash: 'hash', expiresAt: new Date('2026-12-10T23:30:00Z') }),
     } as unknown as TokenIssuerPort,
     notifications as never,
     { getOrThrow: () => ({ webAppUrl: 'https://app' }) } as unknown as ConfigService,
@@ -49,8 +49,10 @@ describe('InvitationIssuer, on a resend', () => {
       invitationPath: '/invitation#clear',
     });
     // And so in the mail: the browser never sends the fragment — no host, no Referer sees it.
-    const mailed = notifications.executeDetached.mock.calls.at(-1)?.[0] as { data: { invitationUrl: string } };
+    const mailed = notifications.executeDetached.mock.calls.at(-1)?.[0] as { data: { invitationUrl: string; expiresAt: string } };
     expect(mailed.data.invitationUrl).toMatch(/\/invitation#clear$/);
+    // Its last day as it is in Tunis, half past midnight there.
+    expect(mailed.data.expiresAt).toBe('2026-12-11');
 
     expect(invitations.reissue).toHaveBeenCalledWith('inv-1', 'hash', expect.any(Date), expect.any(Date), 5);
     // The other links close inside `reissue`, in its transaction.

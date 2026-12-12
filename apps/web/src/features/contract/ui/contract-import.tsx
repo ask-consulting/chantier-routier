@@ -268,7 +268,7 @@ export function ContractImportDialog({
                       {formatQuantity(line.contractQuantity, locale)}
                       {line.zeroQuantity && <span className="block text-xs text-muted">{t('importZeroLine')}</span>}
                     </TD>
-                    {priced && <TD numeric>{formatAmount(line.unitPrice, locale, 3)}</TD>}
+                    {priced && <TD numeric>{formatAmount(line.unitPrice, locale)}</TD>}
                   </TRow>
                 ))}
               </tbody>
@@ -320,7 +320,7 @@ function ImportWarnings({ warnings, truncated }: { warnings: readonly IContractI
   if (warnings.length === 0) {
     return null;
   }
-  const money = (value: unknown) => (typeof value === 'number' ? formatAmount(value, locale, 3) : '—');
+  const money = (value: unknown) => (typeof value === 'number' ? formatAmount(value, locale) : '—');
   const say = (warning: IContractImportWarning) => {
     switch (warning.code) {
       // Under budget:read only: the API sends none without it.
@@ -375,7 +375,7 @@ function ImportTotals({ printed, computed }: { printed: IContractTotals | null |
   if (!printed && !computed) {
     return null;
   }
-  const money = (value: number | null | undefined) => (value === null || value === undefined ? '—' : formatAmount(value, locale, 3));
+  const money = (value: number | null | undefined) => (value === null || value === undefined ? '—' : formatAmount(value, locale));
   return (
     <Table>
       <THead>

@@ -2,7 +2,8 @@ import { grantAllows, type IAccessGrant, type Permission } from '@chantia/shared
 import { useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { apiClient, NetworkError } from '@/shared/api/http-client';
-import { keep, read } from '@/shared/offline/device-store';
+import { heldAccount, keep, read } from '@/shared/offline/device-store';
+import { purgeByRights } from '@/shared/offline/kept-under-rights';
 import { useSession } from './session-provider';
 
 export const MY_ACCESS_KEY = ['me', 'access'] as const;
@@ -21,7 +22,12 @@ const kept = (grant: IAccessGrant): KeptGrant => ({
 export async function fetchMyAccess(accountId: string): Promise<IAccessGrant> {
   try {
     const grant = (await apiClient.get<IAccessGrant>('/me/access')).data;
+    // Another account by the time it answers: nothing kept, nothing purged under this one's name.
+    if (heldAccount() !== accountId) {
+      return grant;
+    }
     await keep(accountId, 'access', kept(grant));
+    await purgeByRights(accountId, grant);
     return grant;
   } catch (error) {
     const stored = error instanceof NetworkError ? await read<KeptGrant>(accountId, 'access') : null;
@@ -64,6 +70,19 @@ export function useAccessKnown(): { state: 'reading' | 'known' | 'failed'; retry
   const { refetch } = grant;
   const retry = useCallback(() => void refetch(), [refetch]);
   return { state: grant.data !== undefined ? 'known' : grant.isError ? 'failed' : 'reading', retry };
+}
+
+/**
+ * True once the account's rights are known and not being read again — back in
+ * the foreground, `/me/access` is read anew. A request only a right allows (the
+ * amounts under budget:read) waits for this, rather than leaving alongside a
+ * reading that may take the right away and coming back with a 403 (the web's
+ * `useAccessSettled`, #713).
+ */
+export function useAccessSettled(): boolean {
+  const { user } = useSession();
+  const grant = useGrant();
+  return user !== null && grant.data !== undefined && !grant.isFetching;
 }
 
 /** The same check, for several worksites at once (a list to choose from). */

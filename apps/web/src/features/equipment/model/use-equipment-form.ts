@@ -11,6 +11,7 @@ import {
   type IEquipment,
   type IEquipmentCategory,
 } from '@chantia/shared';
+import { today } from '@/shared/lib/typed';
 import { ApiError } from '@/shared/api/http-client';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
@@ -57,10 +58,6 @@ export interface EquipmentFormValues {
 
 type Field = keyof EquipmentFormValues;
 type FieldErrors = Partial<Record<Field, EquipmentFieldErrorKey>>;
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function text(value: string | number | null | undefined): string {
   return value === null || value === undefined ? '' : String(value);

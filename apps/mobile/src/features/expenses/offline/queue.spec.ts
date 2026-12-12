@@ -4,7 +4,7 @@ import { NetworkError } from '@/shared/api/http-client';
 import { forgetPhotosExcept, keepPhoto } from '@/shared/offline/photo-store';
 import { files } from '@/test/file-system';
 import { bodyOf, isQueuedExpense, LOCAL_ERROR_TRIES, nextDue, outcomeOf, splitByAge, waiting, type QueuedExpense } from './queue';
-import { acknowledgeDropped, isKeptWorker, keepQueue, keepWorkers, readQueue, readWorkers } from './storage';
+import { acknowledgeDropped, isKeptMachine, isKeptWorker, keepMachines, keepQueue, keepWorkers, readMachines, readQueue, readWorkers } from './storage';
 
 const DAY = 86_400_000;
 /** A key as the phone makes them: a UUID. */
@@ -12,7 +12,7 @@ const K = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}
 const NOW = Date.UTC(2026, 11, 6, 9);
 const entry = (more: Partial<QueuedExpense> = {}): QueuedExpense => ({
   key: K(1),
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   worksiteName: 'RN7 nord',
   type: ExpenseType.FUEL,
   amount: 12_500,
@@ -147,12 +147,42 @@ describe('an advance and its worker (docs/21 §3)', () => {
   });
 
   it('keeps the team per account and worksite, names only — anything more is not read back', async () => {
-    await keepWorkers('u1', 'rn7', [{ id: K(7), name: 'Zied Hammami' }]);
-    expect((await readWorkers('u1', 'rn7'))?.value).toEqual([{ id: K(7), name: 'Zied Hammami' }]);
+    await keepWorkers('u1', '00000000-0000-4000-8000-0000000007a7', [{ id: K(7), name: 'Zied Hammami' }]);
+    expect((await readWorkers('u1', '00000000-0000-4000-8000-0000000007a7'))?.value).toEqual([{ id: K(7), name: 'Zied Hammami' }]);
     expect(await readWorkers('u1', 'villa')).toBeNull();
-    expect(await readWorkers('u2', 'rn7')).toBeNull();
+    expect(await readWorkers('u2', '00000000-0000-4000-8000-0000000007a7')).toBeNull();
     expect(isKeptWorker({ id: K(7), name: 'Zied', rate: 35_000 })).toBe(false);
     expect(isKeptWorker({ id: 'w7', name: 'Zied' })).toBe(false);
     expect(isKeptWorker({ id: K(7), name: '' })).toBe(false);
+  });
+});
+
+describe('a fuel or repair expense and its machine (docs/30 §12.4)', () => {
+  const SITE = '00000000-0000-4000-8000-0000000007a7';
+  const GRADER = { id: K(9), designation: 'Niveleuse', fleetNumber: 'NIV-2' };
+
+  it('is read back with its machine — a UUID, on those two kinds only — and sent as kept', () => {
+    expect(isQueuedExpense(entry({ equipmentId: K(9) }))).toBe(true);
+    expect(isQueuedExpense(entry({ type: ExpenseType.REPAIR, equipmentId: K(9) }))).toBe(true);
+    expect(isQueuedExpense(entry({ type: ExpenseType.RENTAL, equipmentId: K(9) }))).toBe(false);
+    expect(isQueuedExpense(entry({ equipmentId: 'NIV-2' }))).toBe(false);
+    expect(bodyOf(entry({ equipmentId: K(9) }), null)).toMatchObject({ type: 'fuel', equipmentId: K(9) });
+    expect(bodyOf(entry(), null)).not.toHaveProperty('equipmentId');
+  });
+
+  it('takes a machine refused for a refusal on its row', () => {
+    const refused = new ApiError(400, 'x', [{ field: 'equipmentId', code: 'expenses.errors.invalid', message: 'x' }]);
+    expect(outcomeOf(refused, 0)).toEqual({ kind: 'refused', reason: 'expense.errors.equipmentId' });
+    expect(isQueuedExpense(entry({ equipmentId: K(9), refused: 'expense.errors.equipmentId' }))).toBe(true);
+  });
+
+  it('keeps the machines per account, worksite and day, names only — another day’s are never read for this one', async () => {
+    await keepMachines('u1', SITE, '2026-12-06', [GRADER, { ...GRADER, id: K(8), fleetNumber: null }]);
+    expect((await readMachines('u1', SITE, '2026-12-06'))?.value).toHaveLength(2);
+    expect(await readMachines('u1', SITE, '2026-12-05')).toBeNull();
+    expect(await readMachines('u2', SITE, '2026-12-06')).toBeNull();
+    expect(isKeptMachine({ ...GRADER, dailyRate: 450_000 })).toBe(false);
+    expect(isKeptMachine({ ...GRADER, id: 'm9' })).toBe(false);
+    expect(isKeptMachine({ ...GRADER, designation: '' })).toBe(false);
   });
 });

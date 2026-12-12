@@ -20,6 +20,7 @@ import { MyReimbursementsController } from '../../src/app/reimbursement/presenta
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
 import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directory.port';
+import { ACCOUNT_NAMES } from '../../src/app/shared/accounts/account-names.port';
 import { ACCOUNT_WORKERS } from '../../src/app/shared/accounts/account-workers.port';
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
@@ -28,7 +29,7 @@ import { PrismaAccountDirectory } from '../../src/identity/infrastructure/reposi
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
-import { atOnce, harness, ROUNDS } from './harness';
+import { atOnce, harness, ROUNDS, saidIn } from './harness';
 
 const SECRET = 'test-only-secret-for-the-reimbursement-spec-7c1d';
 const ISSUER = 'chantia-identity';
@@ -62,6 +63,7 @@ describe('paying people back, through HTTP', () => {
         { provide: PAYROLL_PORT, useValue: new PayrollRepository(h.prisma) },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: ACCOUNT_DIRECTORY, useValue: directory },
+        { provide: ACCOUNT_NAMES, useValue: directory },
         { provide: ACCOUNT_WORKERS, useValue: directory },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
@@ -337,7 +339,7 @@ describe('paying people back, through HTTP', () => {
       const token = await tokenOf(c.organizationId, c.sami);
       expect((await mine(token)).advances).toEqual([{ date: today, amount: 30_000, worksiteName: 'RN7' }]);
 
-      await h.base.payrollMonth.create({ data: { organizationId: c.organizationId, month: today.slice(0, 7), closedAt: new Date(), closedById: c.accounts[0]!.id, closedByLabel: 'Admin' } });
+      await h.base.payrollMonth.create({ data: { organizationId: c.organizationId, month: today.slice(0, 7), closedAt: new Date(), closedById: c.accounts[0]!.id } });
       expect((await mine(token)).advances).toEqual([]);
     });
 
@@ -362,7 +364,7 @@ describe('paying people back, through HTTP', () => {
       const reply = await send(await tokenOf(b.organizationId, a.sami), 'GET', '/me/reimbursements');
       // The account is no one in B: refused before any read.
       expect(reply.statusCode).toBe(401);
-      expect(reply.body).not.toMatch(/20000|9000|2026-11-0[45]/);
+      expect(saidIn(reply.body)).not.toMatch(/20000|9000|2026-11-0[45]/);
     });
   });
 });

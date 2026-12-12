@@ -4,7 +4,7 @@ import { forgetAccount, keep, MAX_AGE_MS, reopen } from '@/shared/offline/device
 import { isKeptDay, keepDay, keptOf, readDay } from './kept-day';
 
 const DAY: IJournalDay = {
-  worksiteId: 'rn7',
+  worksiteId: '00000000-0000-4000-8000-0000000007a7',
   date: '2026-12-05',
   version: 2,
   weather: JournalWeather.RAIN,
@@ -44,12 +44,12 @@ beforeEach(async () => {
 
 describe('a day’s page kept on the phone', () => {
   it('holds the facts, the notes and the closing only — no photo link, no weather, no one’s id', async () => {
-    await keepDay('u1', 'rn7', DAY);
-    const raw = JSON.stringify(await AsyncStorage.getItem('chantia.device.u1.journal.day.rn7'));
+    await keepDay('u1', '00000000-0000-4000-8000-0000000007a7', DAY);
+    const raw = JSON.stringify(await AsyncStorage.getItem('chantia.device.u1.journal.day.00000000-0000-4000-8000-0000000007a7'));
     for (const left of ['sig=secret', 'files.test', 'Pluie', 'rain', 'u2', 't1', 'Amel B.', 'receivedAt', 'version']) {
       expect(raw).not.toContain(left);
     }
-    const kept = await readDay('u1', 'rn7', '2026-12-05');
+    const kept = await readDay('u1', '00000000-0000-4000-8000-0000000007a7', '2026-12-05');
     expect(kept?.day).toEqual(keptOf(DAY));
     expect(kept?.day.entries[0]).toEqual(expect.objectContaining({ text: 'Canalisation touchée.', authorLabel: 'Karim T.', taskLabel: 'Terrassement' }));
     expect(kept?.day.closedAt).toBe('2026-12-05T16:30:00.000Z');
@@ -74,13 +74,13 @@ describe('a day’s page kept on the phone', () => {
 
   it('is that day’s only, seven days at most, for its own account, and gone with it', async () => {
     const now = Date.now();
-    await keepDay('u1', 'rn7', DAY);
-    expect(await readDay('u1', 'rn7', '2026-12-06')).toBeNull();
-    expect(await readDay('u2', 'rn7', '2026-12-05')).toBeNull();
+    await keepDay('u1', '00000000-0000-4000-8000-0000000007a7', DAY);
+    expect(await readDay('u1', '00000000-0000-4000-8000-0000000007a7', '2026-12-06')).toBeNull();
+    expect(await readDay('u2', '00000000-0000-4000-8000-0000000007a7', '2026-12-05')).toBeNull();
     expect(await readDay('u1', '../x', '2026-12-05')).toBeNull();
-    await keep('u1', 'journal.day.villa', keptOf(DAY), now - MAX_AGE_MS - 1);
-    expect(await readDay('u1', 'villa', '2026-12-05')).toBeNull();
+    await keep('u1', 'journal.day.00000000-0000-4000-8000-0000000007b1', keptOf(DAY), now - MAX_AGE_MS - 1);
+    expect(await readDay('u1', '00000000-0000-4000-8000-0000000007b1', '2026-12-05')).toBeNull();
     await forgetAccount('u1');
-    expect(await readDay('u1', 'rn7', '2026-12-05')).toBeNull();
+    expect(await readDay('u1', '00000000-0000-4000-8000-0000000007a7', '2026-12-05')).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ActivityLog } from '@shared/activity/activity-log';
 import { Prisma } from '@prisma/client';
 import {
   ContractItemOrigin,
@@ -839,6 +840,21 @@ export class ContractRepository implements ContractPort {
         include: entryInclude,
       });
       await recomputeProgress(tx, organizationId, [share.taskId]);
+      // The feed says how much of which contract line, on which task, and
+      // where — never a price, never the note. Read under the locks held.
+      const named = await tx.taskContractItem.findUniqueOrThrow({
+        where: { id: share.id },
+        select: { task: { select: { label: true } }, contractItem: { select: { label: true, unit: true } } },
+      });
+      await ActivityLog.record(tx, organizationId, {
+        worksiteId: share.worksiteId,
+        kind: 'quantity.recorded',
+        occurredAt: row.createdAt,
+        actorId: enteredById,
+        task: { id: share.taskId, label: named.task.label },
+        subject: { id: share.contractItemId, label: named.contractItem.label },
+        params: { quantity: row.quantity.toNumber(), unit: named.contractItem.unit, pkStartM: row.pkStartM, pkEndM: row.pkEndM },
+      });
       return toEntry(row);
     });
   }

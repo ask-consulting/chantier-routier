@@ -10,6 +10,8 @@ import { ContractScreen, CostsScreen, HomeScreen, JournalScreen, LinearScreen } 
  */
 
 let held: Permission[] = [];
+/** What each screen told the contract's cache: `false` — forget it all. */
+const forgets = vi.hoisted(() => [] as boolean[]);
 vi.mock('@/features/auth/model/use-permissions', async (actual) => ({
   ...(await actual<object>()),
   useEveryPermission: (wanted: readonly Permission[]) => wanted.every((permission) => held.includes(permission)),
@@ -29,6 +31,7 @@ vi.mock('@/features/contract', () => ({
   ExpectedLatePenalty: () => null,
   TaskQuantities: () => null,
   LinearView: () => <p>la route</p>,
+  useForgetContractWhenDenied: (allowed: boolean) => void forgets.push(allowed),
 }));
 vi.mock('@/features/costs', () => ({
   WorksiteCostDashboard: () => <p>les coûts</p>,
@@ -57,6 +60,22 @@ describe('worksite screens reached without the right', () => {
     renderWithProviders(<Screen />);
     expect(screen.getByText('Accès refusé')).toBeTruthy();
     expect(screen.queryByText(/bordereau|la route|les coûts|le journal/)).toBeNull();
+  });
+
+  it.each([
+    ['the linear view', LinearScreen],
+    ['the schedule', ContractScreen],
+  ] as const)('%s, the screen that stays, forgets the contract when contract:read is held nowhere — keeps it when held', (_case, Screen) => {
+    forgets.length = 0;
+    held = [Permission.WORKSITE_READ];
+    renderWithProviders(<Screen />);
+    expect(forgets).toContain(false);
+    cleanup();
+    forgets.length = 0;
+    held = [Permission.WORKSITE_READ, Permission.CONTRACT_READ];
+    renderWithProviders(<Screen />);
+    expect(forgets.length).toBeGreaterThan(0);
+    expect(forgets).not.toContain(false);
   });
 
   it.each([
