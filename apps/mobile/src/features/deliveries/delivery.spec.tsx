@@ -978,6 +978,15 @@ describe('DeliveryScreen, on the API', () => {
     expect((await screen.findByLabelText('Photo du bon, BC-2026-0007')).props.source).toEqual({ uri: 'https://files.test/signed?x=2' });
   });
 
+  it('refused a note’s photo: asked once', async () => {
+    api.onGet(DELIVERIES_URL).reply(200, [delivered('d1')]);
+    api.onGet(`${BASE}/deliveries/d1/note`).reply(403, {});
+    await open();
+    await fireEvent.press(await screen.findByText('Voir le bon'));
+    expect(await screen.findByText('Le bon n’a pas pu être lu.')).toBeTruthy();
+    expect(api.history.get.filter((call) => call.url?.endsWith('/d1/note'))).toHaveLength(1);
+  });
+
   it('speaks Arabic: units, materials and plurals', async () => {
     const rtl = jest.replaceProperty(I18nManager, 'isRTL', true);
     api.onGet(DELIVERIES_URL).reply(200, [delivered('d1', { lines: [] }), delivered('d2', { id: 'd2', hasNotePhoto: false })]);

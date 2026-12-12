@@ -16,14 +16,20 @@ const BY_CODE: Record<string, string> = {
   [HSE_ERRORS.occurredInFuture]: 'hse.form.problem.occurredInFuture',
   [HSE_ERRORS.occurredTooLongAgo]: 'hse.tooOld',
   [HSE_ERRORS.tooManyPhotos]: 'hse.form.problem.tooManyPhotos',
+  [HSE_ERRORS.actionAlreadyDone]: 'hse.actionRefused.alreadyDone',
+  [HSE_ERRORS.actionWithdrawn]: 'hse.actionRefused.withdrawn',
+  [HSE_ERRORS.notClosable]: 'hse.actionRefused.notClosable',
 };
+
+/** The forms that change a report: each its own words (`hse.<form>.*`). */
+export type HseForm = 'cancelForm' | 'correctForm' | 'doneForm' | 'withdrawForm' | 'closeForm';
 
 /**
  * A cancel's or a correction's refusal as a message key. No answer, or a
  * server error: it may have been done, and the list is read again. A refusal
  * this screen does not know has the form's own words, never a raw code.
  */
-export function refusalKey(error: unknown, form: 'cancelForm' | 'correctForm'): string {
+export function refusalKey(error: unknown, form: HseForm): string {
   if (!(error instanceof ApiError) || error.status >= 500 || error.status === 408) return 'hse.noAnswer';
   const known = (error.fields ?? []).map((one) => BY_CODE[one.code]).find((key) => key !== undefined);
   if (known) return known;

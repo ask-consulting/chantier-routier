@@ -1,8 +1,8 @@
-import { ApiError, HseEventKind, type ICancelHseEvent, type ICorrectHseEvent, type IHseEvent } from '@chantia/shared';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { ApiError, HseEventKind, type ICancelHseEvent, type ICloseHseEvent, type ICorrectHseEvent, type IHseEvent, type IWithdrawHseAction } from '@chantia/shared';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { useOnlyThisScope, type HseScope } from './rights';
-import { cancelHseEvent, correctHseEvent, fetchHseEvents, fetchSafetyTalks } from './api';
+import { cancelHseEvent, closeHseEvent, correctHseEvent, fetchHseEvents, fetchSafetyTalks, markHseActionDone, withdrawHseAction } from './api';
 
 const KINDS: readonly string[] = Object.values(HseEventKind);
 
@@ -43,34 +43,31 @@ export function useSafetyTalks(accountId: string, worksiteId: string, scope: Hse
   return talks;
 }
 
-/** Refused: this account may no longer do it — its rights are read again, and the screen follows them. */
-const rereadIfRefused = (queries: QueryClient) => (error: Error) => {
-  if (error instanceof ApiError && error.status === 403) {
-    void queries.invalidateQueries({ queryKey: MY_ACCESS_KEY });
-  }
-};
-
-/** Cancelling a report, online only; the list is read again whatever the answer — another may have cancelled it first. */
-export function useCancelHseEvent(accountId: string, worksiteId: string, eventId: string) {
+/** A report changed online only; the list is read again whatever the answer — another may have changed it first. */
+export function useHseWrite<Body>(accountId: string, worksiteId: string, write: (body: Body) => Promise<void>) {
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: (body: ICancelHseEvent) => cancelHseEvent(worksiteId, eventId, body),
+    mutationFn: write,
     // What was sent leaves the memory with the form.
     gcTime: 0,
-    onError: rereadIfRefused(queries),
+    // Refused: this account may no longer do it — its rights are read again, and the screen follows them.
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 403) {
+        void queries.invalidateQueries({ queryKey: MY_ACCESS_KEY });
+      }
+    },
     networkMode: 'always',
     onSettled: () => queries.invalidateQueries({ queryKey: hseEventsKey(accountId, worksiteId) }),
   });
 }
 
-/** Correcting a report, online only; the list is read again whatever the answer — a 409 says it changed in between. */
-export function useCorrectHseEvent(accountId: string, worksiteId: string, eventId: string) {
-  const queries = useQueryClient();
-  return useMutation({
-    mutationFn: (body: ICorrectHseEvent) => correctHseEvent(worksiteId, eventId, body),
-    gcTime: 0,
-    onError: rereadIfRefused(queries),
-    networkMode: 'always',
-    onSettled: () => queries.invalidateQueries({ queryKey: hseEventsKey(accountId, worksiteId) }),
-  });
-}
+export const useCancelHseEvent = (accountId: string, worksiteId: string, eventId: string) =>
+  useHseWrite<ICancelHseEvent>(accountId, worksiteId, (body) => cancelHseEvent(worksiteId, eventId, body));
+export const useCorrectHseEvent = (accountId: string, worksiteId: string, eventId: string) =>
+  useHseWrite<ICorrectHseEvent>(accountId, worksiteId, (body) => correctHseEvent(worksiteId, eventId, body));
+export const useCloseHseEvent = (accountId: string, worksiteId: string, eventId: string) =>
+  useHseWrite<ICloseHseEvent>(accountId, worksiteId, (body) => closeHseEvent(worksiteId, eventId, body));
+export const useHseActionDone = (accountId: string, worksiteId: string, eventId: string, actionId: string) =>
+  useHseWrite<void>(accountId, worksiteId, () => markHseActionDone(worksiteId, eventId, actionId));
+export const useWithdrawHseAction = (accountId: string, worksiteId: string, eventId: string, actionId: string) =>
+  useHseWrite<IWithdrawHseAction>(accountId, worksiteId, (body) => withdrawHseAction(worksiteId, eventId, actionId, body));

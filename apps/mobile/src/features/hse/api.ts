@@ -1,4 +1,4 @@
-import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseEventCreated, IHsePhotoLink, IHseTeamMember, ISafetyTalk, ISafetyTalkPage, ISafetyTalkSheetLink } from '@chantia/shared';
+import type { ICancelHseEvent, ICloseHseEvent, ICorrectHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseEventCreated, IHsePhotoLink, IHseTeamMember, ISafetyTalk, ISafetyTalkPage, ISafetyTalkSheetLink, IWithdrawHseAction } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 
 const eventsPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/hse-events`;
@@ -53,4 +53,21 @@ export async function cancelHseEvent(worksiteId: string, eventId: string, body: 
 /** Under `hse:manage`: the whole report again, with why; what it said before stays readable. Online only. */
 export async function correctHseEvent(worksiteId: string, eventId: string, body: ICorrectHseEvent): Promise<void> {
   await apiClient.put(`${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}`, body);
+}
+
+const actionPath = (worksiteId: string, eventId: string, actionId: string) => `${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}/actions/${encodeURIComponent(actionId)}`;
+
+/** Under `hse:manage`: nothing takes it back. */
+export async function markHseActionDone(worksiteId: string, eventId: string, actionId: string): Promise<void> {
+  await apiClient.post(`${actionPath(worksiteId, eventId, actionId)}/done`);
+}
+
+/** Under `hse:manage`: decided by mistake — kept, readable, with why. */
+export async function withdrawHseAction(worksiteId: string, eventId: string, actionId: string, body: IWithdrawHseAction): Promise<void> {
+  await apiClient.post(`${actionPath(worksiteId, eventId, actionId)}/withdraw`, body);
+}
+
+/** Under `hse:manage`: an accident nothing more is expected of, with why. */
+export async function closeHseEvent(worksiteId: string, eventId: string, body: ICloseHseEvent): Promise<void> {
+  await apiClient.post(`${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}/close`, body);
 }

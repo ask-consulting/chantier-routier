@@ -1372,6 +1372,40 @@ export const fr = {
     // A correction refused on the API's rules (#717), the web's words.
     victimNotOnWorksite: 'Une des personnes choisies n’est pas sur ce chantier.',
     tooOld: 'Arrivé il y a plus de 7 jours : trop ancien pour l’application.',
+    leave: {
+      title: 'Saisie non envoyée',
+      said: 'Ce que vous avez saisi sera perdu.',
+      stay: 'Continuer la saisie',
+      go: 'Abandonner la saisie',
+    },
+    // The web's words (hse.actionForm.*, hse.closeForm.*, hse.form.errors.*) where the two say alike.
+    doneForm: {
+      open: 'Marquer faite',
+      forGood: 'On ne peut pas revenir dessus.',
+      keep: 'Pas encore',
+      failed: 'La suite n’a pas été marquée faite. Réessayez.',
+    },
+    withdrawForm: {
+      open: 'Retirer la suite',
+      explain: 'Pour une suite décidée par erreur : elle reste lisible, marquée retirée.',
+      reason: 'Pourquoi la retirer',
+      confirm: 'Retirer la suite',
+      keep: 'Garder la suite',
+      failed: 'La suite n’a pas été retirée. Réessayez.',
+    },
+    closeForm: {
+      open: 'Clore sans suite',
+      explain: 'Un accident sans suite à donner se clôt avec la raison ; une suite ajoutée plus tard le rouvre.',
+      reason: 'Pourquoi aucune suite',
+      confirm: 'Clore sans suite',
+      keep: 'Garder ouvert',
+      failed: 'L’accident n’a pas été clos. Réessayez.',
+    },
+    actionRefused: {
+      alreadyDone: 'Cette suite était déjà marquée faite : la liste a été mise à jour.',
+      withdrawn: 'Cette suite a déjà été retirée : la liste a été mise à jour.',
+      notClosable: 'Cet accident ne peut plus être clos sans suite : la liste a été mise à jour.',
+    },
     // The web's words (hse.correct, hse.form.correction*, hse.form.errors.*) where the two say alike.
     correctForm: {
       open: 'Corriger la déclaration',

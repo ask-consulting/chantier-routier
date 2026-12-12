@@ -2,6 +2,7 @@ import { HSE_LIMITS, HseEventKind, HseSeverity, type ICorrectHseEvent, type IHse
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { useSayTyped, type SayTyped } from '@/shared/lib/use-ask-before-losing';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Chip } from '@/shared/ui/kit';
@@ -26,7 +27,7 @@ export const correctable = (event: IHseEvent): boolean =>
  * read when the form was opened too, so a change in between — the list is read
  * again under it — is refused, never overwritten. Online only.
  */
-export function CorrectReport({ event, accountId, worksiteId }: { event: IHseEvent; accountId: string; worksiteId: string }) {
+export function CorrectReport({ event, accountId, worksiteId, onTyped }: { event: IHseEvent; accountId: string; worksiteId: string; onTyped: SayTyped }) {
   const { t } = useI18n();
   const colors = useColors();
   // The report as it was when the form was opened: what its fields were filled from. Null: closed.
@@ -37,6 +38,11 @@ export function CorrectReport({ event, accountId, worksiteId }: { event: IHseEve
   const [severity, setSeverity] = useState<HseSeverity | null>(null);
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+  // Against the report the fields were filled from, never the list read again since.
+  const changed =
+    read !== null &&
+    (description !== (read.description ?? '') || place !== (read.place ?? '') || actions !== (read.immediateActions ?? '') || severity !== (read.severity ?? null) || reason.trim() !== '');
+  useSayTyped(changed, onTyped);
   const correct = useCorrectHseEvent(accountId, worksiteId, event.id);
   const accident = (read ?? event).kind === HseEventKind.ACCIDENT;
   const field = [styles.field, { borderColor: colors.border, color: colors.fg, backgroundColor: colors.surfaceRaised }];
