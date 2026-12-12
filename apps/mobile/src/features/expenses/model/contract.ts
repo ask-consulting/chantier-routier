@@ -44,11 +44,11 @@ export type Contracts =
 /** The one chosen is no longer there: another to choose, or no list left to choose from (the web's words). */
 export const goneWords = ({ kind }: Contracts): string => (kind === 'denied' || kind === 'none' ? 'expense.contractGoneNoList' : 'expense.contractGone');
 
-/** The person's answer there: a contract, or none (`null`) — `unread` when « none » was all there was to choose. */
+/** The person's answer there: a contract, or none (`null`) — `unseen` when « none » was said with no contract shown. */
 export interface ContractChoice {
   worksiteId: string;
   id: string | null;
-  unread: boolean;
+  unseen: boolean;
 }
 
 /**
@@ -67,7 +67,7 @@ export function contractAnswer(contracts: Contracts, choice: ContractChoice | nu
       return choice?.id === null ? null : undefined;
     case 'list':
       if (choice?.id === null) {
-        return choice.unread ? undefined : null;
+        return choice.unseen ? undefined : null;
       }
       return contracts.offered.find((one) => one.id === choice?.id)?.id;
   }

@@ -155,7 +155,7 @@ const TILES = contract(C2, 'Carrelage');
 const PAINT_NAME = '\u2068Peinture\u2069 · \u2068Sotrapel\u2069';
 const TILES_NAME = '\u2068Carrelage\u2069 · \u2068Sotrapel\u2069';
 const ASK = 'Choisissez le contrat payé, ou « Hors contrat ».';
-const GONE = /^Ce contrat, ou ce chantier, ne vous est plus ouvert/;
+const GONE = 'Ce contrat, ou ce chantier, ne vous est plus ouvert. Avant de recommencer, vérifiez avec le bureau que cette dépense n’est pas déjà enregistrée.';
 const NO_LIST = /^Le contrat choisi n’est plus visible ici\. Si vous enregistrez ce paiement hors contrat/;
 const LOST = /^Le contrat choisi n’est plus visible ici/;
 const EFFECT = 'Ce paiement comptera dans le coût du chantier, en plus des contrats.';
@@ -382,6 +382,47 @@ describe('the contract a « Sous-traitance » expense pays (docs/35 §5)', () =>
     await submit();
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0]).not.toHaveProperty('subcontractId');
+  });
+
+  it.each([
+    ['the last contract gone', () => api.onGet(CONTRACTS_URL).reply(200, []), () => api.onGet(CONTRACTS_URL).reply(200, [PAINT])],
+    ['the list refused', () => api.onGet(CONTRACTS_URL).reply(403), () => api.onGet(CONTRACTS_URL).reply(200, [PAINT])],
+  ] as const)('%s, « outside » chosen, then a list read before it is sent: asked again', async (_why, lose, back) => {
+    await start();
+    await fill('12');
+    await fireEvent.press(await screen.findByText(PAINT_NAME));
+    lose();
+    await readAgain();
+    await fireEvent.press(await screen.findByText('Choisir « Hors contrat »'));
+    back();
+    await readAgain();
+    await screen.findByText(PAINT_NAME);
+    expect(selected('Hors contrat')).toBe(false);
+    await submit();
+    expect(await screen.findByText(ASK)).toBeTruthy();
+    expect(posted()).toEqual([]);
+    // Said with the contracts in sight, it holds.
+    await fireEvent.press(screen.getByText('Hors contrat'));
+    await submit();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).not.toHaveProperty('subcontractId');
+  });
+
+  it('the list answering after the right is taken away: nothing of it comes back', async () => {
+    let answer = () => {};
+    api.onGet(CONTRACTS_URL).reply(() => new Promise((resolve) => (answer = () => resolve([200, [PAINT, TILES]]))));
+    await start();
+    await fill('12');
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    await access();
+    expect(await screen.findByText(/^Vous ne voyez pas les contrats/)).toBeTruthy();
+    await act(async () => {
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.getByText(/^Vous ne voyez pas les contrats/)).toBeTruthy();
+    expect(screen.queryByText(PAINT_NAME)).toBeNull();
+    expect(JSON.stringify(queries.getQueryCache().getAll().map((one) => one.state.data ?? null))).not.toContain('Peinture');
   });
 
   it('another kind, then back: to be said again', async () => {

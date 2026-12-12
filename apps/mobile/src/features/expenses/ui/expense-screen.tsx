@@ -296,7 +296,7 @@ export function ExpenseScreen() {
             answer={subcontractId}
             gone={contractGone}
             onChoose={(id) => {
-              setContract({ worksiteId, id, unread: contracts.kind === 'unread' });
+              setContract({ worksiteId, id, unseen: contracts.kind !== 'list' });
               setError(null);
             }}
           />
