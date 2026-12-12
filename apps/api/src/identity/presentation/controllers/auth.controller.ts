@@ -37,7 +37,7 @@ import { GetUserByIdQuery } from '../../application/queries/get-user-by-id.query
 import { IssuedSession } from '../../application/services/session-issuer.service';
 import { User } from '../../domain/entities/user.entity';
 import { FreshAccountGuard } from '../guards/fresh-account.guard';
-import { isSessionAttempt, SESSION_ATTEMPT_HEADER } from '@chantia/shared';
+import { isSessionAttempt, isWebSessionAttempt, SESSION_ATTEMPT_HEADER } from '@chantia/shared';
 import type { IAccountChoice, IInvitationPreview, ISessionDevice } from '@chantia/shared';
 import { AcceptInvitationDto, AcceptInvitationWithExistingAccountDto } from '../dto/accept-invitation.dto';
 import { AuthSessionResponseDto } from '../dto/auth-session-response.dto';
@@ -146,7 +146,8 @@ export class AuthController {
     @Headers(SESSION_ATTEMPT_HEADER) attempt?: string,
   ): Promise<AuthSessionResponseDto> {
     const session = await this.commandBus.execute<RefreshSessionCommand, IssuedSession>(
-      new RefreshSessionCommand(dto.refreshToken, userAgent ?? null, isSessionAttempt(attempt) ? attempt : null),
+      // Whole, as it was sent: its form is part of it.
+      new RefreshSessionCommand(dto.refreshToken, userAgent ?? null, isSessionAttempt(attempt) || isWebSessionAttempt(attempt) ? attempt : null),
     );
     return AuthSessionResponseDto.fromIssuedSession(session);
   }
