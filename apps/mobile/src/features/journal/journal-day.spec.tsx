@@ -328,6 +328,18 @@ describe('the weather and the withdrawals, on an open day', () => {
     expect(await screen.findByText('Note retirée : elle reste sur la page, barrée.')).toBeTruthy();
   });
 
+  it('a withdrawal with no answer: perhaps done, and the page read again says it is', async () => {
+    as(WRITER);
+    api.onGet(DAY_URL).replyOnce(200, OPEN).onGet(DAY_URL).reply(200, { ...OPEN, entries: [{ ...OPEN.entries[0], withdrawnAt: '2026-12-05T11:00:00.000Z', withdrawnByLabel: 'Amel B.', withdrawnReason: 'Doublon' }, OPEN.entries[1]] });
+    api.onPost(/\/journal-entries\/mine\/withdraw$/).timeout();
+    await open();
+    await fireEvent.press(await screen.findByText('Retirer la note'));
+    await fireEvent.changeText(screen.getByLabelText('Motif du retrait'), 'Doublon');
+    await fireEvent.press(screen.getByText('Retirer'));
+    expect(await screen.findByText('Pas de réponse : c’est peut-être fait. La page est relue : vérifiez avant de recommencer.')).toBeTruthy();
+    expect(await screen.findByText('Retirée par Amel B. : Doublon')).toBeTruthy();
+  });
+
   it('lets one who closes days withdraw another’s note', async () => {
     as([...WRITER, Permission.JOURNAL_CLOSE]);
     api.onGet(DAY_URL).reply(200, OPEN);

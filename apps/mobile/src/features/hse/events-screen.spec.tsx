@@ -352,7 +352,7 @@ describe('cancelling a report, under hse:manage (docs/36 §5)', () => {
     await view.unmount();
   });
 
-  it('offline: said it cancels online only; nothing waits on the phone', async () => {
+  it('no answer: said it may be done; nothing waits on the phone', async () => {
     manager();
     api.onPost(CANCEL).networkError();
     const view = await open();
@@ -360,7 +360,7 @@ describe('cancelling a report, under hse:manage (docs/36 §5)', () => {
     await fireEvent.press(screen.getByText('Annuler la déclaration'));
     await fireEvent.changeText(screen.getByLabelText('Pourquoi l’annuler'), 'Doublon');
     await fireEvent.press(screen.getAllByText('Annuler la déclaration').at(-1)!);
-    expect(await screen.findByText('Pas de réseau : l’annulation se fait en ligne seulement.')).toBeTruthy();
+    expect(await screen.findByText('Pas de réponse : c’est peut-être fait. La liste est relue : vérifiez avant de recommencer.')).toBeTruthy();
     const raw = JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
     expect(raw).not.toMatch(/Doublon|cancel/);
     await view.unmount();
@@ -396,7 +396,7 @@ describe('cancelling a report, under hse:manage (docs/36 §5)', () => {
 
   it('refused by the API: said, the report not shown cancelled', async () => {
     manager();
-    api.onPost(CANCEL).reply(500, { statusCode: 500, message: 'boom' });
+    api.onPost(CANCEL).reply(404, { statusCode: 404, message: 'none' });
     const view = await open();
     await unfold();
     await fireEvent.press(screen.getByText('Annuler la déclaration'));

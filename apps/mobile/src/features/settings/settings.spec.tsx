@@ -125,7 +125,7 @@ describe('changing the password', () => {
     await open('password');
     await fill('Mauvais#2026x', 'Nouveau#2026x');
 
-    expect(await screen.findByText('Le mot de passe actuel n’est pas le bon.')).toBeTruthy();
+    expect(await screen.findByText('Le mot de passe actuel n’est pas le bon. S’il est déjà changé, essayez de vous connecter avec le nouveau.')).toBeTruthy();
     expect(mockSignOut).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Mot de passe actuel').props.value).toBe('');
     expect(screen.getByLabelText('Nouveau mot de passe').props.value).toBe('');
