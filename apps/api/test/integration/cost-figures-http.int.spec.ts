@@ -7,10 +7,11 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { COST_ERRORS, CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, siteToday, UserRole, type ITaskFinance, type IWorksiteFigures, type IWorksiteFinanceSummary, type IWorksiteFinances } from '@chantia/shared';
+import { COST_ERRORS, CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, siteToday, UserRole, type ITaskFinance, type IWorksiteCosts, type IWorksiteFigures, type IWorksiteFinanceSummary, type IWorksiteFinances } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetWorksiteCostsHandler } from '../../src/app/worksite/application/queries/get-worksite-costs.handler';
-import { GetWorksiteCostsQuery } from '../../src/app/worksite/application/queries/get-worksite-costs.query';
+import { WORKSITE_REPOSITORY_PORT } from '../../src/app/worksite/domain/ports/worksite-repository.port';
+import { WorksiteController } from '../../src/app/worksite/presentation/controllers/worksite.controller';
 import { WorksiteRepository } from '../../src/app/worksite/infrastructure/repositories/worksite.repository';
 import { COST_REPORT_HANDLERS } from '../../src/app/cost-report/application/cost-figures.handlers';
 import { COST_FIGURES_PORT } from '../../src/app/cost-report/domain/cost-figures.port';
@@ -49,7 +50,7 @@ describe('the figures of a worksite, through HTTP', () => {
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => ({ auth: { accessTokenSecret: SECRET, issuer: ISSUER } })] }),
         JwtModule.register({}),
       ],
-      controllers: [CostReportController],
+      controllers: [CostReportController, WorksiteController],
       providers: [
         { provide: TenantContext, useValue: h.tenant },
         { provide: ACCESS_GRANTS, useValue: h.access },
@@ -61,6 +62,8 @@ describe('the figures of a worksite, through HTTP', () => {
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
         ...COST_REPORT_HANDLERS,
+        { provide: WORKSITE_REPOSITORY_PORT, useValue: new WorksiteRepository(h.prisma) },
+        GetWorksiteCostsHandler,
         ...TASK_BUDGET_HANDLERS,
       ],
     })
@@ -591,8 +594,12 @@ describe('the figures of a worksite, through HTTP', () => {
       return reply.json() as IWorksiteFinances;
     };
     /** The other route: the worksite's own screen. */
-    const costs = (organizationId: string, worksiteId: string) =>
-      h.as(organizationId, () => new GetWorksiteCostsHandler(new WorksiteRepository(h.prisma)).execute(new GetWorksiteCostsQuery(worksiteId)));
+    const askCosts = (token: string, worksiteId: string) => app.inject({ method: 'GET', url: `/worksites/${worksiteId}/costs`, headers: { authorization: `Bearer ${token}` } });
+    const costs = async (token: string, worksiteId: string) => {
+      const reply = await askCosts(token, worksiteId);
+      expect(reply.statusCode).toBe(200);
+      return reply.json() as IWorksiteCosts;
+    };
     const figure = (read: IWorksiteFinances) => read.posts.find((one) => one.post === CostPost.SUBCONTRACTING)!;
 
     async function contracted(c: Awaited<ReturnType<typeof aCompany>>, worksiteId: string, amount: bigint, taskIds: string[] = []) {
@@ -634,7 +641,7 @@ describe('the figures of a worksite, through HTTP', () => {
     it('counts a payment of no contract as before, one linked nowhere, and the last statement — the same on both routes', async () => {
       const c = await aCompany();
       await paid(c, 700_000n, null);
-      const [before, beforeCosts, gaps] = [await finances(c.admin, c.first.id), await costs(c.organizationId, c.first.id), (await finances(c.admin, c.first.id)).gaps];
+      const [before, beforeCosts, gaps] = [await finances(c.admin, c.first.id), await costs(c.admin, c.first.id), (await finances(c.admin, c.first.id)).gaps];
       expect(figure(before)).toMatchObject({ costToDate: 700_000, committed: 0 });
 
       // Paid ahead, nothing stated: no cost yet, the whole contract committed.
@@ -643,7 +650,7 @@ describe('the figures of a worksite, through HTTP', () => {
       const ahead = await finances(c.admin, c.first.id);
       expect(figure(ahead)).toMatchObject({ costToDate: 700_000, committed: 8_000_000 });
       expect(ahead.gaps).toEqual(gaps);
-      expect(await costs(c.organizationId, c.first.id)).toEqual(beforeCosts);
+      expect(await costs(c.admin, c.first.id)).toEqual(beforeCosts);
 
       // The last one received holds, lower though it is.
       await stated(contract, 50, 4_000_000n, at(1));
@@ -651,7 +658,7 @@ describe('the figures of a worksite, through HTTP', () => {
       const after = await finances(c.admin, c.first.id);
       expect(figure(after)).toMatchObject({ costToDate: 700_000 + 3_200_000, committed: 4_800_000 });
       expect(after.costToDate).toBe(before.costToDate + 3_200_000);
-      const afterCosts = await costs(c.organizationId, c.first.id);
+      const afterCosts = await costs(c.admin, c.first.id);
       expect(afterCosts.expensesCost).toBe(beforeCosts.expensesCost + 3_200_000);
       expect(afterCosts.actualCost).toBe(beforeCosts.actualCost + 3_200_000);
     });
@@ -669,9 +676,14 @@ describe('the figures of a worksite, through HTTP', () => {
     it('never counts another worksite’s contract or another company’s, read alone or with others', async () => {
       const c = await aCompany();
       const b = await aCompany();
+      const alone = await costs(c.admin, c.first.id);
       await stated(await contracted(c, c.second.id, 5_000_000n), 100, 5_000_000n, at(1));
       await stated(await contracted(b, b.first.id, 6_000_000n), 100, 6_000_000n, at(1));
       expect(figure(await finances(c.admin, c.first.id))).toMatchObject({ costToDate: 0, committed: 0 });
+      // The worksite's own screen too, where each contract is in its own place.
+      expect(await costs(c.admin, c.first.id)).toEqual(alone);
+      expect((await costs(c.admin, c.second.id)).expensesCost).toBe(5_000_000);
+      expect((await askCosts(c.admin, b.first.id)).statusCode).toBe(404);
       const lines = (await app.inject({ method: 'GET', url: '/finances/worksites', headers: { authorization: `Bearer ${c.admin}` } })).json() as IWorksiteFinanceSummary[];
       expect(lines.find((line) => line.worksiteId === c.second.id)!.costToDate).toBe(5_000_000);
       expect(lines.find((line) => line.worksiteId === c.first.id)!.costToDate).toBe((await finances(c.admin, c.first.id)).costToDate);

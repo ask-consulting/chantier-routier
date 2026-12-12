@@ -166,7 +166,8 @@ comptent au travail constaté, pas aux paiements ». Les mots en tounsi sont à 
 **Droits** : les deux routes demandent `worksite:read` et `budget:read` sur le chantier. Un intervenant
 extérieur ne peut pas tenir `budget:read`, quel que soit son profil : il n'y lit rien. Un compte de
 l'entreprise avec `budget:read` mais sans `purchase:read` lit le total du poste, comme pour les
-commandes. S'il n'y a qu'un contrat, ce total est le sien : c'est le sens de `budget:read`.
+commandes. S'il n'y a qu'un contrat, ou un seul sur une ligne du planning, son montant et son
+constaté se lisent : c'est le sens de `budget:read`.
 
 **Le compte des dépenses sans tâche** (`unassignedExpenses`) laisse de côté les dépenses liées : elles
 ne manquent à aucune ligne.
