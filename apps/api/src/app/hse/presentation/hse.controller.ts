@@ -1,11 +1,11 @@
-import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, Post, Put, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, Post, Put, Query, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { type IAccessGrant, type IHseEvent, type IHseEventCreated, type IHsePhotoLink, Permission } from '@chantia/shared';
+import { type IAccessGrant, type IHseEvent, type IHseEventCreated, type IHsePhotoLink, type IHseTeamMember, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
-import { CancelHseEventCommand, CorrectHseEventCommand, GetHseEventQuery, GetHsePhotoLinkQuery, GetHseEventsQuery, type HseCaller, ReportHseEventCommand } from '../application/hse.handlers';
+import { CancelHseEventCommand, CorrectHseEventCommand, GetHseEventQuery, GetHsePhotoLinkQuery, GetHseTeamQuery, GetHseEventsQuery, type HseCaller, ReportHseEventCommand } from '../application/hse.handlers';
 import { CancelHseEventDto, CorrectHseEventDto, CreateHseEventDto } from './hse.dto';
 
 /** The safety reports of a worksite (docs/36): accidents and near misses. */
@@ -54,6 +54,22 @@ export class HseController {
     @Param('worksiteId', UuidPipe) worksiteId: string,
   ): Promise<IHseEvent[]> {
     return this.queryBus.execute(new GetHseEventsQuery({ id, external, grant }, worksiteId));
+  }
+
+  @Get('team')
+  @RequirePermissions(Permission.HSE_REPORT)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Whom an accident may name: the workers assigned as it is read — `{ workerId, name }` only' })
+  @ApiResponse({ status: 400, description: '`date` missing or no day (`form.errors.invalid`), or out of range (`reportDateOutOfRange`)' })
+  team(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('id') id: string,
+    @CurrentUser('external') external: boolean,
+    @CurrentUser('grant') grant: IAccessGrant,
+    @Param('worksiteId', UuidPipe) worksiteId: string,
+    @Query('date') date: string | undefined,
+  ): Promise<IHseTeamMember[]> {
+    return this.queryBus.execute(new GetHseTeamQuery(organizationId, { id, external, grant }, worksiteId, date, new Date()));
   }
 
   @Get(':eventId')

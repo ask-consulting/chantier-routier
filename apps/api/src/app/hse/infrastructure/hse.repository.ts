@@ -25,20 +25,34 @@ const toRow = ({ victims, versions, photos, organizationId: _organizationId, ...
 });
 
 /**
- * The victims' assignments to the worksite, held until the transaction ends:
- * a team change waits for the report, never races it. Raw SQL escapes the
- * tenant filter: the company is named. One missing: `VictimNotOnWorksiteException`.
+ * The workers assigned to the worksite as it is read — not deleted — the one
+ * source of whom a report may name: the team route lists it, the writing
+ * checks against it. `only`: those of these ids. `hold`: the assignments
+ * read under `FOR KEY SHARE`, until the transaction ends — a team change waits
+ * for the report, never races it. Raw SQL escapes the tenant filter: the
+ * company is named.
  */
+async function assignedWorkers(
+  client: TenantTransaction | TenantPrismaClient,
+  organizationId: string,
+  worksiteId: string,
+  only: readonly string[] | null,
+  hold: boolean,
+): Promise<{ worker_id: string; name: string }[]> {
+  return client.$queryRaw<{ worker_id: string; name: string }[]>`
+    SELECT ww."worker_id", w."name" FROM "public"."worksite_workers" ww
+    JOIN "public"."workers" w ON w."id" = ww."worker_id" AND w."organization_id" = ww."organization_id" AND w."deleted_at" IS NULL
+    WHERE ww."organization_id" = ${organizationId}::uuid AND ww."worksite_id" = ${worksiteId}::uuid
+      ${only === null ? Prisma.empty : Prisma.sql`AND ww."worker_id" = ANY(${[...only]}::uuid[])`}
+    ${hold ? Prisma.sql`FOR KEY SHARE OF ww` : Prisma.empty}`;
+}
+
+/** Every victim assigned to the worksite, held (see `assignedWorkers`); one missing: `VictimNotOnWorksiteException`. */
 async function holdVictims(tx: TenantTransaction, organizationId: string, worksiteId: string, victims: readonly string[]): Promise<void> {
   if (victims.length === 0) {
     return;
   }
-  const held = await tx.$queryRaw<{ worker_id: string }[]>`
-    SELECT ww."worker_id" FROM "public"."worksite_workers" ww
-    JOIN "public"."workers" w ON w."id" = ww."worker_id" AND w."organization_id" = ww."organization_id" AND w."deleted_at" IS NULL
-    WHERE ww."organization_id" = ${organizationId}::uuid AND ww."worksite_id" = ${worksiteId}::uuid
-      AND ww."worker_id" = ANY(${[...victims]}::uuid[])
-    FOR KEY SHARE OF ww`;
+  const held = await assignedWorkers(tx, organizationId, worksiteId, victims, true);
   if (new Set(held.map((row) => row.worker_id)).size !== victims.length) {
     throw new VictimNotOnWorksiteException();
   }
@@ -110,6 +124,11 @@ export class HseRepository implements HsePort {
 
   async hasPhoto(worksiteId: string, eventId: string, fileId: string): Promise<boolean> {
     return (await this.prisma.hseEventPhoto.count({ where: { fileId, eventId, worksiteId } })) > 0;
+  }
+
+  async team(organizationId: string, worksiteId: string): Promise<{ workerId: string; name: string }[]> {
+    const byId = new Map((await assignedWorkers(this.prisma, organizationId, worksiteId, null, false)).map((row) => [row.worker_id, row.name]));
+    return [...byId].map(([workerId, name]) => ({ workerId, name }));
   }
 
   async taskOnWorksite(taskId: string, worksiteId: string): Promise<boolean> {

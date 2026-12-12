@@ -58,3 +58,12 @@ export class HsePhotosRefusedException extends DomainException {
     super(message, [{ field: 'photoIds', code, message }]);
   }
 }
+
+/** 400, field `date` of `GET …/hse-events/team`: missing or no day (`form.errors.invalid`), or out of `reportDateInRange` (`reportDateOutOfRange`, `params.max`). */
+export class HseTeamDateRefusedException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+  constructor(code: string, params?: { max: number }) {
+    const message = 'This day is refused';
+    super(message, [{ field: 'date', code, message, ...(params ? { params } : {}) }]);
+  }
+}

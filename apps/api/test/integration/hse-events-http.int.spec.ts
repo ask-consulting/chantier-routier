@@ -14,7 +14,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEMO_ORGANIZATION_ID, ExternalRole, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, MAX_FILE_BYTES, Permission, UserRole, type IActivityPage, type IHseEvent, type IHseEventCreated, type IHsePhotoLink, type IStoredFile } from '@chantia/shared';
+import { DEMO_ORGANIZATION_ID, ExternalRole, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, MAX_FILE_BYTES, Permission, UserRole, type IActivityPage, type IHseEvent, type IHseEventCreated, type IHsePhotoLink, type IHseTeamMember, type IStoredFile, siteToday } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetWorksiteActivityHandler } from '../../src/app/activity/application/activity.handlers';
 import { ACTIVITY_PORT } from '../../src/app/activity/domain/activity.port';
@@ -575,6 +575,24 @@ describe('the safety reports of a worksite, through HTTP', () => {
       expect((await h.base.hseEvent.findUniqueOrThrow({ where: { id: event.id } })).version).toBe(3);
     });
 
+    it('takes a reason as plain text, over lines: a control or a text-direction character is a 400, the report unchanged', async () => {
+      const c = await aCompany();
+      const event = (await report(c.foreman.token, c.first.id, nearMiss())).json() as IHseEventCreated;
+      const both = await c.holding(0, [Permission.HSE_READ, Permission.HSE_MANAGE]);
+      for (const hidden of ['\u0000', '\u0007', '\u202E', '\u2066', '\u200F', '\u2028']) {
+        const reason = `Câble${hidden} à nu`;
+        for (const refused of [await correct(both.token, c.first.id, event.id, again(event, { place: 'PK 4', reason })), await cancel(both.token, c.first.id, event.id, { reason })]) {
+          expect(refused.statusCode, JSON.stringify(hidden)).toBe(400);
+          expect(refused.body).toContain('reason');
+        }
+      }
+      const read = (await send(both.token, 'GET', `/worksites/${c.first.id}/hse-events/${event.id}`)).json() as IHseEvent;
+      expect(read).toMatchObject({ corrections: [], cancelled: null, updatedAt: event.updatedAt });
+      const corrected = await correct(both.token, c.first.id, event.id, again(event, { place: 'PK 4', reason: 'Lieu revu\navec le chef' }));
+      expect(corrected.json()).toMatchObject({ corrections: [{ reason: 'Lieu revu\navec le chef' }] });
+      expect((await cancel(both.token, c.first.id, event.id, { reason: 'Doublon\ndu matin' })).json()).toMatchObject({ cancelled: { reason: 'Doublon\ndu matin' } });
+    });
+
     it('checks the right, then the report, then why, then what it says, then the version read and the victims', async () => {
       const { c, safety, event } = await aReport();
       // hse:report is not hse:manage; nor hse:manage on the other worksite.
@@ -1046,6 +1064,99 @@ describe('the safety reports of a worksite, through HTTP', () => {
       expect(one.queries).toBeGreaterThan(0);
       expect(fifty.queries).toBe(one.queries);
       await base.$disconnect();
+    });
+  });
+
+  describe('whom an accident may name: GET …/hse-events/team', () => {
+    const team = (token: string, worksiteId: string, date?: string) => send(token, 'GET', `/worksites/${worksiteId}/hse-events/team${date === undefined ? '' : `?date=${date}`}`);
+    const today = () => siteToday(new Date());
+    const daysBack = (n: number) => siteToday(new Date(Date.now() - n * DAY));
+
+    it('lists the workers assigned as it is read, by name, { workerId, name } only — the very ones a report may name', async () => {
+      const c = await aCompany();
+      const [karim, ali] = [await c.worker('Karim'), await c.worker('Ali')];
+      const gone = await c.worker('Nour');
+      await h.base.worker.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+      const left = await c.worker('Sana');
+      await h.base.worksiteWorker.deleteMany({ where: { workerId: left.id } });
+      await c.worker('Moez', c.second.id);
+      const reply = await team(c.foreman.token, c.first.id, today());
+      expect(reply.statusCode).toBe(200);
+      expect(reply.headers['cache-control']).toBe('no-store');
+      const members = reply.json() as IHseTeamMember[];
+      expect(members).toEqual([{ workerId: ali.id, name: 'Ali' }, { workerId: karim.id, name: 'Karim' }]);
+      for (const member of members) {
+        expect(Object.keys(member).sort()).toEqual(['name', 'workerId']);
+      }
+      // The same source as the writing: each listed is taken, each left out refused.
+      expect((await report(c.foreman.token, c.first.id, accident(members.map((m) => m.workerId)))).statusCode).toBe(201);
+      for (const out of [gone.id, left.id]) {
+        expect(fields((await report(c.foreman.token, c.first.id, accident([out]))).json())).toEqual([`victims:${HSE_ERRORS.victimNotOnWorksite}`]);
+      }
+      // The day bounds the asking only: a week back, the same team.
+      expect((await team(c.foreman.token, c.first.id, daysBack(HSE_LIMITS.occurredDaysMax))).json()).toEqual(members);
+    });
+
+    it('answers 404 out of reach, then 403 without hse:report, then 400 on the day', async () => {
+      const c = await aCompany();
+      await c.worker('Karim');
+      // A: another company's worksite, an unknown one — 404, the day not even read.
+      const b = await aCompany();
+      expect((await team(c.foreman.token, b.first.id, 'x')).statusCode).toBe(404);
+      expect((await team(c.foreman.token, randomUUID(), 'x')).statusCode).toBe(404);
+      // X/Y: hse:report on the first, worksite:read alone on the second — 403 there, the day not read.
+      const account = c.accounts[2]!;
+      await h.base.userAccess.deleteMany({ where: { userId: account.id } });
+      const profile = (permissions: Permission[]) => h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions } });
+      for (const [permissions, worksiteId] of [[[Permission.WORKSITE_READ, Permission.HSE_REPORT], c.first.id], [[Permission.WORKSITE_READ], c.second.id]] as const) {
+        const held = await profile([...permissions]);
+        await h.base.userAccess.create({ data: { organizationId: c.organizationId, userId: account.id, profileId: held.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId }] } } });
+      }
+      h.access.changed();
+      const xy = await c.token(account.id);
+      expect((await team(xy, c.first.id, today())).statusCode).toBe(200);
+      expect((await team(xy, c.second.id, 'x')).statusCode).toBe(403);
+      // hse:read is not hse:report; a plain reader neither.
+      expect((await team(c.safety.token, c.first.id, today())).statusCode).toBe(403);
+      expect((await team(c.reader.token, c.first.id, today())).statusCode).toBe(403);
+      // The day: missing, no day, out of range.
+      for (const date of [undefined, '', '2026-02-30', 'demain']) {
+        const refused = await team(c.foreman.token, c.first.id, date);
+        expect(refused.statusCode).toBe(400);
+        expect(fields(refused.json())).toEqual([`date:${HSE_ERRORS.invalid}`]);
+      }
+      for (const date of [daysBack(HSE_LIMITS.occurredDaysMax + 1), siteToday(new Date(Date.now() + DAY))]) {
+        const refused = await team(c.foreman.token, c.first.id, date);
+        expect(refused.json()).toMatchObject({ errors: [{ field: 'date', code: HSE_ERRORS.reportDateOutOfRange, params: { max: HSE_LIMITS.occurredDaysMax } }] });
+      }
+    });
+
+    it('refuses an outside party, whatever its profile holds', async () => {
+      const c = await aCompany();
+      await c.worker('Karim');
+      const account = await h.as(c.organizationId, () =>
+        h.users.save(
+          User.create({
+            id: randomUUID(),
+            organizationId: c.organizationId,
+            email: `${randomUUID().slice(0, 8)}@moe.int.test`,
+            passwordHash: 'scrypt$test',
+            firstName: 'Nadia',
+            lastName: 'Gharbi',
+            role: UserRole.WORKER,
+            active: true,
+            joinedAt: new Date(),
+            externalRole: ExternalRole.ENGINEER,
+          }),
+        ),
+      );
+      const profile = await h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.HSE_REPORT] } });
+      await h.base.userAccess.deleteMany({ where: { userId: account.id } });
+      await h.base.userAccess.create({ data: { organizationId: c.organizationId, userId: account.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId: c.first.id }] } } });
+      h.access.changed();
+      const refused = await team(await c.token(account.id), c.first.id, today());
+      expect(refused.statusCode).toBe(403);
+      expect(refused.body).not.toContain('Karim');
     });
   });
 });
