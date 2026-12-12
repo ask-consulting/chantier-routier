@@ -56,7 +56,8 @@ export function EquipmentListPage() {
 
       <EquipmentDrawer key={creating ? 'create' : 'closed'} open={creating} onClose={() => setCreating(false)} />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+      {/* Two choices beside the search: they go to a second line rather than widen the page. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
         <div className="sm:flex-1">
           <Field
             label={t('searchLabel')}

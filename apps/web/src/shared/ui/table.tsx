@@ -6,10 +6,12 @@ import { cn } from '@/shared/lib/cn';
  *
  * The wrapper scrolls horizontally on its own so the page body never does — a
  * budget column pushed off-screen must not take the navigation with it.
+ * `relative` holds the hidden headings (`sr-only`) inside: without it they
+ * widen the page.
  */
 export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="overflow-x-auto rounded-surface border border-border bg-surface-raised">
+    <div className="relative overflow-x-auto rounded-surface border border-border bg-surface-raised">
       <table className={cn('w-full text-start text-sm', className)} {...props} />
     </div>
   );
