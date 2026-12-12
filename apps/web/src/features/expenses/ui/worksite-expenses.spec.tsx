@@ -71,6 +71,9 @@ afterEach(() => {
   cleanup();
 });
 
+/** Both shapes are in the DOM, one hidden by CSS: each is asked on its own. */
+const table = async () => within(await screen.findByRole('table'));
+const cards = async () => within(await screen.findByRole('list'));
 const rows = () => screen.getAllByRole('row').slice(1);
 
 describe('WorksiteExpenses', () => {
@@ -78,17 +81,17 @@ describe('WorksiteExpenses', () => {
     mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, [fuel, cancelled, repair]);
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
 
-    await screen.findByText('Pneu');
+    const list = await table();
     expect(rows().map((row) => within(row).getAllByRole('cell')[2]!.textContent)).toEqual([
       expect.stringContaining('Pneu'),
       expect.stringContaining('Gasoil pelle'),
       expect.stringContaining('Doublon'),
     ]);
-    expect(screen.getAllByText(/Terrassement · saisie par Karim Benali/)).toHaveLength(2);
-    expect(screen.getAllByText(/Frais généraux du chantier/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Carburant', { selector: 'td' })).toHaveLength(2);
-    expect(screen.getByText('Réparation', { selector: 'td' })).toBeTruthy();
-    expect(screen.getByText(/par Amel Ben Salah : saisie en double/)).toBeTruthy();
+    expect(list.getAllByText(/Terrassement · saisie par Karim Benali/)).toHaveLength(2);
+    expect(list.getAllByText(/Frais généraux du chantier/).length).toBeGreaterThan(0);
+    expect(list.getAllByText('Carburant', { selector: 'td' })).toHaveLength(2);
+    expect(list.getByText('Réparation', { selector: 'td' })).toBeTruthy();
+    expect(list.getByText(/par Amel Ben Salah : saisie en double/)).toBeTruthy();
     // 120,500 + 300,000: the 999 DT cancelled count for nothing.
     expect(screen.getByText(/Total, hors dépenses annulées/).textContent).toMatch(/420,5/);
   });
@@ -98,7 +101,7 @@ describe('WorksiteExpenses', () => {
     mock.onPost('/expenses/e-1/cancel').reply(200, { ...fuel, cancelledAt: 'x' });
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Annuler la dépense « Gasoil pelle »' }));
+    fireEvent.click((await table()).getByRole('button', { name: 'Annuler la dépense « Gasoil pelle »' }));
     const dialog = within(screen.getByRole('dialog'));
     const confirm = dialog.getByRole('button', { name: 'Annuler la dépense' });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
@@ -107,7 +110,7 @@ describe('WorksiteExpenses', () => {
 
     await waitFor(() => expect(mock.history.post).toHaveLength(1));
     expect(JSON.parse(mock.history.post[0]!.data)).toEqual({ reason: 'erreur' });
-    expect(await screen.findByText(/par Moi : erreur/)).toBeTruthy();
+    expect(await (await table()).findByText(/par Moi : erreur/)).toBeTruthy();
   });
 
   it('says it when someone cancelled it first — and the list is read again', async () => {
@@ -119,7 +122,7 @@ describe('WorksiteExpenses', () => {
     });
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Annuler la dépense « Gasoil pelle »' }));
+    fireEvent.click((await table()).getByRole('button', { name: 'Annuler la dépense « Gasoil pelle »' }));
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'erreur' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Annuler la dépense' }));
@@ -132,15 +135,14 @@ describe('WorksiteExpenses', () => {
     canManage = false;
     mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, [fuel, cancelled]);
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
-    await screen.findByText('Gasoil pelle');
+    await table();
     expect(screen.queryByRole('button', { name: /Annuler la dépense/ })).toBeNull();
   });
 
   it('offers a manager to cancel only what still counts', async () => {
     mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, [fuel, cancelled]);
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
-    await screen.findByText('Gasoil pelle');
-    expect(screen.getAllByRole('button', { name: /Annuler la dépense/ }).map((button) => button.getAttribute('aria-label'))).toEqual([
+    expect((await table()).getAllByRole('button', { name: /Annuler la dépense/ }).map((button) => button.getAttribute('aria-label'))).toEqual([
       'Annuler la dépense « Gasoil pelle »',
     ]);
   });
@@ -150,25 +152,26 @@ describe('WorksiteExpenses', () => {
     mock.onGet('/expenses/e-1/receipt').reply(200, { url: 'https://files.test/r?sig=abc', expiresAt: '2026-12-06T10:05:00Z' });
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
 
-    const buttons = await screen.findAllByRole('button', { name: 'Justificatif' });
+    const list = await table();
+    const buttons = list.getAllByRole('button', { name: 'Justificatif' });
     // Only the expense with a receipt offers one.
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]!);
 
-    const link = await screen.findByRole('link', { name: 'Ouvrir le justificatif' });
+    const link = await list.findByRole('link', { name: 'Ouvrir le justificatif' });
     expect(link.getAttribute('href')).toBe('https://files.test/r?sig=abc');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     // Opened: the button is back, to ask for a fresh link.
     link.addEventListener('click', (click) => click.preventDefault());
     fireEvent.click(link);
-    expect(await screen.findByRole('button', { name: 'Justificatif' })).toBeTruthy();
+    expect(await list.findByRole('button', { name: 'Justificatif' })).toBeTruthy();
   });
 
   it('refuses a reason that says nothing, as the API does — spaces, invisible marks, punctuation', async () => {
     mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, [fuel]);
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Annuler la dépense « Gasoil pelle »' }));
+    fireEvent.click((await table()).getByRole('button', { name: 'Annuler la dépense « Gasoil pelle »' }));
     const dialog = within(screen.getByRole('dialog'));
     const confirm = dialog.getByRole('button', { name: 'Annuler la dépense' }) as HTMLButtonElement;
     for (const said of ['   ', '\u200B\u3164', '...']) {
@@ -183,7 +186,7 @@ describe('WorksiteExpenses', () => {
     mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, [fuel]);
     mock.onGet('/expenses/e-1/receipt').reply(404, { statusCode: 404, message: 'x' });
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Justificatif' }));
+    fireEvent.click((await table()).getByRole('button', { name: 'Justificatif' }));
     expect(await screen.findByText('Justificatif introuvable')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Réessayer' })).toBeNull();
   });
@@ -191,12 +194,37 @@ describe('WorksiteExpenses', () => {
   it('shows one who only records their own expenses, from /mine — and says when there are none', async () => {
     mock.onGet(`/worksites/${WORKSITE}/expenses/mine`).replyOnce(200, [fuel]).onGet(`/worksites/${WORKSITE}/expenses/mine`).reply(200, []);
     const view = renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} mine />);
-    expect(await screen.findByText('Gasoil pelle')).toBeTruthy();
+    expect((await table()).getByText('Gasoil pelle')).toBeTruthy();
     expect(mock.history.get.map((request) => request.url)).toEqual([`/worksites/${WORKSITE}/expenses/mine`]);
     view.unmount();
 
     renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} mine />);
     expect(await screen.findByText('Vous n’avez saisi aucune dépense sur ce chantier')).toBeTruthy();
+  });
+
+  it('on a phone, gives each expense whole on a card — amount, receipt and cancel included, no table to scroll', async () => {
+    mock.onGet(`/worksites/${WORKSITE}/expenses`).reply(200, [fuel, cancelled]);
+    mock.onGet('/expenses/e-1/receipt').reply(200, { url: 'https://files.test/r?sig=abc', expiresAt: '2099-12-06T10:05:00Z' });
+    renderWithProviders(<WorksiteExpenses worksiteId={WORKSITE} />);
+
+    const list = await cards();
+    expect(screen.getByRole('list').closest('.xl\\:hidden')).toBeTruthy();
+    expect(screen.getByRole('table').closest('.hidden')?.className).toBe('hidden xl:block');
+    // The table's buttons stay side by side: wrapped, their column shrinks to one and every row doubles.
+    const inTable = within(screen.getByRole('table')).getAllByRole('button')[0]!.parentElement!;
+    expect(inTable.className.split(' ')).toContain('xl:flex-nowrap');
+    const [first, second] = list.getAllByRole('listitem').map((item) => within(item));
+    expect(first!.getByText('Gasoil pelle')).toBeTruthy();
+    expect(first!.getByText(/120,5/)).toBeTruthy();
+    expect(first!.getByText('Carburant')).toBeTruthy();
+    expect(first!.getByText('Station Agil')).toBeTruthy();
+    expect(second!.getByText('Doublon').className).toContain('line-through');
+    expect(second!.queryByRole('button')).toBeNull();
+
+    fireEvent.click(first!.getByRole('button', { name: 'Justificatif' }));
+    expect(await first!.findByRole('link', { name: 'Ouvrir le justificatif' })).toBeTruthy();
+    fireEvent.click(first!.getByRole('button', { name: 'Annuler la dépense « Gasoil pelle »' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
   it('says an empty worksite as such', async () => {
