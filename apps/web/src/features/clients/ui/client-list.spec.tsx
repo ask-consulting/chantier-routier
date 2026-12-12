@@ -3,6 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClientType, Permission, type IClient } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
+import { manyOf, replyByPage } from '@/test/pages';
 import { renderWithProviders } from '@/test/render';
 import { ClientListPage } from './client-list-page';
 import { ClientSelect } from './client-select';
@@ -330,5 +331,26 @@ describe('ClientSelect', () => {
     fireEvent.change(screen.getByLabelText('Client'), { target: { value: 'client-2' } });
 
     expect(onChange).toHaveBeenCalledWith('client-2');
+  });
+});
+
+describe('past the first twenty', () => {
+  it('shows the twenty-first, with the search kept', async () => {
+    const rows = manyOf(21, (n) => ({ ...sousse, id: `c-${n}`, displayName: `Client ${n}` }));
+    mock.reset();
+    replyByPage(mock, '/clients', () => rows);
+    renderWithProviders(<ClientListPage />);
+
+    expect(await screen.findByText('20 sur 21')).toBeTruthy();
+    expect(screen.queryAllByText('Client 21')).toHaveLength(0);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'a' } });
+    await waitFor(() => expect(mock.history.get.at(-1)?.url).toBe('/clients?search=a'));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Voir plus' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Voir plus' }));
+
+    expect((await screen.findAllByText('Client 21')).length).toBeGreaterThan(0);
+    expect(mock.history.get.filter((request) => request.url?.startsWith('/clients?')).at(-1)?.url).toContain('search=a');
+    expect(mock.history.get.filter((request) => request.url?.includes('page=2'))).toHaveLength(1);
+    expect(screen.getByText('21 sur 21')).toBeTruthy();
   });
 });

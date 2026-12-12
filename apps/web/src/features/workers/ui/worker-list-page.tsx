@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Permission, type IWorker } from '@chantia/shared';
-import { Alert, Button, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
+import { Alert, Button, EmptyState, Field, Select, SeeMore, Skeleton } from '@/shared/ui';
 import { CreateIcon } from '@/shared/lib/icons';
 import { usePermission } from '@/features/auth';
 import { useWorkers } from '../api/worker.queries';
@@ -28,7 +28,8 @@ export function WorkerListPage() {
   // drawer can never be asked to both create and edit at once.
   const [editing, setEditing] = useState<IWorker | null>(null);
   const [creating, setCreating] = useState(false);
-  const { data, isPending, isError, error, isPlaceholderData } = useWorkers(filters.params);
+  const list = useWorkers(filters.params);
+  const { items, isPending, isError, error, isPlaceholderData } = list;
 
   const activeOptions = [
     { value: 'all', label: t('allStatuses') },
@@ -47,7 +48,7 @@ export function WorkerListPage() {
       <header className="flex flex-wrap items-baseline justify-between gap-stack">
         <div className="flex items-baseline gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          {data && <span className="text-sm text-fg-muted">{data.total}</span>}
+          {items && <span className="text-sm text-fg-muted">{list.total}</span>}
         </div>
         {/* Hidden for anyone who may read the payroll but not manage it, or
           * not set the rate a new worker needs. The API enforces the same
@@ -108,7 +109,7 @@ export function WorkerListPage() {
         </Alert>
       )}
 
-      {data && data.items.length === 0 && !filters.isFiltering && (
+      {items && items.length === 0 && !filters.isFiltering && (
         <EmptyState
           title={t('emptyTitle')}
           description={t('emptyDescription')}
@@ -124,7 +125,7 @@ export function WorkerListPage() {
         />
       )}
 
-      {data && data.items.length === 0 && filters.isFiltering && (
+      {items && items.length === 0 && filters.isFiltering && (
         <EmptyState
           title={t('noResultTitle')}
           description={t('noResultDescription')}
@@ -132,14 +133,15 @@ export function WorkerListPage() {
         />
       )}
 
-      {data && data.items.length > 0 && (
+      {items && items.length > 0 && (
         // Dimmed while a new filter is in flight: the rows on screen are the
         // previous answer, and pretending otherwise for 300ms is how somebody
         // reads a stale list as the result of what they just typed.
         <div className={isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
-          <WorkerList workers={data.items} onEdit={setEditing} />
+          <WorkerList workers={items} onEdit={setEditing} />
         </div>
       )}
+      <SeeMore list={list} />
     </section>
   );
 }

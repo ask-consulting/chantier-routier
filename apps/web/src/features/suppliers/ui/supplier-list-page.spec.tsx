@@ -3,6 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Permission, type ISupplier } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
+import { manyOf, replyByPage } from '@/test/pages';
 import { renderWithProviders } from '@/test/render';
 import { SupplierListPage } from './supplier-list-page';
 
@@ -117,5 +118,26 @@ describe('SupplierListPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
 
     expect(await screen.findByText('Un autre fournisseur a déjà ce matricule fiscal.')).toBeTruthy();
+  });
+});
+
+describe('past the first twenty', () => {
+  it('shows the twenty-first, with the search kept', async () => {
+    const rows = manyOf(21, (n) => ({ ...quarry, id: `s-${n}`, name: `Fournisseur ${n}` }));
+    mock.reset();
+    replyByPage(mock, '/suppliers', () => rows);
+    renderWithProviders(<SupplierListPage />);
+
+    expect(await screen.findByText('20 sur 21')).toBeTruthy();
+    expect(screen.queryAllByText('Fournisseur 21')).toHaveLength(0);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'a' } });
+    await waitFor(() => expect(mock.history.get.at(-1)?.url).toBe('/suppliers?search=a'));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Voir plus' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Voir plus' }));
+
+    expect((await screen.findAllByText('Fournisseur 21')).length).toBeGreaterThan(0);
+    expect(mock.history.get.filter((request) => request.url?.startsWith('/suppliers?')).at(-1)?.url).toContain('search=a');
+    expect(mock.history.get.filter((request) => request.url?.includes('page=2'))).toHaveLength(1);
+    expect(screen.getByText('21 sur 21')).toBeTruthy();
   });
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useListPages } from '@/shared/api/list-pages';
 import { useSendOnce } from '@/shared/api/send-once';
 import { savedNothing } from '@/shared/lib/request-id';
 import { isStaleEdit } from '@/shared/api/stale-edit';
@@ -33,11 +34,7 @@ import { equipmentKeys } from './equipment.keys';
 const WORKSITES_KEY = ['worksites'] as const;
 
 export function useEquipmentList(params?: EquipmentListParams) {
-  return useQuery({
-    queryKey: equipmentKeys.list(params),
-    queryFn: () => fetchEquipmentList(params),
-    placeholderData: (previous) => previous,
-  });
+  return useListPages(equipmentKeys.list(params), (page) => fetchEquipmentList({ ...params, page }));
 }
 
 export function useCreateEquipment() {

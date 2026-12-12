@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Permission, type IClient } from '@chantia/shared';
-import { Alert, Button, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
+import { Alert, Button, EmptyState, Field, Select, SeeMore, Skeleton } from '@/shared/ui';
 import { CreateIcon } from '@/shared/lib/icons';
 import { Can } from '@/features/auth';
 import { useClients } from '../api/client.queries';
@@ -22,7 +22,8 @@ export function ClientListPage() {
   const filters = useClientFilters();
   const [editing, setEditing] = useState<IClient | null>(null);
   const [creating, setCreating] = useState(false);
-  const { data, isPending, isError, error, isPlaceholderData } = useClients(filters.params);
+  const list = useClients(filters.params);
+  const { items, isPending, isError, error, isPlaceholderData } = list;
 
   const typeOptions = [
     { value: 'all', label: t('allTypes') },
@@ -40,7 +41,7 @@ export function ClientListPage() {
       <header className="flex flex-wrap items-baseline justify-between gap-stack">
         <div className="flex items-baseline gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          {data && <span className="text-sm text-fg-muted">{data.total}</span>}
+          {items && <span className="text-sm text-fg-muted">{list.total}</span>}
         </div>
         <Can permission={Permission.CLIENT_MANAGE}>
           <Button variant="primary" onClick={() => setCreating(true)}>
@@ -97,7 +98,7 @@ export function ClientListPage() {
         </Alert>
       )}
 
-      {data && data.items.length === 0 && !filters.isFiltering && (
+      {items && items.length === 0 && !filters.isFiltering && (
         <EmptyState
           title={t('emptyTitle')}
           description={t('emptyDescription')}
@@ -111,7 +112,7 @@ export function ClientListPage() {
         />
       )}
 
-      {data && data.items.length === 0 && filters.isFiltering && (
+      {items && items.length === 0 && filters.isFiltering && (
         <EmptyState
           title={t('noResultTitle')}
           description={t('noResultDescription')}
@@ -119,11 +120,12 @@ export function ClientListPage() {
         />
       )}
 
-      {data && data.items.length > 0 && (
+      {items && items.length > 0 && (
         <div className={isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
-          <ClientList clients={data.items} onEdit={setEditing} />
+          <ClientList clients={items} onEdit={setEditing} />
         </div>
       )}
+      <SeeMore list={list} />
     </section>
   );
 }

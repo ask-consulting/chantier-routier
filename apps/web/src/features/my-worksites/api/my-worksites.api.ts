@@ -21,6 +21,7 @@ import type {
   IWorksiteWorker,
 } from '@chantia/shared';
 import { apiFetch, type Paginated } from '@/shared/api/http-client';
+import { readEveryPage } from '@/shared/api/read-every-page';
 
 export function fetchMyWorksites(): Promise<IMyWorksite[]> {
   return apiFetch<IMyWorksite[]>('/my-worksites');
@@ -87,10 +88,11 @@ export async function fetchAccounts(): Promise<IUser[]> {
 }
 
 export async function fetchAssignments(worksiteId: string): Promise<IEquipmentAssignment[]> {
-  const page = await apiFetch<Paginated<IEquipmentAssignment>>(
-    `/equipment-assignments?worksiteId=${worksiteId}&limit=100`,
+  // Oldest first: cut short, the stays left out would be the ones to pick.
+  const every = await readEveryPage((page, limit) =>
+    apiFetch<Paginated<IEquipmentAssignment>>(`/equipment-assignments?worksiteId=${worksiteId}&page=${page}&limit=${limit}`),
   );
-  return page.items;
+  return every.items;
 }
 
 export function fetchTaskTeam(worksiteId: string): Promise<ITaskTeam> {

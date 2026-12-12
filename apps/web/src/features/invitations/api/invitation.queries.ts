@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useListPages } from '@/shared/api/list-pages';
 import { useSendOnce } from '@/shared/api/send-once';
 import {
   cancelInvitation,
@@ -23,16 +24,12 @@ import { invitationKeys } from './invitation.keys';
  * moment a component calls `invitation.api` directly, one write forgets to
  * refresh and the screen shows a state that no longer exists.
  *
- * `placeholderData` keeps the previous page on screen while a filter is applied,
+ * `useListPages` keeps the previous rows on screen while a filter is applied,
  * so typing a name does not blink the table away between keystrokes.
  */
 
 export function useInvitations(params?: InvitationListParams) {
-  return useQuery({
-    queryKey: invitationKeys.list(params),
-    queryFn: () => fetchInvitations(params),
-    placeholderData: (previous) => previous,
-  });
+  return useListPages(invitationKeys.list(params), (page) => fetchInvitations({ ...params, page }));
 }
 
 export function useCreateInvitation() {

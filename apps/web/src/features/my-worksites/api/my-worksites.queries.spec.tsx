@@ -46,4 +46,16 @@ describe('the cache entries « Mes chantiers » reads', () => {
     expect(client.getQueryCache().findAll({ queryKey: equipmentKeys.assignments() })).toHaveLength(1);
     expect(client.getQueryCache().findAll({ queryKey: workerKeys.all })).toHaveLength(1);
   });
+
+  it('reads every booking of the worksite, past the first hundred', async () => {
+    mock.onGet(/\/equipment-assignments/).reply((config) => {
+      const page = Number(new URL(config.url!, 'http://api').searchParams.get('page'));
+      return [200, { items: Array.from({ length: page === 1 ? 100 : 1 }, (_, n) => ({ id: `b-${page}-${n}` })), total: 101, page, limit: 100 }];
+    });
+    const { result } = renderHook(() => useAssignments('ws', true), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.data).toHaveLength(101);
+    expect(mock.history.get.every((request) => request.url?.includes('worksiteId=ws'))).toBe(true);
+  });
 });
