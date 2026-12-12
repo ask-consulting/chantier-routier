@@ -4,7 +4,8 @@ import { useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Permission, type IOrganization } from '@chantia/shared';
 import { Alert, Badge, Button, Card, Checkbox, Dialog, Field, Skeleton } from '@/shared/ui';
-import { intlLocale, type Locale } from '@/shared/i18n/config';
+import type { Locale } from '@/shared/i18n/config';
+import { formatMoment } from '@/shared/lib/format';
 import { usePermission } from '@/features/auth';
 import {
   useAssistantHistory,
@@ -73,8 +74,7 @@ function Assistant({ organization, editable }: { organization: IOrganization; ed
   const [confirming, setConfirming] = useState(false);
   const [understood, setUnderstood] = useState(false);
   const { enabled, since, by } = organization.assistant;
-  const when = (iso: string) =>
-    new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+  const when = (iso: string) => formatMoment(iso, locale);
 
   return (
     <Card className="flex flex-col gap-4 p-4">

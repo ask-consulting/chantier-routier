@@ -1,7 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { assignmentPhase, type AssignmentPhase } from '@chantia/shared';
+import { assignmentPhase, type AssignmentPhase, siteToday } from '@chantia/shared';
 import { Alert, Badge, ButtonLink, Skeleton, type Tone } from '@/shared/ui';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
@@ -25,7 +25,7 @@ export function WorksiteEquipment({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('equipment');
   const locale = useLocale() as Locale;
   const { data, isPending, isError } = useAssignments({ worksiteId });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = siteToday(new Date());
 
   if (isPending) {
     return <Skeleton className="h-16" />;

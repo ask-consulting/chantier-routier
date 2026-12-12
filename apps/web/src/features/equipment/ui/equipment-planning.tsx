@@ -10,6 +10,7 @@ import {
   type IEquipment,
   type IEquipmentAssignment,
 } from '@chantia/shared';
+import { today } from '@/shared/lib/typed';
 import {
   Alert,
   Badge,
@@ -71,9 +72,6 @@ const PHASE_TONE: Record<AssignmentPhase, Tone> = {
   past: 'success',
 };
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 /** One machine's planning, on its page — a page of assignments at a time. */
 export function EquipmentPlanning({
   equipment,

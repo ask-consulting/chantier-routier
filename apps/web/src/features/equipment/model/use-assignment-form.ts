@@ -11,6 +11,7 @@ import {
   type IEquipment,
   type IEquipmentAlreadyAssigned,
   type IEquipmentAssignment,
+  siteToday,
 } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import { useCreateAssignment, useUpdateAssignment } from '../api/equipment.queries';
@@ -105,7 +106,7 @@ export function useAssignmentForm(
     setFailed(false);
   }, []);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = siteToday(new Date());
   const endFloor = editing && !mayCorrectHistory ? earliestEndDate(editing, today) : null;
   /** The worksite and the start of an assignment that started, for a reader who may not rewrite it. */
   const locked = endFloor !== null;

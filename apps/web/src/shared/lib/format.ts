@@ -32,13 +32,22 @@ export function formatAmount(value: number | null | undefined, locale: Locale): 
   return formatMoney(roundMinor(value), locale, getCurrency());
 }
 
+/**
+ * A day as it is written (`YYYY-MM-DD`), whatever the reader's zone: read as an
+ * instant, « 5 December » became the 4th on a browser set to America. An
+ * instant is said by its day on the site's clock, as the API counts them.
+ */
 export function formatDate(value: string | null | undefined, locale: Locale): string {
   if (!value) {
     return '—';
   }
-  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium' }).format(
-    new Date(value),
-  );
+  const timeZone = /^\d{4}-\d{2}-\d{2}$/.test(value) ? 'UTC' : 'Africa/Tunis';
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeZone }).format(new Date(value));
+}
+
+/** An instant with its time, on the site's clock too: « 5 déc. 2026, 00:30 ». */
+export function formatMoment(value: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(value));
 }
 
 /**
