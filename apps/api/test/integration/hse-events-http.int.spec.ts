@@ -47,7 +47,7 @@ import { IdentityPrismaService } from '../../src/identity/infrastructure/persist
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { reset } from '../../src/scripts/seed/demo-seeder';
-import { atOnce, harness } from './harness';
+import { atOnce, harness, ROUNDS } from './harness';
 
 const SECRET = 'test-only-secret-for-the-hse-events-spec-7c31';
 const ISSUER = 'chantia-identity';
@@ -660,6 +660,42 @@ describe('the safety reports of a worksite, through HTTP', () => {
       // Taken off: no more named before, so to come back it must be there.
       await refused([deleted.id, here.id, gone.id]);
       expect(await named()).toEqual(['Ali', 'Nour']);
+    });
+
+    it('refuses, when added, one gone from the worksite — even named in another report of it', async () => {
+      const c = await aCompany();
+      const [gone, here] = [await c.worker('Sami'), await c.worker('Ali')];
+      const safety = await c.holding(2, [Permission.HSE_MANAGE, Permission.HSE_READ]);
+      const naming = (await report(c.foreman.token, c.first.id, accident([gone.id]))).json() as IHseEvent;
+      const other = (await report(c.foreman.token, c.first.id, accident([here.id]))).json() as IHseEvent;
+      await h.base.worksiteWorker.deleteMany({ where: { workerId: gone.id } });
+      const read = async (id: string) => (await one(safety.token, c.first.id, id)).json() as IHseEvent;
+
+      const refused = await correct(safety.token, c.first.id, other.id, again(await read(other.id), { victims: [here.id, gone.id] }));
+      expect(refused.statusCode).toBe(400);
+      expect(fields(refused.json())).toEqual([`victims:${HSE_ERRORS.victimNotOnWorksite}`]);
+      expect((await read(other.id)).victims).toEqual([{ workerId: here.id, name: 'Ali' }]);
+      expect((await read(naming.id)).victims).toEqual([{ workerId: gone.id, name: 'Sami' }]);
+    });
+
+    it('writes one of two corrections sent at once on the same `updatedAt`: the other is 409, one version kept', async () => {
+      const { c, safety, event } = await aReport();
+      let read = (await one(safety.token, c.first.id, event.id)).json() as IHseEvent;
+      for (let round = 1; round <= ROUNDS; round += 1) {
+        const places = [`PK ${round}.1`, `PK ${round}.2`];
+        const replies = (await atOnce(places.map((place) => () => correct(safety.token, c.first.id, event.id, again(read, { place }))))).map((settled) => {
+          if (settled.status === 'rejected') {
+            throw settled.reason;
+          }
+          return settled.value;
+        });
+        expect(replies.map((reply) => reply.statusCode).sort()).toEqual([200, 409]);
+        expect(fields(replies.find((reply) => reply.statusCode === 409)!.json())).toEqual([`updatedAt:${HSE_ERRORS.stale}`]);
+        read = (await one(safety.token, c.first.id, event.id)).json() as IHseEvent;
+        expect(read.place).toBe(places[replies.findIndex((reply) => reply.statusCode === 200)]);
+        expect(read.corrections).toHaveLength(round);
+        expect(await h.base.hseEventVersion.count({ where: { eventId: event.id } })).toBe(round);
+      }
     });
 
     it('answers 404 for a report of another worksite before any 400 or 409 — correcting or cancelling, unknown alike (X/Y)', async () => {
