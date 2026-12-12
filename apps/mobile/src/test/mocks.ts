@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { files } from './file-system';
 
 /**
@@ -52,6 +52,24 @@ export const useIsFocused = () =>
 export function setFocused(value: boolean) {
   focused = value;
   focusListeners.forEach((listener) => listener());
+}
+
+/** « Back », as the navigation would: stopped, the screen decides; else it goes. */
+let prevented: ((options: { repeat: () => void }) => void) | null = null;
+export const usePreventRemove = (prevent: boolean, callback: (options: { repeat: () => void }) => void) => {
+  useEffect(() => {
+    prevented = prevent ? callback : null;
+    return () => {
+      prevented = null;
+    };
+  });
+};
+export function goBack(left: () => void) {
+  if (prevented) {
+    prevented({ repeat: left });
+  } else {
+    left();
+  }
 }
 
 export function resetMocks() {

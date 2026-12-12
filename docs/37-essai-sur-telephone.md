@@ -41,6 +41,7 @@ Ne validez pas encore : la validation vient à l'étape 6.
 | Acceptez, puis photographiez le papier. | « Bon photographié », avec la photo droite, pas couchée. |
 | « Enregistrer la livraison ». | La réception est confirmée, puis apparaît dans « Dernières réceptions ». |
 | Touchez « Voir le bon ». | La photo, lisible. |
+| « Une autre réception », tapez une quantité, puis revenez en arrière avec le bouton, et encore avec le geste du téléphone. | Une question à chaque fois. « Continuer la saisie » garde la quantité ; « Abandonner la saisie » quitte l'écran. |
 
 ## 4. Dépense avec reçu
 
