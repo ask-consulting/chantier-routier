@@ -48,8 +48,14 @@ L'anonymisation automatique ne servira pas avant 2029. La première passe donc d
 
 ### 2.2 Ce que fait la commande
 
-`pnpm account:erase <e-mail>` affiche ce qu'elle va faire, sans rien changer. `--confirm`
-l'exécute, en **une seule transaction**. **Aucune route** ne l'appelle.
+`pnpm account:erase <e-mail>` affiche ce qu'elle va faire, en nombres par table, sans rien changer,
+et donne un code. `--confirm <code>` l'exécute, en **une seule transaction**. **Aucune route** ne
+l'appelle.
+
+- **L'affichage à blanc est obligatoire.** Le code résume ces nombres : s'ils ont changé depuis, la
+  commande refuse et demande un nouvel affichage.
+- **Elle agit sur la base hébergée : le PO donne son accord à chaque demande**, après avoir lu
+  l'affichage. Un accord ne vaut pas pour la demande suivante.
 
 | Table | Ce qui se passe |
 |---|---|
@@ -67,6 +73,11 @@ l'exécute, en **une seule transaction**. **Aucune route** ne l'appelle.
 **Un texte libre peut citer la personne** (« vu avec Sami »). Il reste à l'entreprise jusqu'au §4 :
 on ne sait pas le trouver de façon sûre. La réponse envoyée à la personne le dit.
 
+**Un téléphone encore connecté** au compte supprimé reçoit 401 à sa requête suivante : sa connexion
+n'existe plus, et l'API le vérifie à chaque requête. Ses envois en attente ne partent donc jamais.
+Ils restent sur le téléphone pour ce seul compte, 7 jours au plus, ou jusqu'à ce que la personne
+quitte le compte. La réponse envoyée à la personne lui dit d'envoyer ce qui attend **avant**.
+
 ### 2.3 La trace
 
 Une table `identity.erasures` garde la sorte (`account` ou `organization`), l'identifiant effacé,
@@ -74,6 +85,13 @@ le jour de la demande et le jour où c'est fait. Ni nom, ni e-mail. Elle sert à
 
 - prouver le délai de 30 jours ;
 - **refaire les effacements après la restauration d'une sauvegarde**, qui ramènerait le compte.
+
+**La restauration.** La table est elle-même dans la sauvegarde : elle revient sans ses dernières
+lignes. La liste à jour est donc aussi **dans le stockage privé des fichiers**, hors de la base : la
+commande y écrit un objet par effacement (`erasures/<identifiant>.json`, avec les mêmes champs)
+juste avant de valider sa transaction. La personne qui restaure la base, avec l'accord du PO, lance
+`pnpm erasures:replay` **avant de rouvrir l'API**. La commande lit ces objets et refait ce qui
+manque.
 
 ## 3. Ce que d'autres gardent
 
@@ -196,14 +214,15 @@ essai sur une entreprise fictive.
 | 1 | Cette note | — | — |
 | 2 | `material_consumptions`, `expense_reimbursements`, `task_completions` : nom lu dans l'annuaire | oui | modifie des données et une règle |
 | 3 | `measurement_statements` : même chose, option choisie par le PO | oui | modifie des données et une règle |
-| 4 | `identity.erasures` et la commande `account:erase` | oui | ajoute seulement |
+| 4 | `identity.erasures`, les commandes `account:erase` et `erasures:replay` | oui | ajoute seulement |
 | 5 | `access_requests` effacées après 12 mois | non | — |
 | 6 | Dates de fin sur `organizations`, commande de fin d'utilisation, signalement à 12 mois | oui | ajoute seulement |
 | 7 | `anonymising_organization` et les exceptions des déclencheurs | oui | modifie une règle |
 | 8 | La tâche, éteinte, et l'effacement des fichiers par préfixe | non | — |
 
-- **Les PR 2 à 4 sont à finir avant la première vraie entreprise.** Les PR 6 à 8 peuvent attendre.
-- Une seule migration ouverte à la fois, à la place que donne le tech lead.
+- **Les PR 2 à 4 sont à finir avant l'essai avec une vraie entreprise.**
+- Une seule migration ouverte à la fois. Les PR 2 à 4 viennent après la paie B (tech lead,
+  12 décembre 2026) ; les PR 6 à 8, après le MVP.
 - Dans les PR 2 et 3, le nom de l'auteur peut devenir `null` dans le contrat : à convenir avec le web et le mobile
   avant de pousser. Ils savent déjà afficher une ligne sans nom, dans le fil d'activité par exemple.
 - Les PR 4, 7 et 8 passent par la sécurité.
@@ -223,6 +242,11 @@ essai sur une entreprise fictive.
 7. **Suppression d'un compte** : ce qu'il a saisi se relit par HTTP, sans son nom ni son e-mail. Un
    compte de la même personne dans une autre entreprise est supprimé aussi. Le seul administrateur
    est refusé, et rien n'est écrit.
+8. **Téléphone encore connecté** : avec le jeton d'avant, une écriture en attente reçoit 401 et rien
+   n'est écrit ; le renouvellement de la connexion est refusé aussi.
+9. **Nombres changés** : une dépense ajoutée entre l'affichage et `--confirm` fait refuser la commande.
+10. **Restauration** : le compte et sa ligne `erasures` remis en base, `erasures:replay` efface le
+    compte à nouveau ; lancée deux fois, elle ne change rien.
 
 ## 7. Ce que les pages publiques devront dire
 
