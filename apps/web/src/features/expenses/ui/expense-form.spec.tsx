@@ -1,10 +1,11 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, taskOptions } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
+import { expenseKeys } from '../api/expense.queries';
 import { siteDay } from '../model/expense-entry';
 import { ExpenseForm } from './expense-form';
 
@@ -467,6 +468,35 @@ describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
     fireEvent.change(screen.getByLabelText('Payée le'), { target: { value: '0002-12-01' } });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(asked()).toHaveLength(2);
+  });
+
+  it('gone from the list read again: chosen no more, nor sent', async () => {
+    const view = open();
+    fill();
+    await choose('Niveleuse · NIV-2', GRADER.id);
+    api.onGet(/\/expenses\/equipment/).reply(200, [ROLLER]);
+    await act(() => view.queryClient.refetchQueries({ queryKey: expenseKeys.ofWorksite('w-1') }));
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'Niveleuse · NIV-2' })).toBeNull());
+    expect(picker().value).toBe('');
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).not.toHaveProperty('equipmentId');
+  });
+
+  it('gone from the list once sent with no answer: sent again as it was, under the same key', async () => {
+    api.onPost('/worksites/w-1/expenses').networkError();
+    const view = open();
+    fill();
+    await choose('Niveleuse · NIV-2', GRADER.id);
+    send();
+    await screen.findByRole('button', { name: 'Renvoyer' });
+    api.onGet(/\/expenses\/equipment/).reply(200, [ROLLER]);
+    await act(() => view.queryClient.refetchQueries({ queryKey: expenseKeys.ofWorksite('w-1') }));
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'Niveleuse · NIV-2' })).toBeNull());
+    send('Renvoyer');
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1]).toEqual(posted()[0]);
+    expect(posted()[0]?.body).toMatchObject({ equipmentId: GRADER.id });
   });
 
   it('says there was none that day, or that they could not be read — the expense still goes', async () => {

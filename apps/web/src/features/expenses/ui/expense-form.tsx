@@ -106,6 +106,8 @@ export function ExpenseForm({
   // A day being typed (« 0002-12-06 ») asks nothing.
   const asksMachine = EXPENSE_EQUIPMENT_READY && paysMachine(type);
   const machines = useExpenseEquipment(site, spentOn, asksMachine && spentOn >= '2000' && spentOn <= latest);
+  // Only one still there that day as last read; once sent, the one sent: the same key carries the same content.
+  const machineId = asksMachine && (held || machines.data?.some((machine) => machine.id === equipmentId)) ? equipmentId : '';
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -158,7 +160,7 @@ export function ExpenseForm({
         receiptFileId,
         // On an advance only: on any other kind, the API refuses it.
         ...(advance ? { workerId } : {}),
-        ...(asksMachine && equipmentId ? { equipmentId } : {}),
+        ...(machineId ? { equipmentId: machineId } : {}),
       }, signal);
       setRecorded(expense);
       await queryClient.invalidateQueries({ queryKey: expenseKeys.ofWorksite(current.worksiteId) });
@@ -352,7 +354,7 @@ export function ExpenseForm({
               <label htmlFor={machineField}>{t('machine')}</label>
               <select
                 id={machineField}
-                value={equipmentId}
+                value={machineId}
                 onChange={(event) => setEquipmentId(event.target.value)}
                 aria-invalid={failure === 'equipmentId' ? true : undefined}
                 aria-describedby={`${machineField}-said`}
