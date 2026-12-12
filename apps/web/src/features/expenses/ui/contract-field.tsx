@@ -4,7 +4,7 @@ import { useId } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ISubcontract } from '@chantia/shared';
 import type { Locale } from '@/shared/i18n/config';
-import { formatAmount } from '@/shared/lib/format';
+import { formatAmount, formatDate } from '@/shared/lib/format';
 import { pickerLabels } from '@/shared/lib/naming';
 import { Button } from '@/shared/ui';
 import type { usePayableContracts } from '../api/expense.queries';
@@ -19,6 +19,7 @@ export const OUTSIDE = 'outside';
  */
 export function ContractField({
   contracts,
+  tasks,
   denied,
   value,
   onChange,
@@ -27,6 +28,8 @@ export function ContractField({
   className,
 }: {
   contracts: ReturnType<typeof usePayableContracts>;
+  /** The worksite's lines: what a contract covers, by name. */
+  tasks: readonly { id: string; label: string }[];
   /** No right to read them, nothing to choose from: said, and the expense goes unlinked. */
   denied: boolean;
   value: string;
@@ -46,9 +49,22 @@ export function ContractField({
   if (contracts.data && list.length === 0) {
     return <p className="text-sm text-fg-muted">{t('noContractYet')}</p>;
   }
-  // Two alike — the same company, the same works: told apart by the amount, for whoever was sent it.
-  const names = pickerLabels(list, (one) => `${one.label} · ${one.supplierName}`, (one) => (one.amount === undefined ? null : formatAmount(one.amount, locale)));
-  const said = failure ? `errors.${failure}` : contracts.isError ? 'contractsError' : value === OUTSIDE ? 'outsideHint' : 'contractHint';
+  // Two alike — the same company, the same works: told apart by the amount, for whoever was sent it,
+  // then by the planning's lines each covers and how far it is stated.
+  const names = pickerLabels(list, (one) => `${one.label} · ${one.supplierName}`, (one) => {
+    const lines = tasks.filter((task) => one.taskIds.includes(task.id)).map((task) => task.label);
+    return [
+      one.amount === undefined ? null : formatAmount(one.amount, locale),
+      lines.length > 0 ? new Intl.ListFormat(locale, { type: 'unit', style: 'short' }).format(lines) : null,
+      one.lastStatement ? t('contractStated', { percent: one.lastStatement.percent, date: formatDate(one.lastStatement.on, locale) }) : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  });
+  // Still alike: choosing one is a guess, and the wrong one would be paid.
+  const chosen = names[list.findIndex((one) => one.id === value)];
+  const alike = chosen !== undefined && names.filter((name) => name === chosen).length > 1;
+  const said = failure ? `errors.${failure}` : contracts.isError ? 'contractsError' : value === OUTSIDE ? 'outsideHint' : alike ? 'contractAlike' : 'contractHint';
   return (
     <div className="flex flex-col gap-1.5 text-sm font-medium">
       <label htmlFor={field}>{t('contract')}</label>
@@ -73,7 +89,7 @@ export function ContractField({
         ))}
         <option value={OUTSIDE}>{t('outside')}</option>
       </select>
-      <span id={`${field}-said`} className={`text-xs font-normal ${failure || contracts.isError ? 'text-danger' : 'text-fg-muted'}`}>
+      <span id={`${field}-said`} className={`text-xs font-normal ${failure || contracts.isError ? 'text-danger' : alike ? 'text-signal-on-subtle' : 'text-fg-muted'}`}>
         {t(said)}
       </span>
       {contracts.isError && (

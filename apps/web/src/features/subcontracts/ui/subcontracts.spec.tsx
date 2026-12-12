@@ -382,7 +382,9 @@ describe('deleting a contract with nothing on it', () => {
     expect(within(await card()).queryByRole('button', { name: 'Supprimer' })).toBeNull();
   });
 
-  it.each([204, 404])('asked first, then gone from the list (%i)', async (status) => {
+  const MISSING = /n’est plus dans la liste/;
+
+  it.each([204, 404])('asked first, then gone from the list (%i) — a 404 is not said to be a deletion', async (status) => {
     const dialog = await ask();
     expect(within(dialog).getByText(/ne revient pas/)).toBeTruthy();
     expect(api.history.delete).toHaveLength(0);
@@ -392,6 +394,11 @@ describe('deleting a contract with nothing on it', () => {
     await waitFor(() => expect(screen.queryByRole('heading', { name: withMoney.label })).toBeNull());
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.history.delete).toHaveLength(1);
+    if (status === 404) {
+      expect((await screen.findByText(MISSING)).textContent).toContain(withMoney.label);
+    } else {
+      expect(screen.queryByText(MISSING)).toBeNull();
+    }
   });
 
   it.each([204, 404])('gone (%i), the list not read again: the question closes all the same', async (status) => {
@@ -400,6 +407,9 @@ describe('deleting a contract with nothing on it', () => {
     api.onGet('/worksites/ws-1/subcontracts').reply(500);
     confirm(dialog);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
+    // Not read again: nothing says it left the list.
+    expect(screen.queryByText(MISSING)).toBeNull();
+    expect(screen.queryAllByText(/la liste n’a pas pu être relue/)).toHaveLength(status === 404 ? 1 : 0);
   });
 
   it.each([

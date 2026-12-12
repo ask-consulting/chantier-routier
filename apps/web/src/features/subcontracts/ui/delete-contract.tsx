@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { SUBCONTRACT_ERRORS, type ISubcontract } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import { savedNothing } from '@/shared/lib/request-id';
-import { Alert, Button, ConfirmDialog } from '@/shared/ui';
+import { Alert, Button, ConfirmDialog, useToast } from '@/shared/ui';
 import { useDeleteSubcontract } from '../api/subcontract.queries';
 import { isolate } from '../model/subcontract-form';
 
@@ -21,10 +21,13 @@ function whyNot(error: unknown): string {
 }
 
 /** Deleting a contract typed by mistake, after a question: only while nothing is on it. */
-export function DeleteContract({ subcontract }: { subcontract: ISubcontract }) {
+export function DeleteContract({ subcontract, worksiteId }: { subcontract: ISubcontract; worksiteId: string }) {
   const t = useTranslations('subcontracts');
   const [asking, setAsking] = useState(false);
-  const remove = useDeleteSubcontract(subcontract.id);
+  const toast = useToast();
+  const remove = useDeleteSubcontract(subcontract.id, worksiteId, (listed) =>
+    toast(t(listed === 'out' ? 'deleteMissing' : 'deleteMissingUnread', { label: isolate(subcontract.label) }), 'warning'),
+  );
   return (
     <>
       <Button

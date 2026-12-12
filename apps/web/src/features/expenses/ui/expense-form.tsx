@@ -252,7 +252,10 @@ export function ExpenseForm({
     }
     if (failure === 'subcontractId') {
       setContract('');
-      void contracts.refetch();
+      // The right may be what went: nothing is asked for without it.
+      if (readsContracts) {
+        void contracts.refetch();
+      }
     }
     setAttempt(null);
     setFailure(null);
@@ -336,6 +339,7 @@ export function ExpenseForm({
           {asksContract && (
             <ContractField
               contracts={contracts}
+              tasks={taskList}
               denied={contractsDenied}
               value={held || contractId ? contract : contract === OUTSIDE ? OUTSIDE : ''}
               onChange={(chosen) => {

@@ -13,11 +13,11 @@ import { ExpenseForm } from './expense-form';
 
 /** The session's signal, as the provider gives it: aborted by a switch or a sign-out. */
 const session = vi.hoisted(() => ({ ending: new AbortController() }));
-const rights = vi.hoisted(() => ({ contracts: true, settled: true }));
+const rights = vi.hoisted(() => ({ contracts: true, money: true, settled: true }));
 vi.mock('@/features/auth', () => ({
   useSession: () => ({ sessionSignal: () => session.ending.signal }),
   useAccessSettled: () => rights.settled,
-  usePermission: (permission: Permission) => permission === Permission.PURCHASE_READ && rights.contracts,
+  usePermission: (permission: Permission) => (permission === Permission.PURCHASE_READ ? rights.contracts : permission === Permission.BUDGET_READ && rights.money),
 }));
 
 const flag = vi.hoisted(() => ({ machines: false, contracts: false }));
@@ -64,7 +64,7 @@ beforeEach(() => {
   session.ending = new AbortController();
   flag.machines = false;
   flag.contracts = false;
-  Object.assign(rights, { contracts: true, settled: true });
+  Object.assign(rights, { contracts: true, money: true, settled: true });
   keys = 0;
   vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `00000000-0000-4000-8000-00000000000${(keys += 1)}` as `${string}-${string}-${string}-${string}-${string}`);
   setCurrency('TND');
@@ -799,6 +799,62 @@ describe('the contract a subcontracting payment settles (docs/35 §3.4)', () => 
     view.rerender(view.page());
     await waitFor(() => expect(client.getQueryData(['subcontracts', 'worksite', 'w-1'])).toBeUndefined());
     expect(screen.getByText(/Vous ne voyez pas les contrats de ce chantier/)).toBeTruthy();
+  });
+
+  it('the sums leave with budget:read: the contracts read again without them', async () => {
+    const { client, view } = withClient(() => form());
+    client.setQueryData(['subcontracts', 'amendments', 'c-1'], [{ id: 'a', previousAmount: 1, amount: 2 }]);
+    fillIt();
+    await screen.findByRole('option', { name: 'Bordures · Béton Sud' });
+    const { amount: _sum, ...bare } = KERBS;
+    api.onGet(URL).reply(200, [bare]);
+    rights.money = false;
+    view.rerender(view.page());
+    await waitFor(() => expect(client.getQueryData(['subcontracts', 'worksite', 'w-1'])).toEqual([bare]));
+    expect(client.getQueryData(['subcontracts', 'amendments', 'c-1'])).toBeUndefined();
+  });
+
+  it('refused (404) because the right went: started again, the contracts are not asked for', async () => {
+    first();
+    api.onPost('/worksites/w-1/expenses').reply(404, { message: 'x' });
+    const { view } = withClient(() => form());
+    fillIt();
+    await choose('Bordures · Béton Sud', KERBS.id);
+    send();
+    await screen.findAllByText(/Ce contrat, ou ce chantier, ne vous est plus ouvert/);
+    rights.contracts = false;
+    view.rerender(view.page());
+    const before = asked().length;
+    fireEvent.click(screen.getByRole('button', { name: 'Recommencer avec une nouvelle saisie' }));
+    await new Promise((done) => setTimeout(done, 30));
+    expect(asked()).toHaveLength(before);
+  });
+
+  it('without the sums, two alike are told apart by the lines they cover and what is stated', async () => {
+    const { amount: _sum, ...bare } = KERBS;
+    api.onGet(URL).reply(200, [
+      { ...bare, taskIds: ['t-1', 't-2'] },
+      { ...bare, id: 'c-3', taskIds: ['t-2'], lastStatement: { percent: 60, on: '2026-12-01', byLabel: null } },
+    ]);
+    const tasks = [{ id: 't-1', label: 'Bordures PK 2' }, { id: 't-2', label: 'Bordures PK 4' }];
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" tasks={tasks} />);
+    fillIt();
+    const one = 'Bordures · Béton Sud · Bordures PK 2 et Bordures PK 4';
+    await screen.findByRole('option', { name: one });
+    expect(field().options[2]?.textContent).toMatch(/^Bordures · Béton Sud · Bordures PK 4 · constaté à 60 % le /);
+    await choose(one, 'c-1');
+    expect(screen.queryByText(/Un autre contrat se lit pareil/)).toBeNull();
+  });
+
+  it('nothing tells two of them apart: said once one is chosen, and only of those', async () => {
+    const { amount: _sum, ...bare } = KERBS;
+    api.onGet(URL).reply(200, [bare, { ...bare, id: 'c-3' }, { ...bare, id: 'c-2', label: 'Peinture' }]);
+    renderWithProviders(form());
+    fillIt();
+    await choose('Peinture · Béton Sud', 'c-2');
+    expect(screen.queryByText(/Un autre contrat se lit pareil/)).toBeNull();
+    fireEvent.change(field(), { target: { value: 'c-3' } });
+    expect(screen.getByText(/Un autre contrat se lit pareil/)).toBeTruthy();
   });
 
   it('two contracts that read the same are told apart by their amount', async () => {

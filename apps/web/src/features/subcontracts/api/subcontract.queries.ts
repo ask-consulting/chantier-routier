@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/shared/api/http-client';
 import { useSendOnce } from '@/shared/api/send-once';
-import type { ICreateSubcontract, ICreateSubcontractStatement, IUpdateSubcontract } from '@chantia/shared';
+import type { ICreateSubcontract, ICreateSubcontractStatement, ISubcontract, IUpdateSubcontract } from '@chantia/shared';
 import {
   createStatement,
   createSubcontract,
@@ -54,12 +54,34 @@ export const useCreateStatement = (subcontractId: string) =>
 export const useUpdateSubcontract = (subcontractId: string) =>
   useSubcontractWrite((data: IUpdateSubcontract) => updateSubcontract(subcontractId, data));
 
-/** 404: gone already — what was asked for; the list read again takes it off. */
-export const useDeleteSubcontract = (subcontractId: string) =>
-  useSubcontractWrite<void>(() =>
-    deleteSubcontract(subcontractId).catch((error: unknown) => {
-      if (!(error instanceof ApiError && error.status === 404)) {
-        throw error;
+/**
+ * 404: deleted already, or its worksite is no longer open to this account —
+ * the API does not say which. `onMissing` then, once the list was read again:
+ * whether it is out of it, or the list could not be read. Not a callback of
+ * `mutate`: the contract gone from the list takes its button with it.
+ */
+export function useDeleteSubcontract(subcontractId: string, worksiteId: string, onMissing: (listed: 'out' | 'unread') => void) {
+  const queryClient = useQueryClient();
+  const refresh = useRefreshSubcontracts();
+  return useSendOnce({
+    mutationFn: () =>
+      deleteSubcontract(subcontractId).then(
+        () => 'deleted' as const,
+        (error: unknown) => {
+          if (error instanceof ApiError && error.status === 404) {
+            return 'missing' as const;
+          }
+          throw error;
+        },
+      ),
+    onSuccess: async (outcome) => {
+      await refresh();
+      if (outcome === 'missing') {
+        const list = queryClient.getQueryState<ISubcontract[]>(subcontractKeys.forWorksite(worksiteId));
+        const read = list?.status === 'success' && !list.isInvalidated && !list.data?.some((one) => one.id === subcontractId);
+        onMissing(read ? 'out' : 'unread');
       }
-    }),
-  );
+    },
+    onError: refresh,
+  });
+}

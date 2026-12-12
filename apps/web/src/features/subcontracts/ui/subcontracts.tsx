@@ -50,7 +50,7 @@ export function Subcontracts({ worksiteId, tasks }: { worksiteId: string; tasks:
       <ul className="flex flex-col gap-2">
         {list.data?.map((subcontract) => (
           <li key={subcontract.id}>
-            <SubcontractCard subcontract={subcontract} leaves={leaves} canOrder={canOrder} />
+            <SubcontractCard subcontract={subcontract} worksiteId={worksiteId} leaves={leaves} canOrder={canOrder} />
           </li>
         ))}
       </ul>
@@ -58,7 +58,7 @@ export function Subcontracts({ worksiteId, tasks }: { worksiteId: string; tasks:
   );
 }
 
-function SubcontractCard({ subcontract, leaves, canOrder }: { subcontract: ISubcontract; leaves: readonly LeafLine[]; canOrder: boolean }) {
+function SubcontractCard({ subcontract, worksiteId, leaves, canOrder }: { subcontract: ISubcontract; worksiteId: string; leaves: readonly LeafLine[]; canOrder: boolean }) {
   const t = useTranslations('subcontracts');
   const locale = useLocale() as Locale;
   const [open, setOpen] = useState(false);
@@ -131,7 +131,7 @@ function SubcontractCard({ subcontract, leaves, canOrder }: { subcontract: ISubc
             </Button>
           )}
           {/* Nothing stated nor paid, as far as is shown; an amendment or a payment this account does not see is the API's to refuse. */}
-          {canOrder && last === null && !subcontract.paid && <DeleteContract subcontract={subcontract} />}
+          {canOrder && last === null && !subcontract.paid && <DeleteContract subcontract={subcontract} worksiteId={worksiteId} />}
         </div>
 
         {acting === 'statement' && statements.isError && <Alert tone="danger">{t('loadError')}</Alert>}

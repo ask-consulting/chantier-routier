@@ -3,5 +3,6 @@
  * else is private: `@/features/subcontracts/*` is a forbidden import path.
  */
 
+export { ForgetContracts } from './ui/forget-contracts';
 export { Subcontracts } from './ui/subcontracts';
 export { SUBCONTRACTS_READY } from './model/ready';

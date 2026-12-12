@@ -1199,6 +1199,8 @@
     "deletedAccount": "Compte supprimé"
   },
   "subcontracts": {
+    "deleteMissing": "Le contrat « {label} » n’est plus dans la liste.",
+    "deleteMissingUnread": "Le contrat « {label} » n’a pas été trouvé, et la liste n’a pas pu être relue. Rechargez la page.",
     "amountRead": "Compris : {amount}",
     "delete": "Supprimer",
     "deleteTitle": "Supprimer le contrat « {label} » ?",
@@ -2416,6 +2418,8 @@
     }
   },
   "expenseEntry": {
+    "contractStated": "constaté à {percent} % le {date}",
+    "contractAlike": "Un autre contrat se lit pareil : demandez au bureau lequel payer avant d’enregistrer.",
     "contract": "Contrat payé",
     "chooseContract": "Choisir le contrat…",
     "contractsLoading": "La liste des contrats se charge…",

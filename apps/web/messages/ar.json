@@ -1199,6 +1199,8 @@
     "deletedAccount": "حساب تفسخ"
   },
   "subcontracts": {
+    "deleteMissing": "العقد «{label}» ما عادش في القايمة.",
+    "deleteMissingUnread": "العقد «{label}» ما لقيناهش، والقايمة ما نجّمناش نقراوها من جديد. عاود حلّ الصفحة.",
     "amountRead": "اللي فهمناه: {amount}",
     "delete": "افسخ",
     "deleteTitle": "تفسخ العقد «{label}»؟",
@@ -2416,6 +2418,8 @@
     }
   },
   "expenseEntry": {
+    "contractStated": "معاينة {percent} % نهار {date}",
+    "contractAlike": "فمّا عقد آخر يتقرا كيفو: اسأل البيرو شنوّة العقد اللي تخلّص فيه قبل ما تسجّل.",
     "contract": "العقد اللي تخلّص فيه",
     "chooseContract": "اختار العقد…",
     "contractsLoading": "قاعدين نقراو العقود…",

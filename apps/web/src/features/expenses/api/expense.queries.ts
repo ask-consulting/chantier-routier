@@ -1,8 +1,9 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAccessSettled } from '@/features/auth';
-import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
+import { Permission } from '@chantia/shared';
+import { useAccessSettled, usePermission } from '@/features/auth';
+import { useForgetContracts } from '@/shared/lib/use-forget-contracts';
 import { cancelExpense, fetchExpenseEquipment, fetchExpenses, fetchExpenseWorkers, fetchPayableContracts } from './expense.api';
 
 export const expenseKeys = {
@@ -42,7 +43,8 @@ export const CONTRACTS_KEY = ['subcontracts'] as const;
 export function usePayableContracts(worksiteId: string, allowed: boolean, enabled: boolean) {
   const queryKey = [...CONTRACTS_KEY, 'worksite', worksiteId];
   const settled = useAccessSettled();
-  useForgetWhenDenied(queryKey, allowed);
+  const seesMoney = usePermission(Permission.BUDGET_READ, worksiteId);
+  useForgetContracts({ reads: allowed || !settled, seesMoney: seesMoney || !settled });
   return useQuery({ queryKey, queryFn: () => fetchPayableContracts(worksiteId), enabled: enabled && allowed && settled });
 }
 
