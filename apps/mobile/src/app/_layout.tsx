@@ -31,6 +31,7 @@ import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { dark, light } from '@/shared/theme/tokens';
 import { Notice } from '@/shared/ui/kit';
 import { NotKeptBanner } from '@/shared/offline/not-kept-banner';
+import { AppCover } from '@/shared/ui/app-cover';
 import { TopBanners } from '@/shared/ui/top-banners';
 import { OfflineBanner } from '@/features/pending/offline-banner';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -100,6 +101,8 @@ export default function RootLayout() {
           </AttendanceQueueProvider>
         </SessionProvider>
       </QueryClientProvider>
+      {/* Outside the session: the sign-in screen is covered as the others. */}
+      <AppCover color={colors.surface} />
     </ThemeProvider>
   );
 }

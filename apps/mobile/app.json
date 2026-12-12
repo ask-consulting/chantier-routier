@@ -65,6 +65,7 @@
         }
       ],
       "./plugins/with-device-transfer-rules",
+      "./plugins/with-recents-cover",
       [
         "expo-localization",
         {
