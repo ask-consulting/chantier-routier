@@ -132,12 +132,16 @@ Une dépense liée ne compte nulle part au coût.
   les montants des contrats. Sans budget, toujours aucune prévision ;
 - sans contrat, la formule redonne exactement celle d'aujourd'hui.
 
-**Un contrat arrêté avant la fin.** Un contrat n'a pas d'état « résilié ». On le ramène à ce qui a été
-fait par un **avenant au montant constaté**, avec son motif : il n'engage alors plus rien et sa
-prévision est son constaté. L'API refuse un montant sous le constaté (`amountBelowCertified`). Un contrat
-où rien n'est écrit se supprime, et ne compte plus nulle part. Reste un cas sans bonne réponse : un
-contrat payé ou modifié mais jamais constaté ne peut ni être supprimé ni tomber à 0 (le montant minimum
-est d'un millime). **À décider** : un vrai état « arrêté », plus tard.
+**Un contrat arrêté avant la fin.** Un contrat n'a pas d'état « arrêté ». Un tel état viendra après le
+MVP (décision provisoire du tech lead, 2026-12-12). D'ici là, l'utilisateur fait ceci :
+- **du travail a été fait** : établir le dernier constat, puis un **avenant au montant constaté**, avec
+  son motif. Le contrat n'engage plus rien et sa prévision est son constaté. L'API refuse un montant
+  sous le constaté (`amountBelowCertified`) ;
+- **rien n'a été écrit sur le contrat** (ni constat, ni avenant, ni paiement) : le supprimer. Il ne
+  compte plus nulle part ;
+- **rien n'a été fait, mais le contrat a été payé ou modifié** : il ne peut plus être supprimé. Un
+  avenant le ramène à 0,001 DT, le montant minimum. **C'est un trou connu** : il reste dans la liste et
+  engage un millime.
 
 **Un chantier terminé** n'engage plus rien chez ses sous-traitants, et la prévision d'un contrat y est
 son constaté : un avenant n'y est plus accepté, le reste ne serait donc jamais corrigé. Un chantier à
