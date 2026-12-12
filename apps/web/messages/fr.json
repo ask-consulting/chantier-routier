@@ -370,7 +370,7 @@
     "unlock": "Débloquer le code",
     "unlockFor": "Débloquer le code de {name}",
     "unlockTitle": "Débloquer le code de cette invitation ?",
-    "unlockDescription": "{name} pourra de nouveau saisir son code. Le lien et le code déjà envoyés ne changent pas. C’est possible une fois par jour.",
+    "unlockDescription": "{name} pourra demander un nouveau code depuis le même lien. C’est possible une fois par jour.",
     "unlockConfirm": "Débloquer",
     "unlocked": "Code débloqué",
     "unlockRefused": {

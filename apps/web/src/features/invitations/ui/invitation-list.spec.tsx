@@ -188,7 +188,8 @@ describe('unlocking the code of an invitation', () => {
     mockReply(204);
 
     openQuestion();
-    expect((await screen.findAllByText(/C’est possible une fois par jour/)).length).toBeGreaterThan(0);
+    // The code already sent is not brought back: a new one is what they ask for.
+    expect((await screen.findAllByText('Karim Benali pourra demander un nouveau code depuis le même lien. C’est possible une fois par jour.')).length).toBeGreaterThan(0);
     expect(mock.history).toHaveLength(0);
 
     confirm();

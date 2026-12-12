@@ -71,7 +71,7 @@ export function resendInvitation(id: string): Promise<ResentInvitation> {
   return apiFetch<ResentInvitation>(`/invitations/${id}/resend`, { method: 'POST' });
 }
 
-/** The wrong codes counted for the invited address start over; the link and its code stay. Administrators only, once a day: 204. */
+/** The wrong codes counted for the invited address start over: a new code can be asked for from the same link. Administrators only, once a day: 204. */
 export function unlockInvitationCode(id: string): Promise<void> {
   return apiFetch<void>(`/invitations/${id}/reset-code-attempts`, { method: 'POST' });
 }
