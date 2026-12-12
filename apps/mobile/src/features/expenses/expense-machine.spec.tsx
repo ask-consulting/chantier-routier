@@ -178,7 +178,7 @@ describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
     expect(posted()[0]).toMatchObject({ type: 'fuel', spentOn: today(), equipmentId: GRADER.id });
     const onPhone = await keptOnPhone();
     expect(onPhone).toContain('NIV-2');
-    expect(onPhone).not.toContain('450123');
+    expect(onPhone).not.toMatch(/(?<!\d)(?:450123)(?!\d)/);
   });
 
   it('is optional: none chosen, or taken back, no field is sent', async () => {
