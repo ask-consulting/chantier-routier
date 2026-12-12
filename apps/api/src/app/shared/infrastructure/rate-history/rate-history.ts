@@ -32,7 +32,7 @@ export interface RateChangeRow {
 export const asDate = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
 
 /** Today, as the worksite's calendar counts it. */
-export const today = (): string => isoDay(new Date());
+export const today = (): string => siteToday(new Date());
 
 export function rateChangeData(row: RateChangeRow): Prisma.WorkerRateChangeUncheckedCreateInput {
   return {

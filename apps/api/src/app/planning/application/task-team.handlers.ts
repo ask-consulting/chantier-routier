@@ -6,7 +6,7 @@ import {
   grantAllowsCompanyWide,
   IAccessGrant,
   IChangeRate,
-  isoDay,
+  siteToday,
   isValidEffectiveDate,
   isWorksitePayMode,
   ITaskTeam,
@@ -281,7 +281,7 @@ function rateChange(
   if (assignment.payMode === PayMode.MONTH || data.payMode === PayMode.MONTH) {
     throw new MonthlyWorkerModeException();
   }
-  const today = isoDay(new Date());
+  const today = siteToday(new Date());
   const effectiveFrom = data.effectiveFrom ?? today;
   if (!isValidEffectiveDate(effectiveFrom, today)) {
     throw new RateChangeInPastException();

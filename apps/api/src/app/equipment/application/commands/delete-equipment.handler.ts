@@ -1,4 +1,5 @@
 import { Inject } from '@nestjs/common';
+import { siteToday } from '@chantia/shared';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { againIfStale } from '@shared/domain/exceptions/stale-edit.exception';
@@ -40,7 +41,7 @@ export class DeleteEquipmentHandler implements ICommandHandler<DeleteEquipmentCo
       // Past assignments stay, and keep costing their worksites: the row
       // survives for them. Current and future ones would be bookings of a
       // machine nobody can see any more — they are cancelled first.
-      const today = new Date().toISOString().slice(0, 10);
+      const today = siteToday(new Date());
       const booked = await this.assignments.countEndingFrom(equipment.id, today);
       if (booked > 0) {
         throw new EquipmentStillAssignedException(booked);

@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DEMO_ORGANIZATION_ID } from '@chantia/shared';
+import { DEMO_ORGANIZATION_ID, siteToday } from '@chantia/shared';
 import { DemoConfig } from '@config/demo.config';
 import { PrismaService } from '@shared/prisma/prisma.service';
 import { refreshDemo } from '../../scripts/seed/demo-seeder';
@@ -64,7 +64,7 @@ export class DemoRefresher implements OnApplicationBootstrap, OnApplicationShutd
       if (organization && now.getTime() - organization.updatedAt.getTime() < DEMO_MAX_AGE_MS) {
         return;
       }
-      await refreshDemo(this.prisma, now.toISOString().slice(0, 10));
+      await refreshDemo(this.prisma, siteToday(now));
       this.logger.log('Demonstration written again.');
     } catch (error) {
       // The demo is a convenience: its failure must never take the API down.
