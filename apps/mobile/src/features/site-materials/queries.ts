@@ -8,10 +8,19 @@ import { keepMaterials, readMaterials } from './storage';
 
 export const siteMaterialsKey = (accountId: string, worksiteId: string) => ['site-materials', accountId, worksiteId] as const;
 
-/** `worksite:read` on this worksite — the route's own right — or nothing is asked. */
-export function useSeesSiteMaterials(worksiteId: string | null): boolean {
+/**
+ * Where the planned materials are read: `worksite:read` on the worksite, and
+ * `material:read`, the company's — as the web's section, and never an outside
+ * account's. Otherwise nothing is asked.
+ */
+export function useAllowsSiteMaterials(): (worksiteId: string) => boolean {
   const allows = useAllows();
-  return isWorksiteId(worksiteId) && allows(Permission.WORKSITE_READ, worksiteId);
+  return (worksiteId) => allows(Permission.MATERIAL_READ) && allows(Permission.WORKSITE_READ, worksiteId);
+}
+
+export function useSeesSiteMaterials(worksiteId: string | null): boolean {
+  const sees = useAllowsSiteMaterials();
+  return isWorksiteId(worksiteId) && sees(worksiteId);
 }
 
 export function useSiteMaterials(accountId: string, worksiteId: string, allowed: boolean) {
