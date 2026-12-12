@@ -25,6 +25,7 @@ import { fillPhone } from '@/test/phone-full';
 import { goBack, holdPreparation, manipulator, picked, resetMocks, router, searchParams } from '@/test/mocks';
 import { files, File as PhoneFile, holdMoves } from '@/test/file-system';
 import { goOffline, goOnline } from '@/test/network';
+import { pressTwice } from '@/test/press-twice';
 import { forgetAccount, forgetExpired, reopen } from '@/shared/offline/device-store';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { pendingWrites, resumeWrites, stopWrites, writeTicket } from '@/shared/offline/outbox';
@@ -379,6 +380,19 @@ describe('DeliveryScreen, on the API', () => {
     await open(RECEIVER_BLIND);
     expect(await screen.findByText('Vous ne pouvez pas lire les commandes de ce chantier.')).toBeTruthy();
     expect(api.history.get.some((call) => call.url?.includes('/purchase-orders') || call.url?.includes('/deliveries'))).toBe(false);
+  });
+
+  it('pressed twice in the same instant: one reception, never said « not kept »', async () => {
+    const view = await open();
+    await fireEvent.changeText(await screen.findByLabelText(GRAVEL_FIELD), '40');
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg', width: 1200, height: 900 }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+    goOffline();
+    await pressTwice(screen.getByText('Enregistrer la livraison'));
+    expect((await screen.findAllByText(WAITING)).length).toBeGreaterThan(0);
+    expect(pendingWrites()).toBe(1);
+    await view.unmount();
   });
 
   it('flags more than ordered, and refuses an empty truck without a request', async () => {

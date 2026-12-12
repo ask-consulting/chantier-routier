@@ -1,20 +1,21 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { HSE_ERRORS, Permission, type IAttendanceDay, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { keepDay } from '@/features/attendance/offline/storage';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { resumeWrites } from '@/shared/offline/outbox';
+import { pendingWrites, resumeWrites } from '@/shared/offline/outbox';
 import { formatDay } from '@/features/journal/model/day';
 import { dayOf } from '@/shared/lib/site-day';
 import { resetMocks, searchParams } from '@/test/mocks';
 import SafetyTalkRoute from '@/app/safety-talk';
-import { goOnline } from '@/test/network';
+import { goOffline, goOnline } from '@/test/network';
 import { fillPhone } from '@/test/phone-full';
+import { pressTwice } from '@/test/press-twice';
 import { isQueued } from './offline/queue';
 import { HseQueueProvider } from './offline/queue-provider';
 import { TalkFromPlus, TalkScreen } from './ui/talk-screen';
@@ -108,6 +109,17 @@ describe('the day’s safety talk (docs/36 §3)', () => {
     await fireEvent.press(screen.getByText('Enregistrer'));
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0]).toEqual({ requestId: '00000000-0000-4000-8000-000000000001', date: siteDay(), topic: { code: 'heat' }, participants: [W1, W2, W3] });
+    await view.unmount();
+  });
+
+  it('pressed twice in the same instant: one talk', async () => {
+    const view = await open();
+    await screen.findByText('Qui était là : 2 personnes');
+    await fireEvent.press(screen.getByText('Chaleur'));
+    await act(async () => goOffline());
+    await pressTwice(screen.getByText('Enregistrer'));
+    await waitFor(() => expect(pendingWrites()).toBeGreaterThan(0));
+    expect(pendingWrites()).toBe(1);
     await view.unmount();
   });
 

@@ -1,12 +1,12 @@
 import { saysSomething, taskOptions, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, Permission } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
-import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
@@ -49,7 +49,7 @@ export function JournalScreen() {
   const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
   const [said, setSaid] = useState<string | null>(null);
   const keptWords = useKeptWords('journal');
-  const [busy, setBusy] = useState(false);
+  const { busy, once } = useOneEntry();
   const handOver = useFormPhotos(photos);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
@@ -98,28 +98,27 @@ export function JournalScreen() {
     if (!worksiteId || !kind) {
       return;
     }
-    setBusy(true);
     setSaid(null);
     Keyboard.dismiss();
-    try {
-      const now = new Date();
-      await handOver(() =>
-        queue.record(
-          { key: randomUUID(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId, notedAt: now.toISOString() },
-          photos.map((photo) => photo.uri),
-        ),
-      );
-      setPhotos([]);
-      setWords('');
-      setKind(null);
-      setTask(null);
-      setSaid('journal.kept');
-    } catch (error) {
-      // Refused as written, or the phone could not write it: not the same thing to tell.
-      setSaid(error instanceof InvalidNote ? 'journal.errors.invalid' : 'journal.notKept');
-    } finally {
-      setBusy(false);
-    }
+    await once(async (newKey) => {
+      try {
+        const now = new Date();
+        await handOver(() =>
+          queue.record(
+            { key: newKey(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId, notedAt: now.toISOString() },
+            photos.map((photo) => photo.uri),
+          ),
+        );
+        setPhotos([]);
+        setWords('');
+        setKind(null);
+        setTask(null);
+        setSaid('journal.kept');
+      } catch (error) {
+        // Refused as written, or the phone could not write it: not the same thing to tell.
+        setSaid(error instanceof InvalidNote ? 'journal.errors.invalid' : 'journal.notKept');
+      }
+    });
   }
 
   if (worksites.length === 0) {

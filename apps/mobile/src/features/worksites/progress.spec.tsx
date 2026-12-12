@@ -9,10 +9,11 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { files, File, holdMoves } from '@/test/file-system';
 import { holdPreparation, manipulator, picked, resetMocks, router } from '@/test/mocks';
-import { stopWrites, resumeWrites } from '@/shared/offline/outbox';
+import { pendingWrites, stopWrites, resumeWrites } from '@/shared/offline/outbox';
 import { goOffline, goOnline } from '@/test/network';
 import { largeTextProblems } from '@/test/large-text';
 import { fillPhone } from '@/test/phone-full';
+import { pressTwice } from '@/test/press-twice';
 import { progressLines, stepped } from './model/progress';
 import { isQueuedCheck, type QueuedCheck } from './offline/control-queue';
 import { ControlQueueProvider } from './offline/control-queue-provider';
@@ -477,6 +478,19 @@ describe('a control, checked on the site', () => {
     await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
     await waitFor(() => expect(checks()).toHaveLength(1));
     expect(checks()[0]).toMatchObject({ result: 'refused', comment: 'Joint fissuré.' });
+  });
+
+  it('pressed twice in the same instant: one check', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    await pressTwice(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText('1 contrôle pas encore envoyé')).toBeTruthy();
+    expect(pendingWrites()).toBe(1);
+    // The photo moved once: no second check without its proof.
+    expect(screen.queryByText(/n’a pas pu/)).toBeNull();
   });
 
   it('keeps a check made offline, says it waits, and sends it once online', async () => {

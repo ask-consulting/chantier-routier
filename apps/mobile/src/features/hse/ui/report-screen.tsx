@@ -1,5 +1,5 @@
 import { HSE_LIMITS, HseEventKind, HseSeverity, hseEventIsLate, hseEventProblems, Permission } from '@chantia/shared';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { TeamOffline, useReportTeam } from '../team';
@@ -8,6 +8,7 @@ import { formatDay } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space, text } from '@/shared/theme/tokens';
@@ -56,9 +57,7 @@ export function ReportScreen() {
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const photos = useReportPhotos();
-  // Read at once: a second press in the same frame finds it before any render.
-  const queueing = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const { busy, once } = useOneEntry();
   // A worksite chosen before the rights changed: nothing read without hse:report there.
   const team = useReportTeam(accountId, worksiteId, day, worksiteId !== null && allows(Permission.HSE_REPORT, worksiteId));
   const accident = kind === HseEventKind.ACCIDENT;
@@ -78,7 +77,6 @@ export function ReportScreen() {
   }
 
   const submit = async () => {
-    if (queueing.current) return;
     const trimmed = { description: description.trim(), place: place.trim(), actions: actions.trim() };
     if (!worksiteId) return setError('hse.form.chooseWorksite');
     if (!occurredAt) return setError('hse.form.badTime');
@@ -88,38 +86,35 @@ export function ReportScreen() {
     );
     if (trimmed.description.length === 0) return setError('hse.form.descriptionRequired');
     if (problems.length > 0) return setError(`hse.form.problem.${problems[0]!.code.split('.').pop()}`);
-    queueing.current = true;
-    // The queue's from here: the screen left meanwhile deletes none of them.
-    const uris = photos.release();
-    setBusy(true);
-    try {
-      await queue.report(
-        {
-          worksiteId,
-          kind,
-          occurredAt,
-          description: trimmed.description,
-          ...(trimmed.place ? { place: trimmed.place } : {}),
-          ...(trimmed.actions ? { immediateActions: trimmed.actions } : {}),
-          ...(accident ? { victims, severity: severity! } : {}),
-        },
-        uris,
-      );
-    } catch {
-      // Not kept on the phone: said, what was typed still there; its photos, held by nobody now, go.
-      uris.forEach(discardFile);
-      return setError('hse.form.notKept');
-    } finally {
-      queueing.current = false;
-      setBusy(false);
-    }
-    setDescription('');
-    setVictims([]);
-    setSeverity(null);
-    setPlace('');
-    setActions('');
-    setError(null);
-    setSent(true);
+    await once(async () => {
+      // The queue's from here: the screen left meanwhile deletes none of them.
+      const uris = photos.release();
+      try {
+        await queue.report(
+          {
+            worksiteId,
+            kind,
+            occurredAt,
+            description: trimmed.description,
+            ...(trimmed.place ? { place: trimmed.place } : {}),
+            ...(trimmed.actions ? { immediateActions: trimmed.actions } : {}),
+            ...(accident ? { victims, severity: severity! } : {}),
+          },
+          uris,
+        );
+      } catch {
+        // Not kept on the phone: said, what was typed still there; its photos, held by nobody now, go.
+        uris.forEach(discardFile);
+        return setError('hse.form.notKept');
+      }
+      setDescription('');
+      setVictims([]);
+      setSeverity(null);
+      setPlace('');
+      setActions('');
+      setError(null);
+      setSent(true);
+    });
   };
 
   return (

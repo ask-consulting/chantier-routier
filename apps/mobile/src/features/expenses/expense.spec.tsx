@@ -15,6 +15,7 @@ import { holdPreparation, manipulator, picked, resetMocks, router } from '@/test
 import { goOffline, goOnline } from '@/test/network';
 import { largeTextProblems } from '@/test/large-text';
 import { fillPhone } from '@/test/phone-full';
+import { pressTwice } from '@/test/press-twice';
 import { dayOf } from '@/shared/lib/site-day';
 import { LOCAL_ERROR_TRIES } from './offline/queue';
 import { space } from '@/shared/theme/tokens';
@@ -248,6 +249,27 @@ describe('an expense, online', () => {
     } finally {
       free();
     }
+  });
+
+  it('pressed twice in the same instant: one expense, with its receipt', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg', width: 3000, height: 4000 }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    const view = await open();
+    await screen.findByText('RN7 nord');
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    api.onPost(`${BASE}/worksites/00000000-0000-4000-8000-0000000007a7/files`).reply(201, { id: 'f1' });
+    api.onPost(EXPENSES_URL).reply(201, recorded({ hasReceipt: true }));
+    goOffline();
+    await pressTwice(screen.getByText('Enregistrer la dépense'));
+    await waitFor(() => expect(pendingWrites()).toBe(1));
+    expect(posted()).toHaveLength(0);
+    await act(async () => goOnline());
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    await waitFor(() => expect(pendingWrites()).toBe(0));
+    expect(posted()).toHaveLength(1);
+    await view.unmount();
   });
 
   it('sends again under the same key, the receipt once, after a server error', async () => {
