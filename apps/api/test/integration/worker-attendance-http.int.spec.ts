@@ -195,16 +195,16 @@ describe('a worker’s month on a worksite, through HTTP', () => {
       onWorksiteFrom: '2026-11-30',
       month: '2026-12',
       days: [
-        { date: '2026-12-01', present: true, task: { id: c.task.id, label: 'Couche de base' }, validated: true, hours: 8, extraHours: 0 },
-        { date: '2026-12-02', present: false, task: null, validated: true, hours: 0, extraHours: 0 },
-        { date: '2026-12-03', present: true, task: null, validated: false, hours: 4, extraHours: 0 },
+        { date: '2026-12-01', present: true, absence: null, task: { id: c.task.id, label: 'Couche de base' }, validated: true, hours: 8, extraHours: 0 },
+        { date: '2026-12-02', present: false, absence: null, task: null, validated: true, hours: 0, extraHours: 0 },
+        { date: '2026-12-03', present: true, absence: null, task: null, validated: false, hours: 4, extraHours: 0 },
       ],
     });
     expect(saidIn(read.body)).not.toMatch(/pay|rate|60000/);
 
     // The month before, on its own.
     expect((await get(foreman, monthOf(c, '2026-11'))).json().days).toEqual([
-      { date: '2026-11-30', present: true, task: null, validated: true, hours: 8, extraHours: 0 },
+      { date: '2026-11-30', present: true, absence: null, task: null, validated: true, hours: 8, extraHours: 0 },
     ]);
   });
 
