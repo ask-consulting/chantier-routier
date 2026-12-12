@@ -8,7 +8,6 @@ import {
   leafLines,
   planningProgress,
   progressGap,
-  readAmount,
   retentionBp,
   statementBody,
   statementProblems,
@@ -65,16 +64,14 @@ describe('the subcontract forms (docs/35, step 3)', () => {
   });
 
   it.each([
-    ['10.000', 'amountUnclear'],
-    ['850.500', 'amountUnclear'],
+    ['10.000', 'amountUnread'],
+    ['850.500', 'amountUnread'],
     ['10 00', 'amountUnread'],
     ['1 0000', 'amountUnread'],
-    ['1.234,5', 'amountUnread'],
     ['dix', 'amountUnread'],
     ['0', 'amountRange'],
     ['1000000001', 'amountRange'],
   ])('never guesses « %s »: %s', (said, key) => {
-    expect(readAmount(said)).toEqual({ key });
     expect(storedAmount(said)).toBeNull();
     expect(keys(amendmentProblems({ amount: said, reason: 'Plus' }, undefined))).toEqual([`amount:${key}`]);
   });

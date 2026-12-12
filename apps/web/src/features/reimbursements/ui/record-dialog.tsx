@@ -2,15 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { parseExpenseAmount, REIMBURSEMENT_EARLIEST_DAY, siteToday, type IReimbursementBalance, type ReimbursementVia } from '@chantia/shared';
-import { Alert, Button, Dialog, Field } from '@/shared/ui';
+import { moneyAsTyped, REIMBURSEMENT_EARLIEST_DAY, siteToday, type IReimbursementBalance, type ReimbursementVia } from '@chantia/shared';
+import { Alert, Button, Dialog, Field, MoneyField } from '@/shared/ui';
+import { typedAmount } from '@/shared/lib/currency';
 import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useRecordReimbursement } from '../api/reimbursements.queries';
 import { isolate, recordRefusal, REIMBURSE_VIA_PAYROLL_READY } from '../model/reimbursements';
-
-/** « 35.000 »: what is owed, as the field takes it — millimes written out. */
-const asTyped = (millimes: number) => `${Math.trunc(millimes / 1000)}.${String(millimes % 1000).padStart(3, '0')}`;
 
 /**
  * Paying a person back (docs/21, step E): what is owed by default, part of it
@@ -23,14 +21,14 @@ export function RecordDialog({ person, onClose }: { person: IReimbursementBalanc
   const locale = useLocale() as Locale;
   const record = useRecordReimbursement();
   const today = siteToday(new Date());
-  const [amount, setAmount] = useState(asTyped(Math.max(person.owed, 0)));
+  const [amount, setAmount] = useState(moneyAsTyped(Math.max(person.owed, 0)));
   const [paidOn, setPaidOn] = useState(today);
   const [via, setVia] = useState<ReimbursementVia>('hand');
   const clientId = useRef(crypto.randomUUID());
   // A refusal of an earlier opening is not this one's.
   useEffect(() => record.reset(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const millimes = parseExpenseAmount(amount);
+  const millimes = typedAmount(amount);
   const above = millimes !== null && millimes > person.owed;
   const refusal = record.isError ? recordRefusal(record.error) : null;
   const ready = millimes !== null && millimes > 0 && !above && paidOn >= REIMBURSEMENT_EARLIEST_DAY && paidOn <= today;
@@ -75,15 +73,13 @@ export function RecordDialog({ person, onClose }: { person: IReimbursementBalanc
     >
       <div className="flex flex-col gap-stack">
         <p className="text-sm text-fg-muted">{t('owedNow', { amount: formatAmount(person.owed, locale) })}</p>
-        <Field
+        <MoneyField
           label={t('amount')}
-          inputMode="decimal"
-          autoComplete="off"
           required
           value={amount}
-          onChange={(event) => setAmount(event.target.value)}
+          onValue={setAmount}
           error={above ? t('aboveOwed') : undefined}
-          hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale) }) : t('amountHint')}
+          hint={t('amountHint')}
         />
         <Field label={t('paidOn')} type="date" required min={REIMBURSEMENT_EARLIEST_DAY} max={today} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} />
         <fieldset className="flex flex-col gap-1.5">

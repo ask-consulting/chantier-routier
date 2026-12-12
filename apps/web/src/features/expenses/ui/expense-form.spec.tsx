@@ -101,11 +101,39 @@ describe('entering an expense', () => {
   it('says what amount it understood before anything is sent — and sends nothing it did not understand', async () => {
     renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
     fill('12,500');
-    expect(screen.getByText(/Compris : \W*12,5/)).toBeTruthy();
+    expect(screen.getByText(/Compris : \W*12\sdinars 500\smillimes/)).toBeTruthy();
 
-    fill('1 234');
+    fill('1 23');
     send();
-    expect(await screen.findByText(/sans séparateur de milliers/)).toBeTruthy();
+    expect(await screen.findByText(/Montant non compris/)).toBeTruthy();
+    expect(api.history.post).toHaveLength(0);
+  });
+
+  it('« 10.000 » is never guessed: nothing goes until one of the two is pressed, and that one goes', async () => {
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('10.000');
+    expect(screen.queryByText(/Compris :/)).toBeNull();
+    send();
+    expect(await screen.findByText('Touchez le montant que vous voulez dire.')).toBeTruthy();
+    expect(api.history.post).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /10\s000\sdinars/ }));
+    expect(screen.queryByText('Touchez le montant que vous voulez dire.')).toBeNull();
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]!.body).toMatchObject({ amount: 10_000_000 });
+  });
+
+  it('read, but past what an expense takes: said to be that, not « not understood »', async () => {
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    fill('1 000 001');
+    send();
+    expect(await screen.findByText(/d’au plus \W*1\s000\s000\sdinars/)).toBeTruthy();
+    fill('0');
+    expect(screen.queryByText(/d’au plus/)).toBeNull();
+    send();
+    expect(await screen.findByText(/d’au plus/)).toBeTruthy();
     expect(api.history.post).toHaveLength(0);
   });
 

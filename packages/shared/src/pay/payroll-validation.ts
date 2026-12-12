@@ -15,25 +15,6 @@ export function isPayrollAmount(amount: unknown, { aboveZero = false, signed = f
   return typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= least && amount <= PAYROLL_AMOUNT_MAX;
 }
 
-/**
- * A month's base as typed, in millimes — read as an expense's amount is (a
- * comma or a point before at most three decimals, no thousands separator),
- * with a sign in front allowed: « - » or « − ». Held to what the API takes
- * (`isPayrollAmount`, `signed`); null otherwise. The web and the phone read it the same way.
- */
-export function parsePayrollAmount(input: string): number | null {
-  const match = /^([-\u2212]?)(\d+)(?:[.,](\d{1,3}))?$/.exec(input.trim());
-  if (!match) {
-    return null;
-  }
-  const [, sign = '', whole = '', decimals = ''] = match;
-  // A very long run of digits loses precision here, but only far past the bound: refused.
-  const size = Number(whole) * 1000 + Number(decimals.padEnd(3, '0'));
-  const millimes = sign === '' ? size : -size;
-  // « -0 » is 0, never a negative zero sent.
-  return isPayrollAmount(millimes, { signed: true }) ? millimes + 0 : null;
-}
-
 function reasonProblem(reason: string, field: string, required: boolean): PayrollProblem | null {
   if (reason !== '' && plainTextLength(reason) > PAYROLL_REASON_MAX) {
     return { field, code: PAYROLL_ERRORS.reasonTooLong, params: { max: PAYROLL_REASON_MAX } };

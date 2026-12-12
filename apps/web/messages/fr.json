@@ -40,6 +40,11 @@
     "localeNotSaved": "La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard."
   },
   "common": {
+    "money": {
+      "understood": "Compris : {amount}",
+      "which": "Quel montant voulez-vous dire ?",
+      "choose": "Touchez le montant que vous voulez dire."
+    },
     "addAnother": "En ajouter un autre",
     "openFile": "Ouvrir sa fiche",
     "listUnread": "La liste n’a pas pu être relue : rien de nouveau n’a été envoyé. Réessayez.",
@@ -1211,7 +1216,6 @@
   "subcontracts": {
     "deleteMissing": "Le contrat « {label} » n’est plus dans la liste.",
     "deleteMissingUnread": "Le contrat « {label} » n’a pas été trouvé, et la liste n’a pas pu être relue. Rechargez la page.",
-    "amountRead": "Compris : {amount}",
     "delete": "Supprimer",
     "deleteTitle": "Supprimer le contrat « {label} » ?",
     "deleteDescription": "Contrat avec {supplier}. Il disparaît pour tout le monde et ne revient pas.",
@@ -1281,8 +1285,7 @@
     "state": "Constater",
     "amend": "Avenant",
     "errors": {
-      "amountUnread": "Montant non compris. Par exemple : 10000, 10 000 ou 10 000,500.",
-      "amountUnclear": "Avec un point, ce montant se lit de deux façons. Pour dix mille, écrivez 10 000 ; pour dix, écrivez 10.",
+      "amountUnread": "Montant non compris. Par exemple : 10000, 10\u202f000 ou 10\u202f000,500.",
       "invalid": "Vérifiez ce champ.",
       "failed": "L’enregistrement n’a pas abouti. Réessayez.",
       "tooLong": "{max} caractères au plus.",
@@ -2458,7 +2461,6 @@
     "chooseType": "Choisir…",
     "amount": "Montant (DT)",
     "amountHint": "Par exemple 350 ou 12,500",
-    "amountRead": "Compris : {amount}",
     "spentOn": "Payée le",
     "label": "Libellé",
     "supplier": "Fournisseur",
@@ -2473,7 +2475,8 @@
       "subcontractId": "Ce contrat, ou ce chantier, ne vous est plus ouvert : rien n’a été enregistré. Recommencez pour en choisir un autre.",
       "storageFull": "Le justificatif n’est pas parti : l’espace de l’entreprise pour les fichiers est plein. La dépense n’est pas enregistrée. Dites-le à votre administrateur, puis renvoyez, ou envoyez la dépense sans justificatif.",
       "type": "Choisissez la nature de la dépense.",
-      "amount": "Montant non compris : un nombre, avec au plus trois décimales après la virgule (350 ou 12,500), sans séparateur de milliers.",
+      "amount": "Montant non compris. Par exemple : 350, 12,500 ou 10\u202f000.",
+      "amountRange": "Un montant d’au moins 0,001 DT, et d’au plus {max}.",
       "spentOn": "La date ne peut pas dépasser demain.",
       "receiptFileId": "Ce justificatif ne peut pas être joint. Choisissez une photo ou un PDF.",
       "receiptTaken": "Ce justificatif est déjà joint à une autre dépense. Choisissez-en un autre.",
@@ -2890,7 +2893,6 @@
       "movedSince": "Le calcul a changé de {gap} depuis la dernière validation : {name} avait retenu {amount} le {date}.",
       "movedSinceNoAuthor": "Le calcul a changé de {gap} depuis la dernière validation : {amount} avait été retenu le {date}.",
       "retained": "Montant retenu",
-      "amountRead": "Lu : {amount}",
       "amountHint": "En dinars, jusqu’à 3 chiffres après la virgule.",
       "reason": "Motif (facultatif)",
       "reasonRequired": "Motif (obligatoire : le montant diffère du calcul)",
@@ -3042,7 +3044,6 @@
     "owedNow": "Dû aujourd’hui : {amount}.",
     "amount": "Montant",
     "amountHint": "En dinars, jusqu’à 3 décimales.",
-    "amountRead": "Lu : {amount}",
     "aboveOwed": "Plus que ce qui est dû.",
     "paidOn": "Payé le",
     "via": "Comment",

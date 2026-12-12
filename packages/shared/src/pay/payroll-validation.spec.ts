@@ -4,7 +4,7 @@ import { AbsencePart, AbsenceKind, PayBasis } from '../enums/plan.enums';
 import { Permission } from '../enums/permission.enums';
 import { absenceAfter, absenceOverwriteNeedsVersion, absenceProblem, ATTENDANCE_ABSENCE_ERRORS, leaveChangeNeedsVersion } from '../interfaces/attendance.interface';
 import { PAYROLL_AMOUNT_MAX, PAYROLL_ERRORS, PAYROLL_REASON_MAX } from '../interfaces/payroll.interface';
-import { isPayrollAmount, parsePayrollAmount, payrollValidationProblem, retainedBase, workerPayProblem } from './payroll-validation';
+import { isPayrollAmount, payrollValidationProblem, retainedBase, workerPayProblem } from './payroll-validation';
 
 describe('a line of pay validated', () => {
   it('keeps the amount worked out with no reason, a corrected one only with its reason', () => {
@@ -46,19 +46,6 @@ describe('a line of pay validated', () => {
     }
     // Below the base worked out, a positive one: still a reason.
     expect(payrollValidationProblem({ computedAmount: 40_000, retainedAmount: -60_000 })).toEqual({ field: 'reason', code: PAYROLL_ERRORS.reasonRequired });
-  });
-
-  it('reads a base typed with its sign, in millimes, as far as the API takes it', () => {
-    expect(parsePayrollAmount('-60')).toBe(-60_000);
-    expect(parsePayrollAmount(' \u221260,5 ')).toBe(-60_500);
-    expect(parsePayrollAmount('12.345')).toBe(12_345);
-    expect(parsePayrollAmount('0')).toBe(0);
-    expect(Object.is(parsePayrollAmount('-0'), 0)).toBe(true);
-    expect(parsePayrollAmount(String(PAYROLL_AMOUNT_MAX / 1000))).toBe(PAYROLL_AMOUNT_MAX);
-    expect(parsePayrollAmount(`-${PAYROLL_AMOUNT_MAX / 1000}`)).toBe(-PAYROLL_AMOUNT_MAX);
-    for (const typed of [`-${PAYROLL_AMOUNT_MAX / 1000},001`, `${PAYROLL_AMOUNT_MAX / 1000},001`, '+5', '--5', '5-', '- 5', '1 234', '1.234,5', '5,1234', '', '-']) {
-      expect(parsePayrollAmount(typed)).toBeNull();
-    }
   });
 
   it('starts the net from the amount kept once validated, from the one worked out otherwise — even after coming back to proposed', () => {

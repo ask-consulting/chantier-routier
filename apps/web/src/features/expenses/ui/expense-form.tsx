@@ -4,19 +4,23 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  EXPENSE_AMOUNT_MAX,
   EXPENSE_LABEL_MAX,
   EXPENSE_PAID_FROM_LABELS,
   EXPENSE_SUPPLIER_MAX,
   EXPENSE_TYPE_LABELS,
   ExpensePaidFrom,
   ExpenseType,
-  parseExpenseAmount,
+  isExpenseAmount,
+  moneyInWords,
   Permission,
+  readTypedMoney,
   type IExpense,
   type TaskOption,
 } from '@chantia/shared';
-import { Alert, AnswerAlert, Button, Card, CardBody, Field } from '@/shared/ui';
+import { Alert, AnswerAlert, Button, Card, CardBody, Field, MoneyField } from '@/shared/ui';
 import { useAccessSettled, usePermission, useSession } from '@/features/auth';
+import { getCurrency, typedAmount } from '@/shared/lib/currency';
 import { formatAmount } from '@/shared/lib/format';
 import { toldApart } from '@/shared/lib/told-apart';
 import type { Locale } from '@/shared/i18n/config';
@@ -107,7 +111,8 @@ export function ExpenseForm({
   // Two submits in one frame: the state is not there yet, this is.
   const sending = useRef(false);
 
-  const millimes = parseExpenseAmount(amount);
+  const read = typedAmount(amount);
+  const millimes = isExpenseAmount(read) ? read : null;
   const advance = type === ExpenseType.ADVANCE;
   // What was sent stays on its worksite, its worker and its machine shown from there.
   const site = attempt?.worksiteId ?? worksiteId;
@@ -166,7 +171,7 @@ export function ExpenseForm({
       return;
     }
     if (millimes === null) {
-      setFailure('amount');
+      setFailure(readTypedMoney(amount, { currency: getCurrency() }).kind === 'unclear' ? 'amountUnclear' : read === null ? 'amount' : 'amountRange');
       return;
     }
     if (!spentOn || spentOn > latest) {
@@ -412,15 +417,16 @@ export function ExpenseForm({
             </div>
           )}
 
-          <Field
+          <MoneyField
             label={t('amount')}
-            inputMode="decimal"
-            autoComplete="off"
             required
             disabled={held}
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            hint={millimes !== null ? t('amountRead', { amount: formatAmount(millimes, locale) }) : t('amountHint')}
+            onValue={(typed) => {
+              setAmount(typed);
+              setFailure((was) => (was === 'amount' || was === 'amountUnclear' || was === 'amountRange' ? null : was));
+            }}
+            hint={t('amountHint')}
           />
           <Field
             label={t('spentOn')}
@@ -515,7 +521,7 @@ export function ExpenseForm({
           {/* By the buttons: on a phone, the top of the form is off the screen. */}
           {failure && (
             <AnswerAlert tone="danger" answer={failure}>
-              {t(`errors.${failure}`)}
+              {failure === 'amountUnclear' ? tCommon('money.choose') : t(`errors.${failure}`, { max: moneyInWords(EXPENSE_AMOUNT_MAX, locale, getCurrency()) })}
             </AnswerAlert>
           )}
           {failure !== null && RESTART_AFTER.has(failure) && (

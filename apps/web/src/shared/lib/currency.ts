@@ -1,4 +1,4 @@
-import { DEFAULT_CURRENCY, fromMinorUnits, toMinorUnits } from '@chantia/shared';
+import { DEFAULT_CURRENCY, fromMinorUnits, readTypedMoney, toMinorUnits } from '@chantia/shared';
 
 /**
  * The currency of the signed-in organization, set from the session like the
@@ -23,4 +23,10 @@ export function toStoredAmount(amount: number): number {
 /** What the API stores, as a form shows it: 6500 is 6.5 dinars. */
 export function fromStoredAmount(amount: number): number {
   return fromMinorUnits(amount, currency);
+}
+
+/** What a `MoneyField` holds, as the API stores it — `null` while there is nothing to send: empty, not understood, or « 10.000 » not yet chosen. */
+export function typedAmount(typed: string, { signed }: { signed?: boolean } = {}): number | null {
+  const read = readTypedMoney(typed, { signed, currency });
+  return read.kind === 'amount' ? read.minor : null;
 }
