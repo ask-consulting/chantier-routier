@@ -16,6 +16,7 @@ function flags(variable: string | undefined, dev = true) {
   jest.isolateModules(() => {
     read = {
       absence: jest.requireActual<typeof import('@/features/attendance/absence-ready')>('@/features/attendance/absence-ready').ABSENCE_KIND_READY,
+      contracts: jest.requireActual<typeof import('@/features/expenses/contract-ready')>('@/features/expenses/contract-ready').SUBCONTRACTS_READY,
       equipment: jest.requireActual<typeof import('@/features/equipment-day/ready')>('@/features/equipment-day/ready').EQUIPMENT_DAY_READY,
       hse: jest.requireActual<typeof import('@/features/hse/hse-ready')>('@/features/hse/hse-ready').HSE_READY,
       links: jest.requireActual<typeof import('@/features/planning/links-ready')>('@/features/planning/links-ready').PLAN_LINKS_READY,
@@ -31,7 +32,7 @@ function flags(variable: string | undefined, dev = true) {
   return read;
 }
 // The activity feed is open for good (#610): no longer a switch of ALL_READY.
-const closed = { absence: false, equipment: false, hse: false, links: false, position: false };
+const closed = { absence: false, contracts: false, equipment: false, hse: false, links: false, position: false };
 
 describe('ALL_READY: every closed screen at once, on a development bundle only', () => {
   it('without the variable: every flag stays closed', () => expect(flags(undefined)).toEqual(closed));
@@ -39,7 +40,7 @@ describe('ALL_READY: every closed screen at once, on a development bundle only',
   it.each(['0', 'true', 'yes', '', ' 1'])('« %s »: closed — only « 1 » opens', (value) => expect(flags(value)).toEqual(closed));
 
   it('« 1 » on a development bundle: all open — but the position at the roll call, frozen by the PO', () =>
-    expect(flags('1')).toEqual({ absence: true, equipment: true, hse: true, links: true, position: false }));
+    expect(flags('1')).toEqual({ absence: true, contracts: true, equipment: true, hse: true, links: true, position: false }));
 
   it('« 1 » on a release build: closed all the same', () => expect(flags('1', false)).toEqual(closed));
 

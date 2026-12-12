@@ -1,14 +1,16 @@
-import type { ICreateExpense, IExpense, IExpenseEquipment, IExpenseWorker } from '@chantia/shared';
+import { ApiError, type ICreateExpense, type IExpense, type IExpenseEquipment, type IExpenseWorker, type ISubcontract } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { saidApart } from '@/shared/lib/same-names';
+import { contractOf, type Contract } from './model/contract';
 
 /** Per account and worksite; in memory only, and not for long: amounts are never kept on the phone. */
 export const expenseKeys = {
   mine: (accountId: string, worksiteId: string) => ['expenses', accountId, 'mine', worksiteId] as const,
   workers: (accountId: string, worksiteId: string) => ['expenses', accountId, 'workers', worksiteId] as const,
   machines: (accountId: string, worksiteId: string, on: string) => ['expenses', accountId, 'machines', worksiteId, on] as const,
+  contracts: (accountId: string, worksiteId: string) => ['expenses', accountId, 'contracts', worksiteId] as const,
 };
 
 /** The receipt's photo, sent to the worksite before the expense that points at it. */
@@ -38,4 +40,17 @@ export async function fetchExpenseMachines(worksiteId: string, on: string): Prom
   const read = (await apiClient.get<IExpenseEquipment[]>(`/worksites/${encodeURIComponent(worksiteId)}/expenses/equipment`, { params: { on } })).data;
   // As for the team: only what the picker shows.
   return read.map(({ id, designation, fleetNumber }) => ({ id, designation, fleetNumber }));
+}
+
+/** The worksite's contracts, without their amounts; `null` when the API no longer opens them to this account. */
+export async function fetchContracts(worksiteId: string, signal?: AbortSignal): Promise<Contract[] | null> {
+  try {
+    return (await apiClient.get<ISubcontract[]>(`/worksites/${encodeURIComponent(worksiteId)}/subcontracts`, { signal })).data.map(contractOf);
+  } catch (error) {
+    // An answer, not a failure: it takes the place of a list read before.
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+      return null;
+    }
+    throw error;
+  }
 }

@@ -28,6 +28,8 @@ export interface QueuedExpense {
   workerId?: string;
   /** The machine a fuel or repair expense pays, if one was chosen (docs/30 §12.4): sent as kept. */
   equipmentId?: string;
+  /** The contract a « Sous-traitance » expense pays (docs/35 §5): its id alone, never its name. Absent: outside any. */
+  subcontractId?: string;
   withPhoto: boolean;
   /** The receipt, once on the worksite: a retry reuses it. */
   fileId?: string;
@@ -45,7 +47,7 @@ export interface QueuedExpense {
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 /** The key is the phone's own `randomUUID`: anything else was not written by this app. */
 export const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FIELDS = new Set(['key', 'worksiteId', 'worksiteName', 'type', 'amount', 'spentOn', 'label', 'supplier', 'paidFrom', 'workerId', 'equipmentId', 'withPhoto', 'fileId', 'photoLost', 'resent', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
+const FIELDS = new Set(['key', 'worksiteId', 'worksiteName', 'type', 'amount', 'spentOn', 'label', 'supplier', 'paidFrom', 'workerId', 'equipmentId', 'subcontractId', 'withPhoto', 'fileId', 'photoLost', 'resent', 'queuedAt', 'attempts', 'nextTryAt', 'refused']);
 /** A local error — a bug, not the network — is tried this many times, then said. */
 export const LOCAL_ERROR_TRIES = 5;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -83,6 +85,8 @@ export function isQueuedExpense(value: unknown): value is QueuedExpense {
     (expense.workerId === undefined || (expense.type === ExpenseType.ADVANCE && typeof expense.workerId === 'string' && KEY.test(expense.workerId))) &&
     // On a fuel or repair expense only, for the same reason.
     (expense.equipmentId === undefined || (paysMachine(expense.type) && typeof expense.equipmentId === 'string' && KEY.test(expense.equipmentId))) &&
+    // On a « Sous-traitance » expense only, for the same reason.
+    (expense.subcontractId === undefined || (expense.type === ExpenseType.SUBCONTRACTING && typeof expense.subcontractId === 'string' && KEY.test(expense.subcontractId))) &&
     typeof expense.withPhoto === 'boolean' &&
     (expense.fileId === undefined || id(expense.fileId)) &&
     (expense.photoLost === undefined || expense.photoLost === true) &&
@@ -128,6 +132,7 @@ export function bodyOf(expense: QueuedExpense, receiptFileId: string | null): IC
     // Absent when none was kept — an entry from before — so its body, and its key's, stays what it was.
     ...(expense.workerId === undefined ? {} : { workerId: expense.workerId }),
     ...(expense.equipmentId === undefined ? {} : { equipmentId: expense.equipmentId }),
+    ...(expense.subcontractId === undefined ? {} : { subcontractId: expense.subcontractId }),
   };
 }
 
@@ -141,7 +146,7 @@ export type Outcome = { kind: 'retry' } | { kind: 'session' } | { kind: 'resendR
  * any other refusal — said on the row, and not sent again. An error of the app itself would fail the
  * same way each time: tried `LOCAL_ERROR_TRIES` times, then said.
  */
-export function outcomeOf(error: unknown, attempts: number): Outcome {
+export function outcomeOf(error: unknown, attempts: number, onContract = false): Outcome {
   if (error instanceof NetworkError) {
     return { kind: 'retry' };
   }
@@ -164,5 +169,5 @@ export function outcomeOf(error: unknown, attempts: number): Outcome {
   ) {
     return { kind: 'resendReceipt' };
   }
-  return { kind: 'refused', reason: expenseError(error) };
+  return { kind: 'refused', reason: expenseError(error, onContract) };
 }

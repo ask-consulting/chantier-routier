@@ -5,11 +5,11 @@ import { isStorageFull, STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
 /** Every refusal a row may carry: a value read from the phone is checked against it. */
 export const EXPENSE_REFUSALS: ReadonlySet<string> = new Set([
   STORAGE_FULL_NOTE,
-  ...['network', 'failed', 'app', 'clientIdTaken', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'workerId', 'workerRequired', 'equipmentId', 'invalid'].map((key) => `expense.errors.${key}`),
+  ...['network', 'failed', 'app', 'clientIdTaken', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'workerId', 'workerRequired', 'equipmentId', 'subcontractId', 'invalid'].map((key) => `expense.errors.${key}`),
 ]);
 
-/** What went wrong, as a message key — never the API's own words. */
-export function expenseError(error: unknown): string {
+/** What went wrong, as a message key — never the API's own words. `onContract`: the expense named the contract it pays. */
+export function expenseError(error: unknown, onContract = false): string {
   if (error instanceof NetworkError) {
     return 'expense.errors.network';
   }
@@ -22,6 +22,10 @@ export function expenseError(error: unknown): string {
   const fields = error.fields ?? [];
   if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.clientIdTaken)) {
     return 'expense.errors.clientIdTaken';
+  }
+  // The contract or the worksite, the API does not say which. It answers a known key first: nothing is recorded under this one.
+  if (error.status === 404 && onContract) {
+    return 'expense.errors.subcontractId';
   }
   if (error.status === 403 || error.status === 404) {
     return 'expense.errors.notYours';
