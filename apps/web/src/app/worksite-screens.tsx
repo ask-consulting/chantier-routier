@@ -26,7 +26,7 @@ import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
 import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
 import { StorageNotice } from '@/features/organization';
 import { PurchaseOrders } from '@/features/purchases';
-import { Subcontracts } from '@/features/subcontracts';
+import { ForgetContracts, Subcontracts } from '@/features/subcontracts';
 import { TeamPage, useAttendanceDay, WorkerMonth } from '@/features/team';
 import { HseEvents, SafetyTalks, talkMembers } from '@/features/hse';
 import { useWorksite, WorksitePage } from '@/features/worksites';
@@ -249,11 +249,14 @@ export function SubcontractsScreen() {
   return (
     <CurrentWorksite>
       {(worksite) => (
-        <Allowed permission={Permission.PURCHASE_READ} worksiteId={worksite.id}>
-          <Section title={t('subcontracts')} name={worksite.name}>
-            <SubcontractsWithPlan worksiteId={worksite.id} />
-          </Section>
-        </Allowed>
+        <>
+          <ForgetContracts worksiteId={worksite.id} />
+          <Allowed permission={Permission.PURCHASE_READ} worksiteId={worksite.id}>
+            <Section title={t('subcontracts')} name={worksite.name}>
+              <SubcontractsWithPlan worksiteId={worksite.id} />
+            </Section>
+          </Allowed>
+        </>
       )}
     </CurrentWorksite>
   );

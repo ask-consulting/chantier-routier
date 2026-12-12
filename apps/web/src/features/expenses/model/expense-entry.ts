@@ -17,10 +17,13 @@ export function latestExpenseDay(now: Date): string {
  * answer — `network`, `failed`, `tooMany` — after which the expense may be
  * there already: only the same content, under the same key, goes again.
  */
-export const RESTART_AFTER: ReadonlySet<string> = new Set(['clientIdTaken', 'amount', 'spentOn', 'invalid', 'notYours', 'workerId', 'equipmentId']);
+export const RESTART_AFTER: ReadonlySet<string> = new Set(['clientIdTaken', 'amount', 'spentOn', 'invalid', 'notYours', 'workerId', 'equipmentId', 'subcontractId']);
 
-/** What went wrong, as a message key under `expenseEntry.errors` — never the API's own words. */
-export function entryError(error: unknown): string {
+/**
+ * What went wrong, as a message key under `expenseEntry.errors` — never the API's own words.
+ * `onContract`: the payment names a contract — a 404 is then that contract's, or the worksite's.
+ */
+export function entryError(error: unknown, onContract = false): string {
   if (!(error instanceof ApiError)) {
     return 'network';
   }
@@ -35,6 +38,9 @@ export function entryError(error: unknown): string {
   // A receipt already attached to another expense (#226): the contract's code.
   if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.receiptTaken)) {
     return 'receiptTaken';
+  }
+  if (error.status === 404 && onContract) {
+    return 'subcontractId';
   }
   if (error.status === 403 || error.status === 404) {
     return 'notYours';

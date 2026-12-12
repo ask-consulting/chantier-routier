@@ -31,11 +31,30 @@ const CODE_KEYS: Record<string, string> = Object.fromEntries(
 /** A refusal's code as a message key; one this screen does not know says the form is wrong, never the raw code. */
 export const subcontractErrorKey = (code: string): string => CODE_KEYS[code] ?? 'invalid';
 
-/** An amount as typed, in the API's minor units; `null` when it is not one, or out of 1 to the maximum. */
+/** The spaces the app itself writes between thousands, and the marks it isolates an amount with: both come along when one is copied. */
+const THOUSANDS = /^\d{1,3}([ \u00a0\u202f]\d{3})+([.,]\d{1,3})?$/;
+const MARKS = /[\u2066-\u2069\u200e\u200f]/g;
+/** « 10.000 »: ten dinars to this app, ten thousand to whoever groups by points. Neither is guessed on a contract. */
+const TWO_READINGS = /^\d{1,3}\.\d{3}$/;
+
+/** An amount as typed or as the app shows it (« 10 000,500 »), in the API's minor units — or why it was not read. */
+export function readAmount(typedAmount: string): { stored: number } | { key: 'amountUnclear' | 'amountUnread' | 'amountRange' } {
+  const said = typedAmount.replace(MARKS, '').trim();
+  if (TWO_READINGS.test(said)) {
+    return { key: 'amountUnclear' };
+  }
+  const amount = typed(THOUSANDS.test(said) ? said.replace(/[ \u00a0\u202f]/g, '') : said, 0);
+  if (amount === null) {
+    return { key: said === '' ? 'amountRange' : 'amountUnread' };
+  }
+  const stored = toStoredAmount(amount);
+  return isSubcontractAmount(stored) ? { stored } : { key: 'amountRange' };
+}
+
+/** That amount, or `null`: shown back before it is sent. */
 export function storedAmount(typedAmount: string): number | null {
-  const amount = typed(typedAmount, 0);
-  const stored = amount === null ? null : toStoredAmount(amount);
-  return stored !== null && isSubcontractAmount(stored) ? stored : null;
+  const read = readAmount(typedAmount);
+  return 'stored' in read ? read.stored : null;
 }
 
 /** A rate typed in percent (« 5 », « 2,5 »), in basis points; empty is 0 — no rate is proposed (docs/35 §7). */
@@ -74,8 +93,9 @@ export function contractProblems(draft: ContractDraft): FormProblem<ContractFiel
   } else if (label.length > SUBCONTRACT_LABEL_MAX) {
     problems.push({ field: 'label', key: 'tooLong' });
   }
-  if (storedAmount(draft.amount) === null) {
-    problems.push({ field: 'amount', key: 'amountRange' });
+  const amount = readAmount(draft.amount);
+  if ('key' in amount) {
+    problems.push({ field: 'amount', key: amount.key });
   }
   if (retentionBp(draft.retention) === null) {
     problems.push({ field: 'retention', key: 'retentionRange' });
@@ -156,10 +176,10 @@ export type AmendmentField = 'amount' | 'reason' | 'form';
  */
 export function amendmentProblems(draft: AmendmentDraft, certified: number | undefined): FormProblem<AmendmentField>[] {
   const problems: FormProblem<AmendmentField>[] = [];
-  const amount = storedAmount(draft.amount);
-  if (amount === null) {
-    problems.push({ field: 'amount', key: 'amountRange' });
-  } else if (certified !== undefined && amount < certified) {
+  const amount = readAmount(draft.amount);
+  if ('key' in amount) {
+    problems.push({ field: 'amount', key: amount.key });
+  } else if (certified !== undefined && amount.stored < certified) {
     problems.push({ field: 'amount', key: 'amountBelowCertified' });
   }
   const reason = draft.reason.trim();

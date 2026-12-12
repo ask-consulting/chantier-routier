@@ -22,6 +22,7 @@ vi.mock('@/features/auth', async (actual) => ({
   ...(await actual<object>()),
   useSession: () => ({ user: { id: rights.user }, sessionSignal: () => new AbortController().signal }),
   usePermission: (_permission: Permission, worksiteId?: string) => !rights.refused.includes(worksiteId ?? ''),
+  useAccessSettled: () => true,
   usePermissionEverywhere: () => false,
 }));
 

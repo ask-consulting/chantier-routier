@@ -11,20 +11,22 @@ import {
   ExpensePaidFrom,
   ExpenseType,
   parseExpenseAmount,
+  Permission,
   type IExpense,
   type TaskOption,
 } from '@chantia/shared';
 import { Alert, AnswerAlert, Button, Card, CardBody, Field } from '@/shared/ui';
-import { useSession } from '@/features/auth';
+import { useAccessSettled, usePermission, useSession } from '@/features/auth';
 import { formatAmount } from '@/shared/lib/format';
 import { toldApart } from '@/shared/lib/told-apart';
 import type { Locale } from '@/shared/i18n/config';
 import { recordExpense, uploadReceipt } from '../api/expense-entry.api';
-import { expenseKeys, useExpenseEquipment, useExpenseWorkers } from '../api/expense.queries';
+import { CONTRACTS_KEY, expenseKeys, useExpenseEquipment, useExpenseWorkers, usePayableContracts } from '../api/expense.queries';
 import { entryError, latestExpenseDay, RESTART_AFTER, siteDay } from '../model/expense-entry';
 import { machineName } from '@/shared/lib/naming';
 import { paysMachine } from '../model/expense-equipment';
-import { EXPENSE_EQUIPMENT_READY } from '../model/ready';
+import { EXPENSE_EQUIPMENT_READY, SUBCONTRACTS_READY } from '../model/ready';
+import { ContractField, OUTSIDE } from './contract-field';
 
 /** A select, greyed when it is closed, as the fields are. */
 const SELECT =
@@ -91,7 +93,9 @@ export function ExpenseForm({
   const [workerId, setWorkerId] = useState('');
   // The machine a fuel or repair expense pays, if one (docs/30 §12.4): of that day, so another day or kind empties it.
   const [equipmentId, setEquipmentId] = useState('');
-  /** The worksite those three were chosen on. */
+  // The contract a subcontracting payment settles: its id, « outside any contract », or not said yet.
+  const [contract, setContract] = useState('');
+  /** The worksite those four were chosen on. */
   const [chosenOn, setChosenOn] = useState(worksiteId);
   const [receipt, setReceipt] = useState<File | null>(null);
   // Changed to empty the file field: a file input cannot be cleared through its value.
@@ -128,6 +132,7 @@ export function ExpenseForm({
     setTaskId('');
     setWorkerId('');
     setEquipmentId('');
+    setContract('');
   }
   const latest = latestExpenseDay(new Date());
   // A day being typed (« 0002-12-06 ») asks nothing.
@@ -135,6 +140,15 @@ export function ExpenseForm({
   const machines = useExpenseEquipment(site, spentOn, asks && asksMachine && spentOn >= '2000' && spentOn <= latest);
   // Only one still there that day as last read; once sent, the one sent: the same key carries the same content.
   const machineId = asksMachine && (held || machines.data?.some((machine) => machine.id === equipmentId)) ? equipmentId : '';
+
+  const asksContract = SUBCONTRACTS_READY && type === ExpenseType.SUBCONTRACTING;
+  const readsContracts = usePermission(Permission.PURCHASE_READ, site);
+  // Refused only once the rights are read: until then, never « no contract to choose ».
+  const contractsDenied = useAccessSettled() && !readsContracts;
+  const contracts = usePayableContracts(site, readsContracts, asks && asksContract);
+  // As the machine: one still there as last read; once sent, the one sent.
+  const contractId = asksContract && (held || contracts.data?.some((one) => one.id === contract)) && contract !== OUTSIDE ? contract : '';
+  const contractSaid = !asksContract || contractsDenied || contracts.data?.length === 0 || contract === OUTSIDE || contractId !== '';
 
   /** `withoutReceipt`: no room for it, the expense goes alone — the same content from then on. */
   const send = async (withoutReceipt = false) => {
@@ -162,6 +176,11 @@ export function ExpenseForm({
     // Required here before the API asks it: an advance with no worker stays out of the pay.
     if (advance && !workerId) {
       setFailure('worker');
+      return;
+    }
+    // Left out, the payment would count on top of the contract's certified amount: said, never supposed.
+    if (!held && !contractSaid) {
+      setFailure('contract');
       return;
     }
     const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), worksiteId, worksiteName, receiptFileId: null, tasks };
@@ -197,15 +216,19 @@ export function ExpenseForm({
         // On an advance only: on any other kind, the API refuses it.
         ...(advance ? { workerId } : {}),
         ...(machine ? { equipmentId: machine } : {}),
+        ...(contractId ? { subcontractId: contractId } : {}),
       }, signal);
       setRecorded(expense);
+      if (contractId) {
+        void queryClient.invalidateQueries({ queryKey: CONTRACTS_KEY });
+      }
       await queryClient.invalidateQueries({ queryKey: expenseKeys.ofWorksite(current.worksiteId) });
     } catch (error) {
       if (signal.aborted) {
         // Stopped by the session's end: nothing to say on a page about to leave.
         return;
       }
-      const key = entryError(error);
+      const key = entryError(error, contractId !== '');
       if (key === 'receiptTaken' || key === 'receiptFileId') {
         // That photo is another expense's, or cannot be attached: the field is
         // freed for another one, and the next send uploads it.
@@ -227,6 +250,13 @@ export function ExpenseForm({
       setEquipmentId('');
       void machines.refetch();
     }
+    if (failure === 'subcontractId') {
+      setContract('');
+      // The right may be what went: nothing is asked for without it.
+      if (readsContracts) {
+        void contracts.refetch();
+      }
+    }
     setAttempt(null);
     setFailure(null);
   };
@@ -240,6 +270,7 @@ export function ExpenseForm({
     setTaskId('');
     setWorkerId('');
     setEquipmentId('');
+    setContract('');
     setReceipt(null);
     setFileField((field) => field + 1);
     setAttempt(null);
@@ -288,6 +319,7 @@ export function ExpenseForm({
               onChange={(event) => {
                 setType(event.target.value as ExpenseType);
                 setEquipmentId('');
+                setContract('');
               }}
               required
               disabled={held}
@@ -303,6 +335,22 @@ export function ExpenseForm({
               ))}
             </select>
           </label>
+
+          {asksContract && (
+            <ContractField
+              contracts={contracts}
+              tasks={taskList}
+              denied={contractsDenied}
+              value={held || contractId ? contract : contract === OUTSIDE ? OUTSIDE : ''}
+              onChange={(chosen) => {
+                setContract(chosen);
+                setFailure((was) => (was === 'contract' ? null : was));
+              }}
+              disabled={held}
+              failure={failure === 'contract' || failure === 'subcontractId' ? failure : null}
+              className={SELECT}
+            />
+          )}
 
           {advance && (
             <div className="flex flex-col gap-1.5 text-sm font-medium">

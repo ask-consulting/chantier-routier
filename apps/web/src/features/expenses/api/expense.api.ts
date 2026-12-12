@@ -1,4 +1,4 @@
-import type { ICancelExpense, IExpense, IExpenseEquipment, IExpenseReceipt, IExpenseWorker } from '@chantia/shared';
+import type { ICancelExpense, IExpense, IExpenseEquipment, IExpenseReceipt, IExpenseWorker, ISubcontract } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
 
 /** The expense endpoints, and the only place they live. Plain functions; the hooks are in `expense.queries.ts`. */
@@ -11,6 +11,11 @@ export function fetchExpenses(worksiteId: string, mine = false): Promise<IExpens
 /** Who an advance may be given to: the worksite's active team, names only (`expense:record`). */
 export function fetchExpenseWorkers(worksiteId: string): Promise<IExpenseWorker[]> {
   return apiFetch<IExpenseWorker[]>(`/worksites/${encodeURIComponent(worksiteId)}/expenses/workers`);
+}
+
+/** The worksite's contracts (`purchase:read`), for a payment that names one — the endpoint called directly: a feature does not import another one. */
+export function fetchPayableContracts(worksiteId: string): Promise<ISubcontract[]> {
+  return apiFetch<ISubcontract[]>(`/worksites/${encodeURIComponent(worksiteId)}/subcontracts`);
 }
 
 /** The machines assigned to the worksite on that day (`expense:record`), in the API's order. */

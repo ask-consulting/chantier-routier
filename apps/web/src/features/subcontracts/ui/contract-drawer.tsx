@@ -2,11 +2,13 @@
 
 import { useState } from 'react';
 import { pickerLabels, supplierDetail } from '@/shared/lib/naming';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { Locale } from '@/shared/i18n/config';
+import { formatAmount } from '@/shared/lib/format';
 import { SUBCONTRACT_LABEL_MAX, SUBCONTRACT_REASON_MAX } from '@chantia/shared';
 import { Checkbox, Field, Select } from '@/shared/ui';
 import { useCreateSubcontract, useSupplierOptions } from '../api/subcontract.queries';
-import { contractBody, contractProblems, type ContractDraft, type ContractField, type LeafLine } from '../model/subcontract-form';
+import { contractBody, contractProblems, storedAmount, type ContractDraft, type ContractField, type LeafLine } from '../model/subcontract-form';
 import { shownProblems } from './use-problems';
 import { SendDrawer, useHeldSend } from './send-drawer';
 
@@ -22,6 +24,7 @@ const ALIASES = { retentionRateBp: 'retention' } as const;
  */
 export function ContractDrawer({ worksiteId, leaves, onClose }: { worksiteId: string; leaves: readonly LeafLine[]; onClose: () => void }) {
   const t = useTranslations('subcontracts');
+  const locale = useLocale() as Locale;
   const suppliers = useSupplierOptions();
   const supplierNames = pickerLabels(suppliers.data ?? [], (supplier) => supplier.name, supplierDetail);
   const create = useCreateSubcontract(worksiteId);
@@ -30,6 +33,7 @@ export function ContractDrawer({ worksiteId, leaves, onClose }: { worksiteId: st
   const [draft, setDraft] = useState<ContractDraft>({ supplierId: '', label: '', amount: '', retention: '', taskIds: [] });
   const set = (patch: Partial<ContractDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
+  const read = storedAmount(draft.amount);
   const local = contractProblems(draft);
   const problems = shownProblems(sending.held, tried, local, create.error, FIELDS, ALIASES);
   const errorOf = (field: ContractField) => {
@@ -62,7 +66,7 @@ export function ContractDrawer({ worksiteId, leaves, onClose }: { worksiteId: st
       />
       <Field label={t('label')} required dir="auto" value={draft.label} onChange={(event) => set({ label: event.target.value })} hint={t('labelHint')} error={errorOf('label')} />
       <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
-        <Field label={t('amount')} required inputMode="decimal" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} hint={t('amountHint')} error={errorOf('amount')} />
+        <Field label={t('amount')} required inputMode="decimal" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} hint={read === null ? t('amountHint') : t('amountRead', { amount: formatAmount(read, locale) })} error={errorOf('amount')} />
         <Field label={t('retention')} inputMode="decimal" value={draft.retention} onChange={(event) => set({ retention: event.target.value })} hint={t('retentionHint')} error={errorOf('retention')} />
       </div>
       <fieldset className="flex flex-col gap-2" aria-describedby={errorOf('taskIds') ? 'subcontract-tasks-error' : undefined}>

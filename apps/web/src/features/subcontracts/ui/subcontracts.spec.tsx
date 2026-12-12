@@ -130,7 +130,11 @@ describe('Subcontracts', () => {
 
     fireEvent.change(within(dialog).getByLabelText(/Entreprise/), { target: { value: 's-1' } });
     fireEvent.change(within(dialog).getByLabelText(/Intitulé/), { target: { value: ' Bordures ' } });
-    fireEvent.change(within(dialog).getByLabelText(/Montant du contrat/), { target: { value: '85000,5' } });
+    fireEvent.change(within(dialog).getByLabelText(/Montant du contrat/), { target: { value: '85.000' } });
+    expect(within(dialog).queryByText(/Compris :/)).toBeNull();
+    expect(within(dialog).getByText(/se lit de deux façons/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText(/Montant du contrat/), { target: { value: '85 000,5' } });
+    expect(within(dialog).getByText(/Compris : .*85.000,500/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(/Retenue de garantie/), { target: { value: '2,5' } });
     fireEvent.click(within(dialog).getByLabelText('Chaussée › Trottoirs'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le contrat' }));
@@ -346,10 +350,81 @@ describe('Subcontracts', () => {
     fireEvent.change(within(dialog).getByLabelText(/Nouveau montant/), { target: { value: '50000' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer l’avenant' }));
     expect(await within(dialog).findByText('Le montant ne peut pas descendre sous le constaté.')).toBeTruthy();
-    fireEvent.change(within(dialog).getByLabelText(/Nouveau montant/), { target: { value: '90000' } });
+    fireEvent.change(within(dialog).getByLabelText(/Nouveau montant/), { target: { value: '90 000' } });
+    expect(within(dialog).getByText(/Compris : .*90.000,000/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(/Motif de l’avenant/), { target: { value: 'Plus-value' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer l’avenant' }));
     await waitFor(() => expect(api.history.patch).toHaveLength(1));
     expect(JSON.parse(api.history.patch[0]!.data as string)).toEqual({ version: 3, amount: 90_000_000, amendmentReason: 'Plus-value' });
+  });
+});
+
+describe('deleting a contract with nothing on it', () => {
+  const empty: ISubcontract = { ...withMoney, lastStatement: null, certified: 0, retention: 0, paid: 0, due: 0 };
+  const ask = async () => {
+    api.onGet('/worksites/ws-1/subcontracts').reply(200, [empty]);
+    renderWithProviders(<Subcontracts worksiteId="ws-1" tasks={PLAN} />);
+    fireEvent.click(within(await card()).getByRole('button', { name: 'Supprimer' }));
+    return screen.findByRole('dialog');
+  };
+  const confirm = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+
+  it.each([
+    ['stated', { ...empty, lastStatement: withMoney.lastStatement }, true],
+    ['paid', { ...empty, paid: 1 }, true],
+    ['empty, without the right to order', empty, false],
+  ])('not offered: %s', async (_case, contract, orders) => {
+    if (!orders) {
+      granted.delete(Permission.PURCHASE_ORDER);
+    }
+    api.onGet('/worksites/ws-1/subcontracts').reply(200, [contract]);
+    renderWithProviders(<Subcontracts worksiteId="ws-1" tasks={PLAN} />);
+    expect(within(await card()).queryByRole('button', { name: 'Supprimer' })).toBeNull();
+  });
+
+  const MISSING = /n’est plus dans la liste/;
+
+  it.each([204, 404])('asked first, then gone from the list (%i) — a 404 is not said to be a deletion', async (status) => {
+    const dialog = await ask();
+    expect(within(dialog).getByText(/ne revient pas/)).toBeTruthy();
+    expect(api.history.delete).toHaveLength(0);
+    api.onDelete('/subcontracts/sc-1').reply(status);
+    api.onGet('/worksites/ws-1/subcontracts').reply(200, []);
+    confirm(dialog);
+    await waitFor(() => expect(screen.queryByRole('heading', { name: withMoney.label })).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.history.delete).toHaveLength(1);
+    if (status === 404) {
+      expect((await screen.findByText(MISSING)).textContent).toContain(withMoney.label);
+    } else {
+      expect(screen.queryByText(MISSING)).toBeNull();
+    }
+  });
+
+  it.each([204, 404])('gone (%i), the list not read again: the question closes all the same', async (status) => {
+    const dialog = await ask();
+    api.onDelete('/subcontracts/sc-1').reply(status);
+    api.onGet('/worksites/ws-1/subcontracts').reply(500);
+    confirm(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
+    // Not read again: nothing says it left the list.
+    expect(screen.queryByText(MISSING)).toBeNull();
+    expect(screen.queryAllByText(/la liste n’a pas pu être relue/)).toHaveLength(status === 404 ? 1 : 0);
+  });
+
+  it.each([
+    [409, SUBCONTRACT_ERRORS.subcontractInUse, /même annulé : il ne peut plus être supprimé/],
+    [409, SUBCONTRACT_ERRORS.worksiteCompleted, /Le chantier est terminé/],
+    [403, 'x', /n’a pas été supprimé/],
+    [503, 'x', /^Pas de réponse : le contrat est peut-être déjà supprimé/],
+  ])('kept (%i %s): said in the question, which stays open', async (status, code, said) => {
+    api.onDelete('/subcontracts/sc-1').reply(status, { message: 'x', errors: [{ field: 'id', code, message: 'x' }] });
+    const dialog = await ask();
+    confirm(dialog);
+    expect(await within(dialog).findByText(said)).toBeTruthy();
+    // Asked again: the earlier refusal is not this one's.
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Annuler' }).at(-1)!);
+    fireEvent.click(within(await card()).getByRole('button', { name: 'Supprimer' }));
+    expect(within(await screen.findByRole('dialog')).queryByText(said)).toBeNull();
   });
 });

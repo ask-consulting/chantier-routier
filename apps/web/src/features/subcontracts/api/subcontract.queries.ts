@@ -1,11 +1,13 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '@/shared/api/http-client';
 import { useSendOnce } from '@/shared/api/send-once';
-import type { ICreateSubcontract, ICreateSubcontractStatement, IUpdateSubcontract } from '@chantia/shared';
+import type { ICreateSubcontract, ICreateSubcontractStatement, ISubcontract, IUpdateSubcontract } from '@chantia/shared';
 import {
   createStatement,
   createSubcontract,
+  deleteSubcontract,
   fetchAmendments,
   fetchStatements,
   fetchSubcontracts,
@@ -51,3 +53,35 @@ export const useCreateStatement = (subcontractId: string) =>
 
 export const useUpdateSubcontract = (subcontractId: string) =>
   useSubcontractWrite((data: IUpdateSubcontract) => updateSubcontract(subcontractId, data));
+
+/**
+ * 404: deleted already, or its worksite is no longer open to this account —
+ * the API does not say which. `onMissing` then, once the list was read again:
+ * whether it is out of it, or the list could not be read. Not a callback of
+ * `mutate`: the contract gone from the list takes its button with it.
+ */
+export function useDeleteSubcontract(subcontractId: string, worksiteId: string, onMissing: (listed: 'out' | 'unread') => void) {
+  const queryClient = useQueryClient();
+  const refresh = useRefreshSubcontracts();
+  return useSendOnce({
+    mutationFn: () =>
+      deleteSubcontract(subcontractId).then(
+        () => 'deleted' as const,
+        (error: unknown) => {
+          if (error instanceof ApiError && error.status === 404) {
+            return 'missing' as const;
+          }
+          throw error;
+        },
+      ),
+    onSuccess: async (outcome) => {
+      await refresh();
+      if (outcome === 'missing') {
+        // Still in it: the list is the one read before — a fresh one would not hold it.
+        const list = queryClient.getQueryData<ISubcontract[]>(subcontractKeys.forWorksite(worksiteId));
+        onMissing(list && !list.some((one) => one.id === subcontractId) ? 'out' : 'unread');
+      }
+    },
+    onError: refresh,
+  });
+}
