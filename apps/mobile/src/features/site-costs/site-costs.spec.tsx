@@ -58,7 +58,7 @@ const site = (id: string, name: string) => ({ id, code: name, name, client: null
 /** worksite:read on both, budget:read on WS only. */
 const grant = (budgetOn: string[]) => ({
   accesses: [
-    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ], allWorksites: false, worksiteIds: [WS, WS2] },
+    { profileId: 'p1', profileName: 'Chef', permissions: [Permission.WORKSITE_READ, Permission.MATERIAL_READ], allWorksites: false, worksiteIds: [WS, WS2] },
     ...(budgetOn.length ? [{ profileId: 'p2', profileName: 'Conducteur', permissions: [Permission.BUDGET_READ], allWorksites: false, worksiteIds: budgetOn }] : []),
   ],
 });

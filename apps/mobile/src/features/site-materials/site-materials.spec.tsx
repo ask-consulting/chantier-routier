@@ -14,6 +14,7 @@ import { resetMocks, router, searchParams } from '@/test/mocks';
 import { goOnline } from '@/test/network';
 import { isPlannedMaterial } from './model';
 import { siteMaterialsKey } from './queries';
+import { keepMaterials } from './storage';
 import { SiteMaterialsScreen } from './ui/site-materials-screen';
 
 // The route's redirect, seen as a text: the shared setup has no Redirect.
@@ -64,7 +65,7 @@ beforeEach(async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300 });
   api.onGet(`${BASE}/auth/me`).reply(200, ME);
-  api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ, Permission.BUDGET_READ]));
+  api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ, Permission.MATERIAL_READ, Permission.BUDGET_READ]));
   api.onGet(`${BASE}/my-worksites`).reply(200, [{ id: WS, code: 'RN7', name: 'RN7 nord', client: null, plannedStartDate: null, plannedEndDate: null, health: 'ok', progress: 0, plannedProgress: 0, delayDays: 0, phases: [], nextSteps: [], memberCount: 1 }]);
   api.onGet(LIST).reply(200, LINES);
   api.onGet(`${BASE}/worksites/${WS}/plan`).reply(200, PLAN);
@@ -132,9 +133,9 @@ describe('the worksite’s planned materials, read only', () => {
   });
 
   it('without worksite:read on the worksite: said, nothing asked', async () => {
-    api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.BUDGET_READ]));
+    api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.MATERIAL_READ, Permission.BUDGET_READ]));
     const view = await open();
-    expect(await screen.findByText('Vous ne voyez pas ce chantier.')).toBeTruthy();
+    expect(await screen.findByText('Vous ne voyez pas les matériaux de ce chantier.')).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(asked()).toEqual([]);
     await view.unmount();
@@ -159,11 +160,49 @@ describe('the worksite’s planned materials, read only', () => {
     await picker.unmount();
   });
 
-  it('the menu tile without any worksite to read: not there', async () => {
-    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Bureau', permissions: [Permission.CLIENT_READ], allWorksites: true, worksiteIds: [] }] });
+  it('the menu tile without material:read: not there', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Bureau', permissions: [Permission.CLIENT_READ, Permission.WORKSITE_READ], allWorksites: true, worksiteIds: [] }] });
     const view = await open(<MenuScreen />);
     expect(await screen.findByLabelText('Clients')).toBeTruthy();
     expect(screen.queryByText('Matières')).toBeNull();
+    await view.unmount();
+  });
+});
+
+describe('an outside account: worksite:read, never material:read', () => {
+  // The engineer's rights, the widest an outside account holds.
+  const OUTSIDE = grant([Permission.WORKSITE_READ, Permission.MEASUREMENT_READ, Permission.MEASUREMENT_SIGN]);
+  beforeEach(() => api.onGet(`${BASE}/me/access`).reply(200, OUTSIDE));
+
+  it('a link straight to the worksite: said, nothing asked', async () => {
+    searchParams.worksite = WS;
+    const view = await open(<SiteMaterialsRoute />);
+    expect(await screen.findByText('Vous ne voyez pas les matériaux de ce chantier.')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked()).toEqual([]);
+    await view.unmount();
+  });
+
+  it('a link without a worksite: none to choose, nothing asked', async () => {
+    const view = await open(<SiteMaterialsRoute />);
+    expect(await screen.findByText('Aucun chantier à afficher.')).toBeTruthy();
+    expect(asked()).toEqual([]);
+    await view.unmount();
+  });
+
+  it('no tile in the menu', async () => {
+    const view = await open(<MenuScreen />);
+    await waitFor(() => expect(api.history.get.some((request) => request.url === '/me/access')).toBe(true));
+    await waitFor(async () => expect(await raw()).toContain('measurement:sign'));
+    expect(screen.queryByLabelText('Matières')).toBeNull();
+    await view.unmount();
+  });
+
+  it('what the phone kept of them before goes at the next reading of the rights', async () => {
+    await keepMaterials(ME.id, WS, [{ id: 'm3', taskId: T2, materialId: 'c2', labels: { fr: 'Ciment' }, label: null, unit: MaterialUnit.BAG, quantity: 6 }]);
+    expect(await raw()).toContain('Ciment');
+    const view = await open();
+    await waitFor(async () => expect(await raw()).not.toContain('Ciment'));
     await view.unmount();
   });
 });

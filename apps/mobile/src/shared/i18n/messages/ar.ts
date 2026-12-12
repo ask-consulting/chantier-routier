@@ -586,6 +586,8 @@ export const ar = {
     historyOffline: 'التاريخ يتقرا كان بالشبكة.',
     eventDone: '{name} علّمها كمّلت، نهار {day} على {time}',
     eventReopened: '{name} عاود حلّها، نهار {day} على {time}',
+    eventDoneUnnamed: 'كمّلت نهار {day} على {time}',
+    eventReopenedUnnamed: 'تحلّت من جديد نهار {day} على {time}',
     reopen: 'عاود حلّها',
     reopenNamed: 'عاود حلّها: {task}',
     reopenReason: 'علاش تتعاود تتحل',
@@ -1396,7 +1398,7 @@ export const ar = {
   },
   siteMaterials: {
     title: 'السلعة المبرمجة',
-    noAccess: 'ما تنجمش تشوف الحضيرة هذي.',
+    noAccess: 'ما تنجمش تشوف السلعة متاع الحضيرة هذي.',
     noWorksite: 'حتى حضيرة باش تتعرض.',
     chooseWorksite: 'في أنهي حضيرة؟',
     loading: 'نقراو في السلعة…',

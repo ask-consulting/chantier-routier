@@ -516,6 +516,8 @@ export const fr = {
     historyOffline: 'L’historique se lit en ligne.',
     eventDone: 'Faite par {name}, le {day} à {time}',
     eventReopened: 'Rouverte par {name}, le {day} à {time}',
+    eventDoneUnnamed: 'Faite le {day} à {time}',
+    eventReopenedUnnamed: 'Rouverte le {day} à {time}',
     reopen: 'Rouvrir',
     reopenNamed: 'Rouvrir : {task}',
     reopenReason: 'Motif de la réouverture',
@@ -1255,7 +1257,7 @@ export const fr = {
   },
   siteMaterials: {
     title: 'Matériaux prévus',
-    noAccess: 'Vous ne voyez pas ce chantier.',
+    noAccess: 'Vous ne voyez pas les matériaux de ce chantier.',
     noWorksite: 'Aucun chantier à afficher.',
     chooseWorksite: 'Sur quel chantier ?',
     loading: 'Lecture des matériaux…',
