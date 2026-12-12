@@ -15,6 +15,7 @@ import { isAllowedOrigin } from '@shared/security/cors-origins';
 import { securityHeaderOptions } from '@shared/security/security-headers';
 import { validationPipe } from '@shared/presentation/validation-pipe';
 import { defaultCacheHeader } from '@shared/presentation/default-cache-header';
+import { jsonDepthLimit } from '@shared/presentation/json-depth';
 import { routeBodyLimits } from '@shared/presentation/route-body-limits';
 
 async function bootstrap(): Promise<void> {
@@ -32,6 +33,8 @@ async function bootstrap(): Promise<void> {
   defaultCacheHeader(app.getHttpAdapter().getInstance());
   // A route's own body limit, past Fastify's 1 MiB (the planning proposed, docs/28).
   routeBodyLimits(app.getHttpAdapter().getInstance());
+  // A JSON body nested too deep: a 400 as soon as it is read, before the guards and the validation.
+  jsonDepthLimit(app.getHttpAdapter().getInstance());
   // One file per request, refused past the limit while it streams in rather
   // than after it has filled the memory.
   await app.register(multipart, {
