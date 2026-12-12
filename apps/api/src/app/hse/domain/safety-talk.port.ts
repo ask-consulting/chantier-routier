@@ -10,6 +10,8 @@ export interface SafetyTalkRow {
   topicText: string | null;
   notes: string | null;
   ledById: string | null;
+  /** The signed sheet's file: never given out with the talk. */
+  photoFileId: string | null;
   createdAt: Date;
   participants: { workerId: string; name: string }[];
 }
@@ -26,6 +28,13 @@ export interface NewSafetyTalk {
   participants: string[];
   /** The signed sheet: a file of kind `hse_photo` sent by `ledById` to this worksite, attached nowhere yet. */
   photoFileId: string | null;
+}
+
+/** The same talk said twice: who attended in any order. A talk never changes, so what is kept is what was sent. */
+export function sameTalk(kept: SafetyTalkRow, asked: NewSafetyTalk): boolean {
+  const said = ({ heldOn, topicCode, topicText, notes, photoFileId }: SafetyTalkRow | NewSafetyTalk, attended: readonly string[]) =>
+    JSON.stringify([heldOn, topicCode, topicText, notes, photoFileId, [...attended].sort()]);
+  return said(kept, kept.participants.map((one) => one.workerId)) === said(asked, asked.participants);
 }
 
 /** Where a page of the talks stopped: the order's three keys. */

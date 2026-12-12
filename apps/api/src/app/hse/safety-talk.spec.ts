@@ -19,7 +19,7 @@ const FOREMAN = caller('foreman', Permission.HSE_REPORT);
 const ID = '00000000-0000-4000-8000-000000000001';
 
 const row = (over: Partial<SafetyTalkRow> = {}): SafetyTalkRow => ({
-  id: ID, worksiteId: SITE, heldOn: '2026-12-12', topicCode: 'heat', topicText: null, notes: null, ledById: 'foreman', createdAt: NOW, participants: [{ workerId: 'w-1', name: 'Sami' }], ...over,
+  id: ID, worksiteId: SITE, heldOn: '2026-12-12', topicCode: 'heat', topicText: null, notes: null, ledById: 'foreman', photoFileId: null, createdAt: NOW, participants: [{ workerId: 'w-1', name: 'Sami' }], ...over,
 });
 const port = (over: Partial<SafetyTalkPort> = {}): SafetyTalkPort => ({
   byRequestId: vi.fn(async () => null),
@@ -56,11 +56,30 @@ describe('keeping a safety talk', () => {
 
   it('gives the talk kept back before any rule, and 409 for another author, worksite or an erased one', async () => {
     const kept = port({ byRequestId: vi.fn(async () => row()) });
-    expect(await hold(kept, talk({ date: '2020-01-01' }))).toMatchObject({ id: ID, replayed: true });
+    expect(await hold(kept, talk())).toMatchObject({ id: ID, replayed: true });
+    const old = port({ byRequestId: vi.fn(async () => row({ heldOn: '2020-01-01' })) });
+    expect(await hold(old, talk({ date: '2020-01-01' }))).toMatchObject({ replayed: true });
     for (const other of [{ ledById: 'other' }, { ledById: null }, { worksiteId: 'site-2' }]) {
       await expect(hold(port({ byRequestId: vi.fn(async () => row(other)) }), talk())).rejects.toBeInstanceOf(HseRequestIdTakenException);
     }
     expect(kept.create).not.toHaveBeenCalled();
+  });
+
+  it('never gives back the talk kept when what is sent under its key is another — who attended in any order is the same', async () => {
+    const kept = port({ byRequestId: vi.fn(async () => row({ participants: [{ workerId: 'w-2', name: 'Ali' }, { workerId: 'w-1', name: 'Sami' }] })) });
+    const two = ['w-1', 'w-2'];
+    expect(await hold(kept, talk({ participants: two, notes: ' ' }))).toMatchObject({ replayed: true });
+    for (const over of [{ date: '2026-12-11' }, { topic: { code: 'ppe' } }, { topic: { text: 'heat' } }, { notes: 'x' }, { photoId: 'f-1' }, { participants: ['w-1'] }, { participants: [] }] as Partial<ICreateSafetyTalk>[]) {
+      await expect(hold(kept, talk({ participants: two, ...over })), JSON.stringify(over)).rejects.toBeInstanceOf(HseRequestIdTakenException);
+    }
+    expect(kept.create).not.toHaveBeenCalled();
+  });
+
+  it('gives back the one another request just wrote with the same sheet, and refuses the sheet when it was not this one', async () => {
+    const sheet = () => vi.fn(async () => { throw new SafetyTalkRefusedException([{ field: 'photoId', code: HSE_ERRORS.invalid }]); });
+    const raced = port({ create: sheet(), byRequestId: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row({ photoFileId: 'f-1' })) });
+    expect(await hold(raced, talk({ photoId: 'f-1' }))).toMatchObject({ replayed: true });
+    expect(await refusal(hold(port({ create: sheet() }), talk({ photoId: 'f-1' })))).toMatchObject([{ field: 'photoId' }]);
   });
 
   it('gives back the one another request just wrote, and any other failure as it is', async () => {

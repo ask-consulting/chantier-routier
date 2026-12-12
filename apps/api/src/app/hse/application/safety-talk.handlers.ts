@@ -16,7 +16,7 @@ import {
 import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port';
 import { HseRequestIdTakenException, SafetyTalkRefusedException } from '../domain/hse.exceptions';
 import { decodeTalkCursor, encodeTalkCursor } from '../domain/safety-talk-cursor';
-import { SAFETY_TALK_PORT, SafetyTalkPort, SafetyTalkRow } from '../domain/safety-talk.port';
+import { type NewSafetyTalk, SAFETY_TALK_PORT, SafetyTalkPort, SafetyTalkRow, sameTalk } from '../domain/safety-talk.port';
 import { accountLabels, type HseCaller, reachOf } from './hse.handlers';
 
 /** The one way a talk goes out: who attended under `timesheet:read` or `hse:read` only — their count otherwise. */
@@ -62,17 +62,29 @@ export class HoldSafetyTalkHandler implements ICommandHandler<HoldSafetyTalkComm
     if (caller.external) {
       throw new ForbiddenException(`Missing permission: ${Permission.HSE_REPORT}`);
     }
-    const replay = await this.replayOf(data.requestId, caller, worksiteId);
+    const topic = data.topic as { code?: string | null; text?: string | null };
+    const asked: NewSafetyTalk = {
+      organizationId,
+      worksiteId,
+      requestId: data.requestId,
+      heldOn: data.date,
+      topicCode: (topic.code ?? null) as SafetyTalkRow['topicCode'],
+      topicText: topic.text ?? null,
+      notes: data.notes && saysSomething(data.notes) ? data.notes : null,
+      ledById: caller.id,
+      participants: data.participants,
+      photoFileId: data.photoId ?? null,
+    };
+    const replay = await this.replayOf(asked, caller);
     if (replay) {
       return replay;
     }
-    const topic = data.topic as { code?: string | null; text?: string | null };
     const problems: { field: string; code: string; params?: { max: number } }[] = [];
     if (!talkDateInRange(data.date, siteToday(now))) {
       problems.push({ field: 'date', code: HSE_ERRORS.talkDateOutOfRange, params: { max: HSE_LIMITS.talkDaysMax } });
     }
     // One of the two, exactly.
-    if ((topic.code ?? null) === null ? (topic.text ?? null) === null : (topic.text ?? null) !== null) {
+    if ((asked.topicCode === null) === (asked.topicText === null)) {
       problems.push({ field: 'topic', code: HSE_ERRORS.invalid });
     }
     if (new Set(data.participants).size !== data.participants.length) {
@@ -82,23 +94,14 @@ export class HoldSafetyTalkHandler implements ICommandHandler<HoldSafetyTalkComm
       throw new SafetyTalkRefusedException(problems);
     }
     try {
-      const row = await this.talks.create({
-        organizationId,
-        worksiteId,
-        requestId: data.requestId,
-        heldOn: data.date,
-        topicCode: (topic.code ?? null) as SafetyTalkRow['topicCode'],
-        topicText: topic.text ?? null,
-        notes: data.notes && saysSomething(data.notes) ? data.notes : null,
-        ledById: caller.id,
-        participants: data.participants,
-        photoFileId: data.photoId ?? null,
-      });
+      const row = await this.talks.create(asked);
       const [view] = await safetyTalkViews(this.names, [row], caller, worksiteId);
       return { ...view!, replayed: false };
     } catch (error) {
-      // Sent twice at once: the other request took the key first — the same talk, given back.
-      const raced = error instanceof HseRequestIdTakenException ? await this.replayOf(data.requestId, caller, worksiteId) : null;
+      // Sent twice at once: the other request took the key first, or the sheet
+      // under lock before the key is asked — the same talk, given back.
+      const clash = error instanceof HseRequestIdTakenException || error instanceof SafetyTalkRefusedException;
+      const raced = clash ? await this.replayOf(asked, caller) : null;
       if (raced) {
         return raced;
       }
@@ -106,15 +109,15 @@ export class HoldSafetyTalkHandler implements ICommandHandler<HoldSafetyTalkComm
     }
   }
 
-  private async replayOf(requestId: string, caller: HseCaller, worksiteId: string): Promise<ISafetyTalkCreated | null> {
-    const found = await this.talks.byRequestId(requestId);
+  private async replayOf(asked: NewSafetyTalk, caller: HseCaller): Promise<ISafetyTalkCreated | null> {
+    const found = await this.talks.byRequestId(asked.requestId);
     if (!found) {
       return null;
     }
-    if (found.ledById !== caller.id || found.worksiteId !== worksiteId) {
+    if (found.ledById !== caller.id || found.worksiteId !== asked.worksiteId || !sameTalk(found, asked)) {
       throw new HseRequestIdTakenException();
     }
-    const [view] = await safetyTalkViews(this.names, [found], caller, worksiteId);
+    const [view] = await safetyTalkViews(this.names, [found], caller, asked.worksiteId);
     return { ...view!, replayed: true };
   }
 }

@@ -19,6 +19,7 @@ const toRow = (row: Stored): SafetyTalkRow => ({
   topicText: row.topicText,
   notes: row.notes,
   ledById: row.ledById,
+  photoFileId: row.photoFileId,
   createdAt: row.createdAt,
   participants: row.participants.map((one) => ({ workerId: one.workerId, name: one.worker.name })).sort((a, b) => a.name.localeCompare(b.name) || a.workerId.localeCompare(b.workerId)),
 });

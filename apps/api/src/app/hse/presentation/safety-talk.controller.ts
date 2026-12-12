@@ -22,10 +22,10 @@ export class SafetyTalkController {
   @RequirePermissions(Permission.HSE_REPORT)
   @ApiOperation({ summary: 'Keep a safety talk and who attended — sent again under its `requestId`, the same talk' })
   @ApiResponse({ status: 201, description: 'Kept' })
-  @ApiResponse({ status: 200, description: 'Kept already under this `requestId`, by the caller, on this worksite: that talk' })
+  @ApiResponse({ status: 200, description: 'Kept already under this `requestId`, by the caller, on this worksite, with the same content: that talk' })
   @ApiResponse({ status: 400, description: '`talkDateOutOfRange`, `participantNotOnWorksite`; a topic, a participant or a photo refused' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, another company’s, or out of the caller’s scope' })
-  @ApiResponse({ status: 409, description: '`requestIdTaken`: the key is another author’s, or another worksite’s' })
+  @ApiResponse({ status: 409, description: '`requestIdTaken`: the key is another author’s, another worksite’s, or was used with another content' })
   async hold(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') id: string,

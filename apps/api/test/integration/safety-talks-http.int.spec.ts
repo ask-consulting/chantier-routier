@@ -223,11 +223,13 @@ describe('the safety talks of a worksite, through HTTP', () => {
     expect(both.map((one) => one.statusCode).sort()).toEqual([200, 201]);
     const ids = both.map((one) => (one.json() as ISafetyTalk).id);
     expect(new Set(ids).size).toBe(1);
-    // Resent long after, its day out of range and its participant gone: the talk kept.
-    const late = await hold(c.foreman.token, c.first.id, { ...sent, date: '2020-01-01', participants: [randomUUID()] });
+    // Sent again once its participant left the worksite: the talk kept.
+    expect((await h.base.worksiteWorker.deleteMany({ where: { workerId: sami.id } })).count).toBe(1);
+    const late = await hold(c.foreman.token, c.first.id, sent);
     expect(late.statusCode).toBe(200);
     expect(late.json()).toMatchObject({ id: ids[0], replayed: true, date: day(0) });
-    for (const refused of [await hold(c.other.token, c.first.id, sent), await hold(c.foreman.token, c.second.id, sent)]) {
+    const changed = await Promise.all([{ date: day(1) }, { topic: { code: 'ppe' } }, { notes: 'Rappel' }, { participants: [randomUUID()] }].map((over) => hold(c.foreman.token, c.first.id, { ...sent, ...over })));
+    for (const refused of [await hold(c.other.token, c.first.id, sent), await hold(c.foreman.token, c.second.id, sent), ...changed]) {
       expect(refused.statusCode).toBe(409);
       expect(fields(refused.json())).toEqual([`requestId:${HSE_ERRORS.requestIdTaken}`]);
       expect(refused.body).not.toContain(ids[0]);
@@ -252,7 +254,7 @@ describe('the safety talks of a worksite, through HTTP', () => {
       expect(await refused({ date })).toMatchObject([{ field: 'date' }]);
     }
     for (const topic of [{}, { code: 'heat', text: 'x' }, { code: 'football' }, { text: '  ' }, { text: `a${mirror}b` }, { text: 'x'.repeat(HSE_LIMITS.talkTopicTextMax + 1) }, { code: 'heat', extra: 1 }, 'heat', null, undefined, [{ code: 'heat' }]]) {
-      expect(await refused({ topic }), JSON.stringify(topic)).toMatchObject([{ field: 'topic' }]);
+      expect((await refused({ topic })).map((one) => one.field.split('.')[0]), JSON.stringify(topic)).toEqual(['topic']);
     }
     for (const participants of [[], [sami.id, sami.id], ['x'], undefined, Array.from({ length: HSE_LIMITS.talkParticipantsMax + 1 }, () => randomUUID())]) {
       expect(await refused({ participants })).toMatchObject([{ field: 'participants' }]);
