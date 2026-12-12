@@ -45,7 +45,6 @@ export function MoneyField({ value, onValue, signed, live, hint, error, ...field
       <Field
         {...field}
         dir="ltr"
-        className="rtl:text-right"
         inputMode="decimal"
         autoComplete="off"
         value={value}
