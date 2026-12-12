@@ -94,4 +94,24 @@ describe('/demo', () => {
     await waitFor(() => expect(state.replace).toHaveBeenCalledWith('/'));
     expect(state.session.enterDemo).toHaveBeenCalledTimes(1);
   });
+
+  it('a session opened meanwhile in another tab: read, then the app — never the sign-in page', async () => {
+    state.session = { ...state.session, loading: false, enterDemo: vi.fn().mockRejectedValue(new ApiError(409, 'x')) };
+    state.session.retrySession.mockImplementation(async () => {
+      state.session = { ...state.session, user: { id: 'a' } };
+      view.rerender(ui());
+    });
+    const view = render(ui());
+    await waitFor(() => expect(state.replace).toHaveBeenCalledWith('/'));
+    expect(state.replace).not.toHaveBeenCalledWith('/login');
+    expect(state.session.enterDemo).toHaveBeenCalledTimes(1);
+  });
+
+  it('a session said open that is not there once read: the sign-in page, not round and round', async () => {
+    state.session = { ...state.session, loading: false, enterDemo: vi.fn().mockRejectedValue(new ApiError(409, 'x')) };
+    render(ui());
+    await waitFor(() => expect(state.replace).toHaveBeenCalledWith('/login'));
+    expect(state.session.enterDemo).toHaveBeenCalledTimes(2);
+    expect(state.session.retrySession).toHaveBeenCalledTimes(1);
+  });
 });
