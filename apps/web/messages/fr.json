@@ -1191,6 +1191,13 @@
     "deletedAccount": "Compte supprimé"
   },
   "subcontracts": {
+    "giveUp": "Abandonner",
+    "sendAgain": "Renvoyer",
+    "mayBeSaved": "Pas de réponse : c’est peut-être enregistré. Renvoyez tel quel, rien ne sera enregistré deux fois.",
+    "refusedAfterSilence": "Ce renvoi est refusé, et l’envoi d’avant est resté sans réponse. Abandonnez, puis regardez la liste : c’est peut-être déjà enregistré.",
+    "giveUpTitle": "Abandonner cet envoi ?",
+    "giveUpDescription": "C’est peut-être déjà enregistré. Avant de recommencer, regardez la liste des contrats et le détail du contrat : sinon vous risquez de l’enregistrer deux fois.",
+    "giveUpBack": "Revenir",
     "create": "Nouveau contrat",
     "createTitle": "Confier des travaux",
     "close": "Fermer",
