@@ -2,6 +2,7 @@ import {
   isSubcontractAmount,
   isSubcontractPercent,
   isSubcontractRetentionRate,
+  saysSomething,
   SUBCONTRACT_ERRORS,
   SUBCONTRACT_LABEL_MAX,
   SUBCONTRACT_PROGRESS_GAP_POINTS,
@@ -67,7 +68,8 @@ export function contractProblems(draft: ContractDraft): FormProblem<ContractFiel
     problems.push({ field: 'supplierId', key: 'supplierRequired' });
   }
   const label = draft.label.trim();
-  if (label === '') {
+  // As the API: « ... » names nothing, no more than an empty field.
+  if (!saysSomething(label)) {
     problems.push({ field: 'label', key: 'labelRequired' });
   } else if (label.length > SUBCONTRACT_LABEL_MAX) {
     problems.push({ field: 'label', key: 'tooLong' });
@@ -128,7 +130,7 @@ export function statementProblems(draft: StatementDraft, last: { percent: number
   const reason = draft.reason.trim();
   if (reason.length > SUBCONTRACT_REASON_MAX) {
     problems.push({ field: 'reason', key: 'tooLong' });
-  } else if (reason === '' && percent !== null && last !== null && percent < last.percent) {
+  } else if (!saysSomething(reason) && percent !== null && last !== null && percent < last.percent) {
     problems.push({ field: 'reason', key: 'percentDownNeedsReason' });
   }
   return problems;
@@ -161,7 +163,7 @@ export function amendmentProblems(draft: AmendmentDraft, certified: number | und
     problems.push({ field: 'amount', key: 'amountBelowCertified' });
   }
   const reason = draft.reason.trim();
-  if (reason === '') {
+  if (!saysSomething(reason)) {
     problems.push({ field: 'reason', key: 'amendmentNeedsReason' });
   } else if (reason.length > SUBCONTRACT_REASON_MAX) {
     problems.push({ field: 'reason', key: 'tooLong' });

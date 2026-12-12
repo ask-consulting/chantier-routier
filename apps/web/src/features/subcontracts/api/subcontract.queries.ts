@@ -1,6 +1,7 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type { ICreateSubcontract, ICreateSubcontractStatement, IUpdateSubcontract } from '@chantia/shared';
 import {
   createStatement,
@@ -30,11 +31,16 @@ export function useSupplierOptions() {
   return useQuery({ queryKey: subcontractKeys.supplierOptions(), queryFn: fetchSupplierOptions });
 }
 
+/** Reads the contracts, their statements and amendments again. */
+export function useRefreshSubcontracts(): () => Promise<void> {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: subcontractKeys.all });
+}
+
 /** Every subcontract read is refreshed after a write — or after a refusal: a 409 means what was read is old. */
 function useSubcontractWrite<T>(write: (data: T) => Promise<unknown>) {
-  const queryClient = useQueryClient();
-  const refresh = () => queryClient.invalidateQueries({ queryKey: subcontractKeys.all });
-  return useMutation({ mutationFn: write, onSuccess: refresh, onError: refresh });
+  const refresh = useRefreshSubcontracts();
+  return useSendOnce({ mutationFn: write, onSuccess: refresh, onError: refresh });
 }
 
 export const useCreateSubcontract = (worksiteId: string) =>
