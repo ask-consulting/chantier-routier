@@ -277,7 +277,6 @@ describe('the end of keeping’s door', () => {
 
 describe('correcting and cancelling a safety report', () => {
   const MANAGER = caller('safety', Permission.HSE_MANAGE, Permission.HSE_READ);
-  const MANAGE_ONLY = caller('boss', Permission.HSE_MANAGE);
   const sent = (over: Partial<ICorrectHseEvent> = {}): ICorrectHseEvent => ({
     kind: HseEventKind.ACCIDENT,
     severity: HseSeverity.MEDICAL,
@@ -299,7 +298,6 @@ describe('correcting and cancelling a safety report', () => {
     );
     expect(view.corrections).toEqual([{ at: NOW.toISOString(), byLabel: 'safety', reason: 'Gravité revue' }]);
     const early = '2026-12-01T09:00:00.000Z';
-    expect((await correct(hse, MANAGE_ONLY, sent({ occurredAt: early }))).corrections[0]?.reason).toBeNull();
     // After its reporting, by its own clock: refused, even though before now.
     await expect(correct(hse, MANAGER, sent())).rejects.toBeInstanceOf(HseEventRefusedException);
     // A near miss keeps no severity and no victim.
@@ -333,7 +331,6 @@ describe('correcting and cancelling a safety report', () => {
     const view = await cancel(hse, MANAGER, '  Doublon ');
     expect(hse.cancel).toHaveBeenCalledWith({ organizationId: 'org', worksiteId: SITE, eventId: 'e-1', byId: 'safety', reason: 'Doublon' });
     expect(view.cancelled).toEqual({ at: NOW.toISOString(), byLabel: 'safety', reason: 'Doublon' });
-    expect((await cancel(hse, MANAGE_ONLY, 'Doublon')).cancelled?.reason).toBeNull();
     await expect(cancel(hse, { ...MANAGER, external: true }, 'Doublon')).rejects.toBeInstanceOf(ForbiddenException);
     await expect(cancel(port({ event: vi.fn(async () => null) }), MANAGER, 'Doublon')).rejects.toBeInstanceOf(ResourceNotFoundException);
     await expect(cancel(hse, MANAGER, '')).rejects.toMatchObject({ fieldErrors: [{ field: 'reason', code: HSE_ERRORS.cancelNeedsReason }] });

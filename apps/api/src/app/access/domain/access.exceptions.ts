@@ -1,3 +1,4 @@
+import { HSE_MANAGE_NEEDS_READ } from '@chantia/shared';
 import { DomainErrorKind, DomainException } from '@shared/domain/domain.exception';
 
 /** Two profiles of a company cannot share a name: people choose them by it. */
@@ -25,6 +26,20 @@ export class ProfileInUseException extends DomainException {
 
   constructor(users: number) {
     super(`This profile is held by ${users} person(s): give them another one first`);
+  }
+}
+
+/**
+ * A profile that corrects safety reports without reading them (docs/36 §2.3).
+ * Refused, never completed: reading shows the victims' names and the photos,
+ * so whoever writes the profile gives it knowingly.
+ */
+export class HseManageNeedsReadException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+
+  constructor() {
+    const message = 'A profile that manages safety reports must also read them';
+    super(message, [{ field: 'permissions', code: HSE_MANAGE_NEEDS_READ, message }]);
   }
 }
 

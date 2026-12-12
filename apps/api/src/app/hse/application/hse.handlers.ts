@@ -54,8 +54,8 @@ function reachOf(caller: HseCaller, worksiteId: string): Reach {
   throw new ForbiddenException(`Missing permission: ${Permission.HSE_READ}`);
 }
 
-/** What a manager reads back of what they changed: everything under `hse:read`, the author's view otherwise. */
-const viewOf = (caller: HseCaller, worksiteId: string): Reach => (grantAllows(caller.grant, Permission.HSE_READ, worksiteId) ? 'all' : 'own');
+/** Correcting and cancelling ask both (docs/36 §2.3), so what comes back is whole. Said as the guard says it. */
+const NOT_A_MANAGER = `Missing permission: ${Permission.HSE_MANAGE}, ${Permission.HSE_READ}`;
 
 async function labels(names: AccountNames, ids: readonly (string | null)[]): Promise<Map<string, string>> {
   const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
@@ -270,7 +270,7 @@ export class CorrectHseEventCommand {
 }
 
 /**
- * Corrects a report (docs/36 §2.1), `hse:manage` on its worksite — checked by
+ * Corrects a report (docs/36 §2.1), `hse:manage` and `hse:read` on its worksite — checked by
  * the guard, an outside party refused here. Then the report: unknown, 404;
  * then why; then what it must say, against the clock of its reporting —
  * corrected ten days on, it is not too old; then, under its lock, the version
@@ -285,7 +285,7 @@ export class CorrectHseEventHandler implements ICommandHandler<CorrectHseEventCo
 
   async execute({ organizationId, caller, worksiteId, eventId, data }: CorrectHseEventCommand): Promise<IHseEvent> {
     if (caller.external) {
-      throw new ForbiddenException(`Missing permission: ${Permission.HSE_MANAGE}`);
+      throw new ForbiddenException(NOT_A_MANAGER);
     }
     const current = await this.hse.event(worksiteId, eventId);
     if (!current) {
@@ -324,7 +324,7 @@ export class CorrectHseEventHandler implements ICommandHandler<CorrectHseEventCo
     if (!row) {
       throw new ResourceNotFoundException('HseEvent', eventId);
     }
-    const [view] = await hseEventViews(this.names, [row], viewOf(caller, worksiteId));
+    const [view] = await hseEventViews(this.names, [row], 'all');
     return view!;
   }
 }
@@ -349,7 +349,7 @@ export class CancelHseEventHandler implements ICommandHandler<CancelHseEventComm
 
   async execute({ organizationId, caller, worksiteId, eventId, data }: CancelHseEventCommand): Promise<IHseEvent> {
     if (caller.external) {
-      throw new ForbiddenException(`Missing permission: ${Permission.HSE_MANAGE}`);
+      throw new ForbiddenException(NOT_A_MANAGER);
     }
     if (!(await this.hse.event(worksiteId, eventId))) {
       throw new ResourceNotFoundException('HseEvent', eventId);
@@ -359,7 +359,7 @@ export class CancelHseEventHandler implements ICommandHandler<CancelHseEventComm
     if (!row) {
       throw new ResourceNotFoundException('HseEvent', eventId);
     }
-    const [view] = await hseEventViews(this.names, [row], viewOf(caller, worksiteId));
+    const [view] = await hseEventViews(this.names, [row], 'all');
     return view!;
   }
 }

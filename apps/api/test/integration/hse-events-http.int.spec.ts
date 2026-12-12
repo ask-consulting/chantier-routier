@@ -749,12 +749,22 @@ describe('the safety reports of a worksite, through HTTP', () => {
       expect((await cancel(safety.token, c.first.id, event.id, { reason: 'Encore' })).statusCode).toBe(409);
       const read = (await one(safety.token, c.first.id, event.id)).json() as IHseEvent;
       expect((await correct(safety.token, c.first.id, event.id, again(read))).statusCode).toBe(409);
-      // hse:manage without hse:read reads back the author's view of it.
-      const manager = await c.holding(4, [Permission.HSE_MANAGE]);
-      const { event: second } = { event: (await report(c.foreman.token, c.first.id, nearMiss())).json() as IHseEvent };
-      const done = await cancel(manager.token, c.first.id, second.id, { reason: 'Erreur de saisie' });
-      expect(done.statusCode).toBe(200);
-      expect((done.json() as IHseEvent).cancelled?.reason).toBeNull();
+    });
+
+    it('asks hse:read with hse:manage, on the report’s worksite: a profile saved before the two went together is refused, and nothing is added to it', async () => {
+      const { c, safety, event } = await aReport();
+      const both = [Permission.HSE_MANAGE, Permission.HSE_READ];
+      // Manage alone; read alone; and manage with a report's own right.
+      for (const [index, held] of [[3, [Permission.HSE_MANAGE]], [4, [Permission.HSE_READ]], [2, [Permission.HSE_MANAGE, Permission.HSE_REPORT]]] as const) {
+        const { token } = await c.holding(index, [...held]);
+        for (const refused of [await correct(token, c.first.id, event.id, again(event)), await cancel(token, c.first.id, event.id, { reason: 'Doublon' })]) {
+          expect([held, refused.statusCode]).toEqual([held, 403]);
+        }
+      }
+      expect((await one(safety.token, c.first.id, event.id)).json()).toMatchObject({ cancelled: null, corrections: [] });
+      // Both, held on another worksite only: the report's is out of reach.
+      const elsewhere = await c.holding(2, both, [c.second.id]);
+      expect((await cancel(elsewhere.token, c.first.id, event.id, { reason: 'Doublon' })).statusCode).toBe(404);
     });
 
     it('takes no change of what a report says without its version kept before, in the same transaction', async () => {
