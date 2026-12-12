@@ -80,7 +80,7 @@ function FiguresPanel({ worksiteId, latePenalty }: { worksiteId: string; latePen
             ))}
           </ul>
         )}
-        <Gaps gaps={gaps} links={FIGURE_GAP_LINKS} />
+        {gaps && <Gaps gaps={gaps} links={FIGURE_GAP_LINKS} />}
       </CardBody>
     </Card>
   );
