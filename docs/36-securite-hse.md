@@ -433,6 +433,15 @@ causerie.
 | Faut-il prévenir quelqu'un tout de suite pour un accident `serious` ? | Une notification au conducteur et à l'admin du chantier, sans nom de victime. La seule notification de la note. |
 | « Presqu'accident » en tounsi ? | « كاد يصير حادث », à confirmer par le PO. |
 
+### 8.1 Ce qu'il faut avant d'ouvrir `HSE_READY` (décision provisoire du tech lead, 12 décembre 2026)
+
+- **Les routes** que les écrans appellent déjà :
+  - choisir la victime : `GET …/hse-events/team` ;
+  - les causeries : `GET` et `POST …/safety-talks` ;
+  - les suites et la clôture : `…/actions`, `…/actions/:id/done`, `…/owners`, `…/close`. On ne les masque pas : une déclaration d'accident sans suite ni clôture ne sert pas au suivi.
+- **La photo de la feuille signée** d'une causerie, lue sous `hse:read`, dans une PR de contrat à part.
+- **En production**, le drapeau reste fermé jusqu'à l'avis juridique (tableau ci-dessus). Ces routes permettent de l'ouvrir sur l'environnement de test seulement.
+
 ## 9. Découpage proposé, après la validation de la note
 
 1. **Contrat (shared)** : enums, interfaces, permissions, codes d'erreur, `hse_photo`, les deux

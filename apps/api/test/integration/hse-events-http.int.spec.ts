@@ -575,6 +575,24 @@ describe('the safety reports of a worksite, through HTTP', () => {
       expect((await h.base.hseEvent.findUniqueOrThrow({ where: { id: event.id } })).version).toBe(3);
     });
 
+    it('takes a reason as plain text, over lines: a control or a text-direction character is a 400, the report unchanged', async () => {
+      const c = await aCompany();
+      const event = (await report(c.foreman.token, c.first.id, nearMiss())).json() as IHseEventCreated;
+      const both = await c.holding(0, [Permission.HSE_READ, Permission.HSE_MANAGE]);
+      for (const hidden of ['\u0000', '\u0007', '\u202E', '\u2066', '\u200F', '\u2028']) {
+        const reason = `Câble${hidden} à nu`;
+        for (const refused of [await correct(both.token, c.first.id, event.id, again(event, { place: 'PK 4', reason })), await cancel(both.token, c.first.id, event.id, { reason })]) {
+          expect(refused.statusCode, JSON.stringify(hidden)).toBe(400);
+          expect(refused.body).toContain('reason');
+        }
+      }
+      const read = (await send(both.token, 'GET', `/worksites/${c.first.id}/hse-events/${event.id}`)).json() as IHseEvent;
+      expect(read).toMatchObject({ corrections: [], cancelled: null, updatedAt: event.updatedAt });
+      const corrected = await correct(both.token, c.first.id, event.id, again(event, { place: 'PK 4', reason: 'Lieu revu\navec le chef' }));
+      expect(corrected.json()).toMatchObject({ corrections: [{ reason: 'Lieu revu\navec le chef' }] });
+      expect((await cancel(both.token, c.first.id, event.id, { reason: 'Doublon\ndu matin' })).json()).toMatchObject({ cancelled: { reason: 'Doublon\ndu matin' } });
+    });
+
     it('checks the right, then the report, then why, then what it says, then the version read and the victims', async () => {
       const { c, safety, event } = await aReport();
       // hse:report is not hse:manage; nor hse:manage on the other worksite.
