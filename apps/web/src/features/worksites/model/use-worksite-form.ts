@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { WorksiteStatus, type IWorksite } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
 import { isStaleEdit } from '@/shared/api/stale-edit';
-import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
+import { amountToType, typedAmount } from '@/shared/lib/currency';
 import { useCreateWorksite, useUpdateWorksite } from '../api/worksite.queries';
 
 /** Why a worksite could not be saved, as a key under `worksites.error.*`. */
@@ -48,10 +48,7 @@ function valuesOf(worksite: IWorksite | null): WorksiteFormValues {
         plannedStartDate: toDateInput(worksite.plannedStartDate),
         plannedEndDate: toDateInput(worksite.plannedEndDate),
         status: worksite.status,
-        totalBudget:
-          worksite.totalBudget === null || worksite.totalBudget === undefined
-            ? ''
-            : String(fromStoredAmount(worksite.totalBudget)),
+        totalBudget: amountToType(worksite.totalBudget),
       }
     : {
         code: '',
@@ -117,9 +114,8 @@ export function useWorksiteForm(
     values.plannedEndDate !== '' &&
     values.plannedEndDate < values.plannedStartDate;
 
-  const parsedBudget = Number(values.totalBudget);
-  const budgetIsValid =
-    values.totalBudget.trim() === '' || (Number.isFinite(parsedBudget) && parsedBudget >= 0);
+  const budget = typedAmount(values.totalBudget);
+  const budgetIsValid = values.totalBudget.trim() === '' || budget !== null;
 
   const fieldErrors: Partial<Record<keyof WorksiteFormValues, WorksiteFieldErrorKey>> = {
     ...serverFieldErrors,
@@ -150,7 +146,7 @@ export function useWorksiteForm(
       plannedEndDate: values.plannedEndDate || null,
       status: values.status,
       ...(withBudget
-        ? { totalBudget: values.totalBudget.trim() === '' ? null : toStoredAmount(parsedBudget) }
+        ? { totalBudget: budget }
         : {}),
     };
 

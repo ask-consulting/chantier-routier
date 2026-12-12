@@ -210,7 +210,10 @@ describe('TaskTeam', () => {
     expect(within(dialog).getByText(/aucun tarif de l'ouvrier/)).toBeTruthy();
     const add = within(dialog).getByRole('button', { name: "Ajouter l'ouvrier" }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
-    fireEvent.change(field, { target: { value: '55' } });
+    // Read two ways: still closed, until one of them is pressed.
+    fireEvent.change(field, { target: { value: '55.000' } });
+    expect(add.disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: /55\sdinars/ }));
     fireEvent.click(add);
 
     await waitFor(() => expect(mock.history.post).toHaveLength(1));

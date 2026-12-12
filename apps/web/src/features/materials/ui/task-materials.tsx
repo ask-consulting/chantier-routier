@@ -18,12 +18,13 @@ import {
   Dialog,
   EmptyState,
   Field,
+  MoneyField,
   Select,
   Skeleton,
 } from '@/shared/ui';
 import { CloseIcon, MaterialIcon } from '@/shared/lib/icons';
 import { formatAmount } from '@/shared/lib/format';
-import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
+import { amountToType, typedAmount } from '@/shared/lib/currency';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import {
@@ -39,17 +40,6 @@ import { choicesOf, labelOf, needLabel, parseQuantity } from '../model/materials
 function errorKey(error: unknown): string {
   const code = error instanceof ApiError ? error.fields?.[0]?.code : undefined;
   return code === 'form.errors.alreadyOnTask' ? 'materialErrors.already' : 'saveError';
-}
-
-/** A price as typed: empty is none, anything else must be a positive amount. */
-function parsePrice(typed: string): { ok: boolean; value: number | null } {
-  if (typed.trim() === '') {
-    return { ok: true, value: null };
-  }
-  const value = Number(typed.trim().replace(',', '.'));
-  return Number.isFinite(value) && value >= 0
-    ? { ok: true, value: toStoredAmount(value) }
-    : { ok: false, value: null };
 }
 
 function formatQuantity(quantity: number, locale: Locale): string {
@@ -79,26 +69,26 @@ function NeedDialog({
   const [categoryId, setCategoryId] = useState('');
   const [materialId, setMaterialId] = useState('');
   const [quantity, setQuantity] = useState(need ? String(need.quantity) : '');
-  const [price, setPrice] = useState(
-    need?.unitPrice == null ? '' : String(fromStoredAmount(need.unitPrice)),
-  );
+  const [price, setPrice] = useState(amountToType(need?.unitPrice));
 
   const categories = catalog.data ?? [];
   const choices = choicesOf(categories, own.data ?? [], categoryId, locale);
   const choice = choices.find((candidate) => candidate.id === materialId);
   const unit = need?.unit ?? choice?.unit;
   const typedQuantity = parseQuantity(quantity);
-  const typedPrice = parsePrice(price);
+  const unitPrice = typedAmount(price);
+  // Optional: filled once a supplier has answered.
+  const priceOk = price.trim() === '' || unitPrice !== null;
   const cost =
-    typedQuantity === null ? null : plannedMaterialCost(typedQuantity, typedPrice.value);
+    typedQuantity === null ? null : plannedMaterialCost(typedQuantity, unitPrice);
   const mutation = need ? changes.update : changes.plan;
-  const valid = typedQuantity !== null && typedPrice.ok && (need !== null || materialId !== '');
+  const valid = typedQuantity !== null && priceOk && (need !== null || materialId !== '');
 
   const save = () => {
     if (typedQuantity === null) {
       return;
     }
-    const money = seesMoney ? { unitPrice: typedPrice.value } : {};
+    const money = seesMoney ? { unitPrice } : {};
     if (need) {
       changes.update.mutate(
         { id: need.id, data: { quantity: typedQuantity, ...money } },
@@ -173,12 +163,12 @@ function NeedDialog({
             onChange={(event) => setQuantity(event.target.value)}
           />
           {seesMoney && (
-            <Field
+            <MoneyField
               label={t('unitPrice')}
-              inputMode="decimal"
+              live
               hint={t('unitPriceHint')}
               value={price}
-              onChange={(event) => setPrice(event.target.value)}
+              onValue={setPrice}
             />
           )}
         </div>

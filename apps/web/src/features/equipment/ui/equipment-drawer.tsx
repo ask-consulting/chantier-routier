@@ -7,7 +7,7 @@ import type {
   IEquipment,
   IEquipmentCategory,
 } from '@chantia/shared';
-import { Alert, Button, Card, CardBody, CreationNotice, Drawer, Field, Select, Skeleton } from '@/shared/ui';
+import { Alert, Button, Card, CardBody, CreationNotice, Drawer, Field, MoneyField, Select, Skeleton } from '@/shared/ui';
 import { machineName } from '@/shared/lib/naming';
 import { isolate } from '@/shared/lib/told-apart';
 import { formatAmount, formatDate } from '@/shared/lib/format';
@@ -115,7 +115,13 @@ function EquipmentForm({
       form.setValue(field, event.target.value as never),
   });
 
-  const money = { type: 'number', inputMode: 'decimal' as const, min: '0', step: '0.001' };
+  /** The same, for an amount. */
+  const money = (field: 'purchasePrice' | 'residualValue' | 'monthlyPayment' | 'buyoutValue' | 'dailyRate') => ({
+    live: true,
+    value: form.values[field],
+    error: form.fieldErrors[field] && tFieldError(form.fieldErrors[field]),
+    onValue: (typed: string) => form.setValue(field, typed),
+  });
 
   const footer = (
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -247,18 +253,16 @@ function EquipmentForm({
 
           {maySetMoney && form.owned && (
             <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
-              <Field
+              <MoneyField
                 label={t('purchasePrice')}
                 hint={t('purchasePriceHint')}
                 required
-                {...money}
-                {...bound('purchasePrice')}
+                {...money('purchasePrice')}
               />
-              <Field
+              <MoneyField
                 label={t('residualValue')}
                 hint={t('residualValueHint')}
-                {...money}
-                {...bound('residualValue')}
+                {...money('residualValue')}
               />
               <Field
                 label={t('usefulLifeMonths')}
@@ -275,12 +279,11 @@ function EquipmentForm({
 
           {maySetMoney && form.leased && (
             <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
-              <Field
+              <MoneyField
                 label={t('monthlyPayment')}
                 hint={form.isEditing ? t('rateChangeHint') : undefined}
                 required
-                {...money}
-                {...bound('monthlyPayment')}
+                {...money('monthlyPayment')}
               />
               <Field
                 label={t('contractEndDate')}
@@ -290,11 +293,10 @@ function EquipmentForm({
                 {...bound('contractEndDate')}
               />
               {form.values.acquisitionMethod === 'leasing' && (
-                <Field
+                <MoneyField
                   label={t('buyoutValue')}
                   hint={t('buyoutValueHint')}
-                  {...money}
-                  {...bound('buyoutValue')}
+                  {...money('buyoutValue')}
                 />
               )}
             </div>
@@ -302,12 +304,11 @@ function EquipmentForm({
 
           {maySetMoney && form.hired && (
             <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
-              <Field
+              <MoneyField
                 label={t('dailyRate')}
                 hint={form.isEditing ? t('rateChangeHint') : undefined}
                 required
-                {...money}
-                {...bound('dailyRate')}
+                {...money('dailyRate')}
               />
               <Field
                 label={t('rentalEndDate')}

@@ -8,7 +8,7 @@ import {
   type IWorksite,
   type WorksiteStatus,
 } from '@chantia/shared';
-import { Alert, Button, Drawer, Field, Select } from '@/shared/ui';
+import { Alert, Button, Drawer, Field, MoneyField, Select } from '@/shared/ui';
 import { usePermission } from '@/features/auth';
 import { WORKSITE_STATUS } from '../model/worksite-display';
 import { WorksiteCosts } from './worksite-costs';
@@ -173,15 +173,12 @@ export function WorksiteDrawer({
         />
 
         {withBudget && (
-          <Field
+          <MoneyField
             label={t('budget')}
-            type="number"
-            inputMode="decimal"
-            min="0"
-            step="0.001"
+            live
             hint={t('budgetHint')}
             value={form.values.totalBudget}
-            onChange={(event) => form.setValue('totalBudget', event.target.value)}
+            onValue={(typed) => form.setValue('totalBudget', typed)}
           />
         )}
         {/* An existing worksite only — a new one has cost nothing yet. */}

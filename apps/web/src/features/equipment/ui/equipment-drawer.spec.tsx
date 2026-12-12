@@ -166,7 +166,14 @@ describe('EquipmentDrawer, the money', () => {
     change('Date d’achat', '2026-01-01');
     expect(save().disabled).toBe(true);
 
-    change('Prix d’achat HT', '219000');
+    // Read two ways, then not at all: asked, then said — never « required », there is something in the box.
+    change('Prix d’achat HT', '219.000');
+    expect(save().disabled).toBe(true);
+    expect(screen.getByText('Quel montant voulez-vous dire ?')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    change('Prix d’achat HT', '219 00');
+    expect(screen.getByText(/Montant non compris/)).toBeTruthy();
+    change('Prix d’achat HT', '219 000');
 
     expect(save().disabled).toBe(false);
     expect(screen.getByText(/Amorti le/)).toBeTruthy();

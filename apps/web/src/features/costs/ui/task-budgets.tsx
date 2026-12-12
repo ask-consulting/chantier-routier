@@ -3,13 +3,14 @@
 import { useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { COST_ERRORS, CostPost, Permission, spentShare, type CostPost as Post, type ITaskFinance } from '@chantia/shared';
-import { Alert, Badge, Button, ConfirmDialog, Dialog, Field, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { Alert, Badge, Button, ConfirmDialog, Dialog, MoneyField, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { formatAmount } from '@/shared/lib/format';
+import { amountToType, typedAmount } from '@/shared/lib/currency';
 import type { Locale } from '@/shared/i18n/config';
 import { useSetTaskBudget, useTaskFinances } from '../api/cost.queries';
-import { budgetField, COST_POSTS_IN_ORDER, depthOf, isLowest, parseBudgetAmount, readBudgetAmount } from '../model/budget-entry';
+import { COST_POSTS_IN_ORDER, depthOf, isLowest, TASK_BUDGET_MAX } from '../model/budget-entry';
 
 /**
  * Budget against actual, line by line of the plan (docs/20, screen 2): for one
@@ -168,10 +169,12 @@ function BudgetDialog({
   const posts = useTranslations('costDashboard.posts');
   const save = useSetTaskBudget(worksiteId);
   const [fields, setFields] = useState<Record<Post, string>>(
-    () => Object.fromEntries(COST_POSTS_IN_ORDER.map((post) => [post, budgetField(postBudget(line, post))])) as Record<Post, string>,
+    () => Object.fromEntries(COST_POSTS_IN_ORDER.map((post) => [post, amountToType(postBudget(line, post))])) as Record<Post, string>,
   );
-  const parsed = Object.fromEntries(COST_POSTS_IN_ORDER.map((post) => [post, parseBudgetAmount(fields[post])])) as Record<Post, number | null | undefined>;
-  const wrong = COST_POSTS_IN_ORDER.filter((post) => parsed[post] === undefined);
+  const parsed = Object.fromEntries(COST_POSTS_IN_ORDER.map((post) => [post, typedAmount(fields[post])])) as Record<Post, number | null>;
+  const tooLarge = (post: Post) => (parsed[post] ?? 0) > TASK_BUDGET_MAX;
+  // Empty is no budget for that post; anything else has to be read, and within what the API takes.
+  const wrong = COST_POSTS_IN_ORDER.filter((post) => tooLarge(post) || (parsed[post] === null && fields[post].trim() !== ''));
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -179,7 +182,7 @@ function BudgetDialog({
       return;
     }
     save.mutate(
-      { taskId: line.taskId, update: { posts: parsed as Record<CostPost, number | null>, version: line.version } },
+      { taskId: line.taskId, update: { posts: parsed, version: line.version } },
       {
         onSuccess: () => onClose('saved'),
         onError: (error) => {
@@ -204,14 +207,13 @@ function BudgetDialog({
           <Alert tone="danger">{t('saveFailed')}</Alert>
         )}
         {COST_POSTS_IN_ORDER.map((post) => (
-          <Field
+          <MoneyField
             key={post}
             label={posts(post)}
-            inputMode="decimal"
-            autoComplete="off"
+            live
             value={fields[post]}
-            onChange={(event) => setFields((current) => ({ ...current, [post]: event.target.value }))}
-            error={parsed[post] === undefined ? t(readBudgetAmount(fields[post]) === 'tooLarge' ? 'amountTooLarge' : 'notAnAmount') : undefined}
+            onValue={(typed) => setFields((current) => ({ ...current, [post]: typed }))}
+            error={tooLarge(post) ? t('amountTooLarge') : undefined}
             hint={post === CostPost.MATERIALS ? t('materialsHint') : undefined}
           />
         ))}

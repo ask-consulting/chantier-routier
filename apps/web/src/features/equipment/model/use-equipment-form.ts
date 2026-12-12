@@ -15,7 +15,7 @@ import { today } from '@/shared/lib/typed';
 import { ApiError } from '@/shared/api/http-client';
 import { foundRow, leftUnknown } from '@/shared/api/create-again';
 import { isStaleEdit } from '@/shared/api/stale-edit';
-import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
+import { amountToType, typedAmount } from '@/shared/lib/currency';
 import { useCreateEquipment, useUpdateEquipment } from '../api/equipment.queries';
 import { findType } from './equipment-display';
 
@@ -108,12 +108,12 @@ function valuesOf(
     acquisitionMethod: equipment.acquisitionMethod,
     acquisitionDate: equipment.acquisitionDate,
     supplier: text(equipment.supplier),
-    purchasePrice: storedText(equipment.purchasePrice),
-    residualValue: storedText(equipment.residualValue),
+    purchasePrice: amountToType(equipment.purchasePrice),
+    residualValue: amountToType(equipment.residualValue),
     usefulLifeMonths: text(equipment.usefulLifeMonths),
-    monthlyPayment: storedText(equipment.monthlyPayment),
-    buyoutValue: storedText(equipment.buyoutValue),
-    dailyRate: storedText(equipment.dailyRate),
+    monthlyPayment: amountToType(equipment.monthlyPayment),
+    buyoutValue: amountToType(equipment.buyoutValue),
+    dailyRate: amountToType(equipment.dailyRate),
     contractEndDate: text(equipment.contractEndDate),
     disposalDate: text(equipment.disposalDate),
     notes: text(equipment.notes),
@@ -126,14 +126,9 @@ function amount(value: string): number | null {
   return trimmed === '' ? null : Number(trimmed);
 }
 
-/** A box in the currency, as the API stores it. `null` and `NaN` go through. */
+/** A box in the currency, as the API stores it: `null` when empty, `NaN` when not read — or read two ways, not chosen yet. */
 function money(value: string): number | null {
-  const parsed = amount(value);
-  return parsed === null || Number.isNaN(parsed) ? parsed : toStoredAmount(parsed);
-}
-
-function storedText(value: number | null | undefined): string {
-  return value === null || value === undefined ? '' : String(fromStoredAmount(value));
+  return value.trim() === '' ? null : (typedAmount(value) ?? Number.NaN);
 }
 
 function orNull(value: string): string | null {

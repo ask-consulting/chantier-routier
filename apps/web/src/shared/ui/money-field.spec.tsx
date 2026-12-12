@@ -9,13 +9,14 @@ import { MoneyField } from './money-field';
 
 const typed = vi.fn();
 
-function Form({ signed, error, disabled, start = '' }: { signed?: boolean; error?: string; disabled?: boolean; start?: string }) {
+function Form({ signed, live, error, disabled, start = '' }: { signed?: boolean; live?: boolean; error?: string; disabled?: boolean; start?: string }) {
   const [value, setValue] = useState(start);
   return (
     <MoneyField
       label="Montant"
       hint="Par exemple 350"
       signed={signed}
+      live={live}
       error={error}
       disabled={disabled}
       value={value}
@@ -84,6 +85,25 @@ describe('MoneyField', () => {
     expect(seen(document.body.textContent)).toContain('Compris : moins 60 dinars 500 millimes');
     type('-10.000');
     expect(choices()).toEqual(['moins 10 dinars', 'moins 10 000 dinars']);
+  });
+
+  it('live — the form’s button closed until it is read: says at once what it cannot read, and never reddens its own question', () => {
+    renderWithProviders(<Form live error="Obligatoire." start="dix" />);
+    expect(screen.getByText(/Montant non compris/)).toBeTruthy();
+    expect(screen.queryByText('Obligatoire.')).toBeNull();
+    type('99999999999999999');
+    expect(screen.getByText('Montant trop grand.')).toBeTruthy();
+    type('10.000');
+    expect(choices()).toHaveLength(2);
+    expect(field().getAttribute('aria-invalid')).not.toBe('true');
+    type('0');
+    expect(screen.getByText('Obligatoire.')).toBeTruthy();
+  });
+
+  it('live: the hint stays under what was understood — an edit opens filled, a warning would never show', () => {
+    renderWithProviders(<Form live start="12" />);
+    expect(screen.getByText('Par exemple 350')).toBeTruthy();
+    expect(seen(document.body.textContent)).toContain('Compris : 12 dinars');
   });
 
   it('closed while the form is held: nothing to press', () => {

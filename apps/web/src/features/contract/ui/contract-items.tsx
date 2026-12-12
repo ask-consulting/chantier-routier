@@ -4,10 +4,10 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
 import { Permission, type IContractItem, type IUpdateContractItem } from '@chantia/shared';
-import { Alert, Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { Alert, Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, MoneyField, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { CreateIcon, DeleteIcon, EditIcon, ImportIcon } from '@/shared/lib/icons';
 import { formatAmount } from '@/shared/lib/format';
-import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
+import { amountToType, typedAmount } from '@/shared/lib/currency';
 import { typed } from '@/shared/lib/typed';
 import type { Locale } from '@/shared/i18n/config';
 import { useAccessGrant, usePermission } from '@/features/auth';
@@ -224,9 +224,9 @@ function ItemDialog({ worksiteId, item, onClose }: { worksiteId: string; item: I
   const [label, setLabel] = useState(item?.label ?? '');
   const [unit, setUnit] = useState(item?.unit ?? '');
   const [quantity, setQuantity] = useState(item ? String(item.contractQuantity) : '');
-  const [price, setPrice] = useState(item?.unitPrice !== undefined ? String(fromStoredAmount(item.unitPrice)) : '');
+  const [price, setPrice] = useState(amountToType(item?.unitPrice));
   const contractQuantity = typed(quantity, 0);
-  const unitPrice = price.trim() === '' ? null : typed(price, 0);
+  const unitPrice = typedAmount(price);
   const complete = number.trim() && label.trim() && unit.trim() && contractQuantity !== null && (price.trim() === '' || unitPrice !== null);
   const why = refusal(save.error, (key) => tForm.has(key));
 
@@ -234,7 +234,7 @@ function ItemDialog({ worksiteId, item, onClose }: { worksiteId: string; item: I
     if (!complete || contractQuantity === null) {
       return;
     }
-    const stored = unitPrice === null ? undefined : toStoredAmount(unitPrice);
+    const stored = unitPrice ?? undefined;
     const all = { number: number.trim(), label: label.trim(), unit: unit.trim(), contractQuantity };
     const data: IUpdateContractItem = item
       ? Object.fromEntries(
@@ -285,13 +285,12 @@ function ItemDialog({ worksiteId, item, onClose }: { worksiteId: string; item: I
         </div>
         <Field label={t('label')} required maxLength={500} value={label} onChange={(event) => setLabel(event.target.value)} />
         {seesPrices && (
-          <Field
+          <MoneyField
             label={t('unitPrice')}
             hint={t('unitPriceHint')}
-            inputMode="decimal"
+            live
             value={price}
-            error={price.trim() && unitPrice === null ? t('invalidPrice') : undefined}
-            onChange={(event) => setPrice(event.target.value)}
+            onValue={setPrice}
           />
         )}
       </div>

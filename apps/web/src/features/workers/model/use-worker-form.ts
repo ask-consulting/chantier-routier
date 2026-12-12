@@ -6,7 +6,7 @@ import { useAccessGrant } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { foundRow, leftUnknown } from '@/shared/api/create-again';
 import { isStaleEdit } from '@/shared/api/stale-edit';
-import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
+import { amountToType, typedAmount } from '@/shared/lib/currency';
 import { useCreateWorker, useUpdateWorker } from '../api/worker.queries';
 import { payBody, payFailure, payProblem, WORKER_PAY_READY, type CurrentPay, type PayProblemKey } from './worker-pay';
 
@@ -46,7 +46,7 @@ function valuesOf(worker: IWorker | null, current: CurrentPay | null | undefined
         qualification: worker.qualification ?? '',
         // The rate comes from the pay (`GET /payroll/rates`), not the worker:
         // not read, or still to be set — blank either way, « unchanged ».
-        rate: shown === null ? '' : String(fromStoredAmount(shown.rate)),
+        rate: amountToType(shown?.rate),
         ...pay,
         active: worker.active,
       }
@@ -107,14 +107,14 @@ export function useWorkerForm(worker: IWorker | null = null, current?: CurrentPa
   // would only be refused (`hourlyRateOnDaily`, `hourlyRateOnMonthly`).
   const paidOtherwise = !WORKER_PAY_READY && current != null && current.payBasis !== PayBasis.HOUR;
   const maySetRate = grant !== null && grantAllowsCompanyWide(grant, Permission.PAYROLL_MANAGE) && !paidOtherwise;
-  const parsedRate = Number(values.rate);
+  const typedRate = typedAmount(values.rate);
   const rateBlank = !maySetRate || values.rate.trim().length === 0;
   // Blank is « unchanged » on an edit, « still to be set » on a creation by
   // somebody who may not set it; whoever may, gives one to a new worker.
-  const rateOk = rateBlank ? isEditing || !maySetRate : Number.isFinite(parsedRate) && parsedRate > 0;
+  const rateOk = rateBlank ? isEditing || !maySetRate : typedRate !== null && typedRate > 0;
   const pay =
-    WORKER_PAY_READY && !rateBlank && rateOk
-      ? payBody({ payBasis: values.payBasis, rate: toStoredAmount(parsedRate), effectiveFrom: values.effectiveFrom, reason: values.reason }, current, isEditing)
+    WORKER_PAY_READY && !rateBlank && rateOk && typedRate !== null
+      ? payBody({ payBasis: values.payBasis, rate: typedRate, effectiveFrom: values.effectiveFrom, reason: values.reason }, current, isEditing)
       : undefined;
   // A change of a pay that exists: from a day, with a reason (docs/21).
   const changesPay = pay !== undefined && isEditing && current != null;
@@ -135,7 +135,7 @@ export function useWorkerForm(worker: IWorker | null = null, current?: CurrentPa
 
     // The rate goes only when it changed: sent as it was read, an old copy of
     // it would come back in silence, with a line of history nobody asked for.
-    const rate = rateBlank ? undefined : toStoredAmount(parsedRate);
+    const rate = rateBlank || typedRate === null ? undefined : typedRate;
     const rateChanged = rate !== undefined && !(isEditing && rate === current?.rate);
     const payload = {
       // One space between words: searched as it reads, « Ali  Ben Salah » would be found by nobody.

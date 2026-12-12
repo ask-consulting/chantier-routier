@@ -346,7 +346,7 @@ describe('WorkerDrawer, editing', () => {
 
     expect((screen.getByLabelText('Nom') as HTMLInputElement).value).toBe('Karim Benali');
     expect((screen.getByLabelText('Qualification') as HTMLInputElement).value).toBe('Maçon');
-    expect((screen.getByLabelText('Taux horaire') as HTMLInputElement).value).toBe('18.5');
+    expect((screen.getByLabelText('Taux horaire') as HTMLInputElement).value).toBe('18,5');
     expect((screen.getByLabelText('Actif') as HTMLInputElement).checked).toBe(true);
   });
 
@@ -355,7 +355,9 @@ describe('WorkerDrawer, editing', () => {
     // The current rate is read from the pay first: the form opens once it is there.
     await screen.findByLabelText('Nom');
 
-    fireEvent.change(screen.getByLabelText('Taux horaire'), { target: { value: '21' } });
+    fireEvent.change(screen.getByLabelText('Taux horaire'), { target: { value: '21.000' } });
+    expect((screen.getByRole('button', { name: 'Enregistrer' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /21\sdinars/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
 
     await waitFor(() => {

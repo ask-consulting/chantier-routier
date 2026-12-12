@@ -275,7 +275,7 @@ describe('the market’s amounts (docs/28), under budget:read', () => {
     renderWithProviders(<MarketSheet worksiteId="ws-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Modifier le montant' }));
     const button = () => within(dialog()).getByRole('button', { name: 'Enregistrer' }) as HTMLButtonElement;
-    for (const wrong of ['-5', '1,2345', 'mille']) {
+    for (const wrong of ['-5', '1,2345', 'mille', '800.500', '1000000000,001']) {
       type('Montant HT', wrong);
       expect(button().disabled).toBe(true);
     }

@@ -185,8 +185,10 @@ describe('TaskMaterials', () => {
     expect(save.hasAttribute('disabled')).toBe(true);
     fireEvent.change(within(dialog).getByLabelText('Quantité (m³)'), { target: { value: '12,5' } });
     fireEvent.change(within(dialog).getByLabelText('Prix unitaire prévu'), {
-      target: { value: '45' },
+      target: { value: '45.000' },
     });
+    expect(save.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: /45\sdinars/ }));
     expect(within(dialog).getByText(/Coût prévu : \W*562,500/)).toBeTruthy();
     fireEvent.click(save);
 

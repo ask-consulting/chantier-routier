@@ -19,7 +19,7 @@ import {
   ConfirmDialog,
   Dialog,
   EmptyState,
-  Field,
+  MoneyField,
   Select,
   Skeleton,
   useToast,
@@ -27,7 +27,7 @@ import {
 import { CloseIcon, RollerIcon, WorkerIcon } from '@/shared/lib/icons';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import { machineName } from '@/shared/lib/naming';
-import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
+import { amountToType, typedAmount } from '@/shared/lib/currency';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import {
@@ -105,14 +105,14 @@ function AssignDialog({
   // The worker's rate is a default only for whoever reads it — the API's rule.
   const proposed =
     seesWorkerRates && worker ? defaultFrom(payMode, rateOf(workerRates, worker.id)) : null;
-  const typed = rate.trim() === '' ? null : Number(rate.replace(',', '.'));
+  const typed = typedAmount(rate);
   // No rate field to fill (no budget:read): nothing here to wait for — the API decides, and its
   // refusal (`rateToSet`) is said under the button rather than a button that never wakes.
-  const rateOk = !seesMoney || (typed === null ? proposed !== null : Number.isFinite(typed) && typed >= 0);
+  const rateOk = !seesMoney || (rate.trim() === '' ? proposed !== null : typed !== null);
 
   const saving = task ? changes.assignWorker : changes.attachWorker;
   const addWorker = () => {
-    const data = { workerId, payMode, ...(typed === null ? {} : { rate: toStoredAmount(typed) }) };
+    const data = { workerId, payMode, ...(typed === null ? {} : { rate: typed }) };
     const name = isolate(worker?.name ?? '');
     // Done: the window closes and says so — a refusal keeps it open, its error under the button.
     const done = {
@@ -173,10 +173,10 @@ function AssignDialog({
               onChange={(event) => setPayMode(event.target.value as PayMode)}
             />
             {seesMoney && (
-              <Field
+              <MoneyField
                 label={t(`rateLabel.${payMode}`)}
-                inputMode="decimal"
-                placeholder={proposed === null ? '' : String(fromStoredAmount(proposed))}
+                live
+                placeholder={amountToType(proposed)}
                 hint={
                   payMode === PayMode.TASK
                     ? t('rateRequiredHint')
@@ -186,7 +186,7 @@ function AssignDialog({
                       : t('rateDefaultHint')
                 }
                 value={rate}
-                onChange={(event) => setRate(event.target.value)}
+                onValue={setRate}
               />
             )}
           </div>

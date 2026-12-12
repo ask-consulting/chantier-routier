@@ -43,7 +43,9 @@
     "money": {
       "understood": "Compris : {amount}",
       "which": "Quel montant voulez-vous dire ?",
-      "choose": "Touchez le montant que vous voulez dire."
+      "choose": "Touchez le montant que vous voulez dire.",
+      "unread": "Montant non compris. Par exemple : 350, 12,500 ou 10\u202f000.",
+      "tooLarge": "Montant trop grand."
     },
     "addAnother": "En ajouter un autre",
     "openFile": "Ouvrir sa fiche",
@@ -1387,7 +1389,6 @@
       "deliveredOn": "La date de livraison ne peut pas être après demain.",
       "receivedLine": "« {line} » : mettez une quantité au-dessus de zéro, trois décimales au plus.",
       "quantityInvalid": "Un nombre au-dessus de zéro, trois décimales au plus, moins de 100 milliards.",
-      "priceInvalid": "Un prix en dinars, trois décimales au plus.",
       "orderedLine": "Ligne {n} : vérifiez la matière, la quantité (au-dessus de zéro, trois décimales au plus) et le prix.",
       "orderClientIdTaken": "Cette commande a déjà été envoyée avec un autre contenu : regardez la liste des commandes.",
       "clientIdTaken": "Cette réception a déjà été envoyée avec un autre contenu : regardez les livraisons de la commande."
@@ -2013,7 +2014,6 @@
     "removeTitle": "Supprimer l'article {number} ?",
     "removeDescription": "L'article quitte le bordereau. Une tâche qui le porte encore empêche la suppression.",
     "invalidQuantity": "Un nombre, jusqu'à trois décimales.",
-    "invalidPrice": "Un montant, jusqu'au millime.",
     "quantitiesTitle": "Quantités par tâche",
     "task": "Tâche",
     "noTasksTitle": "Pas encore de planning",
@@ -3012,7 +3012,6 @@
     "cancel": "Annuler",
     "save": "Enregistrer le budget",
     "saveFailed": "L’enregistrement a échoué. Réessayez.",
-    "notAnAmount": "Un montant en dinars, au plus trois décimales après la virgule, sans séparateur de milliers. Vide : pas de budget pour ce poste.",
     "materialsHint": "Montré pour lui-même : le coût des matières est compté au chantier.",
     "budgetOnParent": "Budget saisi avant ses sous-tâches : à répartir sur elles",
     "budgetOnParentRefused": "Cette ligne a désormais des sous-tâches : son budget est leur somme. Les lignes ont été relues ; saisissez le budget sur les sous-tâches.",
