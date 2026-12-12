@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { siteToday, type ISafetyTalk, type ISafetyTalkPage } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
-import { talkDays, type TalkTeamMember } from '../model/talk-form';
+import { talkDays, talkMembers, type TalkTeamMember } from '../model/talk-form';
 
 /** The rights held, on this worksite only: another one's open nothing here. */
 const rights = vi.hoisted(() => ({ held: new Set<string>() }));
@@ -142,6 +142,17 @@ describe('holding a talk (docs/36 §3)', () => {
   beforeEach(() => {
     rights.held = new Set(['hse:report', 'timesheet:read']);
     api.onGet(FIRST).reply(200, page([]));
+  });
+
+  it('two of the same name: the trade after it, the advice once one nothing tells apart is ticked', async () => {
+    const entry = (workerId: string, workerName: string, qualification: string | null) => ({ workerId, workerName, qualification, present: false });
+    show({ [TODAY]: talkMembers([entry('w-1', 'Ali', 'Maçon'), entry('w-2', 'ali', null), entry('w-3', 'Sami', 'Grutier')]) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Tenir une causerie' }));
+    expect(screen.getByLabelText('Sami')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('\u2068Ali\u2069 · \u2068Maçon\u2069'));
+    expect(screen.queryByText(/^Plusieurs ouvriers portent ce nom/)).toBeNull();
+    fireEvent.click(screen.getByLabelText('ali'));
+    expect(screen.getByText(/^Plusieurs ouvriers portent ce nom/)).toBeTruthy();
   });
 
   it('without timesheet:read: who was there cannot be read — said, nobody guessed, nothing sent', async () => {

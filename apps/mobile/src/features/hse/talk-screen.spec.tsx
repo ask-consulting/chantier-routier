@@ -115,6 +115,17 @@ describe('the day’s safety talk (docs/36 §3)', () => {
     await view.unmount();
   });
 
+  it('two of the same name, both present: ticked by who they are, their trade beside the name', async () => {
+    api.onGet(DAY_URL).reply(200, { ...day, entries: [{ ...member(W1, 'Ali', true), qualification: 'Soudeur' }, { ...member(W2, 'ali', true), qualification: null }, member(W3, 'Nabil Trabelsi', null)] });
+    const view = await open();
+    expect(await screen.findByText('Qui était là : 2 personnes')).toBeTruthy();
+    expect(screen.getByText(/Ali.* · .*Soudeur/)).toBeTruthy();
+    expect(screen.getByText(/ali.*\(même nom\)/)).toBeTruthy();
+    expect(screen.getByText('Nabil Trabelsi')).toBeTruthy();
+    expect(screen.getByText(/rien ne les distingue ici/)).toBeTruthy();
+    await view.unmount();
+  });
+
   it('pressed twice in the same instant: one talk', async () => {
     const view = await open();
     await screen.findByText('Qui était là : 2 personnes');

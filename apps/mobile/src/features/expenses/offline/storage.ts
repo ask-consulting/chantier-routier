@@ -40,13 +40,23 @@ export const keepQueue = (accountId: string, queue: readonly QueuedExpense[], no
 
 const workersName = (worksiteId: string) => `${SHELVES.expenseWorkers}${worksiteId}`;
 
-/** A worker as the picker keeps it: an id and a name, nothing more. */
+/** A worker as the picker keeps it: an id, a name and what tells them from another of the same name, nothing more. */
 export function isKeptWorker(value: unknown): value is IExpenseWorker {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
   const worker = value as Record<string, unknown>;
-  return Object.keys(worker).sort().join(',') === 'id,name' && typeof worker.id === 'string' && KEY.test(worker.id) && typeof worker.name === 'string' && worker.name.length > 0 && worker.name.length <= 200;
+  const { qualification, alike } = worker;
+  return (
+    Object.keys(worker).filter((field) => field !== 'qualification' && field !== 'alike').sort().join(',') === 'id,name' &&
+    (qualification === undefined || (typeof qualification === 'string' && qualification.length > 0 && qualification.length <= 100)) &&
+    (alike === undefined || alike === true) &&
+    typeof worker.id === 'string' &&
+    KEY.test(worker.id) &&
+    typeof worker.name === 'string' &&
+    worker.name.length > 0 &&
+    worker.name.length <= 200
+  );
 }
 
 /** The worksite's team, for an advance entered without network: per account, seven days at most. */

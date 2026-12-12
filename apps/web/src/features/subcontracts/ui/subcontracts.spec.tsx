@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Permission, PlanNodeLevel, SUBCONTRACT_ERRORS, type ISubcontract, type IWorksiteTask } from '@chantia/shared';
@@ -14,6 +15,7 @@ import { Subcontracts } from './subcontracts';
  *   3. **A contract covers the lowest lines only**, in millimes and basis points.
  *   4. **A statement is based on the newest one read**; lower without a reason, nothing is sent.
  *   5. **Another statement in between is said**, and the history read again.
+ *   6. **A send without an answer is held**: the same goes again, or is given up after a question.
  */
 
 let granted = new Set<Permission>(Object.values(Permission));
@@ -174,49 +176,18 @@ describe('Subcontracts', () => {
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
-  it('keeps a statement’s request id after a 5xx or a cut, even with the draft changed — and after a later refusal too: the first send may be saved', async () => {
-    api
-      .onPost('/subcontracts/sc-1/statements')
-      .replyOnce(500)
-      .onPost('/subcontracts/sc-1/statements')
-      .networkErrorOnce()
-      .onPost('/subcontracts/sc-1/statements')
-      .replyOnce(400, { message: 'x', errors: [{ field: 'percent', code: SUBCONTRACT_ERRORS.percentRange, message: 'x' }] })
-      .onPost('/subcontracts/sc-1/statements')
-      .replyOnce(201, {});
+  const SILENT = 'Pas de réponse : c’est peut-être enregistré. Renvoyez tel quel, rien ne sera enregistré deux fois.';
+  const REFUSED = /Ce renvoi est refusé, et l’envoi d’avant est resté sans réponse/;
+  const press = (dialog: HTMLElement, name: string) => fireEvent.click(within(dialog).getByRole('button', { name }));
+  const sent = (method: 'post' | 'patch' = 'post') => api.history[method].map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
+  const openStatement = async (percent: string) => {
     renderWithProviders(<Subcontracts worksiteId="ws-1" tasks={PLAN} />);
-    fireEvent.click(within(await card()).getByRole('button', { name: 'Constater' }));
+    press(await card(), 'Constater');
     const dialog = await screen.findByRole('dialog');
-    const submit = () => fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le constat' }));
-    const percent = (value: string) => fireEvent.change(within(dialog).getByLabelText(/Avancement/), { target: { value } });
-    const ids = () => api.history.post.map((call) => (JSON.parse(call.data as string) as { requestId: string }).requestId);
-    percent('70');
-    submit();
-    expect(await within(dialog).findByText('L’enregistrement n’a pas abouti. Réessayez.')).toBeTruthy();
-    percent('75');
-    submit();
-    await waitFor(() => expect(ids()).toHaveLength(2));
-    await settle();
-    submit();
-    await waitFor(() => expect(ids()).toHaveLength(3));
-    await settle();
-    percent('80');
-    submit();
-    await waitFor(() => expect(ids()).toHaveLength(4));
-    const [first, second, third, fourth] = ids();
-    expect(second).toBe(first);
-    expect(third).toBe(first);
-    expect(fourth).toBe(first);
-  });
-
-  it('keeps a contract’s request id through a 5xx, a 404 and the send that works: one contract, never two', async () => {
-    api
-      .onPost('/worksites/ws-1/subcontracts')
-      .replyOnce(503)
-      .onPost('/worksites/ws-1/subcontracts')
-      .replyOnce(404, { message: 'x', errors: [{ field: 'supplierId', code: SUBCONTRACT_ERRORS.supplierUnknown, message: 'x' }] })
-      .onPost('/worksites/ws-1/subcontracts')
-      .replyOnce(201, { id: 'sc-2' });
+    fireEvent.change(within(dialog).getByLabelText(/Avancement/), { target: { value: percent } });
+    return dialog;
+  };
+  const openContract = async () => {
     renderWithProviders(<Subcontracts worksiteId="ws-1" tasks={PLAN} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Nouveau contrat' }));
     const dialog = await screen.findByRole('dialog');
@@ -225,20 +196,114 @@ describe('Subcontracts', () => {
     fireEvent.change(within(dialog).getByLabelText(/Intitulé/), { target: { value: 'Bordures' } });
     fireEvent.change(within(dialog).getByLabelText(/Montant du contrat/), { target: { value: '1000' } });
     fireEvent.click(within(dialog).getByLabelText('Chaussée › Bordures'));
-    const submit = () => fireEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le contrat' }));
-    const ids = () => api.history.post.map((call) => (JSON.parse(call.data as string) as { requestId: string }).requestId);
-    submit();
-    await waitFor(() => expect(ids()).toHaveLength(1));
+    return dialog;
+  };
+
+  it('holds a statement sent without an answer: the very same goes again, on the statement it was based on, whatever was read since', async () => {
+    api.onPost('/subcontracts/sc-1/statements').replyOnce(500);
+    api.onPost('/subcontracts/sc-1/statements').networkErrorOnce();
+    api.onPost('/subcontracts/sc-1/statements').replyOnce(400, { message: 'x', errors: [{ field: 'percent', code: SUBCONTRACT_ERRORS.percentRange, message: 'x' }] });
+    api.onPost('/subcontracts/sc-1/statements').replyOnce(200, { id: 'st-3', replayed: true });
+    const dialog = await openStatement('70');
+    // The first send was saved: the list read after it shows 70 %, on a newer statement.
+    api.onGet('/worksites/ws-1/subcontracts').reply(200, [{ ...withMoney, lastStatement: { percent: 90, on: '2026-12-11', byLabel: 'Sami Trabelsi' } }]);
+    api.onGet('/subcontracts/sc-1/statements').reply(200, [{ ...STATEMENTS[0], id: 'st-3', percent: 90 }, ...STATEMENTS]);
+    press(dialog, 'Enregistrer le constat');
+
+    expect(await within(dialog).findByText(SILENT)).toBeTruthy();
+    expect(await within(dialog).findByText('Dernier constat : 90 %')).toBeTruthy();
+    // 70 % is now a step down: nothing to say of it, what was sent was right when it left.
+    expect(within(dialog).queryByText(/L’avancement baisse/)).toBeNull();
+    expect(within(dialog).getByLabelText(/Avancement/).matches(':disabled')).toBe(true);
+    expect(within(dialog).getByLabelText('Motif').matches(':disabled')).toBe(true);
+    press(dialog, 'Renvoyer');
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(await within(dialog).findByText(SILENT)).toBeTruthy();
+    press(dialog, 'Renvoyer');
+    // Refused, it says nothing of the first one: no field to correct, and still the same content.
+    expect(await within(dialog).findByText(REFUSED)).toBeTruthy();
+    expect(within(dialog).queryByText(SILENT)).toBeNull();
+    expect(within(dialog).getByLabelText(/Avancement/).getAttribute('aria-invalid')).not.toBe('true');
+    press(dialog, 'Renvoyer');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    expect(sent()).toHaveLength(4);
+    expect(sent()[0]).toMatchObject({ basedOn: 'st-2', percent: 70 });
+    expect(typeof sent()[0]!.requestId).toBe('string');
+    sent().forEach((body) => expect(body).toEqual(sent()[0]));
+  });
+
+  it('holds a contract sent without an answer, and gives it up only after a question — the list is read again', async () => {
+    api.onPost('/worksites/ws-1/subcontracts').reply(503);
+    const dialog = await openContract();
+    press(dialog, 'Enregistrer le contrat');
+    expect(await within(dialog).findByText(SILENT)).toBeTruthy();
+    expect(within(dialog).getByLabelText(/Intitulé/).matches(':disabled')).toBe(true);
+    expect(within(dialog).getByLabelText('Chaussée › Bordures').matches(':disabled')).toBe(true);
+
+    press(dialog, 'Abandonner');
+    const question = (await screen.findByText('Abandonner cet envoi ?')).closest('dialog')!;
+    fireEvent.click(within(question).getByText('Revenir'));
+    expect(within(dialog).getByText(SILENT)).toBeTruthy();
+    press(dialog, 'Renvoyer');
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual(sent()[0]);
+    await within(dialog).findByText(SILENT);
     await settle();
-    fireEvent.change(within(dialog).getByLabelText(/Intitulé/), { target: { value: 'Bordures PK 2' } });
-    submit();
-    await waitFor(() => expect(ids()).toHaveLength(2));
+
+    const reads = () => api.history.get.filter((call) => call.url?.endsWith('/worksites/ws-1/subcontracts')).length;
+    press(dialog, 'Abandonner');
+    const before = reads();
+    press((await screen.findByText('Abandonner cet envoi ?')).closest('dialog')!, 'Abandonner');
+    await waitFor(() => expect(screen.queryByLabelText(/Intitulé/)).toBeNull());
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
+  it('leaves the form open to a correction after a plain refusal, under another key', async () => {
+    api.onPost('/worksites/ws-1/subcontracts').replyOnce(409, { message: 'x', errors: [{ field: 'requestId', code: SUBCONTRACT_ERRORS.requestIdTaken, message: 'x' }] });
+    api.onPost('/worksites/ws-1/subcontracts').replyOnce(201, { id: 'sc-2', replayed: false });
+    const dialog = await openContract();
+    press(dialog, 'Enregistrer le contrat');
+    expect(await within(dialog).findByText(/Ce formulaire a déjà été envoyé avec un autre contenu/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText(/Intitulé/), { target: { value: 'Trottoirs' } });
+    press(dialog, 'Enregistrer le contrat');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent()[1]).toMatchObject({ label: 'Trottoirs' });
+    expect(sent()[1]!.requestId).not.toBe(sent()[0]!.requestId);
+  });
+
+  it('takes back a send still waiting for the network: closed, nothing leaves when it is back', async () => {
+    const dialog = await openStatement('70');
+    onlineManager.setOnline(false);
+    try {
+      press(dialog, 'Enregistrer le constat');
+      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Annuler' }).matches(':disabled')).toBe(false));
+      expect(within(dialog).getByLabelText(/Avancement/).matches(':disabled')).toBe(true);
+      press(dialog, 'Annuler');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    } finally {
+      onlineManager.setOnline(true);
+    }
     await settle();
-    submit();
-    await waitFor(() => expect(ids()).toHaveLength(3));
-    const [first, second, third] = ids();
-    expect(second).toBe(first);
-    expect(third).toBe(first);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('sends an amendment again on the version it was made on: refused as changed, it may be its own doing', async () => {
+    api.onPatch('/subcontracts/sc-1').replyOnce(504);
+    api.onPatch('/subcontracts/sc-1').replyOnce(409, { message: 'x', errors: [{ field: 'version', code: 'form.errors.stale', message: 'x' }] });
+    renderWithProviders(<Subcontracts worksiteId="ws-1" tasks={PLAN} />);
+    press(await card(), 'Avenant');
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/Nouveau montant/), { target: { value: '90000' } });
+    fireEvent.change(within(dialog).getByLabelText(/Motif de l’avenant/), { target: { value: 'Plus-value' } });
+    api.onGet('/worksites/ws-1/subcontracts').reply(200, [{ ...withMoney, version: 4, amount: 90_000_000 }]);
+    press(dialog, 'Enregistrer l’avenant');
+    expect(await within(dialog).findByText(SILENT)).toBeTruthy();
+    expect(await within(dialog).findByText(/Montant actuel : \W*90/)).toBeTruthy();
+    press(dialog, 'Renvoyer');
+    expect(await within(dialog).findByText(REFUSED)).toBeTruthy();
+    expect(within(dialog).queryByText(/Le contrat a changé entre-temps/)).toBeNull();
+    expect(sent('patch').map((body) => body.version)).toEqual([3, 3]);
   });
 
   it('puts the API refusal under its own field — `amendmentReason` under the reason', async () => {

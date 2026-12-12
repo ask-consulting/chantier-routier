@@ -17,6 +17,7 @@ import {
 import { Alert, Button, Card, CardBody, Field } from '@/shared/ui';
 import { useSession } from '@/features/auth';
 import { formatAmount } from '@/shared/lib/format';
+import { toldApart } from '@/shared/lib/told-apart';
 import type { Locale } from '@/shared/i18n/config';
 import { recordExpense, uploadReceipt } from '../api/expense-entry.api';
 import { expenseKeys, useExpenseEquipment, useExpenseWorkers } from '../api/expense.queries';
@@ -75,6 +76,7 @@ export function ExpenseForm({
   state?: ExpenseFormState;
 }) {
   const t = useTranslations('expenseEntry');
+  const tCommon = useTranslations('common');
   const locale = useLocale() as Locale;
   const queryClient = useQueryClient();
   const { sessionSignal } = useSession();
@@ -107,6 +109,8 @@ export function ExpenseForm({
   const site = attempt?.worksiteId ?? worksiteId;
   const asks = attempt !== null || state !== 'closed';
   const team = useExpenseWorkers(site, asks && advance);
+  // Nothing in the list tells the one chosen from another of the same name.
+  const alike = team.data?.some((worker) => worker.id === workerId && worker.alike) ?? false;
   const taskList = attempt?.tasks ?? tasks;
   const workerField = useId();
   const machineField = useId();
@@ -314,6 +318,7 @@ export function ExpenseForm({
                   workerFailure ? `${workerField}-error` : null,
                   team.data?.length === 0 ? `${workerField}-empty` : null,
                   team.isError ? `${workerField}-load` : null,
+                  alike ? `${workerField}-alike` : null,
                   `${workerField}-hint`,
                 ]
                   .filter(Boolean)
@@ -326,13 +331,18 @@ export function ExpenseForm({
                 </option>
                 {team.data?.map((worker) => (
                   <option key={worker.id} value={worker.id}>
-                    {worker.name}
+                    {toldApart(worker)}
                   </option>
                 ))}
               </select>
               {workerFailure && (
                 <span id={`${workerField}-error`} className="text-xs font-normal text-danger">
                   {t(`errors.${workerFailure}`)}
+                </span>
+              )}
+              {alike && (
+                <span id={`${workerField}-alike`} className="text-xs font-normal">
+                  {tCommon('workerAlike')}
                 </span>
               )}
               {team.data?.length === 0 && (

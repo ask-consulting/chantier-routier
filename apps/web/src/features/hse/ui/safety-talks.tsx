@@ -7,6 +7,7 @@ import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
 import { formatDate } from '@/shared/lib/format';
 import { useRequestId } from '@/shared/lib/request-id';
+import { toldApart } from '@/shared/lib/told-apart';
 import type { Locale } from '@/shared/i18n/config';
 import { Alert, Button, Card, CardBody, Checkbox, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
 import { useCreateSafetyTalk, useSafetyTalks } from '../api/hse.queries';
@@ -178,6 +179,7 @@ export function SafetyTalkForm({
   team: readonly TalkTeamMember[] | null | undefined;
   onDone: (replayed?: boolean) => void;
 }) {
+  const tCommon = useTranslations('common');
   const t = useTranslations('hse.talk');
   const locale = useLocale() as Locale;
   const { requestId, afterFailure } = useRequestId();
@@ -267,12 +269,13 @@ export function SafetyTalkForm({
           team.map((member) => (
             <Checkbox
               key={member.workerId}
-              label={member.name}
+              label={toldApart(member)}
               checked={ticked(draft, member)}
               onChange={(event) => set({ changed: { ...draft.changed, [member.workerId]: event.target.checked } })}
             />
           ))
         )}
+        {members.some((member) => member.alike && ticked(draft, member)) && <p className="text-xs">{tCommon('workerAlike')}</p>}
         {errorOf('participants') && <p className="text-xs text-danger">{errorOf('participants')}</p>}
       </fieldset>
       <TextArea label={t('notes')} value={draft.notes} onChange={(notes) => set({ notes })} error={errorOf('notes')} />

@@ -22,6 +22,7 @@ import { Said } from '@/shared/ui/said';
 import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { fetchPlan } from '../api';
 import { STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
+import { worksiteLabels } from '@/shared/lib/same-names';
 import { held, leftBehind } from '../offline/queue';
 import { readDay } from '../offline/kept-day';
 import { InvalidNote, useJournalQueue } from '../offline/queue-provider';
@@ -134,7 +135,7 @@ export function JournalScreen() {
       <Waiting />
       <TasksDropped />
       <View style={styles.wrap}>
-        {worksites.length > 1 && worksites.map((worksite) => <Chip key={worksite.id} on={worksite.id === worksiteId} label={worksite.name} onPress={() => setChosen(worksite.id)} />)}
+        {worksites.length > 1 && worksites.map((worksite, index) => <Chip key={worksite.id} on={worksite.id === worksiteId} label={worksiteLabels(worksites)[index]!} onPress={() => setChosen(worksite.id)} />)}
       </View>
       {closed !== null && closed === worksiteId && <AppText>{t('journal.closedLate')}</AppText>}
       <View style={styles.wrap} accessibilityLabel={t('journal.kind')}>

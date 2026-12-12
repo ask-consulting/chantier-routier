@@ -28,7 +28,7 @@ import { StorageNotice } from '@/features/organization';
 import { PurchaseOrders } from '@/features/purchases';
 import { Subcontracts } from '@/features/subcontracts';
 import { TeamPage, useAttendanceDay, WorkerMonth } from '@/features/team';
-import { HseEvents, SafetyTalks } from '@/features/hse';
+import { HseEvents, SafetyTalks, talkMembers } from '@/features/hse';
 import { useWorksite, WorksitePage } from '@/features/worksites';
 import { TaskBudgets, WorksiteCostDashboard } from '@/features/costs';
 
@@ -497,7 +497,7 @@ function HseOnSite({ worksiteId }: { worksiteId: string }) {
   const talkTeam = !readsTeam
     ? null
     : talkRead.isSuccess
-      ? talkRead.data.entries.map((entry) => ({ workerId: entry.workerId, name: entry.workerName, present: entry.present }))
+      ? talkMembers(talkRead.data.entries)
       : talkRead.isError
         ? null
         : undefined;

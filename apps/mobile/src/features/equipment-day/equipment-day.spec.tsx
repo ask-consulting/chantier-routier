@@ -207,6 +207,7 @@ describe('sending', () => {
     await pressTwice(screen.getByText('Enregistrer'));
     await screen.findByText(/Pas encore envoyé : 7 heures/);
     expect((await readQueue('u1')).queue.map((entry) => entry.key)).toEqual([`00000000-0000-4000-8000-${String(drawn + 1).padStart(12, '0')}`]);
+    expect((await readQueue('u1')).queue[0]).toMatchObject({ designation: 'Niveleuse', fleetNumber: 'N12' });
     goOnline();
     await screen.unmount();
   });

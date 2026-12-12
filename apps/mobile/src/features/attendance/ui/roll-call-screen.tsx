@@ -12,6 +12,7 @@ import { RightsPending } from '@/features/session/rights-pending';
 import { perhapsDone } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { worksiteLabels } from '@/shared/lib/same-names';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Avatar, Button, Card, Chip, Screen } from '@/shared/ui/kit';
@@ -123,8 +124,8 @@ function Chooser({ accountId }: { accountId: string }) {
     <Screen>
       {worksites.data.value.length > 1 ? (
         <View style={styles.choices} accessibilityLabel={t('attendance.worksiteToMark')}>
-          {worksites.data.value.map((candidate) => (
-            <Chip key={candidate.id} on={candidate.id === worksite?.id} label={candidate.name} onPress={() => choose(candidate.id)} />
+          {worksites.data.value.map((candidate, index) => (
+            <Chip key={candidate.id} on={candidate.id === worksite?.id} label={worksiteLabels(worksites.data.value)[index]!} onPress={() => choose(candidate.id)} />
           ))}
         </View>
       ) : null}

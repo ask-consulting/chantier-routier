@@ -8,8 +8,10 @@ import { useWorksites } from '@/features/worksites/queries';
 import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { workerLabel, worksiteLabels } from '@/shared/lib/same-names';
 import { radius, space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
+import { AlikeNote } from '@/shared/ui/alike-note';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { talkDays } from '../model/occurred';
 import { useHseQueue } from '../offline/queue-provider';
@@ -41,8 +43,8 @@ export function TalkFromPlus() {
     <Screen>
       <AppText>{t(worksites.length === 0 ? 'hse.talk.noWorksite' : 'hse.talk.chooseWorksite')}</AppText>
       <View style={styles.chips}>
-        {worksites.map((worksite) => (
-          <Chip key={worksite.id} on={false} label={worksite.name} onPress={() => setChosen(worksite.id)} />
+        {worksites.map((worksite, index) => (
+          <Chip key={worksite.id} on={false} label={worksiteLabels(worksites)[index]!} onPress={() => setChosen(worksite.id)} />
         ))}
       </View>
     </Screen>
@@ -62,7 +64,7 @@ export function TalkScreen({
 }: {
   worksiteId: string;
   /** From the « + », with several: the worksites to switch to — the screen starts again on the one chosen. */
-  worksites?: readonly { id: string; name: string }[];
+  worksites?: readonly { id: string; name: string; code: string }[];
   onWorksite?: (id: string) => void;
 }) {
   const { t, locale } = useI18n();
@@ -130,8 +132,8 @@ export function TalkScreen({
       <AppText variant="title">{t('hse.talk.title')}</AppText>
       {worksites.length > 0 && (
         <View style={styles.chips}>
-          {worksites.map((worksite) => (
-            <Chip key={worksite.id} on={worksite.id === worksiteId} label={worksite.name} onPress={() => worksite.id !== worksiteId && onWorksite?.(worksite.id)} />
+          {worksites.map((worksite, index) => (
+            <Chip key={worksite.id} on={worksite.id === worksiteId} label={worksiteLabels(worksites)[index]!} onPress={() => worksite.id !== worksiteId && onWorksite?.(worksite.id)} />
           ))}
         </View>
       )}
@@ -166,13 +168,14 @@ export function TalkScreen({
         ) : (
           <View style={styles.chips}>
             {team.data.map((one) => (
-              <Chip key={one.workerId} on={ticked(one.workerId, one.present)} label={one.workerName} onPress={() => setChanged({ ...changed, [one.workerId]: !ticked(one.workerId, one.present) })} />
+              <Chip key={one.workerId} on={ticked(one.workerId, one.present)} label={workerLabel(one.workerName, one, t)} onPress={() => setChanged({ ...changed, [one.workerId]: !ticked(one.workerId, one.present) })} />
             ))}
           </View>
         )
       ) : (
         <AppText variant="muted">{t(!readsRollCall ? 'hse.talk.teamNotAllowed' : team.isError ? 'hse.talk.teamUnreadable' : 'hse.talk.teamLoading')}</AppText>
       )}
+      {team.data && <AlikeNote of={team.data} />}
       <TextInput accessibilityLabel={t('hse.talk.notes')} placeholder={t('hse.talk.notes')} placeholderTextColor={colors.fgSubtle} value={notes} onChangeText={setNotes} maxLength={HSE_LIMITS.talkNotesMax} multiline style={field} />
       {problem && <AppText style={{ color: colors.dangerOnSubtle }}>{t(problem)}</AppText>}
       <Button variant="primary" onPress={() => void save()} disabled={busy}>

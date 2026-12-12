@@ -19,6 +19,7 @@ import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { useFormPhotos } from '@/shared/lib/use-form-photos';
 import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
+import { workerLabel, worksiteLabels } from '@/shared/lib/same-names';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
@@ -28,6 +29,7 @@ import { TILE_GAP, tileWidth, useTextRoom } from '@/shared/ui/text-room';
 import { expenseKeys, fetchExpenseWorkers, fetchMyExpenses } from '../api';
 import { keepWorkers, readWorkers } from '../offline/storage';
 import { dayOf } from '@/shared/lib/site-day';
+import { AlikeNote } from '@/shared/ui/alike-note';
 import { useExpenseQueue } from '../offline/queue-provider';
 import { paysMachine } from '../model/machine';
 import { EXPENSE_EQUIPMENT_READY } from '../ready';
@@ -253,8 +255,8 @@ export function ExpenseScreen() {
           <AppText>{t('expense.noWorksite')}</AppText>
         ) : (
           <View style={styles.wrap}>
-            {worksites.map((worksite) => (
-                <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksite.name} onPress={() => {
+            {worksites.map((worksite, index) => (
+                <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksiteLabels(worksites)[index]!} onPress={() => {
                   setChosen(worksite.id);
                   setMachine(null);
                 }} />
@@ -363,7 +365,7 @@ function TeamPicker({ team, chosen, onChoose }: { team: ReturnType<typeof useExp
           // One choice among them, named for a screen reader as the field it is.
           <View accessibilityRole="radiogroup" accessibilityLabel={t('expense.worker')} style={styles.wrap}>
             {team.data.value.map((one) => (
-              <Chip key={one.id} on={chosen === one.id} label={one.name} onPress={() => onChoose(one.id)} />
+              <Chip key={one.id} on={chosen === one.id} label={workerLabel(one.name, one, t)} onPress={() => onChoose(one.id)} />
             ))}
           </View>
         )
@@ -378,6 +380,7 @@ function TeamPicker({ team, chosen, onChoose }: { team: ReturnType<typeof useExp
       {team.data?.keptAt != null && (
         <AppText variant="small">{t('expense.teamKeptOn', { day: formatDay(siteDay(new Date(team.data.keptAt)), locale), time: siteTime(new Date(team.data.keptAt).toISOString(), locale) })}</AppText>
       )}
+      {team.data && <AlikeNote of={team.data.value} />}
       <AppText variant="small">{t('expense.workerHint')}</AppText>
     </>
   );

@@ -40,6 +40,7 @@
     "localeNotSaved": "La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard."
   },
   "common": {
+    "workerAlike": "Plusieurs ouvriers portent ce nom : demandez au bureau de préciser leur métier sur leur fiche.",
     "create": "Créer",
     "edit": "Modifier",
     "delete": "Supprimer",
@@ -518,6 +519,7 @@
     "cancel": "Annuler",
     "save": "Enregistrer",
     "close": "Fermer",
+    "nameTaken": "Un ouvrier porte déjà ce nom. Ajoutez le prénom du père ou un surnom pour les distinguer.",
     "qualificationHint": "Métier ou grade — maçon, chef d’équipe…",
     "hourlyRateHint": "Ce que coûte une heure de cette personne à l’entreprise.",
     "hourlyRateHidden": "Fixé par qui lit le budget de tous les chantiers. Il ne change pas ici ; pour un nouvel ouvrier, il reste à saisir.",
@@ -1197,6 +1199,13 @@
     "deletedAccount": "Compte supprimé"
   },
   "subcontracts": {
+    "giveUp": "Abandonner",
+    "sendAgain": "Renvoyer",
+    "mayBeSaved": "Pas de réponse : c’est peut-être enregistré. Renvoyez tel quel, rien ne sera enregistré deux fois.",
+    "refusedAfterSilence": "Ce renvoi est refusé, et l’envoi d’avant est resté sans réponse. Abandonnez, puis regardez la liste : c’est peut-être déjà enregistré.",
+    "giveUpTitle": "Abandonner cet envoi ?",
+    "giveUpDescription": "C’est peut-être déjà enregistré. Avant de recommencer, regardez la liste des contrats et le détail du contrat : sinon vous risquez de l’enregistrer deux fois.",
+    "giveUpBack": "Revenir",
     "create": "Nouveau contrat",
     "createTitle": "Confier des travaux",
     "close": "Fermer",
@@ -1272,6 +1281,7 @@
       "taskNotLeaf": "Une ligne cochée a des lignes en dessous : cochez plutôt celles-ci.",
       "statementChanged": "Un autre constat a été enregistré entre-temps. Relisez-le, puis recommencez.",
       "subcontractInUse": "Ce contrat a déjà un constat, un avenant ou un paiement.",
+      "requestIdTaken": "Ce formulaire a déjà été envoyé avec un autre contenu. Fermez-le et recommencez.",
       "expenseSubcontractMismatch": "Seule une dépense de sous-traitance peut être liée à un contrat.",
       "worksiteCompleted": "Le chantier est terminé : il ne change plus.",
       "stale": "Le contrat a changé entre-temps. Relisez-le, puis recommencez."

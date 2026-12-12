@@ -7,6 +7,7 @@ import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { usePayrollRates } from '@/shared/api/payroll-rates';
+import { useNameTaken } from '../model/use-name-taken';
 import { useWorkerForm } from '../model/use-worker-form';
 import { currentPayOf, PAY_BASES, payDayLabel, WORKER_PAY_READY, type CurrentPay, type PayProblemKey } from '../model/worker-pay';
 
@@ -75,6 +76,7 @@ function WorkerForm({
   const tCommon = useTranslations('common');
   const locale = useLocale();
   const form = useWorkerForm(worker, current);
+  const nameTaken = useNameTaken(form.values.name, worker?.id ?? null, open && !form.pending);
   const payErrorOn = (field: (typeof PAY_FIELD)[PayProblemKey]): string | undefined =>
     form.payError !== null && PAY_FIELD[form.payError] === field ? t(`payErrors.${form.payError}`, { max: PAYROLL_REASON_MAX, amountMax: formatAmount(PAYROLL_AMOUNT_MAX, locale as Locale) }) : undefined;
 
@@ -129,6 +131,10 @@ function WorkerForm({
           value={form.values.name}
           onChange={(event) => form.setValue('name', event.target.value)}
         />
+        {/* Advice, never a refusal: two people may have the same name. */}
+        <div role="status" className="-mt-2 text-xs text-fg-muted empty:hidden">
+          {nameTaken && t('nameTaken')}
+        </div>
 
         <Field
           label={t('qualification')}
