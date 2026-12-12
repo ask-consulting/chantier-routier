@@ -19,6 +19,7 @@ import { ApiError } from '@/shared/api/http-client';
 import { usePermission } from '@/features/auth';
 import { fetchReceipt } from '../api/expense.api';
 import { useCancelExpense, useExpenses } from '../api/expense.queries';
+import { equipmentLabelOf } from '../model/expense-equipment';
 import { byLatest } from '../model/expense-list';
 
 /**
@@ -147,12 +148,18 @@ function CardFact({ label, value }: { label: string; value: string }) {
 function ExpenseDetails({ expense }: { expense: IExpense }) {
   const t = useTranslations('worksiteExpenses');
   const cancelled = expense.cancelledAt !== null;
+  const machine = equipmentLabelOf(expense);
   return (
     <div className="flex flex-col">
       <span className={cancelled ? 'line-through text-fg-muted' : undefined}>{expense.label ?? '—'}</span>
       {expense.supplier && <span className="text-xs text-fg-muted">{expense.supplier}</span>}
       {/* An advance's worker: whose pay it comes off. Those from before name none. */}
       {expense.workerName && <span className="text-xs font-medium">{t('workerOf', { name: expense.workerName })}</span>}
+      {machine && (
+        <span className="text-xs font-medium">
+          <bdi>{machine}</bdi>
+        </span>
+      )}
       <span className="text-xs text-fg-muted">
         {expense.taskLabel ?? t('generalCosts')}
         {expense.recordedByLabel && ` · ${t('recordedBy', { name: expense.recordedByLabel })}`}
