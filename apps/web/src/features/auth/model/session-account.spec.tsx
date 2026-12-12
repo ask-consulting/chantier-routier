@@ -318,7 +318,7 @@ it.each([
   expect(assign).not.toHaveBeenCalled();
 });
 
-it('an invitation being read: a renewal already on its way does not bring the account back', async () => {
+it('an invitation being read stays without an account, whatever was on its way', async () => {
   vi.stubGlobal('location', { ...window.location, pathname: '/invitation', assign, reload });
   await open(of('a', 30));
   let answer!: (value: unknown) => void;

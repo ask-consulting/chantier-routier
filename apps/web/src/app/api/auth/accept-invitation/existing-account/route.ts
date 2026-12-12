@@ -23,7 +23,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    // Signed in over a session still open: that one would live on, with no browser to hold it.
+    // One session per browser: the new one takes the place of the one before.
     const replaced = await readRefreshToken();
     await setRefreshToken(session.refreshToken, REFRESH_MAX_AGE);
     await endSession(replaced);

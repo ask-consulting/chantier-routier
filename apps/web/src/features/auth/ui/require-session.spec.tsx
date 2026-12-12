@@ -78,6 +78,19 @@ describe('a page loaded while the server does not answer', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it('someone already on the page: an outage later leaves it as it is', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    back();
+    load();
+    expect(await screen.findByText('the page asked for')).toBeTruthy();
+    down(503);
+    const asked = auth.history.post.length;
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60_000 + RETRY_EVERY_MS * 2));
+    expect(auth.history.post).toHaveLength(asked + 1);
+    expect(screen.getByText('the page asked for')).toBeTruthy();
+    expect(screen.queryByText(SILENT)).toBeNull();
+  });
+
   it('no session after all: to the sign-in page', async () => {
     down(503);
     load();

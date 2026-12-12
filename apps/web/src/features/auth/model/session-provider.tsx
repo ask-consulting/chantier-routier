@@ -157,7 +157,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         queryClient.clear();
         apply(null);
         held.current = null;
-        // A renewal already on its way brings back neither that account nor the next one.
+        // The page stays without an account, whatever was on its way.
         opened.current += 1;
         return;
       }
