@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { describe, expect, it, vi } from 'vitest';
 import { baseGrant, externalGrant, Permission, UserRole } from '@chantia/shared';
@@ -18,8 +19,8 @@ describe('the task materials routes', () => {
   );
 
   it('withholds prices from a role that does not read budgets', async () => {
-    await controller.find(baseGrant(UserRole.SITE_MANAGER, 'all'), 'ws');
-    await controller.find(baseGrant(UserRole.FOREMAN, 'all'), 'ws');
+    await controller.find(baseGrant(UserRole.SITE_MANAGER, 'all'), false, 'ws');
+    await controller.find(baseGrant(UserRole.FOREMAN, 'all'), false, 'ws');
 
     expect(query.mock.calls.map((call) => call[0])).toEqual([
       new GetTaskMaterialsQuery('ws', true),
@@ -40,14 +41,14 @@ describe('the task materials routes', () => {
     ]);
   });
 
-  it('withholds prices from an outside party, whatever its stored profile holds', async () => {
+  it('refuses an outside party, whatever its stored profile holds — before reading anything', async () => {
     query.mockClear();
     const outside = externalGrant({
       accesses: [{ permissions: Object.values(Permission), allWorksites: false, worksiteIds: ['ws'] }],
     });
 
-    await controller.find(outside, 'ws');
+    await expect(controller.find(outside, true, 'ws')).rejects.toBeInstanceOf(ForbiddenException);
 
-    expect(query.mock.calls[0]?.[0]).toEqual(new GetTaskMaterialsQuery('ws', false));
+    expect(query).not.toHaveBeenCalled();
   });
 });
