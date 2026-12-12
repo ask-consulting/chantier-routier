@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
-import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
+import { discardFile, forgetPhoto, hasPhoto, keepPhotos, photoUri } from '@/shared/offline/photo-store';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordJournalEntry, uploadJournalPhoto } from '../api';
@@ -161,6 +161,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     async (note: NewNote, uris: readonly string[]) => {
       const who = owner();
       if (!who) {
+        uris.forEach(discardFile);
         return;
       }
       const now = Date.now();
@@ -170,11 +171,10 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       if (!isQueuedNote(queued)) {
         throw new InvalidNote();
       }
-      // The photos first, moved — never copied: a note never points at a photo not there.
-      for (const [at, uri] of uris.entries()) {
-        await keepPhoto(who, photos[at]!.id, uri, SHELF);
-      }
-      await add(who, queued);
+      // The photos first, moved — never copied. One that cannot be moved never
+      // costs the note: kept all the same, it says so on its row at once.
+      const lost = await keepPhotos(who, photos, uris, SHELF);
+      await add(who, { ...queued, photos: photos.map((photo) => (lost.has(photo.id) ? { ...photo, lost: true } : photo)) });
     },
     [owner, add],
   );

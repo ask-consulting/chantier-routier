@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
-import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
+import { discardFile, forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
 import { recordDelivery, uploadNotePhoto } from '../api';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
@@ -120,6 +120,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     async (reception: NewReception, photo: string | null) => {
       const who = owner();
       if (!who) {
+        if (photo) discardFile(photo);
         return;
       }
       // The photo first: a reception is never kept pointing at a photo that is not there.
@@ -147,6 +148,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     async (key: string, uri: string) => {
       const who = owner();
       if (!who) {
+        // The session ended meanwhile: the photo just taken is no one's.
+        discardFile(uri);
         return;
       }
       await keepPhoto(who, key, uri);

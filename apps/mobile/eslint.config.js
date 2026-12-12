@@ -1,6 +1,7 @@
 // The Expo rules (React, hooks, React Native), flat config.
 const { defineConfig } = require('eslint/config');
 const expoConfig = require('eslint-config-expo/flat');
+const images = require('./eslint-images');
 
 module.exports = defineConfig([
   expoConfig,
@@ -12,6 +13,11 @@ module.exports = defineConfig([
       // built once. Two checks for one fact, and the weaker one was flaky.
       'import/no-unresolved': 'off',
     },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/*.spec.{ts,tsx}', 'src/test/**', ...images.ways],
+    rules: images.rules,
   },
   {
     ignores: ['dist/*', '.expo/*', 'coverage/*'],

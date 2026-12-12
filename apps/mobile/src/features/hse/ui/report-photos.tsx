@@ -1,6 +1,6 @@
 import { HSE_LIMITS } from '@chantia/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
@@ -8,6 +8,7 @@ import { discardFile } from '@/shared/offline/photo-store';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Button } from '@/shared/ui/kit';
+import { TakenPhoto } from '@/shared/ui/taken-photo';
 
 export interface HeldPhotos {
   photos: readonly PreparedPhoto[];
@@ -88,7 +89,7 @@ export function ReportPhotos({ held }: { held: HeldPhotos }) {
       <View style={styles.wrap}>
         {photos.map((photo, at) => (
           <View key={photo.uri} style={styles.one}>
-            <Image source={{ uri: photo.uri }} style={styles.thumb} accessibilityLabel={t('hse.form.photo', { number: at + 1 })} />
+            <TakenPhoto photo={photo} style={styles.thumb} label={t('hse.form.photo', { number: at + 1 })} />
             <Button onPress={() => remove(photo.uri)}>{t('hse.form.removePhoto')}</Button>
           </View>
         ))}

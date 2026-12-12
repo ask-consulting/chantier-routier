@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Image, StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
@@ -18,6 +18,7 @@ import { discardFile } from '@/shared/offline/photo-store';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
+import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { fetchPlan } from '../api';
 import { held } from '../offline/queue';
 import { readDay } from '../offline/kept-day';
@@ -159,7 +160,7 @@ export function JournalScreen() {
       <View style={styles.wrap}>
         {photos.map((photo, at) => (
           <View key={photo.uri} style={{ gap: 4 }}>
-            <Image source={{ uri: photo.uri }} style={styles.thumb} accessibilityLabel={t('journal.photo', { number: at + 1 })} />
+            <TakenPhoto photo={photo} style={styles.thumb} label={t('journal.photo', { number: at + 1 })} />
             <Button
               onPress={() => {
                 discardFile(photo.uri);

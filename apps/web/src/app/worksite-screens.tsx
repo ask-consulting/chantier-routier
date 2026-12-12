@@ -11,6 +11,7 @@ import { ClientContacts, ClientSelect } from '@/features/clients';
 import { ContractItems, ExpectedLatePenalty, useForgetContractWhenDenied, LinearView, MarketDeadline, MarketSheet, TaskQuantities, useContractualEnd } from '@/features/contract';
 import { CONSUMPTION_READY, WorksiteConsumptions } from '@/features/consumptions';
 import { WorksiteEquipment } from '@/features/equipment';
+import { EquipmentLogs } from '@/features/equipment-logs';
 import { MaterialPicker, TaskMaterials } from '@/features/materials';
 import { MeasurementStatement, MeasurementStatements } from '@/features/measurements';
 import { ExpenseForm, WorksiteExpenses } from '@/features/expenses';
@@ -154,6 +155,22 @@ export function EquipmentScreen() {
             </CardBody>
           </Card>
         </Section>
+      )}
+    </CurrentWorksite>
+  );
+}
+
+/** What the worksite's machines did, day by day (docs/30 §12.1): under `worksite:read` on this worksite. */
+export function EquipmentLogsScreen() {
+  const t = useTranslations('worksiteNav');
+  return (
+    <CurrentWorksite>
+      {(worksite) => (
+        <Allowed permission={Permission.WORKSITE_READ} worksiteId={worksite.id}>
+          <Section title={t('equipmentLogs')} name={worksite.name}>
+            <EquipmentLogs worksiteId={worksite.id} />
+          </Section>
+        </Allowed>
       )}
     </CurrentWorksite>
   );

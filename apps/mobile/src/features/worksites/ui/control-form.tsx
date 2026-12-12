@@ -1,7 +1,7 @@
 import { CONTROL_COMMENT_MAX, CONTROL_PHOTOS_MAX, CONTROL_RESULT_LABELS, ControlResult, isControlCheckBody } from '@chantia/shared';
 import { randomUUID } from 'expo-crypto';
 import { useState } from 'react';
-import { Image, StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { useFormPhotos } from '@/shared/lib/use-form-photos';
@@ -10,6 +10,7 @@ import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Chip } from '@/shared/ui/kit';
+import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { InvalidCheck, useControlQueue } from '../offline/control-queue-provider';
 
 /** A placeholder id, to check a draft against the route's rules before its photos are sent. */
@@ -83,7 +84,7 @@ export function ControlForm({ worksiteId, taskId, taskLabel, onSettled }: { work
       />
       <View style={styles.wrap}>
         {photos.map((photo, at) => (
-          <Image key={photo.uri} source={{ uri: photo.uri }} style={styles.thumb} accessibilityLabel={t('controls.photo', { number: at + 1 })} />
+          <TakenPhoto key={photo.uri} photo={photo} style={styles.thumb} label={t('controls.photo', { number: at + 1 })} />
         ))}
       </View>
       {photos.length === 0 && <AppText variant="small">{t('controls.photoRequired')}</AppText>}

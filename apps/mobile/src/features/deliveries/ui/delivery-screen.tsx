@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
 import { useState } from 'react';
-import { Image, StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
@@ -21,6 +21,7 @@ import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Chip, Notice, Screen } from '@/shared/ui/kit';
+import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { RemotePhoto } from '@/shared/ui/remote-photo';
 import {
   deliveryOf,
@@ -295,7 +296,7 @@ function OrderForm({
         <View style={[styles.note, { borderTopColor: colors.border }]}>
           <View style={[styles.preview, { backgroundColor: colors.surfaceMuted }]}>
             {photo ? (
-              <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} accessibilityLabel={t('deliveries.notePhoto')} />
+              <TakenPhoto photo={photo} style={StyleSheet.absoluteFill} label={t('deliveries.notePhoto')} />
             ) : (
               <Camera size={24} color={colors.fgMuted} />
             )}

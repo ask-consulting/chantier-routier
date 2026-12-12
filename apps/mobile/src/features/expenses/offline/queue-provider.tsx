@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
-import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
+import { discardFile, forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordExpense, uploadReceipt } from '../api';
@@ -132,6 +132,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     async (expense: NewExpense, photo: string | null) => {
       const who = owner();
       if (!who) {
+        if (photo) discardFile(photo);
         return;
       }
       // The receipt first, moved — never copied: an expense never points at a photo not there.
@@ -179,6 +180,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     async (key: string, uri: string) => {
       const who = owner();
       if (!who) {
+        // The session ended meanwhile: the photo just taken is no one's.
+        discardFile(uri);
         return;
       }
       await keepPhoto(who, key, uri, SHELF);
