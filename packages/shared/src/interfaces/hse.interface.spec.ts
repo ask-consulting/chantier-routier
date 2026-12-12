@@ -48,8 +48,8 @@ describe('the photo of a report (docs/36 §5, point 6)', () => {
     expect(isFreeFileKind('hse_photo')).toBe(false);
   });
 
-  it('is not taken by POST /files until the API claims it: nothing would ever purge it (docs/36 §9, step 2)', () => {
-    expect(isUploadableFileKind('hse_photo')).toBe(false);
+  it('is taken by POST /files now the API claims it, and purges it unclaimed (HSE-3)', () => {
+    expect(isUploadableFileKind('hse_photo')).toBe(true);
     expect(isUploadableFileKind('control_photo')).toBe(true);
   });
 

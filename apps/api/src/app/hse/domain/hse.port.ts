@@ -20,6 +20,8 @@ export interface HseEventRow {
   updatedAt: Date;
   version: number;
   victims: { workerId: string; name: string }[];
+  /** Its photos' file ids, in their order. */
+  photoIds: string[];
   /** Each correction, oldest first: when, by whom, why — what it said before stays in the database. */
   corrections: { at: Date; byId: string | null; reason: string }[];
 }
@@ -37,6 +39,8 @@ export interface NewHseEvent {
   immediateActions: string | null;
   reportedById: string;
   victims: string[];
+  /** Files of kind `hse_photo` sent by `reportedById` to this worksite, attached nowhere yet. */
+  photoIds: string[];
 }
 
 /** The safety reports of the caller's company, scoped by the tenant filter. */
@@ -47,6 +51,11 @@ export interface HsePort {
   event(worksiteId: string, eventId: string): Promise<HseEventRow | null>;
   /** The worksite's reports, newest first — only those by `reportedById` when named. */
   events(worksiteId: string, reportedById?: string): Promise<HseEventRow[]>;
+  /**
+   * Whether the photo is one of this report's, of this worksite, read at the
+   * moment of asking — a report anonymised since, or a photo of another, is none.
+   */
+  hasPhoto(worksiteId: string, eventId: string, fileId: string): Promise<boolean>;
   /** Whether the plan line is one of this worksite's. */
   taskOnWorksite(taskId: string, worksiteId: string): Promise<boolean>;
   /**
@@ -83,6 +92,8 @@ export interface HseCorrection {
   description: string;
   immediateActions: string | null;
   victims: string[];
+  /** Every photo it has, in any order, and those added — sent by `byId`. None taken away. */
+  photoIds: string[];
 }
 
 export interface HseCancelling {

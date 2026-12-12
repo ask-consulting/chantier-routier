@@ -11,11 +11,13 @@ import {
   type ICancelHseEvent,
   type ICorrectHseEvent,
   type ICreateHseEvent,
+  type IHsePhotoLink,
   type IHseEvent,
   type IHseEventCreated,
   Permission,
   saysSomething,
 } from '@chantia/shared';
+import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
 import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port';
 import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -79,8 +81,8 @@ export async function hseEventViews(names: AccountNames, rows: readonly HseEvent
     victims: full ? row.victims : null,
     severity: row.severity,
     immediateActions: row.immediateActions,
-    photos: full ? [] : null,
-    photoCount: 0,
+    photos: full ? row.photoIds.map((id) => ({ id })) : null,
+    photoCount: row.photoIds.length,
     reportedByLabel: label(row.reportedById),
     reportedAt: row.reportedAt.toISOString(),
     cancelled: row.cancelledAt ? { at: row.cancelledAt.toISOString(), byLabel: label(row.cancelledById), reason: full ? row.cancelReason : null } : null,
@@ -92,6 +94,9 @@ export async function hseEventViews(names: AccountNames, rows: readonly HseEvent
     updatedAt: row.updatedAt.toISOString(),
   }));
 }
+
+/** Whether a list names one id twice. */
+const repeated = (ids: readonly string[] | undefined): boolean => (ids ?? []).length !== new Set(ids ?? []).size;
 
 const text = (value: string | null | undefined): string | null => (value !== null && value !== undefined && saysSomething(value) ? value : null);
 
@@ -129,8 +134,8 @@ export class ReportHseEventHandler implements ICommandHandler<ReportHseEventComm
     }
 
     const problems = hseEventProblems(data, now);
-    // The photos are taken with their kind (HSE-3): none until then.
-    if ((data.photoIds?.length ?? 0) > 0 && !problems.some((problem) => problem.field === 'photoIds')) {
+    // Each photo once: the files and their owner are checked under lock, in the writing.
+    if (repeated(data.photoIds) && !problems.some((problem) => problem.field === 'photoIds')) {
       problems.push({ field: 'photoIds', code: HSE_ERRORS.invalid });
     }
     const taskId = data.taskId ?? null;
@@ -157,6 +162,7 @@ export class ReportHseEventHandler implements ICommandHandler<ReportHseEventComm
         immediateActions: text(data.immediateActions),
         reportedById: caller.id,
         victims: accident ? data.victims! : [],
+        photoIds: data.photoIds ?? [],
       });
       const [view] = await hseEventViews(this.names, [row], reachOf(caller, worksiteId));
       return { ...view!, replayed: false };
@@ -283,7 +289,7 @@ export class CorrectHseEventHandler implements ICommandHandler<CorrectHseEventCo
     }
     const reason = reasonOf(data.reason, HSE_ERRORS.reasonRequired);
     const problems = hseEventProblems({ ...data, requestId: current.requestId }, current.reportedAt);
-    if ((data.photoIds?.length ?? 0) > 0 && !problems.some((problem) => problem.field === 'photoIds')) {
+    if (repeated(data.photoIds) && !problems.some((problem) => problem.field === 'photoIds')) {
       problems.push({ field: 'photoIds', code: HSE_ERRORS.invalid });
     }
     const taskId = data.taskId ?? null;
@@ -309,6 +315,7 @@ export class CorrectHseEventHandler implements ICommandHandler<CorrectHseEventCo
       description: data.description,
       immediateActions: text(data.immediateActions),
       victims: accident ? data.victims! : [],
+      photoIds: data.photoIds ?? [],
     });
     if (!row) {
       throw new ResourceNotFoundException('HseEvent', eventId);
@@ -353,4 +360,38 @@ export class CancelHseEventHandler implements ICommandHandler<CancelHseEventComm
   }
 }
 
-export const HSE_HANDLERS = [ReportHseEventHandler, GetHseEventsHandler, GetHseEventHandler, CorrectHseEventHandler, CancelHseEventHandler];
+export class GetHsePhotoLinkQuery {
+  constructor(
+    public readonly caller: HseCaller,
+    public readonly worksiteId: string,
+    public readonly eventId: string,
+    public readonly fileId: string,
+  ) {}
+}
+
+/**
+ * A photo of a report, and a URL to read it for a few minutes: `hse:read` on
+ * its worksite — checked by the guard, an outside party refused here. The
+ * photo read as one of this report's at the moment of asking, then the link:
+ * a report anonymised since, a photo of another, unknown — the same 404.
+ */
+@QueryHandler(GetHsePhotoLinkQuery)
+export class GetHsePhotoLinkHandler implements IQueryHandler<GetHsePhotoLinkQuery> {
+  constructor(
+    @Inject(HSE_PORT) private readonly hse: HsePort,
+    @Inject(FILE_STORE) private readonly files: FileStore,
+  ) {}
+
+  async execute({ caller, worksiteId, eventId, fileId }: GetHsePhotoLinkQuery): Promise<IHsePhotoLink> {
+    if (caller.external || !grantAllows(caller.grant, Permission.HSE_READ, worksiteId)) {
+      throw new ForbiddenException(`Missing permission: ${Permission.HSE_READ}`);
+    }
+    const link = (await this.hse.hasPhoto(worksiteId, eventId, fileId)) ? await this.files.signedLink(fileId, worksiteId, 'hse_photo') : null;
+    if (!link) {
+      throw new ResourceNotFoundException('HsePhoto', fileId);
+    }
+    return { id: fileId, ...link };
+  }
+}
+
+export const HSE_HANDLERS = [ReportHseEventHandler, GetHseEventsHandler, GetHseEventHandler, CorrectHseEventHandler, CancelHseEventHandler, GetHsePhotoLinkHandler];

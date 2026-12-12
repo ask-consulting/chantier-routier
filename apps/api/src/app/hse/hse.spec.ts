@@ -7,12 +7,15 @@ import { HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, Permission, type IAc
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import type { TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import type { AccountNames } from '@shared/accounts/account-names.port';
+import type { FileStore } from '@src/app/files/domain/file.ports';
 import {
   CancelHseEventCommand,
   CancelHseEventHandler,
   CorrectHseEventCommand,
   CorrectHseEventHandler,
   GetHseEventHandler,
+  GetHsePhotoLinkHandler,
+  GetHsePhotoLinkQuery,
   GetHseEventQuery,
   GetHseEventsHandler,
   GetHseEventsQuery,
@@ -20,7 +23,7 @@ import {
   ReportHseEventCommand,
   ReportHseEventHandler,
 } from './application/hse.handlers';
-import { HseEventRefusedException, HseReasonRefusedException, HseRequestIdTakenException, HseStaleException, VictimNotOnWorksiteException } from './domain/hse.exceptions';
+import { HseEventRefusedException, HsePhotosRefusedException, HseReasonRefusedException, HseRequestIdTakenException, HseStaleException, VictimNotOnWorksiteException } from './domain/hse.exceptions';
 import type { HseEventRow, HsePort, NewHseEvent } from './domain/hse.port';
 import { HseRepository } from './infrastructure/hse.repository';
 
@@ -51,6 +54,7 @@ function row(over: Partial<HseEventRow> = {}): HseEventRow {
     updatedAt: NOW,
     version: 1,
     victims: [{ workerId: 'w-1', name: 'Sami' }],
+    photoIds: [],
     corrections: [],
     ...over,
   };
@@ -63,6 +67,7 @@ function port(over: Partial<HsePort> = {}): HsePort {
     events: vi.fn(async () => [row()]),
     taskOnWorksite: vi.fn(async () => true),
     create: vi.fn(async (event: NewHseEvent) => row({ requestId: event.requestId, reportedById: event.reportedById })),
+    hasPhoto: vi.fn(async () => true),
     correct: vi.fn(async () => row({ version: 2, corrections: [{ at: NOW, byId: 'safety', reason: 'Gravité revue' }] })),
     cancel: vi.fn(async () => row({ cancelledAt: NOW, cancelledById: 'safety', cancelReason: 'Doublon' })),
     ...over,
@@ -135,9 +140,9 @@ describe('reporting a safety event', () => {
     expect(victim.byRequestId).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses every field at once — the shared rules, a photo before HSE-3, a plan line of another worksite', async () => {
+  it('refuses every field at once — the shared rules, a photo named twice, a plan line of another worksite', async () => {
     const hse = port({ taskOnWorksite: vi.fn(async () => false) });
-    const refused = await report(hse, FOREMAN, accident({ victims: [], photoIds: ['f-1'], taskId: 't-1' })).catch((error: unknown) => error);
+    const refused = await report(hse, FOREMAN, accident({ victims: [], photoIds: ['f-1', 'f-1'], taskId: 't-1' })).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(HseEventRefusedException);
     expect((refused as HseEventRefusedException).fieldErrors!.map((e) => `${e.field}:${e.code}`).sort()).toEqual(
       [`victims:${HSE_ERRORS.victimsRequired}`, `photoIds:${HSE_ERRORS.invalid}`, `taskId:${HSE_ERRORS.invalid}`].sort(),
@@ -199,8 +204,8 @@ describe('the safety reports, stored', () => {
     };
     return { client: { $transaction: vi.fn(async (work: (t: typeof tx) => unknown) => work(tx)) } as unknown as TenantPrismaClient, tx, told };
   }
-  const { corrections: _corrections, ...plain } = row();
-  const stored = { ...plain, organizationId: 'org', versions: [], victims: [{ workerId: 'w-2', worker: { name: 'Zied' } }, { workerId: 'w-1', worker: { name: 'Ali' } }] };
+  const { corrections: _corrections, photoIds: _photoIds, ...plain } = row();
+  const stored = { ...plain, organizationId: 'org', versions: [], photos: [], victims: [{ workerId: 'w-2', worker: { name: 'Zied' } }, { workerId: 'w-1', worker: { name: 'Ali' } }] };
   const event: NewHseEvent = {
     organizationId: 'org',
     worksiteId: SITE,
@@ -214,6 +219,7 @@ describe('the safety reports, stored', () => {
     immediateActions: null,
     reportedById: 'foreman',
     victims: ['w-1', 'w-2'],
+    photoIds: [],
   };
 
   it('writes once every victim is held on the worksite, and reads them by name', async () => {
@@ -308,7 +314,7 @@ describe('correcting and cancelling a safety report', () => {
     // reasonMax counts characters, not UTF-16 units.
     await correct(hse, MANAGER, sent({ reason: 'a' + '🦺'.repeat(HSE_LIMITS.reasonMax - 1) }));
     await expect(correct(hse, MANAGER, sent({ severity: undefined }))).rejects.toBeInstanceOf(HseEventRefusedException);
-    await expect(correct(hse, MANAGER, sent({ photoIds: ['p-1'] }))).rejects.toMatchObject({ fieldErrors: [{ field: 'photoIds', code: HSE_ERRORS.invalid }] });
+    await expect(correct(hse, MANAGER, sent({ photoIds: ['p-1', 'p-1'] }))).rejects.toMatchObject({ fieldErrors: [{ field: 'photoIds', code: HSE_ERRORS.invalid }] });
     await expect(correct(port({ taskOnWorksite: vi.fn(async () => false) }), MANAGER, sent({ taskId: 't-9' }))).rejects.toMatchObject({ fieldErrors: [{ field: 'taskId' }] });
     expect(hse.correct).toHaveBeenCalledTimes(2);
     // Gone between the read and the lock: 404.
@@ -330,9 +336,9 @@ describe('correcting and cancelling a safety report', () => {
 });
 
 describe('a safety report changed, stored', () => {
-  const before = { id: 'e-1', organizationId: 'org', worksiteId: SITE, version: 1, kind: 'accident', severity: 'first_aid', occurredAt: NOW, taskId: null, place: 'PK 2', description: 'Chute', immediateActions: null, cancelledAt: null, updatedAt: NOW, victims: [{ workerId: 'w-2' }, { workerId: 'w-1' }] };
-  const { corrections: _c, ...plain } = row();
-  const after = { ...plain, organizationId: 'org', versions: [], victims: [] };
+  const before = { id: 'e-1', organizationId: 'org', worksiteId: SITE, version: 1, kind: 'accident', severity: 'first_aid', occurredAt: NOW, taskId: null, place: 'PK 2', description: 'Chute', immediateActions: null, cancelledAt: null, updatedAt: NOW, victims: [{ workerId: 'w-2' }, { workerId: 'w-1' }], photos: [] as { fileId: string }[] };
+  const { corrections: _c, photoIds: _p, ...plain } = row();
+  const after = { ...plain, organizationId: 'org', versions: [], photos: [], victims: [] };
   function prisma(found: object | null, held: { worker_id: string }[] = [{ worker_id: 'w-1' }, { worker_id: 'w-3' }]) {
     const tx = {
       $queryRaw: vi.fn(async (strings: TemplateStringsArray) => (strings.join('').includes('FOR UPDATE') ? (found ? [{ id: 'e-1' }] : []) : held)),
@@ -342,7 +348,7 @@ describe('a safety report changed, stored', () => {
     };
     return { client: { $transaction: vi.fn(async (work: (t: typeof tx) => unknown) => work(tx)) } as unknown as TenantPrismaClient, tx };
   }
-  const correction = { organizationId: 'org', worksiteId: SITE, eventId: 'e-1', readAt: NOW, byId: 'safety', reason: 'Revu', kind: HseEventKind.ACCIDENT, severity: HseSeverity.MEDICAL, occurredAt: NOW, taskId: null, place: null, description: 'Chute', immediateActions: null, victims: ['w-1', 'w-3'] };
+  const correction = { organizationId: 'org', worksiteId: SITE, eventId: 'e-1', readAt: NOW, byId: 'safety', reason: 'Revu', kind: HseEventKind.ACCIDENT, severity: HseSeverity.MEDICAL, occurredAt: NOW, taskId: null, place: null, description: 'Chute', immediateActions: null, victims: ['w-1', 'w-3'], photoIds: [] };
 
   it('keeps the version first, then the report, then its victims — added and taken away', async () => {
     const { client, tx } = prisma(before);
@@ -371,5 +377,104 @@ describe('a safety report changed, stored', () => {
     const open = prisma(before);
     await new HseRepository(open.client).cancel({ organizationId: 'org', worksiteId: SITE, eventId: 'e-1', byId: 's', reason: 'r' });
     expect(open.tx.hseEvent.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ cancelledById: 's', cancelReason: 'r' }) }));
+  });
+});
+
+describe('a safety report’s photos', () => {
+  const linked = { url: 'https://store/x?sig=1', expiresAt: NOW.toISOString() };
+  const files = (link: typeof linked | null = linked) => ({ signedLink: vi.fn(async () => link) }) as unknown as FileStore & { signedLink: ReturnType<typeof vi.fn> };
+  const ask = (hse: HsePort, store: FileStore, who: HseCaller) => new GetHsePhotoLinkHandler(hse, store).execute(new GetHsePhotoLinkQuery(who, SITE, 'e-1', 'f-1'));
+
+  it('links a photo of the report under hse:read, read as one of its own at the asking', async () => {
+    const hse = port();
+    const store = files();
+    expect(await ask(hse, store, SAFETY)).toEqual({ id: 'f-1', ...linked });
+    expect(hse.hasPhoto).toHaveBeenCalledWith(SITE, 'e-1', 'f-1');
+    expect(store.signedLink).toHaveBeenCalledWith('f-1', SITE, 'hse_photo');
+  });
+
+  it('refuses the author, an outside party; answers 404 for a photo not of the report or a file gone', async () => {
+    const store = files();
+    await expect(ask(port(), store, FOREMAN)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(ask(port(), store, { ...SAFETY, external: true })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(ask(port({ hasPhoto: vi.fn(async () => false) }), store, SAFETY)).rejects.toBeInstanceOf(ResourceNotFoundException);
+    expect(store.signedLink).not.toHaveBeenCalled();
+    await expect(ask(port(), files(null), SAFETY)).rejects.toBeInstanceOf(ResourceNotFoundException);
+  });
+
+  it('shows the photos under hse:read, their count to the author', async () => {
+    const hse = port({ event: vi.fn(async () => row({ photoIds: ['f-2', 'f-1'] })) });
+    const one = (who: HseCaller) => new GetHseEventHandler(hse, names).execute(new GetHseEventQuery(who, SITE, 'e-1'));
+    expect(await one(SAFETY)).toMatchObject({ photos: [{ id: 'f-2' }, { id: 'f-1' }], photoCount: 2 });
+    expect(await one(FOREMAN)).toMatchObject({ photos: null, photoCount: 2 });
+  });
+
+  it('sends the photos to the writing, the report’s and a correction’s', async () => {
+    const hse = port();
+    await report(hse, FOREMAN, accident({ photoIds: ['f-1', 'f-2'] }));
+    expect(hse.create).toHaveBeenCalledWith(expect.objectContaining({ photoIds: ['f-1', 'f-2'] }));
+    await report(hse, FOREMAN, accident({ requestId: 'r-2' }));
+    expect(hse.create).toHaveBeenLastCalledWith(expect.objectContaining({ photoIds: [] }));
+  });
+});
+
+describe('a safety report’s photos, stored', () => {
+  function prisma(files: { id: string }[], attached: number, before: object | null = null) {
+    const tx = {
+      $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+        const sql = strings.join('');
+        if (sql.includes('FROM "public"."files"')) return files;
+        if (sql.includes('hse_event_photos')) return [{ n: attached }];
+        if (sql.includes('FOR UPDATE')) return before ? [{ id: 'e-1' }] : [];
+        return [{ worker_id: 'w-1' }];
+      }),
+      hseEvent: { create: vi.fn(async () => stored), findUniqueOrThrow: vi.fn(async (args: { include: object }) => ('versions' in args.include ? stored : before)), update: vi.fn(async () => stored) },
+      hseEventVersion: { create: vi.fn(async () => ({})) },
+      hseEventVictim: { deleteMany: vi.fn(async () => ({})), createMany: vi.fn(async () => ({})) },
+      hseEventPhoto: { createMany: vi.fn(async () => ({})) },
+      worksiteTask: { findUniqueOrThrow: vi.fn() },
+      activityEvent: { create: vi.fn(async () => ({})) },
+    };
+    return { client: { $transaction: vi.fn(async (work: (t: typeof tx) => unknown) => work(tx)), hseEventPhoto: { count: vi.fn(async () => attached) } } as unknown as TenantPrismaClient, tx };
+  }
+  const { corrections: _c, photoIds: _p, ...plain } = row();
+  const stored = { ...plain, organizationId: 'org', versions: [], photos: [{ fileId: 'f-1' }], victims: [] };
+  const event: NewHseEvent = { organizationId: 'org', worksiteId: SITE, requestId: 'r-1', kind: HseEventKind.NEAR_MISS, severity: null, occurredAt: NOW, taskId: null, place: null, description: 'x', immediateActions: null, reportedById: 'foreman', victims: [], photoIds: ['f-1', 'f-2'] };
+
+  it('attaches the sender’s free photos in their order; refuses one not held or attached already', async () => {
+    const ok = prisma([{ id: 'f-1' }, { id: 'f-2' }], 0);
+    const written = await new HseRepository(ok.client).create(event);
+    expect(written.photoIds).toEqual(['f-1']);
+    expect(ok.tx.hseEvent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ photos: { create: [{ fileId: 'f-1', position: 0 }, { fileId: 'f-2', position: 1 }] } }) }));
+    await expect(new HseRepository(prisma([{ id: 'f-1' }], 0).client).create(event)).rejects.toBeInstanceOf(HsePhotosRefusedException);
+    const taken = prisma([{ id: 'f-1' }, { id: 'f-2' }], 1);
+    await expect(new HseRepository(taken.client).create(event)).rejects.toBeInstanceOf(HsePhotosRefusedException);
+    expect(taken.tx.hseEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('adds photos after the report’s own, never leaving one out, keeping those it had in the version', async () => {
+    const before = { id: 'e-1', organizationId: 'org', worksiteId: SITE, version: 1, kind: 'near_miss', severity: null, occurredAt: NOW, taskId: null, place: null, description: 'x', immediateActions: null, cancelledAt: null, updatedAt: NOW, victims: [], photos: [{ fileId: 'f-1' }] };
+    const correction = { organizationId: 'org', worksiteId: SITE, eventId: 'e-1', readAt: NOW, byId: 'safety', reason: 'r', kind: HseEventKind.NEAR_MISS, severity: null, occurredAt: NOW, taskId: null, place: null, description: 'x', immediateActions: null, victims: [], photoIds: ['f-1', 'f-3'] };
+    const ok = prisma([{ id: 'f-3' }], 0, before);
+    await new HseRepository(ok.client).correct(correction);
+    expect(ok.tx.hseEventVersion.create).toHaveBeenCalledWith({ data: expect.objectContaining({ photoIds: ['f-1'] }) });
+    expect(ok.tx.hseEventPhoto.createMany).toHaveBeenCalledWith({ data: [{ fileId: 'f-3', eventId: 'e-1', organizationId: 'org', worksiteId: SITE, position: 1 }] });
+    // In any order: the same set, or more.
+    const swapped = prisma([{ id: 'f-3' }], 0, before);
+    await new HseRepository(swapped.client).correct({ ...correction, photoIds: ['f-3', 'f-1'] });
+    expect(swapped.tx.hseEventPhoto.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ fileId: 'f-3', position: 1 })] });
+    for (const photoIds of [[], ['f-3']]) {
+      await expect(new HseRepository(prisma([{ id: 'f-3' }], 0, before).client).correct({ ...correction, photoIds })).rejects.toMatchObject({ fieldErrors: [{ field: 'photoIds', code: HSE_ERRORS.photoRemoved }] });
+    }
+    // None added: nothing locked, nothing written.
+    const same = prisma([], 0, before);
+    await new HseRepository(same.client).correct({ ...correction, photoIds: ['f-1'] });
+    expect(same.tx.hseEventPhoto.createMany).not.toHaveBeenCalled();
+  });
+
+  it('reads a photo as the report’s, of its worksite', async () => {
+    const { client } = prisma([], 1);
+    expect(await new HseRepository(client).hasPhoto(SITE, 'e-1', 'f-1')).toBe(true);
+    expect((client as unknown as { hseEventPhoto: { count: ReturnType<typeof vi.fn> } }).hseEventPhoto.count).toHaveBeenCalledWith({ where: { fileId: 'f-1', eventId: 'e-1', worksiteId: SITE } });
   });
 });

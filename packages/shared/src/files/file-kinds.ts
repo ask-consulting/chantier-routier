@@ -52,10 +52,10 @@ const ATTACHED_ONLY_FILE_KINDS: ReadonlySet<FileKind> = new Set(['dao_document']
 /**
  * Known, not taken yet by `POST /files`: no business row claims them so far,
  * and the daily purge only removes the kinds the API claims — sent now, such
- * a file would stay for good. `hse_photo` leaves this set with the API's first
- * safety PR (docs/36 §9, step 2), which claims it and purges it.
+ * a file would stay for good. Empty since `hse_photo` is claimed by a safety
+ * report and purged unclaimed (HSE-3); a kind added before its claim goes here.
  */
-const NOT_YET_CLAIMED_FILE_KINDS: ReadonlySet<FileKind> = new Set(['hse_photo']);
+const NOT_YET_CLAIMED_FILE_KINDS: ReadonlySet<FileKind> = new Set<FileKind>([]);
 
 /** Whether `POST /files` takes this kind at all: never a kind only a validation attaches, nor one nothing claims yet. */
 export function isUploadableFileKind(kind: FileKind): boolean {
