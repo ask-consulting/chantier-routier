@@ -13,6 +13,7 @@ import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { reopen } from '@/shared/offline/device-store';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { pressTwice } from '@/test/press-twice';
 import type { QueuedLog } from './offline/queue';
 import { EquipmentDayQueueProvider } from './offline/queue-provider';
 import { isKeptMachine, keepQueue, readDay, readQueue } from './offline/storage';
@@ -194,6 +195,19 @@ describe('sending', () => {
     expect(posts()).toHaveLength(0);
     await act(async () => goOnline());
     await waitFor(() => expect(posts()).toHaveLength(1));
+    await screen.unmount();
+  });
+
+  it('pressed twice in the same instant: one log, under its first key', async () => {
+    await open();
+    await fireEvent.press(await screen.findByLabelText('Relever : Niveleuse N12'));
+    await fireEvent.changeText(screen.getByLabelText('Heures de marche, Niveleuse N12'), '7');
+    goOffline();
+    const drawn = mockKeys;
+    await pressTwice(screen.getByText('Enregistrer'));
+    await screen.findByText(/Pas encore envoyé : 7 heures/);
+    expect((await readQueue('u1')).queue.map((entry) => entry.key)).toEqual([`00000000-0000-4000-8000-${String(drawn + 1).padStart(12, '0')}`]);
+    goOnline();
     await screen.unmount();
   });
 

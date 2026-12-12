@@ -10,6 +10,7 @@ import { useSession } from '@/features/session/session-provider';
 import { RightsPending } from '@/features/session/rights-pending';
 import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -237,7 +238,7 @@ function OrderForm({
   const { takePhoto } = usePhotoPicker();
   const prepare = usePreparePhoto();
   const queue = useDeliveryQueue();
-  const [keeping, setKeeping] = useState(false);
+  const { busy: keeping, once } = useOneEntry();
   const [notKept, setNotKept] = useState(false);
   const [received, setReceived] = useState(false);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -267,28 +268,28 @@ function OrderForm({
       return { ...line, name: lineName(of, locale), unit: of.unit };
     });
     const number = noteNumber.trim();
-    setKeeping(true);
     setNotKept(false);
-    handOver(() =>
-      queue.receive(
-        {
-          key: clientId,
-          worksiteId,
-          orderId: order.id,
-          orderReference: order.reference,
-          supplierName: order.supplierName,
-          deliveredOn: siteDay(),
-          lines,
-          ...(number ? { noteNumber: number } : {}),
-        },
-        photo?.uri ?? null,
-      ),
-    )
-      .then(
-        () => setReceived(true),
-        () => setNotKept(true),
+    void once(() =>
+      handOver(() =>
+        queue.receive(
+          {
+            key: clientId,
+            worksiteId,
+            orderId: order.id,
+            orderReference: order.reference,
+            supplierName: order.supplierName,
+            deliveredOn: siteDay(),
+            lines,
+            ...(number ? { noteNumber: number } : {}),
+          },
+          photo?.uri ?? null,
+        ),
       )
-      .finally(() => setKeeping(false));
+        .then(
+          () => setReceived(true),
+          () => setNotKept(true),
+        ),
+    );
   };
 
   if (received) {

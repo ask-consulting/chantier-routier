@@ -1,10 +1,10 @@
 import { formatPk, Permission, type IQuantityEntry } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
-import { randomUUID } from 'expo-crypto';
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { formatQuantity } from '@/features/deliveries/model/delivery';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { leftToRight } from '@/shared/i18n/isolate';
 import { formatDay, siteTime } from '@/features/journal/model/day';
@@ -158,7 +158,7 @@ function Entry({ worksiteId, taskId, taskLabel, item }: { worksiteId: string; ta
   // The site's days as the screen opened: what a chip means does not change under the finger.
   const [[today, yesterday]] = useState(() => [siteDay(), dayBefore(siteDay())] as const);
   const [form, setForm] = useState<QuantityForm>({ doneOn: today, ...EMPTY });
-  const [busy, setBusy] = useState(false);
+  const { busy, once } = useOneEntry();
   const [said, setSaid] = useState<{ key: string; error: boolean } | null>(null);
   const words = useKeptWords('quantities');
   const set = (field: keyof QuantityForm) => (value: string) => {
@@ -173,12 +173,11 @@ function Entry({ worksiteId, taskId, taskLabel, item }: { worksiteId: string; ta
       setSaid({ key: `quantities.problems.${checked.problem}`, error: true });
       return;
     }
-    setBusy(true);
-    try {
+    await once(async (newKey) => {
       // Its key made now, once: however many times it leaves, the API records it once.
       const { doneOn, quantity, pkStartM, pkEndM, note } = checked.entry;
       await queue.record({
-        key: randomUUID(),
+        key: newKey(),
         worksiteId,
         taskId,
         taskLabel,
@@ -194,9 +193,7 @@ function Entry({ worksiteId, taskId, taskLabel, item }: { worksiteId: string; ta
       });
       setForm({ doneOn: form.doneOn, ...EMPTY });
       setSaid({ key: 'quantities.kept', error: false });
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (

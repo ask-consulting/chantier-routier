@@ -9,6 +9,8 @@ import { isKeptLine, keptLine } from '@/features/planning/storage';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { pendingWrites } from '@/shared/offline/outbox';
+import { pressTwice } from '@/test/press-twice';
 import { DONE_REFUSALS, isQueuedDone, outcomeOf, type QueuedDone } from './offline/done-queue';
 import { translate } from '@/shared/i18n/i18n';
 import { DoneQueueProvider } from './offline/done-queue-provider';
@@ -162,6 +164,17 @@ describe('the box « faite » (docs/27)', () => {
     await open();
     expect(await screen.findByText('Réalisé \u206630 / 100 t\u2069')).toBeTruthy();
     expect(screen.queryByText('+10 %')).toBeNull();
+  });
+
+  it('confirmed by two presses in the same instant: one mark', async () => {
+    api.onGet(PLAN_URL).reply(200, PLAN);
+    await open();
+    await fireEvent.press(await screen.findByLabelText('Marquer faite : Installation de chantier'));
+    await act(async () => goOffline());
+    await pressTwice(screen.getByLabelText('Marquer faite : Installation de chantier'));
+    expect(await screen.findByText('Marquée faite : en attente d’envoi.')).toBeTruthy();
+    expect(pendingWrites()).toBe(1);
+    await screen.unmount();
   });
 
   it('keeps a mark made offline, says it waits, and sends it once online', async () => {

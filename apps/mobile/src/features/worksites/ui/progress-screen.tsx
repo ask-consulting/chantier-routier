@@ -1,6 +1,5 @@
 import { CONTROL_RESULT_LABELS, ControlResult, Permission, siteToday } from '@chantia/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
@@ -11,6 +10,7 @@ import { useSession } from '@/features/session/session-provider';
 import { RightsPending } from '@/features/session/rights-pending';
 import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { CONSUMPTION_READY } from '@/features/consumptions/ready';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
@@ -152,21 +152,20 @@ function Line({
   const consumes = usePermission(Permission.CONSUMPTION_RECORD, worksiteId);
   const colors = useColors();
   const [value, setValue] = useState(line.progress);
-  const [busy, setBusy] = useState(false);
+  const { busy, once } = useOneEntry();
   const changed = value !== line.progress;
 
   async function save() {
-    setBusy(true);
     onSaid(null);
-    try {
-      // The value read with it: changed meanwhile elsewhere, nothing is written over it (409).
-      await recordTaskProgress(line.id, value, line.progress);
-      onSettled('progress.saved');
-    } catch (error) {
-      onSettled(`progress.errors.${progressError(error)}`);
-    } finally {
-      setBusy(false);
-    }
+    await once(async () => {
+      try {
+        // The value read with it: changed meanwhile elsewhere, nothing is written over it (409).
+        await recordTaskProgress(line.id, value, line.progress);
+        onSettled('progress.saved');
+      } catch (error) {
+        onSettled(`progress.errors.${progressError(error)}`);
+      }
+    });
   }
 
   return (
@@ -326,6 +325,7 @@ function DoneState({ worksiteId, line, online, reopen }: { worksiteId: string; l
   const reopens = usePermission(Permission.PROGRESS_REOPEN, worksiteId);
   const queue = useDoneQueue();
   const [asking, setAsking] = useState(false);
+  const { busy, once } = useOneEntry();
   const question = useRef<ComponentRef<typeof View>>(null);
   const confirm = t('progress.confirmDone', { task: line.label });
   useEffect(() => {
@@ -364,10 +364,13 @@ function DoneState({ worksiteId, line, online, reopen }: { worksiteId: string; l
           <Button
             variant="primary"
             accessibilityLabel={t('progress.markDoneNamed', { task: line.label })}
-            onPress={() => {
-              setAsking(false);
-              void queue.mark({ key: randomUUID(), worksiteId, taskId: line.id, taskLabel: line.label, basedOn: line.completionId });
-            }}
+            disabled={busy}
+            onPress={() =>
+              void once(async (newKey) => {
+                setAsking(false);
+                await queue.mark({ key: newKey(), worksiteId, taskId: line.id, taskLabel: line.label, basedOn: line.completionId });
+              })
+            }
           >
             {t('progress.markDone')}
           </Button>

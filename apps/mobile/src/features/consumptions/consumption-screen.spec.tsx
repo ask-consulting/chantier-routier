@@ -25,6 +25,8 @@ import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { fillPhone } from '@/test/phone-full';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { pendingWrites } from '@/shared/offline/outbox';
+import { pressTwice } from '@/test/press-twice';
 import type { QueuedConsumption } from './offline/queue';
 import { ConsumptionQueueProvider } from './offline/queue-provider';
 import { keepQueue, readChoices, readQueue } from './offline/storage';
@@ -193,6 +195,17 @@ describe('without network', () => {
     await screen.unmount();
   });
 
+  it('pressed twice in the same instant: one entry', async () => {
+    await open();
+    await fireEvent.press(await screen.findByText('Grave'));
+    await fireEvent.changeText(screen.getByLabelText('Quantité consommée de Grave, en t'), '3');
+    await act(async () => goOffline());
+    await pressTwice(screen.getByText('Enregistrer'));
+    expect(await screen.findByText('Gardé sur le téléphone : envoyé dès que possible.')).toBeTruthy();
+    expect(pendingWrites()).toBe(1);
+    await screen.unmount();
+  });
+
   it('enters from the materials kept, and sends once back online', async () => {
     const first = await open();
     await screen.findByText('Grave');
@@ -331,6 +344,17 @@ describe('the lines of the last days', () => {
     await waitFor(async () => expect((await readQueue('u1')).queue).toEqual([]));
     expect(screen.queryByText(/déjà été corrigée ou annulée/)).toBeNull();
     expect(posts()).toHaveLength(0);
+    await screen.unmount();
+  });
+
+  it('cancelled by two presses in the same instant: one write', async () => {
+    await open();
+    await fireEvent.press(await screen.findByLabelText(`Annuler la saisie : ${named('12,5')}`));
+    // Never answered: what is queued stays there to be counted.
+    api.onPost(CANCEL_URL).reply(() => new Promise(() => {}));
+    await pressTwice(screen.getAllByLabelText(`Annuler la saisie : ${named('12,5')}`)[0]!);
+    await waitFor(() => expect(pendingWrites()).toBeGreaterThan(0));
+    expect(pendingWrites()).toBe(1);
     await screen.unmount();
   });
 

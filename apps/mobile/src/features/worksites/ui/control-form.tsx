@@ -1,10 +1,10 @@
 import { CONTROL_COMMENT_MAX, CONTROL_PHOTOS_MAX, CONTROL_RESULT_LABELS, ControlResult, isControlCheckBody } from '@chantia/shared';
-import { randomUUID } from 'expo-crypto';
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { useFormPhotos } from '@/shared/lib/use-form-photos';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
@@ -30,7 +30,7 @@ export function ControlForm({ worksiteId, taskId, taskLabel, onSettled }: { work
   const [result, setResult] = useState<ControlResult | null>(null);
   const [comment, setComment] = useState('');
   const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
-  const [busy, setBusy] = useState(false);
+  const { busy, once } = useOneEntry();
   const queue = useControlQueue();
   const handOver = useFormPhotos(photos);
 
@@ -53,17 +53,16 @@ export function ControlForm({ worksiteId, taskId, taskLabel, onSettled }: { work
     if (!result) {
       return;
     }
-    setBusy(true);
-    try {
-      // One key per check, drawn when it is kept: sent again, the same check comes back.
-      await handOver(() => queue.record({ key: randomUUID(), worksiteId, taskId, taskLabel, result, comment: words, checkedAt: new Date().toISOString() }, photos.map((photo) => photo.uri)));
-      setPhotos([]);
-      onSettled('controls.kept', true);
-    } catch (error) {
-      onSettled(error instanceof InvalidCheck ? 'controls.errors.invalid' : 'controls.notKept', false);
-    } finally {
-      setBusy(false);
-    }
+    await once(async (newKey) => {
+      try {
+        // One key per check, drawn when it is kept: sent again, the same check comes back.
+        await handOver(() => queue.record({ key: newKey(), worksiteId, taskId, taskLabel, result, comment: words, checkedAt: new Date().toISOString() }, photos.map((photo) => photo.uri)));
+        setPhotos([]);
+        onSettled('controls.kept', true);
+      } catch (error) {
+        onSettled(error instanceof InvalidCheck ? 'controls.errors.invalid' : 'controls.notKept', false);
+      }
+    });
   }
 
   return (
