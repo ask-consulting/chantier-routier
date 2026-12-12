@@ -175,6 +175,9 @@ export const fr = {
       disabled: 'Ce compte est désactivé. Adressez-vous à votre administrateur.',
       existing: 'Mot de passe incorrect, ou invitation qui n’est plus valable.',
       expired: 'Cette invitation n’est plus valable. Demandez-en une nouvelle.',
+      noAnswer: 'Pas de réponse : c’est peut-être fait. Réessayez, ou essayez de vous connecter.',
+      maybeReady: 'Votre compte est peut-être déjà prêt : essayez de vous connecter.',
+      existingMaybeReady: 'Mot de passe incorrect, ou votre compte est peut-être déjà prêt : essayez de vous connecter.',
     },
   },
   expense: {
@@ -563,7 +566,7 @@ export const fr = {
       dayClosed: 'La journée a été close entre-temps : plus rien ne change sur cette page.',
       notYours: 'Vous ne pouvez pas faire cela sur cette page.',
       invalid: 'Ce qui a été saisi n’est pas valide.',
-      failed: 'Pas de réponse : rien n’a été changé. Réessayez une fois en ligne.',
+      failed: 'Pas de réponse : c’est peut-être fait. La page est relue : vérifiez avant de recommencer.',
     },
     weatherTitle: 'Météo :',
     weatherNone: 'non renseignée',
@@ -700,7 +703,7 @@ export const fr = {
       differ: 'Les deux nouveaux mots de passe ne sont pas identiques.',
       submit: 'Changer le mot de passe',
       errors: {
-        current: 'Le mot de passe actuel n’est pas le bon.',
+        current: 'Le mot de passe actuel n’est pas le bon. S’il est déjà changé, essayez de vous connecter avec le nouveau.',
         weak: 'Ce mot de passe ne suit pas les règles.',
         tooMany: 'Trop de tentatives. Réessayez dans une minute.',
         failed: 'Le changement a échoué. Réessayez.',
@@ -1338,6 +1341,7 @@ export const fr = {
   },
   hse: {
     stale: 'La déclaration a changé entre-temps : relisez-la, puis recommencez.',
+    noAnswer: 'Pas de réponse : c’est peut-être fait. La liste est relue : vérifiez avant de recommencer.',
     reasonRequired: 'Dites pourquoi.',
     reasonTooLong: 'Trop long.',
     invalid: 'Un champ de la déclaration n’est pas valide.',
@@ -1353,7 +1357,6 @@ export const fr = {
       severityRequired: 'Choisissez la gravité.',
       send: 'Enregistrer la correction',
       close: 'Fermer',
-      offline: 'Pas de réseau : la correction se fait en ligne seulement.',
       failed: 'La correction n’a pas abouti. Réessayez.',
     },
     // The web's words (hse.cancelForm.*) for what the two say alike.
@@ -1363,7 +1366,6 @@ export const fr = {
       reason: 'Pourquoi l’annuler',
       confirm: 'Annuler la déclaration',
       keep: 'Garder la déclaration',
-      offline: 'Pas de réseau : l’annulation se fait en ligne seulement.',
       failed: 'L’annulation n’a pas abouti. Réessayez.',
     },
     form: {

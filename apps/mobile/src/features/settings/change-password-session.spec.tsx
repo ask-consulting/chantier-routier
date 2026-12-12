@@ -85,7 +85,7 @@ it('a wrong current password leaves the session as it was', async () => {
 
   await change(jest.fn(), onEnded, onStayed);
 
-  expect(await screen.findByText('Le mot de passe actuel n’est pas le bon.')).toBeTruthy();
+  expect(await screen.findByText('Le mot de passe actuel n’est pas le bon. S’il est déjà changé, essayez de vous connecter avec le nouveau.')).toBeTruthy();
   // Left before the request, given back on its refusal.
   expect(onStayed).toHaveBeenCalledTimes(1);
   expect(onEnded).not.toHaveBeenCalled();
@@ -105,7 +105,7 @@ it('a 401 is the session, not the password: renewed and sent again, then — ren
   await waitFor(() => expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1'));
   expect(onStayed).not.toHaveBeenCalled();
   expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/refresh'))).toHaveLength(2);
-  expect(screen.queryByText('Le mot de passe actuel n’est pas le bon.')).toBeNull();
+  expect(screen.queryByText('Le mot de passe actuel n’est pas le bon. S’il est déjà changé, essayez de vous connecter avec le nouveau.')).toBeNull();
 });
 
 it('a 401 again after a renewal: the session is over at the API, ended here — the account never given back', async () => {

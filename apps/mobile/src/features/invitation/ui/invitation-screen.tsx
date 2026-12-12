@@ -9,7 +9,7 @@ import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Button, Card, Screen } from '@/shared/ui/kit';
 import { acceptWithExistingAccount, acceptWithPassword, previewInvitation, requestInvitationCode } from '../api';
-import { invitationError } from '../model/invitation-errors';
+import { invitationError, unanswered } from '../model/invitation-errors';
 import { invitationTokenFrom } from '../model/invitation-link';
 
 type Way = 'new' | 'existing';
@@ -53,6 +53,8 @@ export function InvitationScreen({ url }: { url?: string | null }) {
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // An acceptance sent from here had no answer: it may have been taken, and the link with it.
+  const [unsure, setUnsure] = useState(false);
 
   useEffect(() => {
     if (!token) {
@@ -89,13 +91,18 @@ export function InvitationScreen({ url }: { url?: string | null }) {
 
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 
-  const run = async (work: () => Promise<void>) => {
+  const run = async (work: () => Promise<void>, accepting = false) => {
     setError(null);
     setPending(true);
     try {
       await work();
     } catch (caught) {
-      setError(t(invitationError(caught, way)));
+      if (accepting && unanswered(caught)) {
+        setUnsure(true);
+        setError(t('invitation.errors.noAnswer'));
+      } else {
+        setError(t(invitationError(caught, way, accepting && unsure)));
+      }
       setPassword('');
       setConfirmation('');
     } finally {
@@ -120,11 +127,9 @@ export function InvitationScreen({ url }: { url?: string | null }) {
         setError(t('invitation.passwordsDiffer'));
         return;
       }
-      return run(async () => session.acceptedInvitation(await acceptWithPassword(token, code.trim(), password, name)));
+      return run(async () => session.acceptedInvitation(await acceptWithPassword(token, code.trim(), password, name)), true);
     }
-    return run(async () =>
-      session.acceptedInvitation(await acceptWithExistingAccount(token, code.trim(), preview?.email ?? '', password)),
-    );
+    return run(async () => session.acceptedInvitation(await acceptWithExistingAccount(token, code.trim(), preview?.email ?? '', password)), true);
   };
 
   return (

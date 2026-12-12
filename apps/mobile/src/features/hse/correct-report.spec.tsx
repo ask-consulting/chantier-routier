@@ -184,14 +184,38 @@ describe('correcting a report, under hse:manage (docs/36 §5)', () => {
     await view.unmount();
   });
 
+  it('changed under the open form: what is sent says the report it was filled from — and opened again, the one read since', async () => {
+    manager();
+    api.onPut(PUT).networkError();
+    const view = await open();
+    await startCorrecting();
+    api.onGet(URL).reply(200, [{ ...full, description: 'Coupure à la main gauche.', updatedAt: '2026-12-11T09:00:00.000Z' }]);
+    await sendWith('Erreur');
+    await screen.findByText(/^Pas de réponse/);
+    await waitFor(() => expect(api.history.get.filter((request) => request.url?.endsWith('/hse-events')).length).toBeGreaterThan(1));
+    await act(async () => new Promise((done) => setTimeout(done, 20)));
+    await fireEvent.press(screen.getByText('Enregistrer la correction'));
+    await waitFor(() => expect(api.history.put).toHaveLength(2));
+    const sent = () => api.history.put.map((request) => JSON.parse(request.data as string) as { updatedAt: string; description: string });
+    expect(sent()[1]).toMatchObject({ updatedAt: full.updatedAt, description: full.description });
+
+    await fireEvent.press(screen.getByText('Fermer'));
+    await fireEvent.press(screen.getByText('Corriger la déclaration'));
+    expect(screen.queryByText(/^Pas de réponse/)).toBeNull();
+    await sendWith('Main gauche');
+    await waitFor(() => expect(api.history.put).toHaveLength(3));
+    expect(sent()[2]).toMatchObject({ updatedAt: '2026-12-11T09:00:00.000Z', description: 'Coupure à la main gauche.' });
+    await view.unmount();
+  });
+
   it.each([
     ['changed in between (409)', (mock: MockAdapter) => mock.onPut(PUT).reply(409, { statusCode: 409, message: 'stale', errors: [{ field: 'updatedAt', code: 'form.errors.stale', message: 'stale' }] }), 'La déclaration a changé entre-temps : relisez-la, puis recommencez.'],
     ['a photo missing', (mock: MockAdapter) => mock.onPut(PUT).reply(400, { statusCode: 400, message: 'bad', errors: [{ field: 'photoIds', code: 'hse.errors.photoRemoved', message: 'bad' }] }), 'Une photo de la déclaration manque : relisez-la, puis recommencez.'],
-    ['offline', (mock: MockAdapter) => mock.onPut(PUT).networkError(), 'Pas de réseau : la correction se fait en ligne seulement.'],
+    ['no answer', (mock: MockAdapter) => mock.onPut(PUT).networkError(), 'Pas de réponse : c’est peut-être fait. La liste est relue : vérifiez avant de recommencer.'],
     ['why refused (cancelNeedsReason as the web)', (mock: MockAdapter) => mock.onPut(PUT).reply(400, { statusCode: 400, message: 'bad', errors: [{ field: 'reason', code: 'hse.errors.reasonRequired', message: 'bad' }] }), 'Dites pourquoi.'],
     ['why too long', (mock: MockAdapter) => mock.onPut(PUT).reply(400, { statusCode: 400, message: 'bad', errors: [{ field: 'reason', code: 'hse.errors.reasonTooLong', message: 'bad', params: { max: 500 } }] }), 'Trop long.'],
     ['a field refused for a reason this phone has no words for', (mock: MockAdapter) => mock.onPut(PUT).reply(400, { statusCode: 400, message: 'bad', errors: [{ field: 'place', code: 'hse.errors.somethingNew', message: 'bad' }] }), 'Un champ de la déclaration n’est pas valide.'],
-    ['any other refusal', (mock: MockAdapter) => mock.onPut(PUT).reply(500, { statusCode: 500, message: 'boom' }), 'La correction n’a pas abouti. Réessayez.'],
+    ['any other refusal', (mock: MockAdapter) => mock.onPut(PUT).reply(404, { statusCode: 404, message: 'none' }), 'La correction n’a pas abouti. Réessayez.'],
   ])('%s: said, the form kept open', async (_, answer, said) => {
     manager();
     answer(api);

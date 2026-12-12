@@ -1,11 +1,18 @@
 import { ApiError } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 
+/** An acceptance that may have been taken: no answer, or a server error. */
+export const unanswered = (error: unknown): boolean => !(error instanceof ApiError) || error.status >= 500 || error.status === 408;
+
 /**
  * What went wrong, as a message key — never the API's own message, never what
  * was typed. The same reading as the web's invitation page.
+ *
+ * The API answers alike for a link unknown, expired or already used, and so
+ * does this: `unsure` is only what this phone knows — an acceptance sent from
+ * here had no answer.
  */
-export function invitationError(error: unknown, way: 'new' | 'existing'): string {
+export function invitationError(error: unknown, way: 'new' | 'existing', unsure = false): string {
   if (error instanceof NetworkError) {
     return 'invitation.errors.network';
   }
@@ -29,7 +36,7 @@ export function invitationError(error: unknown, way: 'new' | 'existing'): string
     return 'invitation.errors.disabled';
   }
   if (way === 'existing') {
-    return 'invitation.errors.existing';
+    return unsure ? 'invitation.errors.existingMaybeReady' : 'invitation.errors.existing';
   }
-  return 'invitation.errors.expired';
+  return unsure ? 'invitation.errors.maybeReady' : 'invitation.errors.expired';
 }

@@ -45,7 +45,9 @@ describe('a correction’s or a cancel’s refusal, said as the web says it (#71
     expect(refusalKey(refused(404), 'cancelForm')).toBe('hse.cancelForm.failed');
   });
 
-  it('offline: the form’s own words', () => {
-    expect(refusalKey(new NetworkError(false), 'cancelForm')).toBe('hse.cancelForm.offline');
+  it('no answer, or a server error: perhaps done, never « not done »', () => {
+    for (const error of [new NetworkError(false), new NetworkError(true), refused(500), refused(503), refused(408)]) {
+      expect(refusalKey(error, 'cancelForm')).toBe('hse.noAnswer');
+    }
   });
 });

@@ -23,24 +23,35 @@ export const correctable = (event: IHseEvent): boolean =>
  * Correcting a report, under `hse:manage` (docs/36 §5): the facts, the place,
  * what was done at once and — for an accident — how serious, with why. The
  * kind, the moment, the hurt and the photos go back as read; the `updatedAt`
- * read too, so a change in between is refused, never overwritten. Online only.
+ * read when the form was opened too, so a change in between — the list is read
+ * again under it — is refused, never overwritten. Online only.
  */
 export function CorrectReport({ event, accountId, worksiteId }: { event: IHseEvent; accountId: string; worksiteId: string }) {
   const { t } = useI18n();
   const colors = useColors();
-  const [open, setOpen] = useState(false);
-  const [description, setDescription] = useState(event.description ?? '');
-  const [place, setPlace] = useState(event.place ?? '');
-  const [actions, setActions] = useState(event.immediateActions ?? '');
-  const [severity, setSeverity] = useState(event.severity ?? null);
+  // The report as it was when the form was opened: what its fields were filled from. Null: closed.
+  const [read, setRead] = useState<IHseEvent | null>(null);
+  const [description, setDescription] = useState('');
+  const [place, setPlace] = useState('');
+  const [actions, setActions] = useState('');
+  const [severity, setSeverity] = useState<HseSeverity | null>(null);
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const correct = useCorrectHseEvent(accountId, worksiteId, event.id);
-  const accident = event.kind === HseEventKind.ACCIDENT;
+  const accident = (read ?? event).kind === HseEventKind.ACCIDENT;
   const field = [styles.field, { borderColor: colors.border, color: colors.fg, backgroundColor: colors.surfaceRaised }];
 
-  if (!open) {
-    return <Button onPress={() => setOpen(true)}>{t('hse.correctForm.open')}</Button>;
+  const open = () => {
+    setRead(event);
+    setDescription(event.description ?? '');
+    setPlace(event.place ?? '');
+    setActions(event.immediateActions ?? '');
+    setSeverity(event.severity ?? null);
+    setReason('');
+    setProblem(null);
+  };
+  if (!read) {
+    return <Button onPress={open}>{t('hse.correctForm.open')}</Button>;
   }
   const send = () => {
     const trimmed = { description: description.trim(), place: place.trim(), actions: actions.trim(), reason: reason.trim() };
@@ -49,19 +60,19 @@ export function CorrectReport({ event, accountId, worksiteId }: { event: IHseEve
     if (accident && severity === null) return setProblem('hse.correctForm.severityRequired');
     setProblem(null);
     const body: ICorrectHseEvent = {
-      kind: event.kind,
-      occurredAt: event.occurredAt,
-      taskId: event.taskId,
+      kind: read.kind,
+      occurredAt: read.occurredAt,
+      taskId: read.taskId,
       description: trimmed.description,
       place: trimmed.place === '' ? null : trimmed.place,
       immediateActions: trimmed.actions === '' ? null : trimmed.actions,
-      ...(accident ? { victims: (event.victims ?? []).map((one) => one.workerId), severity: severity! } : {}),
+      ...(accident ? { victims: (read.victims ?? []).map((one) => one.workerId), severity: severity! } : {}),
       // A correction never takes a photo off: every one attached goes back.
-      photoIds: (event.photos ?? []).map((one) => one.id),
+      photoIds: (read.photos ?? []).map((one) => one.id),
       reason: trimmed.reason,
-      updatedAt: event.updatedAt,
+      updatedAt: read.updatedAt,
     };
-    correct.mutate(body, { onSuccess: () => setOpen(false), onError: (error) => setProblem(refusalKey(error, 'correctForm')) });
+    correct.mutate(body, { onSuccess: () => setRead(null), onError: (error) => setProblem(refusalKey(error, 'correctForm')) });
   };
   return (
     <View style={{ gap: space.sm }}>
@@ -85,7 +96,7 @@ export function CorrectReport({ event, accountId, worksiteId }: { event: IHseEve
       <Button variant="primary" onPress={() => (correct.isPending ? undefined : send())}>
         {t('hse.correctForm.send')}
       </Button>
-      <Button onPress={() => setOpen(false)}>{t('hse.correctForm.close')}</Button>
+      <Button onPress={() => setRead(null)}>{t('hse.correctForm.close')}</Button>
     </View>
   );
 }
