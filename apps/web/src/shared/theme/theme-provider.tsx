@@ -1,11 +1,10 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { THEME_STORAGE_KEY } from './theme-script';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 type ResolvedTheme = 'light' | 'dark';
-
-export const THEME_STORAGE_KEY = 'chantia.theme';
 
 interface ThemeContextValue {
   /** What the user asked for — including "follow the system". */
@@ -16,27 +15,6 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
-
-/**
- * Runs before React hydrates, so the page never paints in the wrong theme.
- *
- * Inlined in the document head as a blocking script: anything asynchronous —
- * including a `useEffect` — happens after the first paint, and the flash of a
- * white page on a dark theme is exactly what we are avoiding. Kept to a few
- * lines for that reason.
- */
-export const THEME_INIT_SCRIPT = `
-(function () {
-  try {
-    var stored = localStorage.getItem('${THEME_STORAGE_KEY}');
-    var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    var theme = stored === 'light' || stored === 'dark' ? stored : (prefersDark ? 'dark' : 'light');
-    document.documentElement.dataset.theme = theme;
-  } catch (e) {
-    document.documentElement.dataset.theme = 'light';
-  }
-})();
-`;
 
 function readPreference(): ThemePreference {
   if (typeof window === 'undefined') {

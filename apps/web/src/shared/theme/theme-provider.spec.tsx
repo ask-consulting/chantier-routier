@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { THEME_STORAGE_KEY, ThemeProvider, useTheme } from './theme-provider';
+import { ThemeProvider, useTheme } from './theme-provider';
+import { THEME_STORAGE_KEY } from './theme-script';
 
 function Probe() {
   const { preference, resolved, setPreference } = useTheme();
