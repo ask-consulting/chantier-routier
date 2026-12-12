@@ -133,21 +133,20 @@ export function configureSession(next: SessionTransport): void {
 /**
  * The stored session — or none when the secure store cannot read it
  * (an Android keystore invalidated by a new lock screen, say): then it is
- * dropped, and the person signs in again rather than the app failing. Not in
- * the background: a locked phone cannot read it either, and it is still good.
+ * over, and said so, whoever was reading — the person signs in again, what
+ * they had not sent yet still there. Not in the background: a locked phone
+ * cannot read it either, and it is still good.
  */
 async function storedSession(): Promise<StoredSession | null> {
+  const reading = generation;
   try {
     const raw = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
     return raw ? readBack(raw) : null;
   } catch {
-    if (inBackground()) {
-      return null;
-    }
-    try {
-      await SecureStore.deleteItemAsync(REFRESH_KEY, STORE);
-    } catch {
-      // Nothing more to do: the next sign-in writes over it.
+    // Ended or replaced while it was being read: the next one is not touched.
+    if (!inBackground() && generation === reading) {
+      // The store refusing that too, nothing more to do: the next sign-in writes over it.
+      await endSession('expired').catch(() => undefined);
     }
     return null;
   }
@@ -187,8 +186,19 @@ export function startSession(tokens: SessionTokens): Promise<void> {
 
 async function keepSession(tokens: SessionTokens, how: 'opened' | 'renewed'): Promise<void> {
   const mine = ++generation;
+  const write = () => SecureStore.setItemAsync(REFRESH_KEY, written({ refreshToken: tokens.refreshToken, accountId: tokens.accountId ?? null }), STORE);
+  const locked = inBackground();
   try {
-    await SecureStore.setItemAsync(REFRESH_KEY, written({ refreshToken: tokens.refreshToken, accountId: tokens.accountId ?? null }), STORE);
+    await write().catch(async (error: unknown) => {
+      if (!locked && !inBackground()) {
+        throw error;
+      }
+      // The phone locked meanwhile: written once the app is back.
+      await inForeground();
+      if (generation === mine) {
+        await write();
+      }
+    });
   } catch (error) {
     await endSession('expired');
     throw error;
@@ -270,11 +280,11 @@ async function renew(): Promise<string | null> {
   }
   const started = generation;
   const stored = await storedSession();
-  if (!stored && inBackground()) {
-    return null;
-  }
   if (!stored) {
-    await endSession('expired');
+    // Out of reach, the phone locked; or over already, found unreadable.
+    if (!inBackground() && generation === started) {
+      await endSession('expired');
+    }
     return null;
   }
   const { refreshToken, accountId, target } = stored;
