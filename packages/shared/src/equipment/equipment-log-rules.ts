@@ -8,7 +8,7 @@ import { EQUIPMENT_LOG_ERRORS, EQUIPMENT_LOG_LIMITS, type EquipmentLogError, typ
  */
 
 export interface IEquipmentLogProblem {
-  field: 'date' | 'meterReading' | 'runningHours' | 'breakdownHours' | 'fuelLiters' | 'note';
+  field: 'date' | 'meterReading' | 'runningHours' | 'breakdownHours' | 'tankLiters' | 'stationLiters' | 'note';
   code: EquipmentLogError;
   params?: Record<string, string | number>;
 }
@@ -95,14 +95,29 @@ export function meterWithin(
   return null;
 }
 
-/** Fuel given in a day: none, or from zero to the largest tank, one decimal. */
-export function fuelWithin(liters: number | null): IEquipmentLogProblem | null {
+/** Fuel from one source in a day: none, or from zero to the largest tank, one decimal. */
+export function fuelWithin(liters: number | null, field: 'tankLiters' | 'stationLiters'): IEquipmentLogProblem | null {
   if (liters === null) {
     return null;
   }
   return Number.isFinite(liters) && liters >= 0 && liters <= fuelMax && hasDecimals(liters, fuelDecimals)
     ? null
-    : { field: 'fuelLiters', code: EQUIPMENT_LOG_ERRORS.fuelOutOfRange };
+    : { field, code: EQUIPMENT_LOG_ERRORS.fuelOutOfRange };
+}
+
+/**
+ * The fuel of a day, each fill with its source (docs/30 §11.2): each within
+ * the largest tank, then both together — compared in whole tenths, so
+ * 1200.1 + 799.9 is 2000, not 2000.0000000000002.
+ */
+export function fuelSourcesWithin(tankLiters: number | null, stationLiters: number | null): IEquipmentLogProblem | null {
+  const each = fuelWithin(tankLiters, 'tankLiters') ?? fuelWithin(stationLiters, 'stationLiters');
+  if (each) {
+    return each;
+  }
+  return tenths(tankLiters ?? 0) + tenths(stationLiters ?? 0) > tenths(fuelMax)
+    ? { field: 'stationLiters', code: EQUIPMENT_LOG_ERRORS.fuelOverDay, params: { max: fuelMax } }
+    : null;
 }
 
 export type SiteDay = { ok: true; date: string; clockAdjusted: boolean } | { ok: false; problem: IEquipmentLogProblem };
@@ -133,7 +148,8 @@ export interface IEquipmentLogValues {
   meterReading: number | null;
   runningHours: number;
   breakdownHours: number;
-  fuelLiters: number | null;
+  tankLiters: number | null;
+  stationLiters: number | null;
   note: string | null;
 }
 
@@ -149,7 +165,7 @@ export function equipmentLogProblems(
     day.ok ? null : day.problem,
     meterWithin(values.meterReading, date, neighbours.previous, neighbours.next),
     hoursWithinDay(values.runningHours, values.breakdownHours),
-    fuelWithin(values.fuelLiters),
+    fuelSourcesWithin(values.tankLiters, values.stationLiters),
     values.note !== null && values.note.length > noteMax ? { field: 'note' as const, code: EQUIPMENT_LOG_ERRORS.noteTooLong } : null,
   ].filter((problem): problem is IEquipmentLogProblem => problem !== null);
 }

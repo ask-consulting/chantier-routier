@@ -64,6 +64,53 @@ const show = (team: typeof TEAM | null = TEAM) => {
 const open = async (when = /PK 2\+300/) => fireEvent.click(await screen.findByRole('button', { name: when }));
 const posted = () => api.history.post.map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
 
+describe('the photos of a report (HSE-3), under hse:read only', () => {
+  const PHOTO = `${URL}/e-1/photos/f-2`;
+  const withPhotos = () => {
+    rights.held = new Set(['hse:read']);
+    api.onGet(URL).reply(200, [event({ photos: [{ id: 'f-1' }, { id: 'f-2' }], photoCount: 2 })]);
+  };
+
+  it('asks for a link on the click only, then offers it to open in a new tab', async () => {
+    withPhotos();
+    const link = { id: 'f-2', url: 'https://store.test/f-2?sig=x', expiresAt: new Date(Date.now() + 300_000).toISOString() };
+    api.onGet(PHOTO).reply(200, link);
+    show();
+    await open();
+    expect(screen.getByRole('button', { name: 'Photo 1' })).toBeTruthy();
+    expect(api.history.get.filter((call) => call.url?.includes('/photos/'))).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Photo 2' }));
+    const opened = await screen.findByRole('link', { name: 'Ouvrir la photo 2' });
+    expect(opened.getAttribute('href')).toBe(link.url);
+    expect(opened.getAttribute('target')).toBe('_blank');
+    expect(opened.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(api.history.get.filter((call) => call.url?.includes('/photos/')).map((call) => call.url)).toEqual([PHOTO]);
+  });
+
+  it('lets an expired link go: the button comes back and asks for a new one', async () => {
+    withPhotos();
+    api.onGet(PHOTO).reply(200, { id: 'f-2', url: 'https://store.test/f-2', expiresAt: new Date(Date.now() + 50).toISOString() });
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Photo 2' }));
+    expect(await screen.findByRole('link', { name: 'Ouvrir la photo 2' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Photo 2' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Ouvrir la photo 2' })).toBeNull();
+  });
+
+  it('says a photo not found alike, whatever the reason (404), and offers to try again on any other failure', async () => {
+    withPhotos();
+    api.onGet(PHOTO).reply(404, { message: 'Not Found' });
+    api.onGet(`${URL}/e-1/photos/f-1`).reply(500);
+    show();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Photo 2' }));
+    expect(await screen.findByText('Photo 2 introuvable')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Photo 1' }));
+    expect(await screen.findByRole('button', { name: 'Photo 1 indisponible, réessayer' })).toBeTruthy();
+  });
+});
+
 describe('who sees the reports (docs/36 §5)', () => {
   it('shows nothing, and asks nothing, without hse:report nor hse:read on this worksite', async () => {
     show();
@@ -81,6 +128,8 @@ describe('who sees the reports (docs/36 §5)', () => {
     const detail = screen.getByText('Chute depuis le marchepied du camion.').closest('div') as HTMLElement;
     expect(within(detail).getByText('3 photos')).toBeTruthy();
     expect(within(detail).queryByText(/Blessés/)).toBeNull();
+    // Counted, never opened: no photo to ask for without hse:read.
+    expect(within(detail).queryByRole('button', { name: /^Photo / })).toBeNull();
     // Of a correction, the day alone: no reason drawn, not even empty.
     const correction = within(detail).getByText(/^Corrigée le .*\.$/);
     expect(correction.querySelector('bdi')).toBeNull();

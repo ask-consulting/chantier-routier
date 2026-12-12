@@ -5,10 +5,11 @@ import { fr } from '@/shared/i18n/messages/fr';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { dayBefore } from '@/features/quantities/model/quantity';
 import { checkEntry, neighboursOf, numberOf, type Typed } from './entry';
+import { REFUSALS } from './log';
 
 const today = siteDay();
 const yesterday = dayBefore(today);
-const typed = (more: Partial<Typed> = {}): Typed => ({ meter: '', running: '', breakdown: '', fuel: '', note: '', ...more });
+const typed = (more: Partial<Typed> = {}): Typed => ({ meter: '', running: '', breakdown: '', tank: '', station: '', note: '', ...more });
 const none = { previous: null, next: null };
 
 describe('a number as typed on site', () => {
@@ -31,24 +32,33 @@ describe('the entry, checked as the API will (docs/30 §3)', () => {
   it('empty hours are none, an empty meter or fuel not read, a blank note none', () => {
     expect(checkEntry(typed({ note: '   ' }), today, new Date(), none)).toEqual({
       ok: true,
-      values: { meterReading: null, runningHours: 0, breakdownHours: 0, fuelLiters: null, note: null },
+      values: { meterReading: null, runningHours: 0, breakdownHours: 0, tankLiters: null, stationLiters: null, note: null },
     });
   });
 
   it('a good evening, the note trimmed', () => {
-    expect(checkEntry(typed({ meter: '4 512', running: '7', breakdown: '1', fuel: '120', note: ' flexible ' }), today, new Date(), none)).toEqual({
+    expect(checkEntry(typed({ meter: '4 512', running: '7', breakdown: '1', tank: '100', station: '20', note: ' flexible ' }), today, new Date(), none)).toEqual({
       ok: true,
-      values: { meterReading: 4512, runningHours: 7, breakdownHours: 1, fuelLiters: 120, note: 'flexible' },
+      values: { meterReading: 4512, runningHours: 7, breakdownHours: 1, tankLiters: 100, stationLiters: 20, note: 'flexible' },
     });
   });
 
   it('what cannot be read is said on its field — never sent as a guess', () => {
-    const checked = checkEntry(typed({ meter: 'x', running: 'sept', fuel: '?' }), today, new Date(), none);
+    const checked = checkEntry(typed({ meter: 'x', running: 'sept', tank: '?' }), today, new Date(), none);
     expect(checked.ok ? [] : checked.problems.map((problem) => [problem.field, problem.code])).toEqual([
       ['meterReading', E.meterInvalid],
       ['runningHours', E.hoursInvalid],
-      ['fuelLiters', E.fuelOutOfRange],
+      ['tankLiters', E.fuelOutOfRange],
     ]);
+  });
+
+  it('each fuel source on its own field; both together above the day’s bound, said on the station’s', () => {
+    const station = checkEntry(typed({ running: '7', station: '?' }), today, new Date(), none);
+    expect(station.ok ? [] : station.problems.map((problem) => [problem.field, problem.code])).toEqual([['stationLiters', E.fuelOutOfRange]]);
+    const max = EQUIPMENT_LOG_LIMITS.fuelMax;
+    const over = checkEntry(typed({ running: '7', tank: String(max - 100), station: '100,1' }), today, new Date(), none);
+    expect(over.ok ? [] : over.problems.map((problem) => [problem.field, problem.code])).toEqual([['stationLiters', E.fuelOverDay]]);
+    expect(checkEntry(typed({ running: '7', tank: String(max - 100), station: '100' }), today, new Date(), none).ok).toBe(true);
   });
 
   it('the meter against its neighbours: going back is said', () => {
@@ -104,3 +114,15 @@ describe('the bounds, said', () => {
     expect(texts).toMatch(/\{days\}/);
   });
 });
+
+describe('the words of each refusal (docs/30 §11.2)', () => {
+  it.each([
+    ['fr', fr],
+    ['ar', ar],
+  ])('every code the API may send, the sum of the fuel sources included, has its words in %s', (_locale, messages) => {
+    const said = messages.equipmentDay.errors as Record<string, string>;
+    expect(REFUSALS.filter((refusal) => typeof said[refusal] !== 'string' || said[refusal]!.length === 0)).toEqual([]);
+    expect(REFUSALS).toContain('fuelOverDay');
+  });
+});
+

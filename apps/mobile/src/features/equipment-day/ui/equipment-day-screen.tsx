@@ -28,14 +28,16 @@ type T = (key: string, values?: Record<string, string | number>) => string;
 /** A name in a sentence shown: isolated, so a Latin name keeps its place in an Arabic one. */
 const isolated = (name: string) => `\u2068${name}\u2069`;
 
-/** The values of a day, said in one stretch: « Horomètre 4 512, 7 heures de marche, 1 heure de panne, 120 litres ». */
-export function valuesSaid(values: Pick<QueuedLog, 'meterReading' | 'runningHours' | 'breakdownHours' | 'fuelLiters'>, t: T): string {
+/** The values of a day, said in one stretch: « horomètre 4 512, 7 heures de marche, 1 heure de panne, 100 litres à la cuve, 20 litres à la station ». */
+export function valuesSaid(values: Pick<QueuedLog, 'meterReading' | 'runningHours' | 'breakdownHours' | 'tankLiters' | 'stationLiters'>, t: T): string {
   const hours = (count: number) => `${formatQuantity(count)} ${t('equipmentDay.hourWord', { count })}`;
+  const liters = (count: number) => `${formatQuantity(count)} ${t('equipmentDay.literWord', { count })}`;
   return [
     values.meterReading === null ? null : t('equipmentDay.meterSaid', { n: formatQuantity(values.meterReading) }),
     t('equipmentDay.runningSaid', { hours: hours(values.runningHours) }),
     values.breakdownHours > 0 ? t('equipmentDay.breakdownSaid', { hours: hours(values.breakdownHours) }) : null,
-    values.fuelLiters === null ? null : `${formatQuantity(values.fuelLiters)} ${t('equipmentDay.literWord', { count: values.fuelLiters })}`,
+    values.tankLiters === null ? null : t('equipmentDay.tankSaid', { liters: liters(values.tankLiters) }),
+    values.stationLiters === null ? null : t('equipmentDay.stationSaid', { liters: liters(values.stationLiters) }),
   ]
     .filter((part): part is string => part !== null)
     .join(', ');
@@ -170,7 +172,7 @@ function Entry({ machine, name, worksiteId, date, locale, onDone }: { machine: D
   const { t } = useI18n();
   const colors = useColors();
   const queue = useEquipmentDayQueue();
-  const [typed, setTyped] = useState<Typed>({ meter: '', running: '', breakdown: '', fuel: '', note: '' });
+  const [typed, setTyped] = useState<Typed>({ meter: '', running: '', breakdown: '', tank: '', station: '', note: '' });
   const [problems, setProblems] = useState<IEquipmentLogProblem[]>([]);
   const [busy, setBusy] = useState(false);
   const field = (key: keyof Typed, label: string, numeric = true) => (
@@ -207,7 +209,9 @@ function Entry({ machine, name, worksiteId, date, locale, onDone }: { machine: D
       {field('meter', t('equipmentDay.meter'))}
       {field('running', t('equipmentDay.running'))}
       {field('breakdown', t('equipmentDay.breakdown'))}
-      {field('fuel', t('equipmentDay.fuel'))}
+      {/* In the order of the site: the tank first, then the station. */}
+      {field('tank', t('equipmentDay.tank'))}
+      {field('station', t('equipmentDay.station'))}
       {field('note', t('equipmentDay.note'), false)}
       {problems.length > 0 && (
         <View accessibilityRole="alert">

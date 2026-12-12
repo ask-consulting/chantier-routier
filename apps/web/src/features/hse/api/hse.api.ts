@@ -1,4 +1,4 @@
-import { HSE_LIMITS, type ICancelHseEvent, type ICloseHseEvent, type ICorrectHseEvent, type ICreateHseAction, type ICreateHseEvent, type ICreateSafetyTalk, type IHseEvent, type IHseEventCreated, type IHseOwner, type IHseTeamMember, type ISafetyTalkCreated, type ISafetyTalkPage } from '@chantia/shared';
+import { HSE_LIMITS, type ICancelHseEvent, type ICloseHseEvent, type ICorrectHseEvent, type ICreateHseAction, type ICreateHseEvent, type ICreateSafetyTalk, type IHseEvent, type IHseEventCreated, type IHseOwner, type IHsePhotoLink, type IHseTeamMember, type ISafetyTalkCreated, type ISafetyTalkPage } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
 
 /**
@@ -27,6 +27,15 @@ export function correctHseEvent(worksiteId: string, eventId: string, body: ICorr
 /** `hse:manage`: never deleted — cancelled, with why, and kept. */
 export function cancelHseEvent(worksiteId: string, eventId: string, body: ICancelHseEvent): Promise<IHseEvent> {
   return apiFetch<IHseEvent>(`${eventPath(worksiteId, eventId)}/cancel`, { method: 'POST', data: body });
+}
+
+/**
+ * `hse:read` only: a link that reads one of the report's photos for a few
+ * minutes. Asked for on the click, never kept (`no-store`); unknown, of another
+ * report, or of a report anonymised since — the same 404.
+ */
+export function fetchHsePhotoLink(worksiteId: string, eventId: string, fileId: string): Promise<IHsePhotoLink> {
+  return apiFetch<IHsePhotoLink>(`${eventPath(worksiteId, eventId)}/photos/${encodeURIComponent(fileId)}`);
 }
 
 /** `hse:manage`: an action decided after the report; the report read again comes back — `replayed` when the same `requestId` was already taken. */

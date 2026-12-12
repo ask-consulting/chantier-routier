@@ -130,6 +130,15 @@ export function localInputValue(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/**
+ * The limit a report's problem speaks of, as its own words say it: the hurt
+ * up to `victimsMax`, the photos up to `photosMax` — never one `max` for all,
+ * never a figure written in the words (the phone's guard compares them).
+ */
+export function problemLimit(key: string): { max: number } {
+  return { max: key === 'tooManyPhotos' ? HSE_LIMITS.photosMax : HSE_LIMITS.victimsMax };
+}
+
 /** A name typed by somebody, inside a sentence of the other script: isolated, so it cannot turn the sentence around. */
 export const isolate = (text: string): string => `\u2068${text}\u2069`;
 

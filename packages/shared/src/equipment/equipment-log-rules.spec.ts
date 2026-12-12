@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EQUIPMENT_LOG_ERRORS as E } from '../interfaces/equipment-log.interface';
-import { daysFromTo, equipmentLogProblems, fuelWithin, hoursWithinDay, meterWithin, siteDayOf } from './equipment-log-rules';
+import { daysFromTo, equipmentLogProblems, fuelSourcesWithin, fuelWithin, hoursWithinDay, meterWithin, siteDayOf } from './equipment-log-rules';
 
 // 10 December 2026, 23:30 in Tunis (UTC+1): still the 10th there, already late.
 const now = new Date('2026-12-10T22:30:00Z');
@@ -93,12 +93,25 @@ describe('the hour meter never goes back, nor jumps', () => {
   });
 });
 
-describe('fuel', () => {
-  it.each([null, 0, 120, 120.5, 2000])('%p L fits', (liters) => {
-    expect(fuelWithin(liters)).toBeNull();
+describe('fuel, each fill with its source', () => {
+  it.each([null, 0, 120, 120.5, 2000])('%p L fits, from either source', (liters) => {
+    expect(fuelWithin(liters, 'tankLiters')).toBeNull();
+    expect(fuelWithin(liters, 'stationLiters')).toBeNull();
   });
-  it.each([-0.1, 2000.1, 12.25, Number.NaN])('%p L: fuelOutOfRange', (liters) => {
-    expect(fuelWithin(liters)).toEqual({ field: 'fuelLiters', code: E.fuelOutOfRange });
+  it.each([-0.1, 2000.1, 12.25, Number.NaN])('%p L: fuelOutOfRange, on its own field', (liters) => {
+    expect(fuelWithin(liters, 'tankLiters')).toEqual({ field: 'tankLiters', code: E.fuelOutOfRange });
+    expect(fuelSourcesWithin(null, liters)).toEqual({ field: 'stationLiters', code: E.fuelOutOfRange });
+  });
+  it('takes both sources together up to the largest tank — 1200.1 + 799.9 is 2000 exactly', () => {
+    expect(fuelSourcesWithin(1200.1, 799.9)).toBeNull();
+    expect(fuelSourcesWithin(null, null)).toBeNull();
+    expect(fuelSourcesWithin(2000, null)).toBeNull();
+  });
+  it('refuses both together above it: fuelOverDay, on stationLiters, with the most', () => {
+    expect(fuelSourcesWithin(1200.1, 800)).toEqual({ field: 'stationLiters', code: E.fuelOverDay, params: { max: 2000 } });
+  });
+  it('says a source out of its bounds before the sum', () => {
+    expect(fuelSourcesWithin(2500, 100)).toEqual({ field: 'tankLiters', code: E.fuelOutOfRange });
   });
 });
 
@@ -136,7 +149,7 @@ describe("the day, on Tunis's clock", () => {
 });
 
 describe('every bound at once', () => {
-  const fine = { date: '2026-12-10', meterReading: 4512, runningHours: 7, breakdownHours: 1, fuelLiters: 120, note: 'flexible changé' };
+  const fine = { date: '2026-12-10', meterReading: 4512, runningHours: 7, breakdownHours: 1, tankLiters: 100, stationLiters: 20, note: 'flexible changé' };
   const neighbours = { previous: { reading: 4505.5, on: '2026-12-09' }, next: null };
 
   it('a good evening: nothing to say', () => {
@@ -145,7 +158,7 @@ describe('every bound at once', () => {
 
   it('each wrong field said, the day first', () => {
     const problems = equipmentLogProblems(
-      { date: '2026-12-01', meterReading: 4500, runningHours: 20, breakdownHours: 5, fuelLiters: 3000, note: 'x'.repeat(201) },
+      { date: '2026-12-01', meterReading: 4500, runningHours: 20, breakdownHours: 5, tankLiters: 3000, stationLiters: null, note: 'x'.repeat(201) },
       now,
       neighbours,
     );
