@@ -137,7 +137,8 @@ export function useWorkerForm(worker: IWorker | null = null, current?: CurrentPa
     const rate = rateBlank ? undefined : toStoredAmount(parsedRate);
     const rateChanged = rate !== undefined && !(isEditing && rate === current?.rate);
     const payload = {
-      name: values.name.trim(),
+      // One space between words: searched as it reads, « Ali  Ben Salah » would be found by nobody.
+      name: values.name.trim().replace(/\s+/g, ' '),
       qualification: values.qualification.trim() || null,
       // Open, the way and the amount go together as `pay`; closed, the hourly rate as before.
       ...(WORKER_PAY_READY ? (pay ? { pay } : {}) : rateChanged ? { hourlyRate: rate } : {}),

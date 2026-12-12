@@ -195,6 +195,15 @@ describe('WorkerDrawer, creating', () => {
     });
   });
 
+  it('keeps one space between the words of a name: the search finds it as it reads', async () => {
+    renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
+    fillCreate();
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: ' Amina   Cherif ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]?.data as string).name).toBe('Amina Cherif');
+  });
+
   it('says under the rate a rate past the bound, with the bound — refused by the API on `hourlyRate` (#603)', async () => {
     mockReply(400, { message: 'x', errors: [{ field: 'hourlyRate', code: PAYROLL_ERRORS.rateInvalid, message: 'x', params: { max: PAYROLL_AMOUNT_MAX } }] });
     renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
