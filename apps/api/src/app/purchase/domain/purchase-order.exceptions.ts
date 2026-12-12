@@ -19,6 +19,16 @@ export class UnknownSupplierException extends DomainException {
   }
 }
 
+/** A client key already used for another order: a retry must send the same content. */
+export class PurchaseOrderClientIdTakenException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'This client key was already used for another purchase order';
+    super(message, [{ field: 'clientId', code: 'purchases.errors.clientIdTaken', message }]);
+  }
+}
+
 /** A line names a material that is neither in the catalog nor one of the company's own. */
 export class UnknownOrderMaterialException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';

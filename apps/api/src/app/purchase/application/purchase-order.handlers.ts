@@ -3,9 +3,11 @@ import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@n
 import { randomUUID } from 'node:crypto';
 import { IPurchaseOrder, PurchaseOrderStatus } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { NewPurchaseOrder } from '../domain/purchase-order';
+import { keyedId } from '@shared/digest/keyed-id';
+import { NewPurchaseOrder, sameOrder } from '../domain/purchase-order';
 import {
   PurchaseOrderAlreadyCancelledException,
+  PurchaseOrderClientIdTakenException,
   PurchaseOrderDeliveredException,
   PurchaseOrderNotDeliveredException,
   UnknownOrderMaterialException,
@@ -16,6 +18,7 @@ import {
   CancelPurchaseOrderCommand,
   GetPurchaseOrderQuery,
   GetPurchaseOrdersQuery,
+  IssuedOrderResult,
   IssuePurchaseOrderCommand,
 } from './purchase-order.messages';
 
@@ -34,12 +37,26 @@ export function withoutPrices(order: IPurchaseOrder): IPurchaseOrder {
 const shown = (order: IPurchaseOrder, withPrices: boolean): IPurchaseOrder =>
   withPrices ? order : withoutPrices(order);
 
+/**
+ * Sent again under its client key — by a person, or by a browser whose
+ * connection was cut — an order is given back, never issued twice. Elsewhere
+ * the key has its own column; here it makes the order's id (`keyedId`), which
+ * needs no change to the table: what was ordered never changes, so the order
+ * itself is what a resend is compared with. Two sends at once: the primary
+ * key lets one through, and the other's transaction takes its number back.
+ */
 @CommandHandler(IssuePurchaseOrderCommand)
 export class IssuePurchaseOrderHandler implements ICommandHandler<IssuePurchaseOrderCommand> {
   constructor(@Inject(PURCHASE_ORDER_PORT) private readonly orders: PurchaseOrderPort) {}
 
-  async execute(command: IssuePurchaseOrderCommand): Promise<IPurchaseOrder> {
+  async execute(command: IssuePurchaseOrderCommand): Promise<IssuedOrderResult> {
     const { organizationId, worksiteId, userId, data, withPrices } = command;
+    const id = data.clientId ? keyedId('purchase-order', organizationId, data.clientId) : null;
+    // Before every rule: the supplier or a material may be gone since.
+    const replay = id && (await this.replayOf(id, command));
+    if (replay) {
+      return replay;
+    }
 
     // Another company's supplier is not found either — the tenant filter saw to that.
     if (!(await this.orders.findSupplier(data.supplierId))) {
@@ -56,7 +73,7 @@ export class IssuePurchaseOrderHandler implements ICommandHandler<IssuePurchaseO
     );
 
     const order = NewPurchaseOrder.create({
-      id: randomUUID(),
+      id: id ?? randomUUID(),
       organizationId,
       worksiteId,
       supplierId: data.supplierId,
@@ -66,7 +83,29 @@ export class IssuePurchaseOrderHandler implements ICommandHandler<IssuePurchaseO
       createdById: userId,
       lines,
     });
-    return shown(await this.orders.issue(order, NewPurchaseOrder.yearOf(new Date())), withPrices);
+    try {
+      const issued = await this.orders.issue(order, NewPurchaseOrder.yearOf(new Date()));
+      return { order: shown(issued, withPrices), replayed: false };
+    } catch (error) {
+      // Another send of the same key got there first, at the same instant.
+      const raced = id && (await this.replayOf(id, command));
+      if (raced) {
+        return raced;
+      }
+      throw error;
+    }
+  }
+
+  /** The order issued under this key; null: none. Another author's, worksite's or content: 409. */
+  private async replayOf(id: string, { worksiteId, userId, data, withPrices }: IssuePurchaseOrderCommand): Promise<IssuedOrderResult | null> {
+    const found = await this.orders.findIssued(id);
+    if (!found) {
+      return null;
+    }
+    if (found.createdById !== userId || found.order.worksiteId !== worksiteId || !sameOrder(found.order, data)) {
+      throw new PurchaseOrderClientIdTakenException();
+    }
+    return { order: shown(found.order, withPrices), replayed: true };
   }
 }
 

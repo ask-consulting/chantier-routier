@@ -1,4 +1,10 @@
-import { ICancelPurchaseOrder, ICreatePurchaseOrder } from '@chantia/shared';
+import { ICancelPurchaseOrder, ICreatePurchaseOrder, IPurchaseOrder } from '@chantia/shared';
+
+/** The order issued, or the one already issued under the same client key. */
+export interface IssuedOrderResult {
+  order: IPurchaseOrder;
+  replayed: boolean;
+}
 
 export class IssuePurchaseOrderCommand {
   constructor(
