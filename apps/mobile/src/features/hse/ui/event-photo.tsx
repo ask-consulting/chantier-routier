@@ -1,6 +1,8 @@
 import { ApiError, type IHsePhotoLink } from '@chantia/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
+import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
@@ -34,12 +36,15 @@ export function TalkSheet({ worksiteId, talkId }: { worksiteId: string; talkId: 
  * A safety photo read through a link the API signs for
  * a few minutes: asked for on the press, held by this component alone — never
  * in the query cache, never on the phone, nor the image in the image cache.
- * Past `expiresAt` it goes, and the button asks for a new one.
+ * Past `expiresAt` it goes, and the button asks for a new one. Refused, the
+ * rights are read again — the screen follows them — and nothing is offered.
  */
 function LinkedPhoto({ read, words }: { read: () => Promise<IHsePhotoLink>; words: { label: string; open: string; failed: string; gone: string } }) {
+  const { t } = useI18n();
   const colors = useColors();
+  const queries = useQueryClient();
   const [link, setLink] = useState<IHsePhotoLink | null>(null);
-  const [failed, setFailed] = useState<'gone' | 'retry' | null>(null);
+  const [failed, setFailed] = useState<'gone' | 'refused' | 'retry' | null>(null);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
@@ -62,8 +67,12 @@ function LinkedPhoto({ read, words }: { read: () => Promise<IHsePhotoLink>; word
         setFailed('retry');
       }
     } catch (error) {
+      const status = error instanceof ApiError ? error.status : null;
       // The API's one 404, whatever the reason: never which.
-      setFailed(error instanceof ApiError && error.status === 404 ? 'gone' : 'retry');
+      setFailed(status === 404 ? 'gone' : status === 403 ? 'refused' : 'retry');
+      if (status === 403) {
+        void queries.invalidateQueries({ queryKey: MY_ACCESS_KEY });
+      }
     } finally {
       setPending(false);
     }
@@ -71,6 +80,9 @@ function LinkedPhoto({ read, words }: { read: () => Promise<IHsePhotoLink>; word
 
   if (failed === 'gone') {
     return <AppText variant="muted">{words.gone}</AppText>;
+  }
+  if (failed === 'refused') {
+    return <AppText variant="muted">{t('hse.read.photoRefused', { photo: words.label })}</AppText>;
   }
   if (link) {
     return (

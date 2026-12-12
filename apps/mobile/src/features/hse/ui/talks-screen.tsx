@@ -1,14 +1,14 @@
-import { isSafetyTalkTopic, Permission, type ISafetyTalk } from '@chantia/shared';
+import { isSafetyTalkTopic, type ISafetyTalk } from '@chantia/shared';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { dayLabel } from '@/features/activity/model/activity-text';
 import { useSession } from '@/features/session/session-provider';
 import { useNotKnown } from '@/features/session/ui/not-known';
-import { useAllows } from '@/features/session/use-permission';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { useSafetyTalks } from '../queries';
+import { useHseScope } from '../rights';
 import { TalkSheet } from './event-photo';
 
 /** A name or a text from the API, isolated: it never turns the sentence around it. */
@@ -22,16 +22,15 @@ const isolate = (text: string) => `\u2068${text}\u2069`;
 export function TalksScreen({ worksiteId }: { worksiteId: string }) {
   const { t } = useI18n();
   const { user } = useSession();
-  const allows = useAllows();
-  const may = allows(Permission.HSE_READ, worksiteId) || allows(Permission.HSE_REPORT, worksiteId);
-  const talks = useSafetyTalks(user?.id ?? '', worksiteId, may);
+  const scope = useHseScope(worksiteId);
+  const talks = useSafetyTalks(user?.id ?? '', worksiteId, scope);
   const [opened, setOpened] = useState<string | null>(null);
   const notKnown = useNotKnown();
 
   if (notKnown) {
     return notKnown;
   }
-  if (!may) {
+  if (scope === null) {
     return (
       <Screen>
         <AppText>{t('hse.talks.noAccess')}</AppText>
@@ -41,12 +40,12 @@ export function TalksScreen({ worksiteId }: { worksiteId: string }) {
   const items = talks.data?.pages.flatMap((page) => page.items);
   return (
     <Screen>
-      {!allows(Permission.HSE_READ, worksiteId) && <AppText variant="muted">{t('hse.talks.ownOnly')}</AppText>}
+      {scope !== 'all' && <AppText variant="muted">{t('hse.talks.ownOnly')}</AppText>}
       {items ? (
         items.length === 0 ? (
           <AppText>{t('hse.talks.none')}</AppText>
         ) : (
-          items.map((talk) => <TalkRow key={talk.id} talk={talk} reads={allows(Permission.HSE_READ, worksiteId)} open={opened === talk.id} onToggle={() => setOpened(opened === talk.id ? null : talk.id)} />)
+          items.map((talk) => <TalkRow key={talk.id} talk={talk} reads={scope === 'all'} open={opened === talk.id} onToggle={() => setOpened(opened === talk.id ? null : talk.id)} />)
         )
       ) : talks.isError ? (
         <View style={{ gap: space.sm }}>
@@ -56,7 +55,7 @@ export function TalksScreen({ worksiteId }: { worksiteId: string }) {
       ) : (
         <AppText variant="muted">{t('hse.talks.loading')}</AppText>
       )}
-      {talks.isFetchNextPageError && <AppText variant="muted">{t('hse.talks.moreFailed')}</AppText>}
+      {items && talks.isFetchNextPageError && <AppText variant="muted">{t('hse.talks.moreFailed')}</AppText>}
       {talks.hasNextPage && (
         <Button disabled={talks.isFetchingNextPage} onPress={() => void talks.fetchNextPage()}>
           {t('hse.talks.more')}
@@ -95,7 +94,7 @@ function TalkRow({ talk, reads, open, onToggle }: { talk: ISafetyTalk; reads: bo
             <AppText>{t('hse.talks.who', { names: talk.participants === null ? t('hse.read.reserved') : talk.participants.map(({ name }) => isolate(name)).join(separator) })}</AppText>
           )}
           {talk.notes !== null && <AppText>{t('hse.talks.notes', { text: isolate(talk.notes) })}</AppText>}
-          {/* The right asked again here: a list read before it fell still says there is one. */}
+          {/* Never asked without the right, whatever the list says. */}
           {reads && talk.hasSheet === true && <TalkSheet worksiteId={talk.worksiteId} talkId={talk.id} />}
           {talk.ledByLabel !== null && <AppText variant="muted">{t('hse.talks.ledBy', { name: isolate(talk.ledByLabel) })}</AppText>}
         </View>

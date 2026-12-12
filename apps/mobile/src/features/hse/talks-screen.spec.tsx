@@ -1,10 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Permission, type ISafetyTalk } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
 import HseTalksRoute from '@/app/hse-talks';
 import { SessionProvider } from '@/features/session/session-provider';
+import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks, searchParams } from '@/test/mocks';
@@ -238,6 +239,32 @@ describe('a talk’s signed sheet, opened', () => {
     expect(await screen.findByText('Feuille signée introuvable')).toBeTruthy();
   });
 
+  it('refused: the rights read again, never offered again; the right gone, the sheet goes with the list', async () => {
+    const rights = () => api.history.get.filter((request) => request.url?.endsWith('/me/access')).length;
+    api.onGet(SHEET).reply(403, {});
+    await open();
+    await unfold();
+    const before = rights();
+    await fireEvent.press(screen.getByText('Ouvrir la feuille signée'));
+    expect(await screen.findByText('Feuille signée : accès réservé')).toBeTruthy();
+    expect(screen.queryByText(/Ouvrir la feuille|réessayer/)).toBeNull();
+    await waitFor(() => expect(rights()).toBe(before + 1));
+    expect(asked()).toHaveLength(1);
+  });
+
+  it('refused, hse:read gone: the list is read again under what is left', async () => {
+    api.onGet(SHEET).reply(() => {
+      api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_REPORT]));
+      api.onGet(URL).reply(200, page([]));
+      return [403, {}];
+    });
+    await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Ouvrir la feuille signée'));
+    expect(await screen.findByText('Aucune causerie sur ce chantier.')).toBeTruthy();
+    expect(screen.queryByText(/Feuille signée/)).toBeNull();
+  });
+
   it.each([
     ['none kept', [Permission.HSE_READ], false],
     ['not said', [Permission.HSE_READ], undefined],
@@ -249,5 +276,76 @@ describe('a talk’s signed sheet, opened', () => {
     await unfold();
     expect(screen.getByText('Faite par \u2068Karim Chef\u2069')).toBeTruthy();
     expect(screen.queryByText(/feuille/i)).toBeNull();
+  });
+});
+
+describe('rights read again while the screen is open', () => {
+  const rightsAre = async (permissions: Permission[]) => {
+    api.onGet(`${BASE}/me/access`).reply(200, access(permissions));
+    await act(async () => void (await queries.invalidateQueries({ queryKey: MY_ACCESS_KEY })));
+  };
+  /** Everything of the talks still in memory, as text. */
+  const held = () => JSON.stringify(queries.getQueryCache().findAll({ queryKey: ['hse'] }).map((query) => query.state.data ?? null));
+
+  it('none left: the screen closes, what was read leaves the memory', async () => {
+    await open();
+    await screen.findByText('Chaleur');
+    await rightsAre([Permission.WORKSITE_READ]);
+    expect(await screen.findByText('Vous ne pouvez pas lire les causeries de ce chantier.')).toBeTruthy();
+    expect(screen.queryByText('Chaleur')).toBeNull();
+    expect(held()).not.toMatch(/Hedi|heat/);
+    expect(asked()).toHaveLength(1);
+  });
+
+  it('hse:read alone taken away: the others’ talks leave at once, one’s own are read', async () => {
+    await open();
+    await screen.findByText('Chaleur');
+    api.onGet(URL).reply(200, page([talk({ id: 't2', topic: { code: 'lifting' }, participants: null })]));
+    await rightsAre([Permission.HSE_REPORT]);
+    expect(await screen.findByText('Levage')).toBeTruthy();
+    expect(screen.getByText('Vous voyez les causeries que vous avez faites vous-même.')).toBeTruthy();
+    expect(screen.queryByText('Chaleur')).toBeNull();
+    expect(held()).not.toMatch(/Hedi|heat/);
+  });
+
+  it('timesheet:read taken away from who reads its own: the names leave', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_REPORT, Permission.TIMESHEET_READ]));
+    await open();
+    await fireEvent.press(await screen.findByText('Chaleur'));
+    expect(screen.getByText(/Hedi Jaziri/)).toBeTruthy();
+    api.onGet(URL).reply(200, page([talk({ participants: null })]));
+    await rightsAre([Permission.HSE_REPORT]);
+    expect(await screen.findByText('Qui était là : réservé')).toBeTruthy();
+    expect(held()).not.toMatch(/Hedi/);
+  });
+
+  it('« Voir plus » refused: what was read goes, the rights are read again — asked once, not without end', async () => {
+    api.onGet(URL).reply(({ params }) => ((params as { cursor?: string }).cursor === undefined ? [200, page([talk()], 'abc')] : [403, {}]));
+    await open();
+    await screen.findByText('Chaleur');
+    const rights = () => api.history.get.filter((request) => request.url?.endsWith('/me/access')).length;
+    const before = rights();
+    await fireEvent.press(screen.getByText('Voir plus'));
+    // The rights still say yes: the list is not shown for all that, and may be asked again.
+    expect(await screen.findByText('Les causeries n’ont pas pu être lues. Elles se lisent en ligne seulement.')).toBeTruthy();
+    expect(screen.queryByText(/Chaleur|Voir plus|La suite/)).toBeNull();
+    await waitFor(() => expect(rights()).toBe(before + 1));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+    expect(held()).not.toMatch(/Hedi|heat/);
+    expect(asked()).toHaveLength(2);
+    expect(rights()).toBe(before + 1);
+  });
+
+  it('« Voir plus » refused, the right gone: said', async () => {
+    api.onGet(URL).reply(({ params }) => {
+      if ((params as { cursor?: string }).cursor === undefined) {
+        return [200, page([talk()], 'abc')];
+      }
+      api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ]));
+      return [403, {}];
+    });
+    await open();
+    await fireEvent.press(await screen.findByText('Voir plus'));
+    expect(await screen.findByText('Vous ne pouvez pas lire les causeries de ce chantier.')).toBeTruthy();
   });
 });
