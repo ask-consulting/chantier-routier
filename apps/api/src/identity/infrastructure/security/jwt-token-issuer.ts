@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { IAccessTokenClaims } from '@chantia/shared';
 import { IdentityConfig } from '../../config/identity.config';
 import {
+  AttemptedRotation,
   IssuedAccessToken,
   IssuedOpaqueToken,
   TokenIssuerPort,
@@ -24,17 +25,21 @@ const REFRESH_TOKEN_BYTES = 48;
  * makes revocation and rotation possible. Only its SHA-256 is stored: a database
  * leak yields nothing replayable. Plain SHA-256 (no salt, no stretching) is
  * enough here and deliberately fast — unlike a password, the input already has
- * 384 bits of entropy, so there is nothing to brute-force.
+ * 384 bits of entropy, so there is nothing to brute-force. One made for an
+ * attempt is an HMAC instead, under a key of its own derived from the
+ * access-token secret: worked out again, never kept.
  */
 @Injectable()
 export class JwtTokenIssuer implements TokenIssuerPort {
   private readonly config: IdentityConfig;
+  private readonly rotationKey: Buffer;
 
   constructor(
     private readonly jwtService: JwtService,
     configService: ConfigService,
   ) {
     this.config = configService.getOrThrow<IdentityConfig>('identity');
+    this.rotationKey = Buffer.from(hkdfSync('sha256', this.config.accessTokenSecret, Buffer.alloc(0), 'chantia/refresh-successor/v1', 32));
   }
 
   async issueAccessToken(claims: IAccessTokenClaims): Promise<IssuedAccessToken> {
@@ -48,8 +53,13 @@ export class JwtTokenIssuer implements TokenIssuerPort {
     return { token, expiresIn: this.config.accessTokenTtl };
   }
 
-  issueRefreshToken(): IssuedOpaqueToken {
-    return this.issueOpaque(this.config.refreshTokenTtl);
+  issueRefreshToken(rotation?: AttemptedRotation): IssuedOpaqueToken {
+    return this.issueOpaque(this.config.refreshTokenTtl, rotation && this.tokenFor(rotation));
+  }
+
+  tokenFor({ kind, presented, id, sessionId, userId, attempt }: AttemptedRotation): string {
+    // A JSON list: no two rotations are written alike.
+    return createHmac('sha256', this.rotationKey).update(JSON.stringify([1, kind, presented, id, sessionId, userId, attempt])).digest('base64url');
   }
 
   issueInvitationToken(): IssuedOpaqueToken {
@@ -60,8 +70,7 @@ export class JwtTokenIssuer implements TokenIssuerPort {
     return createHash('sha256').update(token).digest('hex');
   }
 
-  private issueOpaque(ttlSeconds: number): IssuedOpaqueToken {
-    const token = randomBytes(REFRESH_TOKEN_BYTES).toString('base64url');
+  private issueOpaque(ttlSeconds: number, token = randomBytes(REFRESH_TOKEN_BYTES).toString('base64url')): IssuedOpaqueToken {
     return {
       token,
       tokenHash: this.hashToken(token),

@@ -19,6 +19,9 @@ const logger = new Logger('EndReplayedSession');
  * - one of them presented since: every session of the person, be this one over
  *   or not. Two holders, one of them moved on.
  *
+ * One after it presented within its own grace counts as a link of that grace,
+ * so as never presented: its session alone ends, and this is meant.
+ *
  * A chain that cannot be read to its end — a link missing, of another session,
  * or past the longest the grace can make — ends them all.
  */

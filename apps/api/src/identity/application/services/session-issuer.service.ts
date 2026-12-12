@@ -11,7 +11,7 @@ import {
   REFRESH_TOKEN_REPOSITORY_PORT,
   RefreshTokenRepositoryPort,
 } from '../../domain/ports/refresh-token-repository.port';
-import { TOKEN_ISSUER_PORT, TokenIssuerPort } from '../../domain/ports/token-issuer.port';
+import { AttemptedRotation, TOKEN_ISSUER_PORT, TokenIssuerPort } from '../../domain/ports/token-issuer.port';
 
 /** What register, login and refresh all return. */
 export interface IssuedSession {
@@ -57,21 +57,17 @@ export class SessionIssuer {
       replacing?: RefreshToken;
       /** `rotating` is replaced on behalf of another token presented within the grace. */
       inGrace?: boolean;
+      /** What the client asked, with its attempt: the new token can then be given again (`answerAgain`). */
+      attempted?: Pick<AttemptedRotation, 'kind' | 'presented' | 'attempt'>;
     } = {},
   ): Promise<IssuedSession> {
     // One device, one session: a refresh and a switch carry it on, a sign-in
     // starts one — named after its first token.
     const id = randomUUID();
     const sessionId = (options.rotating ?? options.replacing)?.sessionId ?? id;
-    const accessToken = await this.tokenIssuer.issueAccessToken({
-      sub: user.id,
-      org: user.organizationId,
-      role: user.role,
-      email: user.email,
-      sid: sessionId,
-    });
-
-    const refreshToken = this.tokenIssuer.issueRefreshToken();
+    const refreshToken = this.tokenIssuer.issueRefreshToken(
+      options.attempted && { ...options.attempted, id, sessionId, userId: user.id },
+    );
     const next = RefreshToken.issue({
       id,
       sessionId,
@@ -88,13 +84,25 @@ export class SessionIssuer {
     // Written every time, `false` but for a renewal within the grace: never left to a default.
     await (previous ? this.refreshTokens.replace(previous, next, options.rotating !== undefined && options.inGrace === true) : this.refreshTokens.save(next));
 
+    return this.handOut(user, sessionId, refreshToken.token);
+  }
+
+  /** What the client receives, its access token signed now from the account as it is now. Nothing is written. */
+  async handOut(user: User, sessionId: string, refreshToken: string): Promise<IssuedSession> {
+    const accessToken = await this.tokenIssuer.issueAccessToken({
+      sub: user.id,
+      org: user.organizationId,
+      role: user.role,
+      email: user.email,
+      sid: sessionId,
+    });
     const organization = await this.organizations.findById(user.organizationId);
 
     return {
       user,
       currency: organization?.currency ?? DEFAULT_CURRENCY,
       accessToken: accessToken.token,
-      refreshToken: refreshToken.token,
+      refreshToken,
       expiresIn: accessToken.expiresIn,
     };
   }

@@ -10,7 +10,7 @@ import { User } from '../domain/entities/user.entity';
 import { InvitationRepositoryPort } from '../domain/ports/invitation-repository.port';
 import { PasswordHasherPort } from '../domain/ports/password-hasher.port';
 import { RefreshTokenRepositoryPort } from '../domain/ports/refresh-token-repository.port';
-import { IssuedOpaqueToken, TokenIssuerPort } from '../domain/ports/token-issuer.port';
+import { AttemptedRotation, IssuedOpaqueToken, TokenIssuerPort } from '../domain/ports/token-issuer.port';
 import { AccountChanges, AccountFieldChanges, UserRepositoryPort } from '../domain/ports/user-repository.port';
 import {
   AccountDisabledException,
@@ -38,6 +38,7 @@ import { RefreshSessionHandler } from './commands/refresh-session.handler';
 /** The code every invitation here was sent (#126), and the service that keeps its HMAC. */
 const CODE = '042517';
 const CODES = new InvitationCodes({ getOrThrow: () => ({ accessTokenSecret: 'test-secret' }) } as unknown as ConfigService);
+import { ANSWER_AGAIN_MS } from './services/answer-again';
 import { SessionIssuer } from './services/session-issuer.service';
 
 /**
@@ -77,8 +78,14 @@ class FakeTokenIssuer implements TokenIssuerPort {
     return { token: `access-${++this.counter}`, expiresIn: 300 };
   }
 
-  issueRefreshToken(): IssuedOpaqueToken {
-    return this.mint('refresh', 60_000);
+  issueRefreshToken(rotation?: AttemptedRotation): IssuedOpaqueToken {
+    const minted = this.mint('refresh', 60_000);
+    const token = rotation ? this.tokenFor(rotation) : minted.token;
+    return { ...minted, token, tokenHash: this.hashToken(token) };
+  }
+
+  tokenFor({ kind, presented, id, sessionId, userId, attempt }: AttemptedRotation): string {
+    return `made:${JSON.stringify([kind, presented, id, sessionId, userId, attempt])}`;
   }
 
   issueInvitationToken(): IssuedOpaqueToken {
@@ -226,7 +233,7 @@ class InMemoryRefreshTokens implements RefreshTokenRepositoryPort {
   /** Both, or neither: the old one still live, or nothing happens. */
   async replace(old: RefreshToken, next: RefreshToken, inGrace = false): Promise<RefreshToken> {
     if (!this.rows.get(old.id)?.isUsable()) {
-      throw new Error('already replaced');
+      throw new InvalidRefreshTokenException();
     }
     await this.save(next);
     await this.save(old.revoke(next.id, new Date(), inGrace));
@@ -1301,6 +1308,181 @@ describe('switching to another of one’s accounts (PR 2b)', () => {
     await again();
     expect(live()).toEqual([0, 0]);
     vi.useRealTimers();
+  });
+});
+
+describe('a session request sent again with its attempt', () => {
+  let h: Harness;
+  const N1 = 'a'.repeat(64);
+  const N2 = 'b'.repeat(64);
+  const AT_A = 'user-1';
+  const AT_B = 'user-at-b';
+
+  beforeEach(() => {
+    h = setup();
+    const a = User.create({ ...anAccount(h), joinedAt: new Date('2026-11-01') });
+    h.users.rows.set(a.id, a);
+    h.users.rows.set(AT_B, User.create({ ...a, id: AT_B, organizationId: 'org-b' }));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const signIn = async () => (await h.login.execute(new LoginCommand({ email: 'chef@chantier.fr', password: PASSWORD }, null))).refreshToken;
+  const renew = (token: string, attempt: string | null = N1) => h.refresh.execute(new RefreshSessionCommand(token, null, attempt));
+  const switchTo = (token: string, attempt: string | null = N1, target = AT_B, from = AT_A) => h.switchAccount.execute(new SwitchAccountCommand(from, target, token, null, attempt));
+  const refused = (sent: Promise<unknown>) => expect(sent).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+  const live = () => h.refreshTokens.live(AT_A).length + h.refreshTokens.live(AT_B).length;
+  const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+  it.each([
+    ['a renewal', renew, AT_A],
+    ['a switch of company', switchTo, AT_B],
+  ])('gives the same token again for %s, days later, writing nothing — the account as it is now', async (_label, send, arrival) => {
+    const first = await signIn();
+    const lost = await send(first);
+    const rows = structuredClone([...h.refreshTokens.rows.values()]);
+    // The fake's tokens last a minute: the standing one is made to last.
+    const [standing] = h.refreshTokens.live(arrival);
+    h.refreshTokens.rows.set(standing!.id, RefreshToken.issue({ ...standing!, expiresAt: new Date(Date.now() + 30 * 86_400_000) }));
+    const { expiresAt } = h.refreshTokens.rows.get(standing!.id)!;
+    h.users.rows.set(arrival, User.create({ ...h.users.rows.get(arrival)!, role: UserRole.WORKER }));
+
+    for (const wait of [1_000, 60_000, 6 * 86_400_000]) {
+      later(wait);
+      const again = await send(first);
+      expect(again.refreshToken).toBe(lost.refreshToken);
+      expect(again.user).toMatchObject({ id: arrival, role: UserRole.WORKER });
+    }
+    expect(h.refreshTokens.rows.size).toBe(rows.length);
+    expect(h.refreshTokens.rows.get(standing!.id)).toMatchObject({ expiresAt, revokedAt: null });
+  });
+
+  it('gives nothing again after seven days: that session alone ends', async () => {
+    const other = await signIn();
+    const first = await signIn();
+    await renew(first);
+    const [standing] = h.refreshTokens.live(AT_A).slice(-1);
+    const replacedAt = Date.now();
+    h.refreshTokens.rows.set(standing!.id, RefreshToken.issue({ ...standing!, expiresAt: new Date(replacedAt + 30 * 86_400_000) }));
+    const kept = (await h.refreshTokens.findByTokenHash(h.tokenIssuer.hashToken(other)))!;
+    h.refreshTokens.rows.set(kept.id, RefreshToken.issue({ ...kept, expiresAt: new Date(replacedAt + 30 * 86_400_000) }));
+    vi.setSystemTime(replacedAt + ANSWER_AGAIN_MS - 1);
+    await renew(first);
+    vi.setSystemTime(replacedAt + ANSWER_AGAIN_MS);
+    await refused(renew(first));
+    expect(h.refreshTokens.live(AT_A).map((token) => token.id)).toEqual([kept.id]);
+  });
+
+  it('gives nothing again once the token it would give has expired', async () => {
+    const first = await signIn();
+    await renew(first);
+    later(61_000);
+    await refused(renew(first));
+  });
+
+  it('gives nothing again for an account disabled since, and ends its sessions', async () => {
+    const first = await signIn();
+    await renew(first);
+    h.users.rows.set(AT_A, User.create({ ...h.users.rows.get(AT_A)!, active: false }));
+    await refused(renew(first));
+    expect(h.refreshTokens.live(AT_A)).toHaveLength(0);
+  });
+
+  it.each([
+    ['another attempt', (first: string) => renew(first, N2)],
+    ['a switch', (first: string) => switchTo(first)],
+    ['a switch to its own account', (first: string) => switchTo(first, N1, AT_A)],
+  ])('ends that session at once, the others standing, for a renewed token presented with %s', async (_label, send) => {
+    await signIn();
+    const first = await signIn();
+    const given = await renew(first);
+    await refused(send(first));
+    expect(live()).toBe(1);
+    await refused(renew(given.refreshToken, null));
+  });
+
+  it.each([
+    ['another attempt', (first: string) => switchTo(first, N2)],
+    ['another arrival', (first: string) => switchTo(first, N1, AT_A)],
+    ['a renewal', (first: string) => renew(first)],
+  ])('ends that session at once, in both companies, for a switched token presented with %s', async (_label, send) => {
+    await signIn();
+    const first = await signIn();
+    await switchTo(first);
+    await refused(send(first));
+    expect([h.refreshTokens.live(AT_A).length, h.refreshTokens.live(AT_B).length]).toEqual([1, 0]);
+  });
+
+  it('never gives the token of a rotation made without an attempt', async () => {
+    const first = await signIn();
+    await renew(first, null);
+    await refused(renew(first));
+    expect(live()).toBe(0);
+  });
+
+  it('answers nothing more, and ends nothing, for a switched token presented by another account', async () => {
+    const first = await signIn();
+    await switchTo(first);
+    await refused(switchTo(first, N1, AT_B, AT_B));
+    expect(h.refreshTokens.live(AT_B)).toHaveLength(1);
+  });
+
+  it('the token renewed meanwhile without an attempt: that session ends, the others stand; every one, once the last was presented', async () => {
+    for (const presented of [false, true]) {
+      h.refreshTokens.rows.clear();
+      await signIn();
+      const first = await signIn();
+      await renew(first);
+      const second = await renew(first, null);
+      if (presented) {
+        await renew(second.refreshToken, null);
+      }
+      await refused(renew(first));
+      expect([presented, live()]).toEqual([presented, presented ? 0 : 1]);
+    }
+  });
+
+  it('a switch is a 403 or a 404 only while its token stands: once replaced, a 401 whatever else is wrong', async () => {
+    const b = h.users.rows.get(AT_B)!;
+    const a = h.users.rows.get(AT_A)!;
+    const disable = (user: User, active = false) => h.users.rows.set(user.id, User.create({ ...user, active }));
+
+    const standing = await signIn();
+    disable(b);
+    await expect(switchTo(standing)).rejects.toBeInstanceOf(ResourceNotFoundException);
+    disable(b, true);
+    disable(a);
+    await expect(switchTo(standing)).rejects.toBeInstanceOf(AccountDisabledException);
+    disable(a, true);
+    expect((await h.refreshTokens.findByTokenHash(h.tokenIssuer.hashToken(standing)))!.isUsable()).toBe(true);
+
+    // The account left, disabled since: nothing is given, nor ended.
+    await switchTo(standing);
+    disable(a);
+    for (const attempt of [N1, N2, null]) {
+      await refused(switchTo(standing, attempt));
+    }
+    expect(h.refreshTokens.live(AT_B)).toHaveLength(1);
+    disable(a, true);
+    // The account arrived in, disabled since.
+    disable(b);
+    await refused(switchTo(standing, null));
+    await refused(switchTo(standing));
+    expect(h.refreshTokens.live(AT_B)).toHaveLength(0);
+  });
+
+  it('only ends with a 401 a session signed out since', async () => {
+    await signIn();
+    const first = await signIn();
+    await renew(first);
+    const { sessionId } = (await h.refreshTokens.findByTokenHash(h.tokenIssuer.hashToken(first)))!;
+    await h.refreshTokens.revokeSession(sessionId);
+    await refused(renew(first));
+    expect(live()).toBe(1);
   });
 });
 

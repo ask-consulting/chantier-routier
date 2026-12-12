@@ -10,6 +10,7 @@ import {
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
 import { InvalidRefreshTokenException } from '../../domain/exceptions/identity.exceptions';
+import { answerAgain, AnswerAgainDeps, orAnswerAgain } from '../services/answer-again';
 import { endReplayedSession } from '../services/end-replayed-session';
 import { revokeAllSessionsOfPerson } from '../services/revoke-person-sessions';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
@@ -35,8 +36,9 @@ import { RefreshSessionCommand } from './refresh-session.command';
  * Within the grace, a token whose successors were never served is renewed
  * again — from the one still standing, which is revoked in its place: renewals
  * whose answers never reached the client (pages reloaded mid-way) do not end
- * the session. See `renewWithinGrace` for what it takes. Every refusal is the
- * same 401.
+ * the session. See `renewWithinGrace` for what it takes. A client that sent an
+ * attempt is given the same answer again instead (`answerAgain`). Every refusal
+ * is the same 401.
  */
 @CommandHandler(RefreshSessionCommand)
 export class RefreshSessionHandler implements ICommandHandler<RefreshSessionCommand> {
@@ -58,6 +60,12 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
     const stored = await this.refreshTokens.findByTokenHash(tokenHash);
     if (!stored) {
       throw new InvalidRefreshTokenException();
+    }
+
+    const { attempt } = command;
+    const asked = attempt === null ? null : { kind: 'refresh' as const, presented: command.refreshToken, userId: stored.userId, attempt };
+    if (asked && stored.replacedBy !== null) {
+      return answerAgain(stored, asked, this.answering());
     }
 
     // Revoked: over. Revoked because it was rotated, and presented again past
@@ -85,10 +93,8 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
       throw new InvalidRefreshTokenException();
     }
 
-    return this.sessionIssuer.issueFor(user, {
-      userAgent: command.userAgent,
-      rotating: stored,
-    });
+    const attempted = asked ?? undefined;
+    return orAnswerAgain(this.sessionIssuer.issueFor(user, { userAgent: command.userAgent, rotating: stored, attempted }), asked, this.answering());
   }
 
   /**
@@ -154,5 +160,9 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
     // Said, by ids only: how often a renewal's answer is lost is worth knowing.
     this.logger.warn(`Refresh token renewed again within the grace: account ${link.userId}, session ${link.sessionId}, from ${link.id}, after ${walked} link(s)`);
     return session;
+  }
+
+  private answering(): AnswerAgainDeps {
+    return { users: this.users, refreshTokens: this.refreshTokens, tokenIssuer: this.tokenIssuer, sessionIssuer: this.sessionIssuer };
   }
 }
