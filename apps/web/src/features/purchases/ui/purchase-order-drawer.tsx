@@ -160,7 +160,7 @@ export function PurchaseOrderDrawer({
 
           <fieldset disabled={fixed} className="flex min-w-0 flex-col gap-section">
 
-            <fieldset className="flex flex-col gap-stack">
+            <fieldset className="flex min-w-0 flex-col gap-stack">
               <Select
                 label={t('supplier')}
                 required
@@ -172,7 +172,7 @@ export function PurchaseOrderDrawer({
                 onChange={(event) => setSupplierId(event.target.value)}
                 hint={suppliers.data?.length === 0 ? t('noSupplier') : undefined}
               />
-              <div className="grid gap-stack sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
                 <Field label={t('orderedOn')} type="date" required value={orderedOn} onChange={(event) => setOrderedOn(event.target.value)} />
                 <Field
                   label={t('expectedOn')}
@@ -184,7 +184,7 @@ export function PurchaseOrderDrawer({
               </div>
             </fieldset>
 
-            <fieldset className="flex flex-col gap-stack">
+            <fieldset className="flex min-w-0 flex-col gap-stack">
               <legend className="mb-2 text-sm font-semibold">{t('lines')}</legend>
               {parsed.map(({ line, lineTotal }, index) => (
                 <div key={line.key} className="flex flex-col gap-3 rounded-lg border border-border p-3">
@@ -206,7 +206,7 @@ export function PurchaseOrderDrawer({
                     value={line.materialId}
                     onChange={(picked) => change(line.key, { materialId: picked?.id ?? '', unit: picked?.unit ?? null })}
                   />
-                  <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <Field
                       label={line.unit ? t('quantityIn', { unit: line.unit }) : t('quantity')}
                       inputMode="decimal"
