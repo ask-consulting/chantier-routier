@@ -33,12 +33,12 @@ describe('the consumptions, the controller', () => {
 
   it('passes the bounds as they came — the handler judges them — and a taskId only if it is a uuid', async () => {
     const { controller, queryBus } = buses(false);
-    await controller.list('w', '2026-12-01', ['2026-12-07'], undefined);
+    await controller.list(false, 'w', '2026-12-01', ['2026-12-07'], undefined);
     expect(queryBus.execute).toHaveBeenLastCalledWith(new ListConsumptionsQuery('w', '2026-12-01', '', undefined));
     const task = '6f0c1a8e-3b7d-4c2a-9e1f-0a1b2c3d4e5f';
-    await controller.list('w', '2026-12-01', '2026-12-07', task);
+    await controller.list(false, 'w', '2026-12-01', '2026-12-07', task);
     expect(queryBus.execute).toHaveBeenLastCalledWith(new ListConsumptionsQuery('w', '2026-12-01', '2026-12-07', task));
-    expect(() => controller.list('w', '2026-12-01', '2026-12-07', 'x')).toThrow(BadRequestException);
-    expect(() => controller.list('w', '2026-12-01', '2026-12-07', [task])).toThrow(BadRequestException);
+    expect(() => controller.list(false, 'w', '2026-12-01', '2026-12-07', 'x')).toThrow(BadRequestException);
+    expect(() => controller.list(false, 'w', '2026-12-01', '2026-12-07', [task])).toThrow(BadRequestException);
   });
 });
