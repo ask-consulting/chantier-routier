@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Permission } from '../enums/permission.enums';
-import { COMPANY_PRIVILEGES, grantedByAdministratorsOnly, needsWorksite, normalizePermissions, PERMISSION_CATALOG } from './permission-catalog';
+import { UserRole } from '../enums/user.enums';
+import { COMPANY_PRIVILEGES, grantedByAdministratorsOnly, HSE_MANAGE_NEEDS_READ, managesHseWithoutReading, needsWorksite, normalizePermissions, PERMISSION_CATALOG } from './permission-catalog';
+import { permissionsForRole } from './role-permissions';
 
 describe('the permission catalogue', () => {
   it('holds every permission exactly once — a new one cannot be forgotten in the editor', () => {
@@ -25,6 +27,15 @@ describe('the permission catalogue', () => {
     expect(COMPANY_PRIVILEGES.has(Permission.WORKER_READ)).toBe(false);
     expect(COMPANY_PRIVILEGES.has(Permission.BUDGET_READ)).toBe(false);
     expect(grantedByAdministratorsOnly([Permission.PAYROLL_READ])).toBe(true);
+  });
+
+  it('tells a profile that manages safety reports without reading them — no base profile does', () => {
+    expect(managesHseWithoutReading([Permission.HSE_MANAGE, Permission.HSE_REPORT])).toBe(true);
+    expect(managesHseWithoutReading([Permission.HSE_MANAGE, Permission.HSE_READ])).toBe(false);
+    expect(managesHseWithoutReading([Permission.HSE_READ])).toBe(false);
+    expect(managesHseWithoutReading([])).toBe(false);
+    expect(Object.values(UserRole).filter((role) => managesHseWithoutReading(permissionsForRole(role)))).toEqual([]);
+    expect(HSE_MANAGE_NEEDS_READ).toBe('access.errors.manageNeedsRead');
   });
 
   it('keeps known permissions, once, in its own order', () => {

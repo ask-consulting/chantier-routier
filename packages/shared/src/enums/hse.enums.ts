@@ -30,5 +30,5 @@ export type SafetyTalkTopic = (typeof SAFETY_TALK_TOPICS)[number];
 
 export const isSafetyTalkTopic = (value: unknown): value is SafetyTalkTopic => typeof value === 'string' && (SAFETY_TALK_TOPICS as readonly string[]).includes(value);
 
-/** Worked out by the API: `open` while an action is not done — or none was decided on an accident. */
+/** Worked out, never kept (`hseEventState`): `open` while an action is not done — or while an accident has none and is not closed with why. */
 export type HseEventState = 'open' | 'closed';
