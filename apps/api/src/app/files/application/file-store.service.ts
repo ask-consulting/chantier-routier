@@ -34,8 +34,8 @@ export class FileStoreService implements FileStore {
     this.ttlSeconds = config.getOrThrow<StorageConfig>('storage').urlTtlSeconds;
   }
 
-  usedBytes(): Promise<number> {
-    return this.files.usedBytes();
+  spaceUsed(): Promise<number> {
+    return this.files.spaceUsed();
   }
 
   findForWorksite(fileId: string, worksiteId: string, kind: FileKind, uploadedById?: string): Promise<IStoredFile | null> {

@@ -37,8 +37,17 @@ export interface FileRepositoryPort {
   findById(id: string): Promise<StoredFileRecord | null>;
   /** The worksite exists in the caller's company, and is not deleted. */
   worksiteIsLive(worksiteId: string): Promise<boolean>;
-  /** What the caller's company keeps, in bytes. */
+  /**
+   * The bytes of the company's files, its tender drafts left out: what a photo
+   * or a receipt is refused on. A draft forgotten at the office never keeps a
+   * photo of the site from being sent.
+   */
   usedBytes(): Promise<number>;
+  /**
+   * The files and the tender drafts not validated — once validated, they are
+   * files: what `GET /organization/storage` says, and a tender is refused on.
+   */
+  spaceUsed(): Promise<number>;
   /**
    * Files of a kind a business row must claim, sent before `before` and still
    * claimed by none — oldest first, `limit` at most. Across every company: for
@@ -106,6 +115,6 @@ export interface FileStore {
    * and none did, past their grace — row and bytes. The number removed.
    */
   purgeUnclaimed(): Promise<number>;
-  /** What the caller's company keeps in files, in bytes: another module's own count adds to it against the quota. */
-  usedBytes(): Promise<number>;
+  /** The bytes of the company's files and of its tender drafts not validated: what a tender is refused on. */
+  spaceUsed(): Promise<number>;
 }
