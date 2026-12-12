@@ -30,6 +30,11 @@ export function formatDay(date: string, locale: string): string {
   return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
 }
 
+/** The same day, short: « 1 déc. 2026 », for a label. */
+export function formatShortDay(date: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+}
+
 /** An instant on the site's clock: « 07:45 ». */
 export function siteTime(instant: string, locale: string): string {
   return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : 'fr-TN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: SITE_TIME_ZONE }).format(new Date(instant));
