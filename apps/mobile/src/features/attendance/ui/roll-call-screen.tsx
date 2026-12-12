@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
 import { keptSaid } from '@/features/journal/model/day';
-import { I18nManager, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, I18nManager, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission, useAccessKnown } from '@/features/session/use-permission';
@@ -21,7 +21,7 @@ import { useTextRoom } from '@/shared/ui/text-room';
 import { ABSENCE_KIND_READY } from '../absence-ready';
 import { attendanceKeys } from '../api';
 import { lastWorksite, rememberWorksite } from '../last-worksite';
-import { attendanceError, dayLabel, MAX_REASON, readError, reasonError } from '../model/attendance';
+import { attendanceError, dayLabel, isLeave, leaveAtStake, MAX_REASON, readError, reasonError } from '../model/attendance';
 import { useAttendanceQueue } from '../offline/queue-provider';
 import type { KeptDay, KeptWorksite } from '../offline/storage';
 import { useAttendanceDay, useCorrectAttendance, useMyWorksites, useValidateDay } from '../queries';
@@ -188,6 +188,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const where = useRollCallPosition(canManage);
 
   const [confirming, setConfirming] = useState(false);
+  const [askedAll, setAskedAll] = useState(false);
   // A message key, said at display: a change of language says it again.
   const [dayError, setDayError] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState<Entry | null>(null);
@@ -226,6 +227,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
     const tapped = queued(entry);
     return tapped && tapped.refused === undefined && tapped.absence !== undefined ? tapped.absence : (entry.absence ?? null);
   };
+  const onLeave = (entry: Entry) => shown(entry) === false && leaveAtStake(absenceOf(entry));
   const waiting = queue.taps.filter((tap) => tap.worksiteId === worksite.id && tap.date === date && tap.refused === undefined).length;
   const present = roll.entries.filter((entry) => shown(entry) === true).length;
   const untapped = roll.entries.filter((entry) => shown(entry) === null).length;
@@ -246,7 +248,16 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
     }
     // Present: the task is left to the API, which takes the worker's only one.
     const next = taskId === undefined ? shown(entry) !== true : true;
-    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: next, ...(taskId === undefined ? {} : { taskId }), ...versionFor(entry, { present: next }) });
+    const send = () => queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: next, ...(taskId === undefined ? {} : { taskId }), ...versionFor(entry, { present: next }) });
+    if (!onLeave(entry)) {
+      send();
+      return;
+    }
+    // A whole day of leave would go: asked first, and nothing changes without the answer.
+    Alert.alert(t('attendance.leave.ask'), isolated(entry.workerName), [
+      { text: t('attendance.leave.keep'), style: 'cancel' },
+      { text: t('attendance.leave.remove'), style: 'destructive', onPress: send },
+    ]);
   };
 
   // Under « Absent »: the same reason again takes it off; a part keeps the reason.
@@ -254,8 +265,12 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
     queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: false, absence, ...versionFor(entry, { present: false, absence }) });
   };
 
+  // Whoever is on leave is left as they are: only a tap on their own row takes it off, once asked.
+  const toMark = roll.entries.filter((entry) => shown(entry) !== true && !onLeave(entry));
+  const leftOnLeave = roll.entries.filter(onLeave).length;
   const everybody = () => {
-    for (const entry of roll.entries.filter((candidate) => shown(candidate) !== true)) {
+    setAskedAll(true);
+    for (const entry of toMark) {
       queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: true, ...versionFor(entry, { present: true }) });
     }
   };
@@ -343,9 +358,14 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
       {!locked && !unread && canRecord && roll.entries.length > 0 ? <LikeYesterday accountId={accountId} worksiteId={worksite.id} date={date} today={roll} /> : null}
 
       {!locked && !unread && canRecord && roll.entries.length > 0 ? (
-        <Button onPress={everybody} disabled={present === roll.entries.length}>
+        <Button onPress={everybody} disabled={toMark.length === 0}>
           {t('attendance.everybody')}
         </Button>
+      ) : null}
+      {!locked && !unread && canRecord && leftOnLeave > 0 && (askedAll || toMark.length === 0) ? (
+        <View accessibilityLiveRegion="polite">
+          <AppText variant="muted">{t('attendance.leave.untouched', { count: leftOnLeave })}</AppText>
+        </View>
       ) : null}
 
       {roll.entries.map((entry) => {
@@ -358,13 +378,15 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
         const taskId = (sending ? inQueue.taskId : undefined) ?? entry.taskId;
         const task = entry.tasks.find((candidate) => candidate.id === taskId);
         const absence = ABSENCE_KIND_READY && here === false ? absenceOf(entry) : null;
-        const why = absence ? `${t(`attendance.absence.kind.${absence.kind}`)}${absence.part === AbsencePart.HALF ? `, ${t('attendance.absence.part.half')}` : ''}` : null;
+        // A leave is said whatever the switch: it is what the day is paid on.
+        const leave = !absence && here === false && isLeave(absenceOf(entry)) ? t('attendance.leave.word') : null;
+        const why = absence ? `${t(`attendance.absence.kind.${absence.kind}`)}${absence.part === AbsencePart.HALF ? `, ${t('attendance.absence.part.half')}` : ''}` : leave;
         return (
           <View key={entry.workerId} style={{ gap: space.xs }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
             <Pressable
               accessibilityRole={editable ? 'button' : undefined}
-              accessibilityLabel={`${entry.workerName}, ${state}${sending ? `, ${t('attendance.sending')}` : ''}`}
+              accessibilityLabel={`${entry.workerName}, ${state}${why ? `, ${why}` : ''}${sending ? `, ${t('attendance.sending')}` : ''}`}
               accessibilityState={{ selected: here === true, disabled: !editable, busy: sending }}
               disabled={!editable}
               onPress={() => tap(entry)}

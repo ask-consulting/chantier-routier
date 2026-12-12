@@ -1,4 +1,4 @@
-import { ApiError, type IAttendanceDay } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, ApiError, type IAttendanceDay, type IDayAbsence } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 
 /** The worksites' clock: every day of the roll call is a day in Tunisia, wherever the phone is set. */
@@ -45,6 +45,12 @@ export function reasonError(reason: string): string | null {
   }
   return null;
 }
+
+/** A leave, paid or not: said on the roll call even while the reasons are not shown. */
+export const isLeave = (absence: IDayAbsence | null | undefined): boolean => absence?.kind === AbsenceKind.PAID_LEAVE || absence?.kind === AbsenceKind.UNPAID_LEAVE;
+
+/** A leave « present » would take off: a whole day of it. Half a day stays. */
+export const leaveAtStake = (absence: IDayAbsence | null | undefined): boolean => isLeave(absence) && absence?.part === AbsencePart.FULL;
 
 const BY_CODE: Record<string, string> = {
   'form.errors.attendanceInFuture': 'attendance.errors.inFuture',
