@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { InvitationStatus, isInvitationActionable, type IInvitationListItem } from '@chantia/shared';
 import { useIsAdministrator } from '@/features/auth';
 import { Button, ConfirmDialog } from '@/shared/ui';
+import { cn } from '@/shared/lib/cn';
 import { DeleteIcon, RefreshIcon, UnlockIcon } from '@/shared/lib/icons';
 import { useCancelInvitation, useResendInvitation, useUnlockInvitationCode } from '../api/invitation.queries';
 import { unlockRefusal } from '../model/unlock-refusal';
@@ -53,8 +54,9 @@ export function InvitationActions({
 
   return (
     <div className="flex flex-col items-end gap-1">
-      {/* On a phone the three do not fit on one line in French: a button goes below whole, never out of the card. */}
-      <div className="flex flex-wrap items-center justify-end gap-1 whitespace-nowrap">
+      {/* On a phone's card the three do not fit on one line in French: a button goes below whole, never out of the card.
+        * In the table they stay side by side: wrapped, their column would shrink to one icon. */}
+      <div className={cn('flex items-center gap-1', compact && 'flex-wrap justify-end whitespace-nowrap')}>
         <Button
           variant="ghost"
           size={compact ? 'sm' : 'icon'}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InvitationStatus, type IInvitationListItem } from '@chantia/shared';
@@ -203,6 +203,9 @@ describe('unlocking the code of an invitation', () => {
     const card = screen.getByRole('listitem');
     const actions = [...card.querySelectorAll('button')].find((button) => button.textContent === 'Débloquer le code')!.parentElement!;
     expect(actions.className.split(' ')).toEqual(expect.arrayContaining(['flex-wrap', 'whitespace-nowrap']));
+    // Not in the table: its column would shrink to one icon, and every row grow.
+    const inTable = within(screen.getByRole('table')).getAllByRole('button')[0]!.parentElement!;
+    expect(inTable.className).toBe('flex items-center gap-1');
   });
 
   it('is offered to an administrator only, and on a pending invitation only', () => {
