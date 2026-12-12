@@ -24,6 +24,10 @@ import { entryError, latestExpenseDay, RESTART_AFTER, siteDay } from '../model/e
 import { machineName, paysMachine } from '../model/expense-equipment';
 import { EXPENSE_EQUIPMENT_READY } from '../model/ready';
 
+/** A select, greyed when it is closed, as the fields are. */
+const SELECT =
+  'rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-fg-muted';
+
 /**
  * One try at recording an expense: its key, the worksite it is for, and the
  * receipt once sent. Fixed at the first send — a retry after an answer lost
@@ -114,6 +118,10 @@ export function ExpenseForm({
     if (sending.current) {
       return;
     }
+    // Refused for its machine, nothing was recorded: sent again without it, as
+    // the button says, under the same key. All else goes as it was.
+    const machine = failure === 'equipmentId' ? '' : machineId;
+    setEquipmentId(machine);
     setFailure(null);
     if (!type) {
       setFailure('type');
@@ -160,7 +168,7 @@ export function ExpenseForm({
         receiptFileId,
         // On an advance only: on any other kind, the API refuses it.
         ...(advance ? { workerId } : {}),
-        ...(machineId ? { equipmentId: machineId } : {}),
+        ...(machine ? { equipmentId: machine } : {}),
       }, signal);
       setRecorded(expense);
       await queryClient.invalidateQueries({ queryKey: expenseKeys.ofWorksite(current.worksiteId) });
@@ -259,7 +267,7 @@ export function ExpenseForm({
               }}
               required
               disabled={held}
-              className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+              className={SELECT}
             >
               <option value="" disabled>
                 {t('chooseType')}
@@ -291,7 +299,7 @@ export function ExpenseForm({
                   .filter(Boolean)
                   .join(' ')}
                 disabled={held || team.isPending}
-                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+                className={SELECT}
               >
                 <option value="" disabled>
                   {t('chooseWorker')}
@@ -359,7 +367,7 @@ export function ExpenseForm({
                 aria-invalid={failure === 'equipmentId' ? true : undefined}
                 aria-describedby={`${machineField}-said`}
                 disabled={held || !machines.data?.length}
-                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+                className={SELECT}
               >
                 <option value="">{t('noMachine')}</option>
                 {machines.data?.map((machine) => (
@@ -391,7 +399,7 @@ export function ExpenseForm({
                 value={taskId}
                 disabled={held}
                 onChange={(event) => setTaskId(event.target.value)}
-                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+                className={SELECT}
               >
                 <option value="">{t('generalCosts')}</option>
                 {tasks.map((task) => (
@@ -427,7 +435,7 @@ export function ExpenseForm({
           </label>
 
           <Button type="submit" variant="primary" loading={pending}>
-            {t(attempt ? 'retry' : 'submit')}
+            {t(failure === 'equipmentId' ? 'sendWithoutMachine' : attempt ? 'retry' : 'submit')}
           </Button>
         </form>
       </CardBody>

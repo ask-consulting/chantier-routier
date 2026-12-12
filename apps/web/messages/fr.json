@@ -2348,11 +2348,12 @@
       "invalid": "Un champ n’est pas accepté. Vérifiez la saisie.",
       "network": "Pas de réponse. Renvoyez : la dépense ne sera enregistrée qu’une fois.",
       "failed": "L’enregistrement a échoué. Renvoyez.",
-      "equipmentId": "Cet engin n'est pas affecté à ce chantier ce jour-là. Choisissez-en un autre, ou aucun.",
+      "equipmentId": "Cet engin n'est pas affecté à ce chantier ce jour-là : rien n'a été enregistré. Envoyez la dépense sans engin, ou recommencez pour en choisir un autre.",
       "worker": "Choisissez l'ouvrier qui reçoit l'avance.",
       "workerId": "Cet ouvrier ne peut pas recevoir d'avance sur ce chantier. Choisissez-en un de l'équipe."
     },
     "restart": "Recommencer avec une nouvelle saisie",
+    "sendWithoutMachine": "Envoyer sans engin",
     "task": "Tâche",
     "generalCosts": "Frais généraux du chantier",
     "machine": "Engin (facultatif)",

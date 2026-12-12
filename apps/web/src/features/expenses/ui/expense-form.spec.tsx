@@ -470,6 +470,25 @@ describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
     expect(asked()).toHaveLength(2);
   });
 
+  it('refused, « Envoyer sans engin »: the same expense under the same key, without it — and still without it after a cut', async () => {
+    api.onPost('/worksites/w-1/expenses').reply(400, { message: 'x', errors: [{ field: 'equipmentId', code: EXPENSE_ERRORS.invalid, message: 'x' }] });
+    open();
+    fill();
+    await choose('Niveleuse · NIV-2', GRADER.id);
+    send();
+    const without = await screen.findByRole('button', { name: 'Envoyer sans engin' });
+    api.onPost('/worksites/w-1/expenses').networkError();
+    fireEvent.click(without);
+    const again = await screen.findByRole('button', { name: 'Renvoyer' });
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    fireEvent.click(again);
+    expect(await screen.findByRole('button', { name: 'Une autre dépense' })).toBeTruthy();
+    const [first, second, third] = posted().map(({ body }) => body);
+    const { equipmentId, ...rest } = first;
+    expect(equipmentId).toBe(GRADER.id);
+    expect([second, third]).toEqual([rest, rest]);
+  });
+
   it('gone from the list read again: chosen no more, nor sent', async () => {
     const view = open();
     fill();
@@ -519,6 +538,9 @@ describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
     send();
     expect((await screen.findAllByText(/n'est pas affecté à ce chantier ce jour-là/)).length).toBeGreaterThan(0);
     expect(picker().getAttribute('aria-invalid')).toBe('true');
+    // The list is closed, and nothing offers to send the same machine again.
+    expect(picker().disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Renvoyer' })).toBeNull();
     const before = asked().length;
     fireEvent.click(screen.getByRole('button', { name: 'Recommencer avec une nouvelle saisie' }));
     expect(picker().value).toBe('');
