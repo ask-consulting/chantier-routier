@@ -6,7 +6,6 @@ import { formatQuantity } from '@/features/deliveries/model/delivery';
 import { formatDay } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
-import { SessionChangedError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space, text } from '@/shared/theme/tokens';
@@ -31,9 +30,6 @@ export function StatementScreen({ id }: { id: string }) {
  * is a refusal, in a key.
  */
 function failureOf(error: unknown): 'noAnswer' | 'changed' | 'measurements.notYours' | 'measurements.sendFailed' {
-  if (error instanceof SessionChangedError) {
-    return 'measurements.sendFailed';
-  }
   if (!(error instanceof ApiError) || error.status >= 500 || error.status === 408) {
     return 'noAnswer';
   }

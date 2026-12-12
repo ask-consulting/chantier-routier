@@ -218,7 +218,7 @@ describe('the statements, for the client’s engineer', () => {
       api.onPost(`${ONE_URL}/signature`).timeout();
       await signNow();
       expect(await screen.findByText(/^Visé par ⁨Nadia K\.⁩/)).toBeTruthy();
-      expect(screen.queryByText(/Pas de réponse|rien n’a été enregistré/)).toBeNull();
+      expect(screen.queryByText(/Pas de réponse|rien n’a été enregistré|a changé/)).toBeNull();
       expect(offered()).toBe(0);
     });
 
@@ -261,6 +261,16 @@ describe('the statements, for the client’s engineer', () => {
       expect(offered()).toBe(2);
     });
 
+    it('a reading given up before its answer: still no button, and it can be asked again', async () => {
+      api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(() => new Promise(() => undefined));
+      api.onPost(`${ONE_URL}/signature`).timeout();
+      await signNow();
+      await settle();
+      await act(async () => client.cancelQueries());
+      expect(screen.getByText('Réessayer de lire')).toBeTruthy();
+      expect(offered()).toBe(0);
+    });
+
     it('a refusal done: out of the engineer’s sight, said to wait no longer — never whose doing', async () => {
       api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(404);
       api.onPost(`${ONE_URL}/refusal`).timeout();
@@ -292,7 +302,7 @@ describe('the statements, for the client’s engineer', () => {
       let reads = 0;
       api.onGet(ONE_URL).reply(() => {
         reads += 1;
-        return reads === 1 ? [200, statement()] : reads === 2 ? [503, {}] : new Promise(() => undefined);
+        return reads === 1 ? [200, statement()] : new Promise(() => undefined);
       });
       api.onPost(`${ONE_URL}/signature`).timeout();
       await open(<StatementScreen id="st-1" />, SIGNER, null, client);
@@ -302,7 +312,7 @@ describe('the statements, for the client’s engineer', () => {
       await screen.unmount();
       await open(<StatementScreen id="st-1" />, SIGNER, null, client);
       await settle();
-      expect(reads).toBe(3);
+      expect(reads).toBe(2);
       expect(screen.getByText('Attachement n° 3')).toBeTruthy();
       expect(offered()).toBe(0);
     });
