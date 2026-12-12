@@ -221,6 +221,10 @@ Les règles qui comptent :
      ni présence.
    - La date est bornée comme la déclaration (`reportDateInRange`). Hors de la plage, la
      route répond 400 `reportDateOutOfRange`.
+   - **Corriger un accident ancien** : l'écran demande l'équipe avec la date du jour, pas celle
+     de l'accident. Une date trop ancienne reçoit le même 400.
+   - **`hse:manage` sans `hse:report`** reçoit un 403 : l'écran de correction garde les victimes
+     déjà nommées, sans pouvoir en choisir d'autres.
    - Le droit seul décide : le profil de base `WORKER` n'a pas `hse:report`, donc il reçoit
      403, sans exception codée sur un nom de profil. Un intervenant extérieur reçoit 403 aussi.
    - Ordre des réponses : 404 pour un chantier hors de portée ou d'une autre entreprise, puis
