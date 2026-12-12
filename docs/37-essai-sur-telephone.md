@@ -7,7 +7,7 @@ Ce plan sert au premier build de test Android. Une personne seule le suit, avec 
 ## Avant de commencer
 
 - Un téléphone Android, si possible celui d'un chef de chantier plutôt qu'un modèle récent. Notez le modèle et la version d'Android.
-- L'application installée depuis le lien de test.
+- L'application installée depuis le lien de test. Son icône est le logo Chantia (provisoire, à confirmer par le PO).
 - Un compte de chef de chantier, dans une entreprise **de test** : le pointage validé et les dépenses saisies y restent.
 - Sur le chantier de test : au moins trois ouvriers affectés et une commande de matières en attente. Le bureau les prépare sur le web.
 - Le web ouvert sur un ordinateur, avec un compte du bureau, pour vérifier ce qui arrive.
@@ -98,6 +98,8 @@ Notez chaque mot qui sonne faux : c'est le bon moment pour le corriger. Remettez
 - **Téléphone plein** : remplissez la mémoire avec des vidéos, puis saisissez une dépense en mode avion. L'application ne doit jamais dire « gardée » si elle n'a pas pu la garder : elle demande de libérer de la place.
 - **En plein soleil, avec des gants** : les boutons du pointage se touchent-ils bien ?
 
+- **Clavier ouvert** : dans une dépense, tapez le montant, puis touchez « Carburant » sans fermer le clavier. Un seul appui suffit. Faites défiler : « Enregistrer la dépense » reste accessible.
+
 ## Ce que l'essai ne montre pas encore
 
 Ces parties sont fermées dans ce build, c'est normal de ne pas les voir : la sécurité (accidents et causeries), le relevé des engins, les motifs d'absence, les dépendances du planning, la position au pointage et le rapport du jour partagé.
@@ -134,8 +136,10 @@ La feuille de partage se vérifie avec le rapport du jour, quand il sera ouvert 
 
 ## Pour un développeur, à part
 
+- **Chaque correctif demande un nouvel APK** : les mises à jour à distance sont coupées. Le canal `preview` d'eas.json ne sert pas encore.
+- **Le profil `production` n'a pas d'adresse d'API, exprès** : il n'existe pas d'API de production. Un build de ce profil s'arrête au démarrage, plutôt que de parler à l'API de dev.
 - **Photos affichées** : une vérification sur le téléphone, dont le tech lead a le détail.
 - **Adresse des photos prises** : noter si l'appareil photo rend `file:` ou `content:`. Si `content:` n'arrive jamais, le retirer de `TakenPhoto`.
 - **Minuit** : à 00 h 30 à Tunis, pointer, saisir une dépense et écrire une note. Les trois portent la date du nouveau jour. Les tests le vérifient déjà (`after-midnight.spec.tsx`).
 - **Android 7 à 9** : la prise de photo marche sans l'autorisation de lire le stockage (docs/31).
-- **Autorisations** : sur Android 13 ou plus récent, la fiche de l'application dans les réglages ne propose pas « Photos et vidéos ».
+- **Autorisations** : sur Android 13 ou plus récent, la fiche de l'application dans les réglages ne propose ni « Photos et vidéos », ni « Position ».

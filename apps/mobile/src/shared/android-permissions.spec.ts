@@ -1,3 +1,4 @@
+import { ROLL_CALL_POSITION_READY } from '@/features/attendance/position/ready';
 import appJson from '../../app.json';
 
 /** What the Android binary declares (docs/31 §3): only what the app uses, nothing in the background. */
@@ -19,6 +20,11 @@ describe('the permissions the Android binary declares', () => {
         isAndroidMotionActivityEnabled: false,
       }),
     ]);
+  });
+
+  it('the position itself only once the roll call reads it: blocked while its flag is closed, given back with it', () => {
+    const declared = ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'].filter((name) => !blocked.includes(`android.permission.${name}`));
+    expect(declared).toEqual(ROLL_CALL_POSITION_READY ? ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'] : []);
   });
 
   it('neither drawing over other apps, nor reading the phone’s storage or photos, whatever a library asks for: a photo comes from the camera', () => {
