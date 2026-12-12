@@ -2,7 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSendOnce } from '@/shared/api/send-once';
-import type { IUpdateClient } from '@chantia/shared';
+import { savedNothing } from '@/shared/lib/request-id';
+import { clientDisplayName, type ICreateClient, type IUpdateClient } from '@chantia/shared';
 import {
   createClient,
   deleteClient,
@@ -51,6 +52,32 @@ export function useCreateClient() {
   return useSendOnce({
     mutationFn: createClient,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: clientKeys.all }),
+    // It may be there: the list says so before anyone enters it again.
+    onError: (error) => {
+      if (!savedNothing(error)) {
+        void queryClient.invalidateQueries({ queryKey: clientKeys.all });
+      }
+    },
+  });
+}
+
+/**
+ * A client created to be picked at once: its id. Recorded with its answer
+ * lost, it is found again by its name in the list — `null` when the name is
+ * there twice, or not at all: the person picks it.
+ */
+export function useCreateClientToPick() {
+  const queryClient = useQueryClient();
+  return useSendOnce({
+    mutationFn: async (data: ICreateClient): Promise<string | null> => {
+      const created = await createClient(data);
+      if (created) {
+        return created.id;
+      }
+      const named = (await fetchClients({ paginated: false })).items.filter((client) => client.displayName === clientDisplayName(data));
+      return named.length === 1 ? named[0]!.id : null;
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: clientKeys.all }),
   });
 }
 

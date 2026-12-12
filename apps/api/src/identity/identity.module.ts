@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AccessRequestModule } from '@src/app/access-request/access-request.module';
 import { ConfigModule } from '@nestjs/config';
 import { CqrsModule } from '@nestjs/cqrs';
 import { JwtModule } from '@nestjs/jwt';
@@ -135,6 +136,7 @@ const Adapters = [
     CqrsModule,
     JwtModule.register({}),
     OrganizationSettingsModule,
+    AccessRequestModule,
   ],
   controllers: [AuthController, UserController, InvitationController, OrganizationController],
   providers: [

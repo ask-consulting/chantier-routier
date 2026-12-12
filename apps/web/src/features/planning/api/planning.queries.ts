@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSendOnce } from '@/shared/api/send-once';
+import { savedNothing } from '@/shared/lib/request-id';
 import type { IAddWorksiteTask, ICreateTaskLink, IInitializeWorksitePlan, IPlanProposalInput, IUpdateWorksiteTask } from '@chantia/shared';
 import {
   addWorksiteTask,
@@ -100,6 +101,12 @@ export function useAddWorksiteTask(worksiteId: string) {
         queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
         queryClient.invalidateQueries({ queryKey: MY_WORKSITES }),
       ]),
+    // It may be there: the list says so before anyone enters it again.
+    onError: (error) => {
+      if (!savedNothing(error)) {
+        void queryClient.invalidateQueries({ queryKey: planKey(worksiteId) });
+      }
+    },
   });
 }
 

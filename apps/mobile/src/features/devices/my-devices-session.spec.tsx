@@ -52,7 +52,7 @@ function SignedIn() {
 it('signs this phone out the ordinary way: stopped first, then ended as the person chose', async () => {
   mockStore.set('chantia.session.refresh', 'refresh-0');
   renewals.onPost(`${BASE}/auth/refresh`).reply(200, { accessToken: 'access-1', refreshToken: 'refresh-1', expiresIn: 300, user: ME });
-  renewals.onPost(`${BASE}/auth/logout`).reply(204);
+  renewals.onPost(`${BASE}/auth/logout/session`).reply(204);
   api.onGet(`${BASE}/auth/me`).reply(200, ME);
   api.onGet(`${BASE}/auth/sessions`).reply(200, [here, laptop]);
   api.onDelete(new RegExp('/auth/sessions/')).reply(204);
@@ -61,7 +61,7 @@ it('signs this phone out the ordinary way: stopped first, then ended as the pers
   const onLeaving = jest.fn((what: string) => {
     calls.push(`leaving:${what}`);
     // Nothing asked of the API about this session yet.
-    expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/logout'))).toHaveLength(0);
+    expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/logout/session'))).toHaveLength(0);
   });
   const onEnded = jest.fn((reason: string) => void calls.push(`ended:${reason}`));
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -84,6 +84,6 @@ it('signs this phone out the ordinary way: stopped first, then ended as the pers
   expect(onEnded).toHaveBeenCalledWith('signed-out', 'u1');
   // The session ended by the sign-out itself, never by a revocation first.
   expect(api.history.delete).toHaveLength(0);
-  expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/logout'))).toHaveLength(1);
+  expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/logout/session'))).toHaveLength(1);
   expect(mockStore.has('chantia.session.refresh')).toBe(false);
 });

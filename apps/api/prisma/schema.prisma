@@ -154,7 +154,11 @@ model User {
 
   hseEventsReported HseEvent[] @relation("HseEventReportedBy")
   hseEventsCancelled HseEvent[] @relation("HseEventCancelledBy")
+  safetyTalksLed SafetyTalk[]
   hseEventVersions HseEventVersion[]
+  subcontractsCreated Subcontract[] @relation("SubcontractCreatedBy")
+  subcontractStatements SubcontractStatement[]
+  subcontractAmendments SubcontractAmendment[]
   @@unique([personId, organizationId], map: "uq_app_users_person_id_organization_id")
   @@index([organizationId], map: "ix_app_users_organization_id")
   @@map("app_users")
@@ -372,6 +376,8 @@ model Worksite {
   /// code. Prisma cannot express the predicate; it reads the index back as a
   /// plain unique one, which is why declaring it here causes no drift.
   hseEvents HseEvent[]
+  safetyTalks SafetyTalk[]
+  subcontracts Subcontract[]
   @@unique([organizationId, code], map: "uq_worksites_organization_id_code")
   /// What a market sheet's key names: its worksite, of the same company.
   @@unique([id, organizationId], map: "uq_worksites_id_organization_id")
@@ -422,6 +428,7 @@ model Worker {
   payrollValidations PayrollLineValidation[]
 
   hseVictimOf HseEventVictim[]
+  safetyTalksAttended SafetyTalkParticipant[]
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
   @@unique([id, organizationId], map: "uq_workers_id_organization_id")
@@ -505,8 +512,11 @@ model Expense {
   cancelReason   String?         @map("cancel_reason")
   createdAt      DateTime        @default(now()) @map("created_at")
   updatedAt      DateTime        @updatedAt @map("updated_at")
+  /// The contract it pays (docs/35 §3.4), of its own worksite; only a `subcontracting` expense (CHECK).
+  subcontractId  String?         @map("subcontract_id") @db.Uuid
 
   worksite    Worksite      @relation(fields: [worksiteId], references: [id], onDelete: Cascade, map: "fk_expenses_worksites")
+  subcontract Subcontract?  @relation(fields: [subcontractId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Restrict, map: "fk_expenses_subcontracts")
   task        WorksiteTask? @relation(fields: [taskId], references: [id], onDelete: Restrict, map: "fk_expenses_worksite_tasks")
   receiptFile StoredFile?   @relation(fields: [receiptFileId], references: [id], onDelete: Restrict, map: "fk_expenses_files")
   worker      Worker?       @relation(fields: [workerId], references: [id], onDelete: Restrict, map: "fk_expenses_workers")
@@ -516,6 +526,7 @@ model Expense {
   @@index([worksiteId], map: "ix_expenses_worksite_id")
   @@index([taskId], map: "ix_expenses_task_id")
   @@index([workerId], map: "ix_expenses_worker_id")
+  @@index([subcontractId], map: "ix_expenses_subcontract_id")
   @@map("expenses")
   @@schema("public")
 }
@@ -616,10 +627,12 @@ model Supplier {
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
   purchaseOrders PurchaseOrder[]
+  subcontracts   Subcontract[]
 
   /// Partial in the database — `WHERE tax_id IS NOT NULL AND deleted_at IS
   /// NULL`, on `(organization_id, tax_id)`: two current suppliers of one
   /// company never share a matricule fiscal. Written in the migration only.
+  @@unique([id, organizationId], map: "uq_suppliers_id_organization_id")
   @@index([organizationId], map: "ix_suppliers_organization_id")
   @@map("suppliers")
   @@schema("public")
@@ -1096,6 +1109,7 @@ model WorksiteTask {
 
   /// The targets of the composite keys: a budget or a check is of its task's company, and a check of its worksite.
   hseEvents HseEvent[]
+  subcontractTasks SubcontractTask[]
   @@unique([id, organizationId], map: "uq_worksite_tasks_id_organization_id")
   @@unique([id, organizationId, worksiteId], map: "uq_worksite_tasks_id_organization_id_worksite_id")
   @@index([organizationId], map: "ix_worksite_tasks_organization_id")
@@ -1541,6 +1555,8 @@ model StoredFile {
   journalPhoto JournalEntryPhoto?
   controlPhoto ControlCheckPhoto?
   hsePhoto     HseEventPhoto?
+  /// The signed sheet of a safety talk (docs/36).
+  talkSheet    SafetyTalk?
   contractSources WorksiteContractSource[]
 
   @@unique([storageKey], map: "uq_files_storage_key")
@@ -2783,5 +2799,151 @@ model HseEventPhoto {
   @@unique([fileId, organizationId, worksiteId], map: "uq_hse_event_photos_file_id_organization_id_worksite_id")
   @@index([organizationId], map: "ix_hse_event_photos_organization_id")
   @@map("hse_event_photos")
+  @@schema("public")
+}
+
+/// A safety talk held on a worksite (docs/36 §3): frozen as made (trigger),
+/// who led it by id, its participants by worker.
+model SafetyTalk {
+  id             String   @id(map: "pk_safety_talks") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  /// Chosen by the phone, a namespace of its own beside the reports'.
+  requestId      String   @map("request_id") @db.Uuid
+  heldOn         DateTime @map("held_on") @db.Date
+  /// `SAFETY_TALK_TOPICS` in `@chantia/shared`, or `topicText`: exactly one when made.
+  topicCode      String?  @map("topic_code")
+  /// Null once anonymised at the end of its keeping, as `notes` and `photoFileId`.
+  topicText      String?  @map("topic_text")
+  notes          String?
+  photoFileId    String?  @map("photo_file_id") @db.Uuid
+  ledById        String?  @map("led_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  worksite     Worksite                @relation(fields: [worksiteId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_safety_talks_worksites")
+  photo        StoredFile?             @relation(fields: [photoFileId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Restrict, map: "fk_safety_talks_files")
+  ledBy        User?                   @relation(fields: [ledById], references: [id], onDelete: SetNull, map: "fk_safety_talks_led_by")
+  participants SafetyTalkParticipant[]
+
+  @@unique([organizationId, requestId], map: "uq_safety_talks_organization_id_request_id")
+  @@unique([id, organizationId, worksiteId], map: "uq_safety_talks_id_organization_id_worksite_id")
+  @@unique([photoFileId], map: "uq_safety_talks_photo_file_id")
+  /// The key a one-to-one on the composite needs.
+  @@unique([photoFileId, organizationId, worksiteId], map: "uq_safety_talks_photo_file_id_organization_id_worksite_id")
+  @@index([worksiteId, heldOn(sort: Desc), createdAt(sort: Desc), id(sort: Desc)], map: "ix_safety_talks_worksite_id_held_on_created_at_id")
+  @@index([ledById], map: "ix_safety_talks_led_by_id")
+  @@map("safety_talks")
+  @@schema("public")
+}
+
+/// Who attended a safety talk: written with it, never changed (trigger).
+model SafetyTalkParticipant {
+  talkId         String @map("talk_id") @db.Uuid
+  workerId       String @map("worker_id") @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  worksiteId     String @map("worksite_id") @db.Uuid
+
+  talk   SafetyTalk @relation(fields: [talkId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_safety_talk_participants_safety_talks")
+  worker Worker     @relation(fields: [workerId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_safety_talk_participants_workers")
+
+  @@id([talkId, workerId], map: "pk_safety_talk_participants")
+  @@index([workerId], map: "ix_safety_talk_participants_worker_id")
+  @@map("safety_talk_participants")
+  @@schema("public")
+}
+
+/// Work a worksite entrusts to a supplier (docs/35 §3.2): an amount, the
+/// planning lines it covers. Its money is read only under `budget:read`.
+model Subcontract {
+  id              String   @id(map: "pk_subcontracts") @default(uuid()) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  worksiteId      String   @map("worksite_id") @db.Uuid
+  supplierId      String   @map("supplier_id") @db.Uuid
+  label           String
+  amount          BigInt
+  retentionRateBp Int      @default(0) @map("retention_rate_bp")
+  version         Int      @default(1)
+  /// Chosen by the client: the same author, worksite and request get the same contract back.
+  requestId       String   @map("request_id") @db.Uuid
+  /// What was asked under that key: the contract changes later, this does not.
+  requestDigest   String   @map("request_digest")
+  createdById     String?  @map("created_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  worksite   Worksite @relation(fields: [worksiteId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_subcontracts_worksites")
+  supplier   Supplier @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_subcontracts_suppliers")
+  createdBy  User?    @relation("SubcontractCreatedBy", fields: [createdById], references: [id], onDelete: SetNull, map: "fk_subcontracts_created_by")
+  tasks      SubcontractTask[]
+  statements SubcontractStatement[]
+  amendments SubcontractAmendment[]
+  expenses   Expense[]
+
+  @@unique([id, organizationId, worksiteId], map: "uq_subcontracts_id_organization_id_worksite_id")
+  @@unique([organizationId, requestId], map: "uq_subcontracts_organization_id_request_id")
+  @@index([worksiteId], map: "ix_subcontracts_worksite_id")
+  @@map("subcontracts")
+  @@schema("public")
+}
+
+/// A lowest line of the planning a contract covers, of its own worksite.
+model SubcontractTask {
+  subcontractId  String @map("subcontract_id") @db.Uuid
+  taskId         String @map("task_id") @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  worksiteId     String @map("worksite_id") @db.Uuid
+
+  subcontract Subcontract  @relation(fields: [subcontractId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_subcontract_tasks_subcontracts")
+  task        WorksiteTask @relation(fields: [taskId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Restrict, map: "fk_subcontract_tasks_worksite_tasks")
+
+  @@id([subcontractId, taskId], map: "pk_subcontract_tasks")
+  @@index([taskId], map: "ix_subcontract_tasks_task_id")
+  @@map("subcontract_tasks")
+  @@schema("public")
+}
+
+/// A statement (docs/35 §3.3): never changed, never deleted (trigger) — the
+/// next one is what counts. Its amount is worked out once and kept.
+model SubcontractStatement {
+  id             String   @id(map: "pk_subcontract_statements") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  subcontractId  String   @map("subcontract_id") @db.Uuid
+  percent        Int
+  amount         BigInt
+  statedOn       DateTime @map("stated_on") @db.Date
+  reason         String?
+  byId           String?  @map("by_id") @db.Uuid
+  requestId      String   @map("request_id") @db.Uuid
+  receivedAt     DateTime @default(now()) @map("received_at")
+
+  subcontract Subcontract @relation(fields: [subcontractId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Restrict, map: "fk_subcontract_statements_subcontracts")
+  by          User?       @relation(fields: [byId], references: [id], onDelete: SetNull, map: "fk_subcontract_statements_by")
+
+  @@unique([organizationId, requestId], map: "uq_subcontract_statements_organization_id_request_id")
+  @@index([subcontractId, receivedAt], map: "ix_subcontract_statements_subcontract_id_received_at")
+  @@map("subcontract_statements")
+  @@schema("public")
+}
+
+/// An amendment: the amount before and after, and why. Frozen as a statement.
+model SubcontractAmendment {
+  id             String   @id(map: "pk_subcontract_amendments") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  subcontractId  String   @map("subcontract_id") @db.Uuid
+  previousAmount BigInt   @map("previous_amount")
+  amount         BigInt
+  reason         String
+  byId           String?  @map("by_id") @db.Uuid
+  requestId      String?  @map("request_id") @db.Uuid
+  at             DateTime @default(now())
+
+  subcontract Subcontract @relation(fields: [subcontractId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Restrict, map: "fk_subcontract_amendments_subcontracts")
+  by          User?       @relation(fields: [byId], references: [id], onDelete: SetNull, map: "fk_subcontract_amendments_by")
+
+  @@unique([organizationId, requestId], map: "uq_subcontract_amendments_organization_id_request_id")
+  @@index([subcontractId, at], map: "ix_subcontract_amendments_subcontract_id_at")
+  @@map("subcontract_amendments")
   @@schema("public")
 }

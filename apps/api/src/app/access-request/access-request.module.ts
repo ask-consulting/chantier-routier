@@ -15,5 +15,7 @@ import { AccessRequestController } from './presentation/controllers/access-reque
     CreateAccessRequestHandler,
     { provide: ACCESS_REQUEST_REPOSITORY_PORT, useClass: AccessRequestRepository },
   ],
+  // For the daily purge, which lives in identity.
+  exports: [ACCESS_REQUEST_REPOSITORY_PORT],
 })
 export class AccessRequestModule {}

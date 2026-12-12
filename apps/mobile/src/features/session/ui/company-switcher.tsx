@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Check } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { useOnline } from '@/shared/api/online';
 import { usePendingWrites } from '@/shared/offline/outbox';
 import { UnsentConfirm } from '@/shared/offline/unsent-confirm';
 import { useColors } from '@/shared/theme/use-colors';
@@ -28,6 +29,8 @@ export function CompanySwitcher() {
   const [pending, setPending] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const unsent = usePendingWrites();
+  const online = useOnline();
+  const [needsNetwork, setNeedsNetwork] = useState(false);
   const [asking, setAsking] = useState<IAccountChoice | null>(null);
 
   const choices = accounts.data ?? [];
@@ -37,6 +40,11 @@ export function CompanySwitcher() {
 
   const choose = async (choice: IAccountChoice, confirmed = false) => {
     if (choice.current || pending) {
+      return;
+    }
+    // Known to be offline: nothing is asked, and the work here goes on.
+    setNeedsNetwork(!online);
+    if (!online) {
       return;
     }
     // What is not sent yet is lost with the company: said first.
@@ -88,6 +96,11 @@ export function CompanySwitcher() {
           onCancel={() => setAsking(null)}
           onConfirm={() => void choose(asking, true)}
         />
+      )}
+      {needsNetwork && !online && (
+        <View accessibilityRole="alert">
+          <AppText variant="small">{t('companies.offline')}</AppText>
+        </View>
       )}
       {failed && (
         <View accessibilityRole="alert">

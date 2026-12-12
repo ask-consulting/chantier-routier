@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSendOnce } from '@/shared/api/send-once';
+import { savedNothing } from '@/shared/lib/request-id';
 import type { IUpdateWorker } from '@chantia/shared';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import { payrollRatesKey } from '@/shared/api/payroll-rates';
@@ -50,6 +51,12 @@ export function useCreateWorker() {
   return useSendOnce({
     mutationFn: createWorker,
     onSuccess: () => readAgain(queryClient),
+    // It may be there: the list says so before anyone enters it again.
+    onError: (error) => {
+      if (!savedNothing(error)) {
+        void readAgain(queryClient);
+      }
+    },
   });
 }
 

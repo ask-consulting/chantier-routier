@@ -41,6 +41,7 @@
     "filter": "Filtrer",
     "export": "Exporter",
     "waitingForNetwork": "En attente du réseau",
+    "maybeSaved": "Pas de réponse : c’est peut-être déjà enregistré. Regardez la liste avant de recommencer.",
     "loading": "Chargement…",
     "none": "—",
     "total": "{count, plural, =0 {aucun} one {# au total} other {# au total}}"
@@ -182,6 +183,7 @@
     "quickCreate": "+ Nouveau client",
     "quickCreateTitle": "Nouveau client",
     "quickCreateSave": "Créer et choisir",
+    "quickCreatedToPick": "Le client est créé : choisissez-le dans la liste.",
     "quickCreateFailed": "Le client n’a pas pu être créé. Réessayez.",
     "noClientYetCreate": "Aucune fiche client pour l’instant — créez-en une ici."
   },
@@ -717,6 +719,7 @@
     },
     "editErrors": {
       "label": "Un nom de 1 à 200 caractères.",
+      "maybeAdded": "Pas de réponse : la ligne a peut-être été ajoutée. Le planning est relu : regardez avant de recommencer.",
       "taskInUse": "{label} est déjà utilisée : on ne peut plus rien ajouter dessous. Ajoutez plutôt une ligne à côté.",
       "completed": "Ce chantier est terminé : son planning ne se modifie plus.",
       "changed": "Le planning a changé entre-temps : il a été relu.",

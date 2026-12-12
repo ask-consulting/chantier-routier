@@ -123,6 +123,23 @@ describe('the files sent and never claimed', () => {
     }
   });
 
+  it('never removes the signed sheet of a safety talk, however old — asked for it, or searching', async () => {
+    const one = await aCompany();
+    const sheet = await one.file(30, 'hse_photo');
+    const loose = await one.file(30, 'hse_photo');
+    await h.base.safetyTalk.create({
+      data: { organizationId: one.organizationId, worksiteId: one.worksite.id, requestId: randomUUID(), heldOn: new Date(), topicCode: 'ppe', photoFileId: sheet.id },
+    });
+    const found = (await rows.findUnclaimed('hse_photo', new Date(Date.now() - 8 * DAY), 10_000)).map((file) => file.id);
+    expect(found).toContain(loose.id);
+    expect(found).not.toContain(sheet.id);
+    await expect(rows.deleteIfUnclaimed(sheet.id, 'hse_photo')).resolves.toBe(false);
+    await service.purgeUnclaimed();
+    expect(await exists(loose.id)).toBe(false);
+    expect(await exists(sheet.id)).toBe(true);
+    expect(deleted).not.toContain(sheet.storageKey);
+  });
+
   it('keeps a receipt claimed after it was found: the claim is checked in the delete itself', async () => {
     const one = await aCompany();
     const late = await one.file(10);

@@ -152,7 +152,7 @@ export class WorksiteTaskController {
     summary: 'Delete a line and all under it, with their people, machines, materials, budget and contract items with no quantity',
   })
   @ApiResponse({ status: 404, description: 'Unknown line, deleted meanwhile, or another tenant’s' })
-  @ApiResponse({ status: 409, description: '`taskHasRecords`: days, quantities, expenses, controls, notes, rates or a lump sum paid on it; `worksiteCompleted`' })
+  @ApiResponse({ status: 409, description: '`taskHasRecords`: days, quantities, expenses, controls, notes, rates, a lump sum paid on it or a subcontract covering it; `worksiteCompleted`' })
   async remove(@Param('id', UuidPipe) id: string, @CurrentUser() caller: AuthenticatedUser): Promise<void> {
     await this.commandBus.execute(new DeleteWorksiteTaskCommand(id, caller.id));
   }

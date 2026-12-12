@@ -9,7 +9,7 @@ import type {
   IUpdateEquipment,
   IUpdateEquipmentAssignment,
 } from '@chantia/shared';
-import { apiFetch, type Paginated } from '@/shared/api/http-client';
+import { apiFetch, createOnce, type Paginated } from '@/shared/api/http-client';
 
 /**
  * The equipment endpoints, and the only place they live. Plain functions, no
@@ -55,8 +55,9 @@ export function fetchEquipment(id: string): Promise<IEquipment> {
   return apiFetch<IEquipment>(`/equipment/${encodeURIComponent(id)}`);
 }
 
-export function createEquipment(payload: ICreateEquipment): Promise<IEquipment> {
-  return apiFetch<IEquipment>('/equipment', { method: 'POST', data: payload });
+/** `null`: recorded, its answer lost. */
+export function createEquipment(payload: ICreateEquipment): Promise<IEquipment | null> {
+  return createOnce<IEquipment>('/equipment', payload);
 }
 
 export function updateEquipment(id: string, payload: IUpdateEquipment): Promise<IEquipment> {

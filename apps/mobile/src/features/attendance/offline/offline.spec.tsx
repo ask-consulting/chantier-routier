@@ -497,7 +497,7 @@ describe('leaving with taps not sent', () => {
   }
 
   it('asks before signing out, then signs out — and tells whose account ended', async () => {
-    renewals.onPost(`${BASE}/auth/logout`).reply(204);
+    renewals.onPost(`${BASE}/auth/logout/session`).reply(204);
     api.onGet(`${BASE}/auth/accounts`).reply(200, []);
     const onEnded = jest.fn();
     const queries = new QueryClient();
@@ -516,7 +516,7 @@ describe('leaving with taps not sent', () => {
 
     await fireEvent.press(screen.getByText('Se déconnecter'));
     expect(screen.getByText(/2 enregistrements ne sont pas encore envoyés : ils seront perdus si vous vous déconnectez maintenant\./)).toBeTruthy();
-    expect(renewals.history.post.filter((call) => call.url === '/auth/logout')).toHaveLength(0);
+    expect(renewals.history.post.filter((call) => call.url === '/auth/logout/session')).toHaveLength(0);
 
     await fireEvent.press(screen.getByText('Se déconnecter quand même'));
     await waitFor(() => expect(onEnded).toHaveBeenCalledWith('signed-out', ME.id));
@@ -592,7 +592,7 @@ describe('leaving the account stops the sends first', () => {
 
   it('sends them again, with the same token, when the switch fails', async () => {
     const { bearers, release } = await sending(3);
-    renewals.onPost(`${BASE}/auth/switch`).networkError();
+    renewals.onPost(`${BASE}/auth/switch`).reply(404, {});
 
     await fireEvent.press(screen.getByText('Passer à B'));
     await act(async () => release());

@@ -23,6 +23,7 @@ function setup(alreadyToday = 1) {
       return request;
     },
     countSince: vi.fn(async (..._args: unknown[]) => alreadyToday),
+    deleteExpired: async () => 0,
   };
   const executeDetached = vi.fn();
   const handler = new CreateAccessRequestHandler(
