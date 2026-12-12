@@ -1,5 +1,5 @@
 import type { ClientType, IClient, ICreateClient, IUpdateClient } from '@chantia/shared';
-import { apiFetch, type Paginated } from '@/shared/api/http-client';
+import { apiFetch, createOnce, type Paginated } from '@/shared/api/http-client';
 
 /**
  * The client endpoints, and the only place they live. Plain functions, no
@@ -43,8 +43,9 @@ export function fetchClient(id: string): Promise<IClient> {
   return apiFetch<IClient>(`/clients/${id}`);
 }
 
-export function createClient(payload: ICreateClient): Promise<IClient> {
-  return apiFetch<IClient>('/clients', { method: 'POST', data: payload });
+/** `null`: recorded, its answer lost. */
+export function createClient(payload: ICreateClient): Promise<IClient | null> {
+  return createOnce<IClient>('/clients', payload);
 }
 
 /** `contacts`, when sent, is the whole new list — see `IUpdateClient`. */

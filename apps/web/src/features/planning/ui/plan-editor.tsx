@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { PLAN_LABEL_MAX, PlanNodeLevel, type IWorksiteTask } from '@chantia/shared';
 import { Alert, Button, ConfirmDialog, Field } from '@/shared/ui';
 import { CalendarIcon, CreateIcon, DeleteIcon, EditIcon } from '@/shared/lib/icons';
+import { savedNothing } from '@/shared/lib/request-id';
 import { useAddWorksiteTask, useDeleteWorksiteTask, useUpdateWorksiteTask, useWorksitePlan } from '../api/planning.queries';
 import { PLAN_LINKS_READY } from '../model/links';
 import { editErrorKey, linesBelow } from '../model/plan-edit';
@@ -67,7 +68,7 @@ function AddLine({
   const add = useAddWorksiteTask(worksiteId);
   const plan = useWorksitePlan(worksiteId);
   const [label, setLabel] = useState('');
-  const error = add.isError ? editErrorKey(add.error) : null;
+  const error = !add.isError ? null : savedNothing(add.error) ? editErrorKey(add.error) : 'maybeAdded';
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

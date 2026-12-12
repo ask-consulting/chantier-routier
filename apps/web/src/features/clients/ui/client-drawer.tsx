@@ -27,6 +27,7 @@ export function ClientDrawer({
   onClose: () => void;
 }) {
   const t = useTranslations('clients');
+  const tCommon = useTranslations('common');
   const tType = useTranslations('clientType');
   const locale = useLocale();
   const form = useClientForm(client);
@@ -76,7 +77,7 @@ export function ClientDrawer({
         }}
         className="flex flex-col gap-section"
       >
-        {form.error && <Alert tone="danger">{t(`error.${form.error}`)}</Alert>}
+        {form.error && <Alert tone={form.error === 'maybeSaved' ? 'signal' : 'danger'}>{form.error === 'maybeSaved' ? tCommon('maybeSaved') : t(`error.${form.error}`)}</Alert>}
 
         <fieldset className="flex flex-col gap-stack">
           <legend className="mb-2 text-sm font-semibold">{t('identity')}</legend>

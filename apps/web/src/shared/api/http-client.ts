@@ -46,7 +46,7 @@ export function setSessionRefresher(refresher: (() => Promise<string | null>) | 
 }
 
 // One definition for the web and the mobile app (packages/shared).
-import { ApiError, type FieldError } from '@chantia/shared';
+import { ApiError, SEND_ERRORS, SEND_ID_HEADER, type FieldError } from '@chantia/shared';
 
 export { ApiError };
 export type { FieldError };
@@ -191,6 +191,26 @@ export async function apiFetch<T>(path: string, config: ApiRequestConfig = {}): 
     signal: config.signal,
   });
   return response.data;
+}
+
+/**
+ * A creation the API keeps no key of, sent so that it runs once: a browser
+ * whose connection is cut sends a POST again on its own, under this same id —
+ * kept too when the call goes again after a 401. Only on the API's routes
+ * marked for it (docs/06 §8 quater).
+ *
+ * `null`: recorded, but the answer was lost on the way. A success, with
+ * nothing to show of it: the caller reads its list again.
+ */
+export async function createOnce<T>(path: string, data: unknown): Promise<T | null> {
+  try {
+    return await apiFetch<T>(path, { method: 'POST', data, headers: { [SEND_ID_HEADER]: crypto.randomUUID() } });
+  } catch (error) {
+    if (error instanceof ApiError && error.fields?.[0]?.code === SEND_ERRORS.alreadyRecorded) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 /**

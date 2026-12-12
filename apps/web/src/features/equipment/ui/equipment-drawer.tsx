@@ -80,6 +80,7 @@ function EquipmentForm({
   inline?: boolean;
 }) {
   const t = useTranslations('equipment');
+  const tCommon = useTranslations('common');
   const tMethod = useTranslations('acquisitionMethod');
   const tStatus = useTranslations('equipmentStatus');
   const tFieldError = useTranslations('form.errors');
@@ -132,7 +133,7 @@ function EquipmentForm({
         }}
         className="flex flex-col gap-section"
       >
-        {form.error && <Alert tone="danger">{t(`error.${form.error}`)}</Alert>}
+        {form.error && <Alert tone={form.error === 'maybeSaved' ? 'signal' : 'danger'}>{form.error === 'maybeSaved' ? tCommon('maybeSaved') : t(`error.${form.error}`)}</Alert>}
 
         <fieldset className="flex flex-col gap-stack">
           <legend className="mb-2 text-sm font-semibold">{t('identification')}</legend>

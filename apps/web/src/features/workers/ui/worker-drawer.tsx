@@ -72,6 +72,7 @@ function WorkerForm({
   onClose: () => void;
 }) {
   const t = useTranslations('workers');
+  const tCommon = useTranslations('common');
   const locale = useLocale();
   const form = useWorkerForm(worker, current);
   const payErrorOn = (field: (typeof PAY_FIELD)[PayProblemKey]): string | undefined =>
@@ -121,7 +122,7 @@ function WorkerForm({
         }}
         className="flex flex-col gap-stack"
       >
-        {form.error && <Alert tone="danger">{t(`error.${form.error}`)}</Alert>}
+        {form.error && <Alert tone={form.error === 'maybeSaved' ? 'signal' : 'danger'}>{form.error === 'maybeSaved' ? tCommon('maybeSaved') : t(`error.${form.error}`)}</Alert>}
 
         <Field
           label={t('name')}

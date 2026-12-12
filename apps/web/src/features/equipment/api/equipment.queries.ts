@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSendOnce } from '@/shared/api/send-once';
+import { savedNothing } from '@/shared/lib/request-id';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import type { IUpdateEquipment, IUpdateEquipmentAssignment } from '@chantia/shared';
 import {
@@ -44,6 +45,12 @@ export function useCreateEquipment() {
   return useSendOnce({
     mutationFn: createEquipment,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: equipmentKeys.all }),
+    // It may be there: the list says so before anyone enters it again.
+    onError: (error) => {
+      if (!savedNothing(error)) {
+        void queryClient.invalidateQueries({ queryKey: equipmentKeys.all });
+      }
+    },
   });
 }
 

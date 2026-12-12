@@ -5,7 +5,8 @@ import { useTranslations } from 'next-intl';
 import { ClientType, Permission, type IClientSummary } from '@chantia/shared';
 import { usePermission } from '@/features/auth';
 import { Alert, Button, Field, Select } from '@/shared/ui';
-import { useClientOptions, useCreateClient } from '../api/client.queries';
+import { savedNothing } from '@/shared/lib/request-id';
+import { useClientOptions, useCreateClientToPick } from '../api/client.queries';
 import { CLIENT_TYPES } from '../model/client-display';
 
 /**
@@ -52,6 +53,8 @@ export function ClientSelect({
 
   const canCreate = usePermission(Permission.CLIENT_MANAGE);
   const [creating, setCreating] = useState(false);
+  /** Created, but which one it is could not be told. */
+  const [toPick, setToPick] = useState(false);
 
   return (
     <div className="flex flex-col gap-2">
@@ -62,14 +65,21 @@ export function ClientSelect({
         disabled={isPending && !current}
         error={error}
         hint={!isPending && listed.length === 0 ? t(canCreate ? 'noClientYetCreate' : 'noClientYet') : undefined}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          setToPick(false);
+          onChange(event.target.value);
+        }}
       />
+      {toPick && <Alert tone="success">{t('quickCreatedToPick')}</Alert>}
       {canCreate &&
         (creating ? (
           <QuickClient
             onCreated={(id) => {
               setCreating(false);
-              onChange(id);
+              setToPick(id === null);
+              if (id !== null) {
+                onChange(id);
+              }
             }}
             onCancel={() => setCreating(false)}
           />
@@ -86,10 +96,11 @@ export function ClientSelect({
  * A client by its name alone. Not a `<form>`: it sits inside the worksite's
  * own, so Enter here creates the client rather than sending the worksite.
  */
-function QuickClient({ onCreated, onCancel }: { onCreated: (clientId: string) => void; onCancel: () => void }) {
+function QuickClient({ onCreated, onCancel }: { /** Null: created, to be picked from the list. */ onCreated: (clientId: string | null) => void; onCancel: () => void }) {
   const t = useTranslations('clients');
   const tType = useTranslations('clientType');
-  const create = useCreateClient();
+  const tCommon = useTranslations('common');
+  const create = useCreateClientToPick();
   const [type, setType] = useState<ClientType>(ClientType.LEGAL_ENTITY);
   const [legalName, setLegalName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -112,7 +123,7 @@ function QuickClient({ onCreated, onCancel }: { onCreated: (clientId: string) =>
       isPerson
         ? { type, lastName: lastName.trim(), firstName: firstName.trim() || null, legalName: null }
         : { type, legalName: legalName.trim(), firstName: null, lastName: null },
-      { onSuccess: (client) => onCreated(client.id) },
+      { onSuccess: onCreated },
     );
   };
   const onEnter = (event: KeyboardEvent) => {
@@ -138,7 +149,7 @@ function QuickClient({ onCreated, onCancel }: { onCreated: (clientId: string) =>
       ) : (
         <Field label={t('legalName')} aria-required maxLength={200} value={legalName} onChange={(event) => typed(setLegalName, event.target.value)} onKeyDown={onEnter} />
       )}
-      {create.isError && <Alert tone="danger">{t('quickCreateFailed')}</Alert>}
+      {create.isError && <Alert tone={savedNothing(create.error) ? 'danger' : 'signal'}>{savedNothing(create.error) ? t('quickCreateFailed') : tCommon('maybeSaved')}</Alert>}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="secondary" onClick={onCancel} disabled={create.isPending}>
           {t('cancel')}

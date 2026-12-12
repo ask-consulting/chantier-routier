@@ -88,6 +88,22 @@ describe('SupplierListPage', () => {
     });
   });
 
+  it.each([
+    ['perhaps recorded', 409, { message: 'x', errors: [{ field: 'request', code: 'request.errors.maybeRecorded', message: 'x' }] }],
+    ['no answer', 503, undefined],
+  ])('a new supplier, %s: said — neither a failure nor a tax id taken — and the list read again', async (_, status, body) => {
+    mock.onPost('/suppliers').reply(status, body);
+    renderWithProviders(<SupplierListPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Nouveau fournisseur' }));
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Ciments' } });
+    const reads = mock.history.get.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByText(/c’est peut-être déjà enregistré/)).toBeTruthy();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.queryByText(/a déjà ce matricule fiscal/)).toBeNull();
+    await waitFor(() => expect(mock.history.get.length).toBeGreaterThan(reads));
+  });
+
   it('shows a tax id already taken under its field', async () => {
     mock.onPatch('/suppliers/s-1').reply(409, {
       message: 'taken',

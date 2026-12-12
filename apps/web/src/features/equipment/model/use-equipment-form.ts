@@ -13,13 +13,14 @@ import {
 } from '@chantia/shared';
 import { today } from '@/shared/lib/typed';
 import { ApiError } from '@/shared/api/http-client';
+import { savedNothing } from '@/shared/lib/request-id';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { useCreateEquipment, useUpdateEquipment } from '../api/equipment.queries';
 import { findType } from './equipment-display';
 
 /** Why a machine could not be saved, as a key under `equipment.error.*`. */
-export type EquipmentErrorKey = 'invalidInput' | 'unknown' | 'stale';
+export type EquipmentErrorKey = 'invalidInput' | 'unknown' | 'stale' | 'maybeSaved';
 
 /** A refusal pinned to one field, as a key under `form.errors.*`. */
 export type EquipmentFieldErrorKey =
@@ -350,7 +351,7 @@ export function useEquipmentForm(
       } else if (Object.keys(onFields).length > 0) {
         setServerFieldErrors(onFields);
       } else {
-        setError(caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : 'unknown');
+        setError(caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : isEditing || savedNothing(caught) ? 'unknown' : 'maybeSaved');
       }
       return false;
     }
