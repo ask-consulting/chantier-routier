@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Skeleton } from '@/shared/ui';
 import { useSession } from '../model/session-provider';
+import { ServerSilent } from './server-silent';
 
 /**
  * Keeps a page for signed-in callers.
@@ -18,14 +19,19 @@ import { useSession } from '../model/session-provider';
  * empty screen and a burst of 401s.
  */
 export function RequireSession({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useSession();
+  const { user, loading, unreachable } = useSession();
   const router = useRouter();
 
   useEffect(() => {
-    if (!loading && !user) {
+    // Nobody could say whose session this is: the page waits, at its own address.
+    if (!loading && !user && !unreachable) {
       router.replace('/login');
     }
-  }, [loading, user, router]);
+  }, [loading, user, unreachable, router]);
+
+  if (!loading && unreachable) {
+    return <ServerSilent />;
+  }
 
   if (loading || !user) {
     // Skeletons rather than a spinner: the page keeps its final shape, so

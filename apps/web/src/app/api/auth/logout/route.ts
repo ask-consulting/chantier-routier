@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { refuseCrossSite } from '@/shared/api/same-origin';
-import type { IEndSessionRequest } from '@chantia/shared';
-import { ApiCallError, callApi } from '@/shared/api/api-server';
+import { endSession } from '@/shared/api/end-session';
 import { clearRefreshToken, readRefreshToken } from '@/shared/api/session-cookie';
 
 /**
@@ -14,8 +13,7 @@ import { clearRefreshToken, readRefreshToken } from '@/shared/api/session-cookie
  * cookie there is nothing to end, and nothing is asked.
  *
  * The cookie is cleared whatever the API answers — a refusal, a limit, no
- * answer: a browser that has decided to sign out ends up signed out. A
- * refusal is logged here, by its status only — never a token.
+ * answer: a browser that has decided to sign out ends up signed out.
  */
 export async function POST(request: Request): Promise<NextResponse> {
   // Another site's navigation or form does not sign anyone out: the cookie stays.
@@ -23,17 +21,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (refused) {
     return refused;
   }
-  const refreshToken = await readRefreshToken();
-
-  if (refreshToken) {
-    const body: IEndSessionRequest = { refreshToken };
-    try {
-      await callApi('/auth/logout/session', { method: 'POST', body: JSON.stringify(body) });
-    } catch (error) {
-      console.warn(`Sign-out not confirmed by the API: ${error instanceof ApiCallError ? error.status : 'no answer'}`);
-    }
-  }
-
+  await endSession(await readRefreshToken());
   await clearRefreshToken();
   return new NextResponse(null, { status: 204 });
 }

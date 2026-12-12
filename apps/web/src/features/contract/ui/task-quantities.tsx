@@ -16,6 +16,7 @@ import {
 } from '@chantia/shared';
 import { Alert, Badge, Button, Card, CardBody, Checkbox, Dialog, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
 import { formatAmount, formatDate } from '@/shared/lib/format';
+import { savedNothing } from '@/shared/lib/request-id';
 import { today, typed } from '@/shared/lib/typed';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
@@ -235,7 +236,7 @@ function sameEntry(attempt: Attempt | null, shareId: string, body: QuantityBody)
  * it would go under a new key and might count twice — the message says so.
  */
 function answerLost(error: unknown): boolean {
-  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+  return !savedNothing(error);
 }
 
 function clientIdTaken(error: unknown): boolean {

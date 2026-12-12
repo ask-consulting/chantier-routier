@@ -40,10 +40,11 @@ export function CurrentWorksiteProvider({
   initialId: string | null;
   children: ReactNode;
 }) {
-  const { user, loading } = useSession();
+  const { user, loading, unreachable } = useSession();
   const [chosen, setChosen] = useState(initialId);
-  // Nobody signed in: whoever is next, in this same page, may be of another company.
-  if (!loading && user === null && chosen !== null) {
+  // Nobody signed in: whoever is next, in this same page, may be of another company. Not while the
+  // server does not say who: the page then opens as a load that took longer.
+  if (!loading && !unreachable && user === null && chosen !== null) {
     setChosen(null);
   }
   const list = useMyWorksites(user !== null);

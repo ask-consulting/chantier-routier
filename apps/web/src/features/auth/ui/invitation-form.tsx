@@ -18,6 +18,8 @@ export function InvitationForm({ token }: { token: string }) {
   const {
     preview,
     invalid,
+    unread,
+    readAgain,
     mode,
     setMode,
     code,
@@ -43,6 +45,16 @@ export function InvitationForm({ token }: { token: string }) {
         <Logo size={36} />
         <Alert tone="danger">{t('expired')}</Alert>
         <p className="text-center text-sm text-fg-muted">{t('expiredHelp')}</p>
+      </div>
+    );
+  }
+
+  if (unread) {
+    return (
+      <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-6 py-8">
+        <Logo size={36} />
+        <Alert tone="signal">{t('unreachable')}</Alert>
+        <Button onClick={readAgain}>{t('retry')}</Button>
       </div>
     );
   }
@@ -83,10 +95,11 @@ export function InvitationForm({ token }: { token: string }) {
               disabled={!preview || codeRequest === 'sending'}
               onClick={() => void requestCode()}
             >
-              {codeRequest === 'idle' || codeRequest === 'network' ? t('sendCode') : t('sendCodeAgain')}
+              {codeRequest === 'idle' || codeRequest === 'network' || codeRequest === 'unreachable' ? t('sendCode') : t('sendCodeAgain')}
             </Button>
             {codeRequest === 'sent' && <p className="text-sm text-fg-muted">{t('codeSent')}</p>}
             {codeRequest === 'tooMany' && <Alert tone="danger">{t('codeTooMany')}</Alert>}
+            {codeRequest === 'unreachable' && <Alert tone="danger">{t('unreachable')}</Alert>}
             {codeRequest === 'network' && <Alert tone="danger">{t('codeNetwork')}</Alert>}
             <Field
               label={t('code')}

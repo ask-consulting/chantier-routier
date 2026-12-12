@@ -304,6 +304,8 @@
     "signIn": "Se connecter",
     "signingIn": "Connexion…",
     "invalidCredentials": "Email ou mot de passe incorrect",
+    "tooMany": "Trop de tentatives. Réessayez dans un quart d’heure.",
+    "unreachable": "Le serveur ne répond pas. Réessayez dans un moment.",
     "disabled": "Ce compte a été désactivé",
     "noSignUp": "Les comptes sont créés sur invitation. Contactez votre administrateur.",
     "notice": {
@@ -340,12 +342,20 @@
     "codeTooMany": "Trop de demandes pour ce lien. Réessayez dans un quart d’heure, ou demandez à votre administrateur de renvoyer l’invitation.",
     "codeNetwork": "Pas de connexion. Vérifiez le réseau.",
     "tooManyCodeTries": "Trop d’essais pour cette adresse. Demandez à votre administrateur de débloquer le code, ou réessayez demain.",
+    "unreachable": "Le serveur ne répond pas. Réessayez dans un moment.",
+    "retry": "Réessayer",
+    "tooMany": "Trop de tentatives. Réessayez dans un quart d’heure.",
+    "noAnswer": "Pas de réponse : c’est peut-être fait. Réessayez, ou essayez de vous connecter.",
+    "maybeReady": "Votre compte est peut-être déjà prêt : essayez de vous connecter.",
+    "existingMaybeReady": "Mot de passe incorrect, ou votre compte est peut-être déjà prêt : essayez de vous connecter.",
     "nameIntro": "Vérifiez votre nom : c’est celui que verront toutes les entreprises où vous travaillez.",
     "firstName": "Prénom",
     "lastName": "Nom",
     "nameRequired": "Indiquez votre prénom et votre nom."
   },
   "session": {
+    "unreachable": "Le serveur ne répond pas. On réessaie : cette page s’ouvrira dès qu’il répondra.",
+    "retry": "Réessayer",
     "signOut": "Se déconnecter",
     "otherAccount": "Un autre compte est ouvert dans ce navigateur.",
     "otherAccountUnsure": "Un autre compte est ouvert dans ce navigateur. Votre dernière saisie n’a peut-être pas été enregistrée : vérifiez-la avec votre compte."
@@ -2302,6 +2312,7 @@
     "currentWrong": "Mot de passe actuel incorrect.",
     "tooMany": "Trop de tentatives. Réessayez dans un quart d’heure.",
     "mismatch": "Les deux nouveaux mots de passe ne sont pas identiques.",
+    "unreachable": "Le serveur ne répond pas. Réessayez dans un moment.",
     "failed": "Le changement a échoué. Réessayez."
   },
   "worksiteExpenses": {

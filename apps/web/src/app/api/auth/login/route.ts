@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { refuseCrossSite } from '@/shared/api/same-origin';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale } from '@/shared/i18n/config';
 import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
-import { setRefreshToken } from '@/shared/api/session-cookie';
+import { endSession } from '@/shared/api/end-session';
+import { readRefreshToken, setRefreshToken } from '@/shared/api/session-cookie';
 import { WORKSITE_COOKIE } from '@/features/my-worksites';
 
 /**
@@ -26,7 +27,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       body: JSON.stringify(credentials),
     });
 
+    // Signed in over a session still open: that one would live on, with no browser to hold it.
+    const replaced = await readRefreshToken();
     await setRefreshToken(session.refreshToken, REFRESH_MAX_AGE);
+    await endSession(replaced);
 
     const response = NextResponse.json({
       accessToken: session.accessToken,

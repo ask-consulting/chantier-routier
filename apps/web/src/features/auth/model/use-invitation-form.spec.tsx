@@ -51,6 +51,20 @@ describe('the preview', () => {
     expect(result.current.preview).toBeNull();
   });
 
+  it.each([
+    ['no network', new Error('offline')],
+    ['a fault of the server', new ApiError(503, 'x')],
+    ['too many tries', new ApiError(429, 'x')],
+  ])('%s is not a dead link: read again on demand', async (_label, thrown) => {
+    previewInvitation.mockRejectedValueOnce(thrown);
+    const { result } = renderHook(() => useInvitationForm('welcome'));
+    await waitFor(() => expect(result.current.unread).toBe(true));
+    expect(result.current.invalid).toBe(false);
+    act(() => result.current.readAgain());
+    await waitFor(() => expect(result.current.preview).toEqual(PREVIEW));
+    expect([result.current.unread, result.current.invalid]).toEqual([false, false]);
+  });
+
   /**
    * A late answer to a token we have moved on from must not overwrite the
    * current one. Without the abandoned flag the screen would show the previous
@@ -181,7 +195,6 @@ describe('submitting', () => {
   it.each([
     ['a refusal carrying no field', new ApiError(401, 'Invalid invitation')],
     ['a refusal with an empty field list', new ApiError(400, 'nope', [])],
-    ['a network failure', new Error('offline')],
   ])('falls back to "expired" on %s', async (_label, thrown) => {
     session.acceptInvitation.mockRejectedValue(thrown);
     const { result } = await loaded();
@@ -189,6 +202,35 @@ describe('submitting', () => {
     await act(async () => await result.current.submit(SUBMIT));
 
     expect(result.current.errors).toEqual([{ kind: 'form', key: 'expired' }]);
+  });
+
+  it.each([
+    ['no network', new Error('offline'), 'noAnswer'],
+    ['a fault of the server', new ApiError(502, 'x'), 'noAnswer'],
+    ['an answer too late', new ApiError(408, 'x'), 'noAnswer'],
+    ['too many tries', new ApiError(429, 'x'), 'tooMany'],
+  ])('says nothing of the link on %s', async (_label, thrown, key) => {
+    session.acceptInvitation.mockRejectedValue(thrown);
+    session.acceptInvitationWithExistingAccount.mockRejectedValue(thrown);
+    const { result } = await loaded();
+    await act(async () => await result.current.submit(SUBMIT));
+    expect(result.current.errors).toEqual([{ kind: 'form', key }]);
+    act(() => result.current.setMode('existing'));
+    await act(async () => await result.current.submit(SUBMIT));
+    expect(result.current.errors).toEqual([{ kind: 'form', key }]);
+  });
+
+  it('a link refused after a send without an answer: the account may be ready', async () => {
+    const dead = new ApiError(401, 'Invalid invitation');
+    session.acceptInvitation.mockRejectedValueOnce(new Error('offline')).mockRejectedValue(dead);
+    session.acceptInvitationWithExistingAccount.mockRejectedValue(dead);
+    const { result } = await loaded();
+    await act(async () => await result.current.submit(SUBMIT));
+    await act(async () => await result.current.submit(SUBMIT));
+    expect(result.current.errors).toEqual([{ kind: 'form', key: 'maybeReady' }]);
+    act(() => result.current.setMode('existing'));
+    await act(async () => await result.current.submit(SUBMIT));
+    expect(result.current.errors).toEqual([{ kind: 'form', key: 'existingMaybeReady' }]);
   });
 
   it('lets the invitee try again after a refusal', async () => {
@@ -315,12 +357,13 @@ describe('too many code requests on a link (#126)', () => {
 });
 
 describe('a code asked for without a network', () => {
-  it('says there is no connection; any answer of the API but « too many » stays the same words', async () => {
+  it('says there is no connection, or no answer; any refusal of the API but « too many » stays the same words', async () => {
     const { result } = renderHook(() => useInvitationForm('welcome'));
     await waitFor(() => expect(result.current.preview).toEqual(PREVIEW));
     for (const [thrown, said] of [
       [new Error('Network Error'), 'network'],
-      [new ApiError(500, 'x'), 'sent'],
+      [new ApiError(500, 'x'), 'unreachable'],
+      [new ApiError(408, 'x'), 'unreachable'],
       [new ApiError(401, 'x'), 'sent'],
       [new ApiError(404, 'x'), 'sent'],
     ] as const) {

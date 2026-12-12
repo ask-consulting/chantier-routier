@@ -1,0 +1,83 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const server = vi.hoisted(() => {
+  class ApiCallError extends Error {
+    constructor(readonly status: number, readonly body: unknown = {}) {
+      super('refused');
+    }
+  }
+  return { callApi: vi.fn(), ApiCallError, REFRESH_MAX_AGE: 60 };
+});
+vi.mock('@/shared/api/api-server', () => server);
+
+const cookie = vi.hoisted(() => ({ value: null as string | null }));
+vi.mock('@/shared/api/session-cookie', () => ({
+  readRefreshToken: async () => cookie.value,
+  setRefreshToken: async (token: string) => {
+    cookie.value = token;
+  },
+}));
+
+import { POST as acceptInvitation } from './accept-invitation/route';
+import { POST as acceptWithAccount } from './accept-invitation/existing-account/route';
+import { POST as login } from './login/route';
+
+const SESSION = { accessToken: 'a', refreshToken: 'the-new-one', expiresIn: 300, user: { id: 'u' }, currency: 'TND' };
+const END = '/auth/logout/session';
+const open = (route: (request: Request) => Promise<Response>) =>
+  route(
+    new Request('http://web.test/api/auth/x', {
+      method: 'POST',
+      headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'a@b.tn', password: 'x', token: 't', code: '123456', firstName: 'A', lastName: 'B' }),
+    }),
+  );
+const ended = () => server.callApi.mock.calls.filter(([path]) => path === END).map(([, init]) => JSON.parse(init.body));
+let warn: { mock: { calls: unknown[][] }; mockRestore: () => void };
+
+beforeEach(() => {
+  server.callApi.mockReset();
+  server.callApi.mockImplementation(async (path: string) => (path === END ? undefined : SESSION));
+  cookie.value = 'the-old-one';
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+afterEach(() => warn.mockRestore());
+
+describe.each([
+  ['login', login],
+  ['accept-invitation', acceptInvitation],
+  ['accept-invitation/existing-account', acceptWithAccount],
+])('%s over a session still open', (_name, route) => {
+  it('ends the one it replaces, once the new one is in place — never the new one', async () => {
+    expect((await open(route)).status).toBe(200);
+    expect(server.callApi.mock.calls.map(([path]) => path).at(-1)).toBe(END);
+    expect(ended()).toEqual([{ refreshToken: 'the-old-one' }]);
+    expect(cookie.value).toBe('the-new-one');
+  });
+
+  it('opens all the same when that end is refused, or gets no answer — logged without a token', async () => {
+    for (const failure of [new server.ApiCallError(429), new Error('the-old-one unreachable')]) {
+      cookie.value = 'the-old-one';
+      server.callApi.mockImplementation(async (path: string) => (path === END ? Promise.reject(failure) : SESSION));
+      const answer = await open(route);
+      expect(answer.status).toBe(200);
+      expect(await answer.json()).toMatchObject({ accessToken: 'a' });
+      expect(cookie.value).toBe('the-new-one');
+    }
+    expect(warn.mock.calls).toHaveLength(2);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('the-old-one');
+  });
+
+  it('refused: the session already open stays', async () => {
+    server.callApi.mockRejectedValue(new server.ApiCallError(401));
+    expect((await open(route)).status).toBe(401);
+    expect(ended()).toEqual([]);
+    expect(cookie.value).toBe('the-old-one');
+  });
+
+  it('with no session before: nothing to end', async () => {
+    cookie.value = null;
+    await open(route);
+    expect(ended()).toEqual([]);
+  });
+});

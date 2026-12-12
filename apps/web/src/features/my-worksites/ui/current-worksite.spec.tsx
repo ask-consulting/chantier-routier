@@ -17,9 +17,10 @@ import { WorksiteSwitcher } from './worksite-switcher';
 
 let signedIn = true;
 let loading = false;
+let unreachable = false;
 let granted = new Set<Permission>();
 vi.mock('@/features/auth', () => ({
-  useSession: () => ({ user: signedIn ? { id: 'me' } : null, loading }),
+  useSession: () => ({ user: signedIn ? { id: 'me' } : null, loading, unreachable }),
   // Granted means granted on every worksite, here.
   usePermissionEverywhere: (permission: Permission) => granted.has(permission),
 }));
@@ -71,6 +72,7 @@ let mock: MockAdapter;
 beforeEach(() => {
   signedIn = true;
   loading = false;
+  unreachable = false;
   granted = new Set();
   replace.mockReset();
   document.cookie = `${WORKSITE_COOKIE}=; path=/; max-age=0`;
@@ -242,6 +244,21 @@ describe('the current worksite', () => {
     mock.onGet(`/my-worksites/${A}`).reply(500);
     mount();
     expect(await screen.findByText('Impossible de charger le chantier.')).toBeTruthy();
+  });
+
+  it('loaded while the server is silent: opens on the worksite remembered, once it answers', async () => {
+    signedIn = false;
+    unreachable = true;
+    const tree = () => (
+      <CurrentWorksiteProvider initialId={B}>
+        <Page />
+      </CurrentWorksiteProvider>
+    );
+    const view = renderWithProviders(tree());
+    signedIn = true;
+    unreachable = false;
+    view.rerender(tree());
+    expect(await screen.findByRole('heading', { name: 'Villa R+1' })).toBeTruthy();
   });
 
   it('asks nothing of the API when signed out', () => {

@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import type { IUser } from '@chantia/shared';
-import { ApiError, setAccessToken, setSessionRefresher, writesUnderWay } from '@/shared/api/http-client';
+import { ApiError, SessionUnreachableError, setAccessToken, setSessionRefresher, writesUnderWay } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import * as authApi from '../api/auth.api';
 import type { SessionResponse } from '../api/auth.api';
@@ -21,6 +21,12 @@ interface SessionContextValue {
   user: IUser | null;
   /** False only while the first refresh is in flight, on page load. */
   loading: boolean;
+  /**
+   * Nobody here yet, and the server could not say who: the session may well
+   * be kept. Asked again on its own, and by `retrySession`.
+   */
+  unreachable: boolean;
+  retrySession: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   /** « Essayer la démo »: a session on the demonstration's account, for a browser with none. */
   enterDemo: () => Promise<void>;
@@ -53,6 +59,9 @@ interface SessionContextValue {
   stay: (ticket: number) => void;
 }
 
+/** Between two tries while the server cannot say whose session this is. */
+export const RETRY_EVERY_MS = 15_000;
+
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 /**
@@ -72,6 +81,8 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<IUser | null>(null);
   const [loading, setLoading] = useState(true);
+  /** The last renewal got no answer about the session. */
+  const [unanswered, setUnanswered] = useState(false);
   /** Deduplicates concurrent refreshes: five parallel 401s must renew once. */
   const inFlight = useRef<Promise<string | null> | null>(null);
   /**
@@ -104,6 +115,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setAccessToken(session?.accessToken ?? null, session?.expiresIn, session?.user.id);
     setCurrency(session?.currency);
     setUser(session?.user ?? null);
+    setUnanswered(false);
     held.current = session?.user.id ?? held.current;
   }, []);
 
@@ -145,6 +157,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         queryClient.clear();
         apply(null);
         held.current = null;
+        // A renewal already on its way brings back neither that account nor the next one.
+        opened.current += 1;
         return;
       }
       if (account === null) {
@@ -185,9 +199,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       })
       .catch((error: unknown) => {
         // Not an answer about the session: the screen and what is typed on it
-        // stay, and the next call tries again.
+        // stay, and the next call tries again. Said apart from a session over:
+        // whoever asked must not take it for one.
         if (!sessionRefused(error)) {
-          return null;
+          if (opened.current === before && !departing.current) {
+            setUnanswered(true);
+          }
+          throw new SessionUnreachableError();
         }
         // Leaving: the session ended at the API on purpose — kept here until
         // the sign-out, which says why. A session opened meanwhile stays.
@@ -204,20 +222,41 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return inFlight.current;
   }, [apply, accountGone, queryClient]);
 
+  /** A renewal nobody waits for the token of: without an answer, the next one tries. */
+  const attempt = useCallback(async (): Promise<void> => {
+    await refresh().catch(() => undefined);
+  }, [refresh]);
+
   // Rebuild the session on load, then keep it alive. The access token lasts five
   // minutes; renewing a minute early means a call is never made with a token
   // that expires mid-flight.
   useEffect(() => {
     setSessionRefresher(refresh);
     // Departing, it keeps waiting: the next page is on its way.
-    void refresh().finally(() => !departing.current && setLoading(false));
+    void attempt().finally(() => !departing.current && setLoading(false));
 
-    const timer = setInterval(() => void refresh(), 4 * 60 * 1000);
+    const timer = setInterval(() => void attempt(), 4 * 60 * 1000);
     return () => {
       clearInterval(timer);
       setSessionRefresher(null);
     };
-  }, [refresh]);
+  }, [refresh, attempt]);
+
+  // Nobody on the page and no answer: asked again until there is one — the
+  // page asked for then opens by itself.
+  const unreachable = unanswered && user === null;
+  useEffect(() => {
+    if (!unreachable) {
+      return;
+    }
+    const again = () => void attempt();
+    const timer = setInterval(again, RETRY_EVERY_MS);
+    window.addEventListener('online', again);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', again);
+    };
+  }, [unreachable, attempt]);
 
   // Another tab opened a session or ended it: said at once, rather than found
   // at the next renewal. Only a tab that held an account has something to leave.
@@ -374,7 +413,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <SessionContext.Provider
-      value={{ user, loading, signIn, enterDemo, acceptInvitation, acceptInvitationWithExistingAccount, switchAccount, signOut, sessionSignal, leave, stay }}
+      value={{ user, loading, unreachable, retrySession: attempt, signIn, enterDemo, acceptInvitation, acceptInvitationWithExistingAccount, switchAccount, signOut, sessionSignal, leave, stay }}
     >
       {children}
     </SessionContext.Provider>

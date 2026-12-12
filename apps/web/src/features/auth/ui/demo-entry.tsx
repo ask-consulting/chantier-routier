@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Skeleton } from '@/shared/ui';
 import { useSession } from '../model/session-provider';
+import { ServerSilent } from './server-silent';
 
 /**
  * `/demo`, the showcase's « Essayer la démo »: once the session of this
@@ -15,12 +16,13 @@ import { useSession } from '../model/session-provider';
  * cross.
  */
 export function DemoEntry() {
-  const { user, loading, enterDemo } = useSession();
+  const { user, loading, unreachable, enterDemo } = useSession();
   const router = useRouter();
   const asked = useRef(false);
 
   useEffect(() => {
-    if (loading || asked.current) {
+    // No answer yet: someone may be signed in here, and their session must not be crossed.
+    if (loading || unreachable || asked.current) {
       return;
     }
     asked.current = true;
@@ -29,7 +31,15 @@ export function DemoEntry() {
       return;
     }
     enterDemo().catch(() => router.replace('/login'));
-  }, [loading, user, enterDemo, router]);
+  }, [loading, unreachable, user, enterDemo, router]);
+
+  if (!loading && unreachable) {
+    return (
+      <div className="p-8">
+        <ServerSilent />
+      </div>
+    );
+  }
 
   return <Skeleton className="m-8 h-40" aria-busy />;
 }
