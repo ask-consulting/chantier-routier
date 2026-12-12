@@ -22,10 +22,10 @@ export class HseController {
   @RequirePermissions(Permission.HSE_REPORT)
   @ApiOperation({ summary: 'Report an accident or a near miss — sent again under its `requestId`, the same report' })
   @ApiResponse({ status: 201, description: 'Reported' })
-  @ApiResponse({ status: 200, description: 'Reported already under this `requestId`, by the caller, on this worksite: that report' })
+  @ApiResponse({ status: 200, description: 'Reported already under this `requestId`, by the caller, on this worksite, with the same content: that report, as it is now' })
   @ApiResponse({ status: 400, description: 'A rule of `hseEventProblems`; `victimNotOnWorksite`; a plan line not of this worksite' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, another company’s, or out of the caller’s scope' })
-  @ApiResponse({ status: 409, description: '`requestIdTaken`: the key is another author’s, or another worksite’s' })
+  @ApiResponse({ status: 409, description: '`requestIdTaken`: the key is another author’s, another worksite’s, or was used with another content' })
   async report(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') id: string,

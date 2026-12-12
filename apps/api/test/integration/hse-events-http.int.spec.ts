@@ -13,7 +13,7 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEMO_ORGANIZATION_ID, ExternalRole, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, MAX_FILE_BYTES, Permission, UserRole, type IActivityPage, type IHseEvent, type IHseEventCreated, type IHsePhotoLink, type IHseTeamMember, type IStoredFile, siteToday } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { GetWorksiteActivityHandler } from '../../src/app/activity/application/activity.handlers';
@@ -1003,6 +1003,35 @@ describe('the safety reports of a worksite, through HTTP', () => {
       for (const fileId of [one, loose]) {
         expect((await send(safety.token, 'GET', `/files/${fileId}`)).statusCode).toBe(404);
       }
+    });
+
+    it('gives the same report back to two sends at once that both wait for its photo — and refuses the photo to another report', async () => {
+      const { c, sender, sent } = await aCrew();
+      const photoId = await sent();
+      const body = nearMiss({ photoIds: [photoId] });
+      const waiting = async () => {
+        const [row] = await h.base.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM pg_stat_activity WHERE "datname" = current_database() AND "wait_event_type" = 'Lock'`;
+        return row?.n ?? 0;
+      };
+      // The photo's file held until both are past the key and wait for it.
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const holding = h.base.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "public"."files" WHERE "id" = ${photoId}::uuid FOR UPDATE`;
+          await gate;
+        },
+        { timeout: 20_000 },
+      );
+      const both = Promise.all([report(sender.token, c.first.id, body), report(sender.token, c.first.id, body)]);
+      await vi.waitFor(async () => expect(await waiting()).toBe(2), { timeout: 10_000 }).finally(() => release());
+      await holding;
+      const replies = await both;
+      expect(replies.map((reply) => reply.statusCode).sort()).toEqual([200, 201]);
+      expect(new Set(replies.map((reply) => (reply.json() as IHseEvent).id)).size).toBe(1);
+      expect(await count(c.organizationId)).toBe(1);
+      const another = await report(sender.token, c.first.id, nearMiss({ photoIds: [photoId] }));
+      expect([another.statusCode, fields(another.json())]).toEqual([400, [`photoIds:${HSE_ERRORS.invalid}`]]);
     });
 
     it('takes a photo’s real type and strips its position — whatever its name says', async () => {

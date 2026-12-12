@@ -161,6 +161,24 @@ describe('reporting a safety event', () => {
     expect(kept.create).not.toHaveBeenCalled();
   });
 
+  it('refuses under its key a near miss sent again with a victim or a severity, and a report whose first words are kept no more', async () => {
+    const nearMiss = accident({ kind: HseEventKind.NEAR_MISS, victims: undefined, severity: undefined });
+    const kept = () => port({ byRequestId: vi.fn(async () => row({ kind: HseEventKind.NEAR_MISS, severity: null, victims: [] })) });
+    expect(await report(kept(), FOREMAN, nearMiss)).toMatchObject({ replayed: true });
+    for (const over of [{ victims: ['w-1'] }, { severity: HseSeverity.MEDICAL }]) {
+      await expect(report(kept(), FOREMAN, { ...nearMiss, ...over })).rejects.toBeInstanceOf(HseRequestIdTakenException);
+    }
+    const gone = port({ byRequestId: vi.fn(async () => row({ version: 2 })), asReported: vi.fn(async () => null) });
+    await expect(report(gone, FOREMAN, accident())).rejects.toBeInstanceOf(HseRequestIdTakenException);
+  });
+
+  it('gives back the report another request just wrote with the same photos, and refuses them when it was not this one', async () => {
+    const refused = () => vi.fn(async () => { throw new HsePhotosRefusedException(); });
+    const raced = port({ byRequestId: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row({ photoIds: ['f-1'] })), create: refused() });
+    expect(await report(raced, FOREMAN, accident({ photoIds: ['f-1'] }))).toMatchObject({ replayed: true });
+    await expect(report(port({ create: refused() }), FOREMAN, accident({ photoIds: ['f-1'] }))).rejects.toBeInstanceOf(HsePhotosRefusedException);
+  });
+
   it('compares what is sent again as it would be kept: an empty text, the victims’ order, a time ahead of the clock', async () => {
     const two = [{ workerId: 'w-2', name: 'Ali' }, { workerId: 'w-1', name: 'Sami' }];
     const kept = port({ byRequestId: vi.fn(async () => row({ victims: two, occurredAt: NOW, reportedAt: NOW })) });

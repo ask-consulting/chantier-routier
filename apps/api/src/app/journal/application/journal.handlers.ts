@@ -199,7 +199,8 @@ export class RecordJournalEntryHandler implements ICommandHandler<RecordJournalE
         throw new JournalPhotoGoneException();
       }
       if (found.some((file) => file.taken)) {
-        throw new JournalPhotoTakenException();
+        // Sent twice at once: the other request may have taken them, under this very key, since step 1.
+        return this.racedOr(data.clientId ?? null, worksiteId, userId, digest, new JournalPhotoTakenException());
       }
     }
     // 6. The note corrected: one of the same worksite and the same day.
@@ -233,13 +234,22 @@ export class RecordJournalEntryHandler implements ICommandHandler<RecordJournalE
     } catch (error) {
       // Sent twice at once: the other request took it first.
       if (error instanceof JournalClientIdTakenException) {
-        const raced = await this.replayOf(data.clientId ?? null, worksiteId, userId, digest);
-        if (raced) {
-          return raced;
-        }
+        return this.racedOr(data.clientId ?? null, worksiteId, userId, digest, error);
       }
       throw error;
     }
+  }
+
+  /**
+   * A clash after step 1: the same request sent at the same time may have
+   * just been recorded — given back then; the refusal otherwise.
+   */
+  private async racedOr(clientId: string | null, worksiteId: string, userId: string, digest: string | null, refusal: Error): Promise<RecordedJournalEntry> {
+    const raced = await this.replayOf(clientId, worksiteId, userId, digest);
+    if (raced) {
+      return raced;
+    }
+    throw refusal;
   }
 
   /**
