@@ -1,4 +1,4 @@
-import { Permission, type IHseTeamMember } from '@chantia/shared';
+import { Permission, tellApart, type IHseTeamMember, type ITellsApart } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
 import { fetchAttendanceDay } from '@/features/attendance/api';
 import { siteDay } from '@/features/attendance/model/attendance';
@@ -8,12 +8,20 @@ import { NetworkError } from '@/shared/api/http-client';
 import { fetchReportTeam } from './api';
 import { useOnlyThisScope, type HseScope } from './rights';
 
-export interface HseTeamMember {
+export interface HseTeamMember extends ITellsApart {
   workerId: string;
   workerName: string;
   /** As the roll call says: `null` not marked yet. Read only — never written back. */
   present: boolean | null;
 }
+
+/** What tells two of the same name of a roll call apart, as the API does of its own lists: the day holds each one's trade. */
+const apartOf = (entries: readonly { workerName: string; qualification: string | null }[]) => tellApart(entries.map(({ workerName, qualification }) => ({ name: workerName, qualification })));
+
+const presentOf = (entries: readonly { workerId: string; workerName: string; qualification: string | null; present: boolean | null }[]): HseTeamMember[] => {
+  const apart = apartOf(entries);
+  return entries.map(({ workerId, workerName, present }, index) => ({ workerId, workerName, present, ...apart[index] }));
+};
 
 /**
  * Who was at a safety talk: the roll call of the day, by name only — a
@@ -32,14 +40,13 @@ export function useHseTeam(accountId: string, worksiteId: string | null, date: s
     queryKey: ['hse', accountId, 'team', worksiteId, date, scope],
     queryFn: async (): Promise<HseTeamMember[]> => {
       try {
-        const day = await fetchAttendanceDay(worksiteId!, date);
-        return day.entries.map(({ workerId, workerName, present }) => ({ workerId, workerName, present }));
+        return presentOf((await fetchAttendanceDay(worksiteId!, date)).entries);
       } catch (error) {
         const kept = error instanceof NetworkError ? await readDay(accountId, worksiteId!, date) : null;
         if (!kept) {
           throw error;
         }
-        return kept.value.entries.map(({ workerId, workerName, present }) => ({ workerId, workerName, present }));
+        return presentOf(kept.value.entries);
       }
     },
     enabled: scope === 'own-named' && Boolean(accountId),
@@ -81,7 +88,8 @@ export function useReportTeam(accountId: string, worksiteId: string | null, date
         if (!kept) {
           throw new TeamOffline();
         }
-        return kept.value.entries.map(({ workerId, workerName }) => ({ workerId, name: workerName }));
+        const apart = apartOf(kept.value.entries);
+        return kept.value.entries.map(({ workerId, workerName }, index) => ({ workerId, name: workerName, ...apart[index] }));
       }
     },
     enabled: scope !== null && Boolean(accountId),

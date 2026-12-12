@@ -44,7 +44,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       queuedAt: entry.queuedAt,
       worksiteId: entry.worksiteId,
       what: 'pending.what.equipmentLog',
-      detail: { key: 'pending.detail.equipmentLog', values: { machine: entry.designation, hours: formatQuantity(entry.runningHours), day: entry.date } },
+      detail: { key: 'pending.detail.equipmentLog', values: { machine: entry.fleetNumber ? `${entry.designation} ${entry.fleetNumber}` : entry.designation, hours: formatQuantity(entry.runningHours), day: entry.date } },
       ...(entry.refused === undefined ? {} : { refusal: `equipmentDay.errors.${entry.refused}` }),
     }),
     discard: (_owner, key) => discard(key),

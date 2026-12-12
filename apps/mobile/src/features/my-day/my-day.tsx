@@ -14,6 +14,7 @@ import { HSE_READY } from '@/features/hse/hse-ready';
 import { useWorksiteFigures, useWorksites } from '@/features/worksites/queries';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { worksiteLabels } from '@/shared/lib/same-names';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Button, Card, Chip } from '@/shared/ui/kit';
 
@@ -42,8 +43,8 @@ export function MyDay() {
       <AppText variant="title">{t('myDay.title')}</AppText>
       {worksites.length > 1 && (
         <View style={styles.wrap}>
-          {worksites.map((one) => (
-            <Chip key={one.id} on={one.id === id} label={one.name} onPress={() => setChosen(one.id)} />
+          {worksites.map((one, index) => (
+            <Chip key={one.id} on={one.id === id} label={worksiteLabels(worksites)[index]!} onPress={() => setChosen(one.id)} />
           ))}
         </View>
       )}

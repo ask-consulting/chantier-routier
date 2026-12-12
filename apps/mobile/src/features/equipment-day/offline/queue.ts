@@ -14,6 +14,8 @@ export interface QueuedLog {
   worksiteId: string;
   equipmentId: string;
   designation: string;
+  /** What tells two machines of the same designation apart. Left out in an entry kept before this field was. */
+  fleetNumber?: string | null;
   date: string;
   meterReading: number | null;
   runningHours: number;
@@ -41,8 +43,8 @@ export function isQueuedLog(value: unknown): value is QueuedLog {
     return false;
   }
   const entry = value as Record<string, unknown>;
-  // Exactly its fields: `refused` only once refused.
-  const fields = Object.keys(entry).filter((field) => field !== 'refused').sort().join(',');
+  // Exactly its fields: `refused` only once refused, `fleetNumber` since it is kept.
+  const fields = Object.keys(entry).filter((field) => field !== 'refused' && field !== 'fleetNumber').sort().join(',');
   return (
     fields === REQUIRED &&
     id(entry.key) &&
@@ -51,6 +53,7 @@ export function isQueuedLog(value: unknown): value is QueuedLog {
     typeof entry.designation === 'string' &&
     entry.designation.length > 0 &&
     entry.designation.length <= 200 &&
+    (entry.fleetNumber === undefined || orNull(entry.fleetNumber, (number) => typeof number === 'string' && number.length > 0 && number.length <= 200)) &&
     typeof entry.date === 'string' &&
     DAY.test(entry.date) &&
     orNull(entry.meterReading, count) &&

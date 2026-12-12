@@ -382,6 +382,23 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     await offline.unmount();
   });
 
+  it('two of the same name: told apart by their trade — as the API says, or from the kept roll call without network', async () => {
+    api.onGet(TEAM_URL).reply(200, [{ workerId: W1, name: 'Ali', qualification: 'Maçon' }, { workerId: W2, name: 'Ali', alike: true, rate: 1 }]);
+    const view = await open();
+    expect(await screen.findByText(/Ali.* · .*Maçon/)).toBeTruthy();
+    expect(screen.getByText(/Ali.*\(même nom\)/)).toBeTruthy();
+    expect(screen.getByText(/rien ne les distingue ici/)).toBeTruthy();
+    await view.unmount();
+
+    await keepDay(ME.id, { ...day, entries: [{ ...member(W1, 'Ali'), qualification: 'Soudeur' }, { ...member(W2, 'Ali'), qualification: 'Grutier' }] });
+    api.onGet(TEAM_URL).networkError();
+    const offline = await open();
+    expect(await screen.findByText(/Ali.* · .*Soudeur/)).toBeTruthy();
+    expect(screen.getByText(/Ali.* · .*Grutier/)).toBeTruthy();
+    expect(screen.queryByText(/rien ne les distingue ici/)).toBeNull();
+    await offline.unmount();
+  });
+
   it('offline without timesheet:read: the kept roll call not read — no names, said so; a near miss still goes', async () => {
     api.onGet(`${BASE}/me/access`).reply(200, access([Permission.WORKSITE_READ, Permission.HSE_REPORT]));
     await keepDay(ME.id, day);

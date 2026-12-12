@@ -87,9 +87,10 @@ async function open(ui: React.ReactElement, locale: string | null = null) {
 describe('the day logs, wired to the app (docs/30 §6)', () => {
   it('a log still on the phone is listed in « Envois en attente »: the machine, its hours, its day', async () => {
     goOffline();
-    await keepQueue('u1', [entry()]);
+    await keepQueue('u1', [entry(), { ...entry(), key: '00000000-0000-4000-8000-0000000000f2', equipmentId: '00000000-0000-4000-8000-0000000000e2', fleetNumber: 'NIV-2' }]);
     await open(<PendingScreen />);
-    expect(await screen.findByText('Relevé d’engin')).toBeTruthy();
+    expect(await screen.findAllByText('Relevé d’engin')).toHaveLength(2);
+    expect(screen.getByText(`\u2068Niveleuse NIV-2\u2069 : 7,5 h de marche, ${formatDay(today, 'fr')}`)).toBeTruthy();
     expect(screen.getByText(`\u2068Niveleuse\u2069 : 7,5 h de marche, ${formatDay(today, 'fr')}`)).toBeTruthy();
     goOnline();
     await screen.unmount();

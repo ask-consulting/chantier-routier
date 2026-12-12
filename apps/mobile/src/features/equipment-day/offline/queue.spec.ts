@@ -51,6 +51,11 @@ describe('a queued log (docs/30 §6)', () => {
     expect(isQueuedLog(entry())).toBe(true);
     expect(isQueuedLog(entry({ refused: 'alreadyLogged' }))).toBe(true);
     expect(isQueuedLog({ ...entry(), dailyRate: 120_000 })).toBe(false);
+    expect(isQueuedLog(entry({ fleetNumber: 'NIV-2' }))).toBe(true);
+    expect(isQueuedLog(entry({ fleetNumber: null }))).toBe(true);
+    for (const wrong of [7, '', ['NIV-2'], 'N'.repeat(201)]) {
+      expect(isQueuedLog(entry({ fleetNumber: wrong as never }))).toBe(false);
+    }
     const { note: _note, ...missing } = entry();
     expect(isQueuedLog(missing)).toBe(false);
     expect(isQueuedLog(entry({ refused: 'whatever' as never }))).toBe(false);

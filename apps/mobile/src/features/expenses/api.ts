@@ -2,6 +2,7 @@ import type { ICreateExpense, IExpense, IExpenseEquipment, IExpenseWorker } from
 import { apiClient } from '@/shared/api/http-client';
 import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { saidApart } from '@/shared/lib/same-names';
 
 /** Per account and worksite; in memory only, and not for long: amounts are never kept on the phone. */
 export const expenseKeys = {
@@ -29,7 +30,7 @@ export async function fetchMyExpenses(worksiteId: string): Promise<IExpense[]> {
 export async function fetchExpenseWorkers(worksiteId: string): Promise<IExpenseWorker[]> {
   const read = (await apiClient.get<IExpenseWorker[]>(`/worksites/${encodeURIComponent(worksiteId)}/expenses/workers`)).data;
   // Only what the picker shows: should the API ever say more of them, none of it is kept.
-  return read.map(({ id, name }) => ({ id, name }));
+  return read.map(({ id, name, ...more }) => ({ id, name, ...saidApart(more) }));
 }
 
 /** The machines a fuel or repair expense of that day may pay: those assigned to the worksite then, in the API's order. */
