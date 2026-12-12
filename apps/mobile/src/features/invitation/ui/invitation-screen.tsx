@@ -101,7 +101,7 @@ export function InvitationScreen({ url }: { url?: string | null }) {
         setUnsure(true);
         setError(t('invitation.errors.noAnswer'));
       } else {
-        setError(t(invitationError(caught, way, accepting && unsure)));
+        setError(t(invitationError(caught, way, unsure)));
       }
       setPassword('');
       setConfirmation('');
