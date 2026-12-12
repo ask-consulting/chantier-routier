@@ -3,6 +3,7 @@ import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { RunOnce } from '@shared/resend';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateSupplierCommand, DeleteSupplierCommand, UpdateSupplierCommand } from '../../application/commands/supplier.commands';
 import { GetSupplierByIdQuery, GetSuppliersQuery } from '../../application/queries/supplier.queries';
@@ -57,6 +58,7 @@ export class SupplierController {
   }
 
   @Post()
+  @RunOnce()
   @RequirePermissions(Permission.SUPPLIER_MANAGE)
   @ApiOperation({ summary: 'Create a supplier' })
   @ApiResponse({ status: 201, type: SupplierResponseDto })

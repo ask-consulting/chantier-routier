@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import throttlingConfig from '@config/throttling.config';
+import { corsOptions } from '../security/cors-options';
 import { SessionsRateLimit, SkipRateLimit } from './skip-rate-limit.decorator';
 import { IDENTITY_THROTTLER, ThrottlingModule } from './throttling.module';
 
@@ -337,7 +338,8 @@ describe('ThrottlingModule — the browser behind the web server', () => {
 
   it('is never a header a browser may send: not in the CORS allowed headers', () => {
     const main = readFileSync(join(__dirname, '../../../main.ts'), 'utf-8');
-    const allowed = /allowedHeaders:\s*\[([^\]]*)\]/.exec(main)?.[1] ?? '';
+    expect(main).toContain('app.enableCors(corsOptions(allowedOrigins));');
+    const allowed = String((corsOptions([]) as { allowedHeaders: string[] }).allowedHeaders);
     expect(allowed).toContain('Authorization');
     expect(allowed.toLowerCase()).not.toContain('x-chantia');
   });

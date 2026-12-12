@@ -3,6 +3,7 @@ import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { RunOnce } from '@shared/resend';
 import {
   CreateOrganizationPlanCommand,
   DeleteOrganizationPlanCommand,
@@ -62,6 +63,7 @@ export class OrganizationPlanController {
   }
 
   @Post()
+  @RunOnce()
   @RequirePermissions(Permission.PLAN_MANAGE)
   @ApiOperation({
     summary: 'Copy a reference plan, or start an empty one',
