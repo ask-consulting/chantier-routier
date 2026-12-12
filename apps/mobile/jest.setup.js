@@ -9,7 +9,6 @@ jest.mock('./src/shared/lib/use-photo-picker', () => {
   return {
     usePhotoPicker: () => ({
       takePhoto: async () => picked.photos,
-      pickPhotos: async () => picked.photos,
     }),
   };
 });

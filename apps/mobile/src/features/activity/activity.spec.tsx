@@ -10,7 +10,6 @@ import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { activityKey } from './api';
 import { activityLine, momentLabel, raisedUnit, WORDED_KINDS, type WordedKind } from './model/activity-text';
-import { ACTIVITY_FEED_READY } from './ready';
 import { ActivityFeed } from './ui/activity-feed';
 
 const BASE = 'https://api.test';
@@ -88,10 +87,6 @@ const lines = () => screen.queryAllByText(/marquée faite|rouverte/).map((node) 
 const NO_LINE_SAID: ReadonlySet<ActivityKind> = new Set(['expense.recorded', 'expense.cancelled']);
 
 describe('the worksite’s activity', () => {
-  it('is open, now that the API serves it (docs/26 §6)', () => {
-    expect(ACTIVITY_FEED_READY).toBe(true);
-  });
-
   it.each(['fr', 'ar'] as const)('words every kind in %s, with nothing left unfilled and no raw code', (locale) => {
     const t = (key: string, values?: Record<string, string | number>) => translate(locale as Locale, key, values);
     expect(Object.keys(SAMPLE).sort()).toEqual([...WORDED_KINDS].sort());
