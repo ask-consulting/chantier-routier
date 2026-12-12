@@ -165,7 +165,7 @@ function AssignDialog({
             value={workerId}
             onChange={(event) => setWorkerId(event.target.value)}
           />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Select
               label={t('payMode')}
               options={(task ? PAY_MODES : CREW_PAY_MODES).map((mode) => ({ value: mode, label: t(`pay.${mode}`) }))}
