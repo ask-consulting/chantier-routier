@@ -59,6 +59,15 @@ export class HsePhotosRefusedException extends DomainException {
   }
 }
 
+/** 409 on an action or a closing: `actionAlreadyDone` and `actionWithdrawn` on `actionId`, `notClosable` and `tooManyActions` (`params.max`) on `eventId`. */
+export class HseFollowUpRefusedException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+  constructor(field: 'actionId' | 'eventId', code: string, params?: { max: number }) {
+    const message = 'This report does not take it as it stands';
+    super(message, [{ field, code, message, ...(params ? { params } : {}) }]);
+  }
+}
+
 /** 400, field `date` of `GET …/hse-events/team`: missing or no day (`form.errors.invalid`), or out of `reportDateInRange` (`reportDateOutOfRange`, `params.max`). */
 export class HseTeamDateRefusedException extends DomainException {
   readonly kind: DomainErrorKind = 'invalid-input';

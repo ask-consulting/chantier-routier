@@ -24,6 +24,15 @@ export async function assignedWorkers(
     ${hold ? Prisma.sql`FOR KEY SHARE OF ww` : Prisma.empty}`;
 }
 
+/** Takes a report's row for the transaction: whether it is one of this company and worksite. Read it after, in a statement of its own. */
+export async function lockReport(tx: TenantTransaction, organizationId: string, worksiteId: string, eventId: string): Promise<boolean> {
+  const locked = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "public"."hse_events"
+    WHERE "id" = ${eventId}::uuid AND "organization_id" = ${organizationId}::uuid AND "worksite_id" = ${worksiteId}::uuid
+    FOR UPDATE`;
+  return locked.length > 0;
+}
+
 /** Whether every one of these workers is assigned to the worksite, held until the transaction ends (see `assignedWorkers`). */
 export async function holdOnWorksite(tx: TenantTransaction, organizationId: string, worksiteId: string, workerIds: readonly string[]): Promise<boolean> {
   if (workerIds.length === 0) {

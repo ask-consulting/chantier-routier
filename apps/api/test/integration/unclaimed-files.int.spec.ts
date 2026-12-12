@@ -140,6 +140,22 @@ describe('the files sent and never claimed', () => {
     expect(deleted).not.toContain(sheet.storageKey);
   });
 
+  it('removes the sheet of a talk at the end of its keeping: let go by the talk, it is claimed by nothing any more', async () => {
+    const one = await aCompany();
+    const sheet = await one.file(30, 'hse_photo');
+    const talk = await h.base.safetyTalk.create({
+      data: { organizationId: one.organizationId, worksiteId: one.worksite.id, requestId: randomUUID(), heldOn: new Date(), topicCode: 'ppe', photoFileId: sheet.id },
+    });
+    await h.base.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('chantia.anonymise_safety_talk', ${talk.id}, true)`;
+      await tx.$executeRaw`UPDATE "public"."safety_talks" SET "topic_text" = NULL, "notes" = NULL, "photo_file_id" = NULL WHERE "id" = ${talk.id}::uuid`;
+    });
+    expect(await exists(sheet.id)).toBe(true);
+    await service.purgeUnclaimed();
+    expect(await exists(sheet.id)).toBe(false);
+    expect(deleted).toContain(sheet.storageKey);
+  });
+
   it('keeps a receipt claimed after it was found: the claim is checked in the delete itself', async () => {
     const one = await aCompany();
     const late = await one.file(10);
