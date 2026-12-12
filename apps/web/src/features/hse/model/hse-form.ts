@@ -11,10 +11,11 @@ import {
   type ICreateHseAction,
   type ICreateHseEvent,
   type IHseEvent,
+  type ITellsApart,
 } from '@chantia/shared';
 
 /** A worker the report may name: one of the worksite's team, never a free text (docs/36 §5). */
-export interface HseTeamMember {
+export interface HseTeamMember extends ITellsApart {
   workerId: string;
   name: string;
 }

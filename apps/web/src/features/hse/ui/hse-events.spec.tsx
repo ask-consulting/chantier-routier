@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HseEventKind, HseSeverity, siteToday, type IHseEvent } from '@chantia/shared';
+import { HseEventKind, HseSeverity, siteToday, type IHseEvent, type IHseTeamMember } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 
@@ -53,7 +53,7 @@ afterEach(() => {
 
 /** The report's team, from its own route (`…/hse-events/team`) — `null`: that read fails. */
 const TEAM_URL = new RegExp(`^${URL}/team\\?date=\\d{4}-\\d{2}-\\d{2}$`);
-const show = (team: typeof TEAM | null = TEAM) => {
+const show = (team: IHseTeamMember[] | null = TEAM) => {
   if (team === null) {
     api.onGet(TEAM_URL).reply(500);
   } else {
@@ -434,6 +434,18 @@ describe('reporting from the web (docs/36 §2)', () => {
     await waitFor(() => expect(screen.getByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy());
     expect(screen.queryByText(/n’a pas pu être lue/)).toBeNull();
     expect(api.history.post).toHaveLength(0);
+  });
+
+  it('two of the same name: the trade after it, the advice once one nothing tells apart is ticked', async () => {
+    show([
+      { workerId: 'w-1', name: 'Ali', qualification: 'Maçon' },
+      { workerId: 'w-2', name: 'Ali', alike: true },
+    ]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+    fireEvent.click(await screen.findByLabelText('\u2068Ali\u2069 · \u2068Maçon\u2069'));
+    expect(screen.queryByText(/^Plusieurs ouvriers portent ce nom/)).toBeNull();
+    fireEvent.click(screen.getByLabelText('\u2068Ali\u2069'));
+    expect(screen.getByText(/^Plusieurs ouvriers portent ce nom/)).toBeTruthy();
   });
 
   it('under hse:report alone — no timesheet:read: the team read from its own route, never the roll call; an accident goes', async () => {

@@ -342,6 +342,33 @@ describe('an advance and its worker (docs/21 §3)', () => {
     expect(workers().length).toBeGreaterThan(0);
   });
 
+  it('two of the same name: the trade after it, and advice under the choice for one nothing tells apart — sent all the same', async () => {
+    const told = (trade: string) => `\u2068Ali\u2069 · \u2068${trade}\u2069`;
+    api.onGet('/worksites/w-1/expenses/workers').reply(200, [
+      { id: 'w-a', name: 'Ali', qualification: 'Maçon', alike: true },
+      { id: 'w-b', name: 'Ali', qualification: 'Maçon', alike: true },
+      { id: 'w-c', name: 'Ali', qualification: 'Ferrailleur' },
+      { id: ZIED, name: 'Zied Hammami' },
+    ]);
+    api.onPost('/worksites/w-1/expenses').reply(201, { ...EXPENSE, type: ExpenseType.ADVANCE });
+    renderWithProviders(<ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" />);
+    advance();
+    expect(await screen.findAllByRole('option', { name: told('Maçon') })).toHaveLength(2);
+    expect(screen.getByRole('option', { name: 'Zied Hammami' })).toBeTruthy();
+    const picker = screen.getByRole('combobox', { name: /Ouvrier qui la reçoit/ });
+    const advice = /^Plusieurs ouvriers portent ce nom/;
+    const described = () => picker.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent).join(' | ');
+    expect(screen.queryByText(advice)).toBeNull();
+    fireEvent.change(picker, { target: { value: 'w-c' } });
+    expect(screen.queryByText(advice)).toBeNull();
+    fireEvent.change(picker, { target: { value: 'w-b' } });
+    expect(described()).toContain(screen.getByText(advice).textContent);
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]?.body).toMatchObject({ workerId: 'w-b' });
+    expect(JSON.stringify(posted()[0]?.body)).not.toContain('Maçon');
+  });
+
   it('sends nothing without the worker, and says so — and no workerId on any other kind', async () => {
     api.onGet('/worksites/w-1/expenses/workers').reply(200, [{ id: ZIED, name: 'Zied Hammami' }]);
     api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);

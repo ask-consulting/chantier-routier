@@ -40,6 +40,7 @@
     "localeNotSaved": "La langue n’a pas pu être enregistrée sur votre compte. Réessayez plus tard."
   },
   "common": {
+    "workerAlike": "Plusieurs ouvriers portent ce nom : demandez au bureau de préciser leur métier sur leur fiche.",
     "create": "Créer",
     "edit": "Modifier",
     "delete": "Supprimer",
@@ -518,6 +519,7 @@
     "cancel": "Annuler",
     "save": "Enregistrer",
     "close": "Fermer",
+    "nameTaken": "Un ouvrier porte déjà ce nom. Ajoutez le prénom du père ou un surnom pour les distinguer.",
     "qualificationHint": "Métier ou grade — maçon, chef d’équipe…",
     "hourlyRateHint": "Ce que coûte une heure de cette personne à l’entreprise.",
     "hourlyRateHidden": "Fixé par qui lit le budget de tous les chantiers. Il ne change pas ici ; pour un nouvel ouvrier, il reste à saisir.",
