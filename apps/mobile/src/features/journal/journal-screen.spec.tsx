@@ -123,6 +123,21 @@ describe('the site journal, a note', () => {
     expect([...files.keys()]).toEqual([]);
   });
 
+  it('a second note kept is said again: the same words, read aloud each time', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    const kept = 'Note gardée sur le téléphone : elle part dès que le réseau le permet.';
+    await open();
+    await screen.findByText('Incident');
+    await act(async () => goOffline());
+    for (const times of [1, 2]) {
+      await fireEvent.press(screen.getByText('Incident'));
+      await fireEvent.changeText(screen.getByLabelText('Texte de la note'), `Note ${times}`);
+      await fireEvent.press(screen.getByText('Garder la note'));
+      await waitFor(() => expect(announce.mock.calls.filter(([said]) => said === kept)).toHaveLength(times));
+    }
+    announce.mockRestore();
+  });
+
   it('the phone full: never « kept » — said to be in memory only', async () => {
     await open();
     await fireEvent.press(await screen.findByText('Incident'));
