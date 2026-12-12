@@ -131,6 +131,66 @@ describe('my devices — the person’s sessions', () => {
     expect(await liveness.isLive(first.sessionId)).toBe(false);
   });
 
+  describe('an answer lost, the token presented again past the grace', () => {
+    /** A phone whose renewal's answer was lost, and the person's other device — in the other company. */
+    async function lostAnswer() {
+      const { a, atA, atB } = await personInTwoCompanies();
+      const issuer = mintingIssuer();
+      const issuing = new SessionIssuer(issuer as never, tokens, { findById: async () => null } as never);
+      const refreshing = new RefreshSessionHandler(tokens, h.users, issuer as never, issuing);
+      const switching = new SwitchAccountHandler(h.users, tokens, issuer as never, issuing);
+      const phone = await signedIn(atA.id);
+      const other = await signedIn(atB);
+      const refresh = (token: string) => refreshing.execute(new RefreshSessionCommand(token, null));
+      const move = (token: string) => h.as(a.organizationId, () => switching.execute(new SwitchAccountCommand(atA.id, atB, token, null)));
+      /** Eleven seconds later, by the row's own date. */
+      const later = () => h.base.refreshToken.update({ where: { id: phone.id }, data: { revokedAt: new Date(Date.now() - 11_000) } });
+      const standing = async () => [await liveRows(phone.sessionId), await liveRows(other.sessionId)];
+      return { atA, phone, refresh, move, later, standing };
+    }
+
+    it.each(['refresh', 'move'] as const)('ends that session alone — a %s sent twice', async (route) => {
+      const c = await lostAnswer();
+      await c[route](c.phone.tokenHash);
+      await c.later();
+      await expect(c[route](c.phone.tokenHash)).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+      expect(await c.standing()).toEqual([0, 1]);
+      expect(await liveness.isLive(c.phone.sessionId)).toBe(false);
+    });
+
+    it('a switch whose answer was lost, then a renewal: that session alone too', async () => {
+      const c = await lostAnswer();
+      await c.move(c.phone.tokenHash);
+      await c.later();
+      await expect(c.refresh(c.phone.tokenHash)).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+      expect(await c.standing()).toEqual([0, 1]);
+    });
+
+    it.each([
+      ['never renewed since: the others stay', false, [0, 1]],
+      ['renewed since: every session ends', true, [0, 0]],
+    ])('the device removed from « Mes appareils » meanwhile, %s', async (_what, renewed, standing) => {
+      const c = await lostAnswer();
+      const next = await c.refresh(c.phone.tokenHash);
+      if (renewed) {
+        await c.refresh(next.refreshToken);
+      }
+      await revoking.execute(new RevokeSessionCommand(c.atA.id, c.phone.sessionId));
+      await c.later();
+      await expect(c.refresh(c.phone.tokenHash)).rejects.toBeInstanceOf(InvalidRefreshTokenException);
+      expect(await c.standing()).toEqual(standing);
+    });
+
+    it.each(['refresh', 'move'] as const)('two at once, a %s: one answer, one token standing, the other device untouched', async (route) => {
+      for (let round = 0; round < 5; round += 1) {
+        const c = await lostAnswer();
+        const both = await Promise.allSettled([c[route](c.phone.tokenHash), c[route](c.phone.tokenHash)]);
+        expect(both.filter((one) => one.status === 'fulfilled').length).toBeGreaterThanOrEqual(1);
+        expect(await c.standing()).toEqual([1, 1]);
+      }
+    });
+  });
+
   it('renews nothing, within the grace, from a token a switch of company replaced — no token written', async () => {
     const { a, atA, atB } = await personInTwoCompanies();
     const issuer = mintingIssuer();

@@ -7,6 +7,9 @@
  */
 export const ROTATION_GRACE_MS = 10_000;
 
+/** The most links followed from a token presented within the grace to the one still standing. */
+export const MAX_GRACE_LINKS = 3;
+
 /**
  * A single issued refresh token.
  *
@@ -75,7 +78,8 @@ export class RefreshToken {
 
   /**
    * Presented again after it was rotated into another — and not just now: the
-   * mark of a theft (one of two holders moved on). A token revoked without a
+   * mark of a theft (one of two holders moved on), or of an answer that never
+   * arrived; `endReplayedSession` tells them apart. A token revoked without a
    * successor (signed out, « Mes appareils », a new password, an account
    * disabled) is no such mark: it is merely over.
    */
