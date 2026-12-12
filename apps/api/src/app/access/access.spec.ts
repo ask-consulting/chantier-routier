@@ -746,6 +746,37 @@ describe('profiles and accesses, the rules', () => {
     await expect(service.assertMayManage('admin', null, { role: UserRole.SITE_MANAGER })).resolves.toBeUndefined();
   });
 
+  it('refuses a profile that manages safety reports without reading them — created, changed, or only renamed', async () => {
+    const refusal = { kind: 'invalid-input', fieldErrors: [{ field: 'permissions', code: 'access.errors.manageNeedsRead' }] };
+    const blind = { name: 'Sécurité', permissions: [Permission.HSE_REPORT, Permission.HSE_MANAGE] };
+    repo.findProfileIdByName.mockResolvedValue(null);
+    await expect(service.createProfile('org', blind)).rejects.toMatchObject(refusal);
+    expect(repo.createProfile).not.toHaveBeenCalled();
+
+    // Saved before the rule, sent back as it was under another name.
+    repo.findProfile.mockResolvedValue(profile({ permissions: blind.permissions }));
+    await expect(service.updateProfile('p', { ...blind, name: 'HSE' })).rejects.toMatchObject(refusal);
+    expect(repo.updateProfile).not.toHaveBeenCalled();
+
+    // Either way out: reading too, or managing no more.
+    for (const permissions of [[...blind.permissions, Permission.HSE_READ], [Permission.HSE_REPORT]]) {
+      await service.createProfile('org', { name: 'Sécurité', permissions });
+      await service.updateProfile('p', { name: 'Sécurité', permissions });
+      expect(repo.updateProfile).toHaveBeenLastCalledWith('p', { name: 'Sécurité', permissions }, PROFILE_TX);
+    }
+  });
+
+  it('says who may not change a profile before what is wrong with it', async () => {
+    repo.isActiveUser.mockResolvedValue(true);
+    repo.findProfile.mockResolvedValue(profile());
+    repo.findProfileIdByName.mockResolvedValue(null);
+    repo.holdsAdministratorProfile.mockResolvedValue(false);
+    repo.holdsProfile.mockResolvedValue(true);
+    const blind = { name: 'Sécurité', permissions: [Permission.HSE_MANAGE] };
+    await expect(service.updateProfile('p', blind, 'sec')).rejects.toBeInstanceOf(OwnProfileException);
+    await expect(service.createProfile('org', { ...blind, permissions: [...blind.permissions, Permission.WORKER_MANAGE] }, 'sec')).rejects.toBeInstanceOf(AdministratorsOnlyException);
+  });
+
   it('creates a profile under a name nobody else uses', async () => {
     repo.findProfileIdByName.mockResolvedValueOnce(null).mockResolvedValueOnce('other');
     await service.createProfile('org', data);
