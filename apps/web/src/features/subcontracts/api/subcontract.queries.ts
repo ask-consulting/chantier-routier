@@ -77,9 +77,9 @@ export function useDeleteSubcontract(subcontractId: string, worksiteId: string, 
     onSuccess: async (outcome) => {
       await refresh();
       if (outcome === 'missing') {
-        const list = queryClient.getQueryState<ISubcontract[]>(subcontractKeys.forWorksite(worksiteId));
-        const read = list?.status === 'success' && !list.isInvalidated && !list.data?.some((one) => one.id === subcontractId);
-        onMissing(read ? 'out' : 'unread');
+        // Still in it: the list is the one read before — a fresh one would not hold it.
+        const list = queryClient.getQueryData<ISubcontract[]>(subcontractKeys.forWorksite(worksiteId));
+        onMissing(list && !list.some((one) => one.id === subcontractId) ? 'out' : 'unread');
       }
     },
     onError: refresh,
