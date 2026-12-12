@@ -28,6 +28,9 @@
         "android.permission.ACCESS_BACKGROUND_LOCATION",
         "android.permission.FOREGROUND_SERVICE_LOCATION",
         "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
         "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
@@ -49,7 +52,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Chantia ouvre vos photos pour en joindre une à une dépense, un contrôle ou une publication, seulement celle que vous choisissez.",
+          "photosPermission": false,
           "cameraPermission": "Chantia utilise l'appareil photo pour photographier le chantier et les reçus, seulement quand vous ajoutez une photo.",
           "microphonePermission": false
         }
