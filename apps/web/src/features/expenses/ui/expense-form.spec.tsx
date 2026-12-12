@@ -275,6 +275,8 @@ describe('entering an expense', () => {
     fill('12,500');
     send();
     await screen.findByRole('button', { name: 'Renvoyer' });
+    // Said by the buttons, under every field: the top of the form is off a phone's screen.
+    expect(screen.getByLabelText('Fournisseur').compareDocumentPosition(screen.getByRole('alert')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     for (const label of ['Nature', 'Montant (DT)', 'Payée le', 'Libellé', 'Fournisseur', 'Tâche']) {
       expect((screen.getByLabelText(label) as HTMLInputElement).disabled, label).toBe(true);
@@ -563,6 +565,19 @@ describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
     await waitFor(() => expect(posted()).toHaveLength(2));
     expect(posted()[1]).toEqual(posted()[0]);
     expect(posted()[0]?.body).toMatchObject({ equipmentId: GRADER.id });
+  });
+
+  it('says in the field that the machines are being read — the expense goes meanwhile', async () => {
+    let answer: (value: [number, unknown]) => void = () => undefined;
+    api.onGet(/\/expenses\/equipment/).reply(() => new Promise<[number, unknown]>((resolve) => (answer = resolve)));
+    open();
+    fill();
+    const field = screen.getByLabelText('Engin (facultatif)') as HTMLSelectElement;
+    expect(field.selectedOptions[0]!.textContent).toBe('La liste des engins se charge…');
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    answer([200, [ROLLER]]);
   });
 
   it('says there was none that day, or that they could not be read — the expense still goes', async () => {

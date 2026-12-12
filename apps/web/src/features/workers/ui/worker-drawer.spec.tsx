@@ -102,6 +102,21 @@ describe('a name another active worker already has (docs/21)', () => {
     expect(asked()).toHaveLength(1);
   });
 
+  it('gives way to « it may be recorded already »: the name found may be this very worker’s', async () => {
+    listed(['w-9', 'Amina Cherif']);
+    mock.onPost('/workers').networkError();
+    renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
+    fillCreate();
+    await screen.findByText(advice);
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await screen.findByText(/c’est peut-être déjà enregistré/);
+    expect(screen.queryByText(advice)).toBeNull();
+    // Another field changed: still not known whether it was recorded.
+    fireEvent.change(screen.getByLabelText('Qualification'), { target: { value: 'Grutière' } });
+    expect(screen.getByText(/c’est peut-être déjà enregistré/)).toBeTruthy();
+    expect(screen.queryByText(advice)).toBeNull();
+  });
+
   it('goes as soon as the name changes, and says nothing of one that only contains it', async () => {
     listed(['w-7', 'Amina Cherif']);
     renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
@@ -178,6 +193,15 @@ describe('WorkerDrawer, creating', () => {
         active: true,
       });
     });
+  });
+
+  it('keeps one space between the words of a name: the search finds it as it reads', async () => {
+    renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
+    fillCreate();
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: ' Amina   Cherif ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]?.data as string).name).toBe('Amina Cherif');
   });
 
   it('says under the rate a rate past the bound, with the bound — refused by the API on `hourlyRate` (#603)', async () => {

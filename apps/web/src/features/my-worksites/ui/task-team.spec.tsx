@@ -297,6 +297,8 @@ describe('TaskTeam', () => {
     fireEvent.change(within(dialog).getByLabelText('Engin réservé sur le chantier'), {
       target: { value: 'b2' },
     });
+    // The box cuts them off on a phone: under it, whole.
+    expect(within(dialog).getByText('Du 1 déc. 2026 au 5 déc. 2026')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: "Ajouter l'engin" }));
     await waitFor(() => expect(mock.history.post).toHaveLength(1));
     expect(JSON.parse(mock.history.post[0]?.data as string)).toEqual({

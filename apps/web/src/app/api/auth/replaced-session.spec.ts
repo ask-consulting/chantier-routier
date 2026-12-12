@@ -10,6 +10,8 @@ const server = vi.hoisted(() => {
 });
 vi.mock('@/shared/api/api-server', () => server);
 
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
+
 const cookie = vi.hoisted(() => ({ value: null as string | null }));
 vi.mock('@/shared/api/session-cookie', () => ({
   readRefreshToken: async () => cookie.value,

@@ -128,7 +128,9 @@ describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
     choose(photo('a.jpg'));
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le contrôle' }));
 
-    expect(await screen.findByText(/Une photo n’est plus disponible/)).toBeTruthy();
+    const said = await screen.findByText(/Une photo n’est plus disponible/);
+    // By the buttons, under every field: the top of the form is off a phone's screen.
+    expect(screen.getByLabelText(/^Photos/).compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
     await screen.findByRole('list', { name: 'Historique des contrôles' });
     const [first, second] = posted();
@@ -138,6 +140,7 @@ describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
 
   it('no room for a photo: sent with those already gone, never with none — a check needs its proof', async () => {
     api.onPost(FILES).replyOnce(409, FULL).onPost(FILES).replyOnce(201, { id: FILE_1 }).onPost(FILES).replyOnce(409, FULL);
+    api.onPost(CHECKS).networkErrorOnce();
     api.onPost(CHECKS).reply(201, check({}));
     api.onGet(CHECKS).reply(200, [check({})]);
     panel();
@@ -153,10 +156,17 @@ describe('a control line’s checks, on the web (docs/02 §3.6)', () => {
     // The second one is missing, said on it — and nothing recorded until the person says so.
     expect(screen.getByText('Pas envoyée').closest('li')?.querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('Photo choisie 2');
     expect(posted()).toHaveLength(0);
+    // Its answer lost: « Réessayer » sends the same, under the same key — the missing photo not tried again.
     fireEvent.click(without);
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Envoyer avec/ })).toBeNull());
+    const before = uploads();
+    fireEvent.click(await screen.findByRole('button', { name: 'Réessayer' }));
     expect(await screen.findByRole('list', { name: 'Historique des contrôles' })).toBeTruthy();
-    expect(posted()).toHaveLength(1);
+    expect(posted()).toHaveLength(2);
     expect(posted()[0]!.photoFileIds).toEqual([FILE_1]);
+    expect(posted()[1]).toEqual(posted()[0]);
+    expect(uploads()).toBe(before);
   });
 
   it('lines added under it meanwhile: says so, and offers neither « Réessayer » nor « Recommencer »', async () => {

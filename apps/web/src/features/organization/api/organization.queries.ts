@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Permission, type IOrganization } from '@chantia/shared';
-import { usePermission } from '@/features/auth';
+import { useAccessSettled, usePermission } from '@/features/auth';
 import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
 import { fetchAssistantHistory, fetchOrganization, fetchStorageUsage, setAssistant, updateOrganization } from './organization.api';
 
@@ -18,8 +18,10 @@ const STORAGE = [...KEY, 'storage'] as const;
 /** The company's space, for whoever manages the company; never asked otherwise. Read again at each page that shows it: a file sent meanwhile counts. */
 export function useStorageUsage() {
   const allowed = usePermission(Permission.ORGANIZATION_MANAGE);
+  const settled = useAccessSettled();
   useForgetWhenDenied(STORAGE, allowed);
-  return useQuery({ queryKey: STORAGE, queryFn: fetchStorageUsage, enabled: allowed, staleTime: 0 });
+  // Once the rights are read, never by the role alone; nor beside their reading on a focus back: their answer turns it on again.
+  return useQuery({ queryKey: STORAGE, queryFn: fetchStorageUsage, enabled: allowed && settled, staleTime: 0, refetchOnWindowFocus: false });
 }
 
 function useSaving<T>(save: (value: T) => Promise<IOrganization>) {

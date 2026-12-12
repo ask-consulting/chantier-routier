@@ -198,14 +198,6 @@ export function JournalNoteForm({
             </div>
           )}
           {closed && <Alert tone="info">{t('closedDay')}</Alert>}
-          {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
-          {failure !== null && RESTART_AFTER.has(failure) && (
-            <div>
-              <Button variant="secondary" onClick={restart}>
-                {t('restart')}
-              </Button>
-            </div>
-          )}
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             {t('kind')}
             <select
@@ -289,6 +281,15 @@ export function JournalNoteForm({
                 </li>
               ))}
             </ul>
+          )}
+          {/* By the buttons: on a phone, the top of the form is off the screen. */}
+          {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
+          {failure !== null && RESTART_AFTER.has(failure) && (
+            <div>
+              <Button variant="secondary" onClick={restart}>
+                {t('restart')}
+              </Button>
+            </div>
           )}
           <Button type="submit" variant="primary" loading={pending}>
             {t(attempt ? 'retry' : 'submit')}

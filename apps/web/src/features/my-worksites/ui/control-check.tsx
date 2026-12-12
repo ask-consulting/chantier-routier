@@ -136,21 +136,6 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
         event.preventDefault();
         void send();
       }} className="flex flex-col gap-3 rounded-control border border-border p-3">
-      {failure && <Alert tone="danger">{t(`errors.${failure}`, { max: CONTROL_PHOTOS_MAX, comment: CONTROL_COMMENT_MAX })}</Alert>}
-      {failure !== null && RESTART_AFTER.has(failure) && (
-        <div>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setAttempt(null);
-              setFailure(null);
-            }}
-          >
-            {t('restart')}
-          </Button>
-        </div>
-      )}
       <fieldset className="flex flex-wrap gap-4 text-sm" disabled={held}>
         <legend className="mb-1 font-medium">{t('result')}</legend>
         {[ControlResult.ACCEPTED, ControlResult.REFUSED].map((value) => (
@@ -214,6 +199,22 @@ function CheckForm({ worksiteId, taskId, onDone }: { worksiteId: string; taskId:
             </li>
           ))}
         </ul>
+      )}
+      {/* By the buttons: on a phone, the top of the form is off the screen. */}
+      {failure && <Alert tone="danger">{t(`errors.${failure}`, { max: CONTROL_PHOTOS_MAX, comment: CONTROL_COMMENT_MAX })}</Alert>}
+      {failure !== null && RESTART_AFTER.has(failure) && (
+        <div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setAttempt(null);
+              setFailure(null);
+            }}
+          >
+            {t('restart')}
+          </Button>
+        </div>
       )}
       {(failure === null || !FINAL.has(failure)) && (
         <div className="flex flex-wrap gap-2">

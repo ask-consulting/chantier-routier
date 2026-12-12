@@ -235,7 +235,7 @@ describe('a plan line never names a person (docs/26 §1, security review of 11 D
 
   it.each([
     ['fr', 'Pointage d’un ouvrier du'],
-    ['ar', 'الحضور متاع خدّام نهار'],
+    ['ar', 'الحضور متاع عامل نهار'],
   ] as const)('%s: a worker not named — no timesheet:read there, or deleted since — is « a worker », never a dash (#711)', (locale, said) => {
     const t = createTranslator({ locale, messages: locale === 'fr' ? fr : ar, namespace: 'activity' });
     const unnamed = { ...named('timesheet.corrected', null), subjectLabel: null } as IActivityItem;

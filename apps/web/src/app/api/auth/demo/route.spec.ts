@@ -13,6 +13,11 @@ const server = vi.hoisted(() => {
 });
 vi.mock('@/shared/api/api-server', () => server);
 
+const visitor = vi.hoisted(() => ({ locale: undefined as string | undefined }));
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ get: (name: string) => (name === 'chantia.locale' && visitor.locale ? { name, value: visitor.locale } : undefined) }),
+}));
+
 const cookie = vi.hoisted(() => ({ value: null as string | null, set: [] as string[] }));
 vi.mock('@/shared/api/session-cookie', () => ({
   readRefreshToken: async () => cookie.value,
@@ -32,6 +37,7 @@ function ask(headers: Record<string, string> = { 'content-type': 'application/js
 beforeEach(() => {
   server.callApi.mockReset();
   server.callApi.mockResolvedValue(SESSION);
+  visitor.locale = undefined;
   cookie.value = null;
   cookie.set = [];
 });
@@ -53,6 +59,21 @@ describe('POST /api/auth/demo', () => {
     expect(answer.status).toBe(409);
     expect(server.callApi).not.toHaveBeenCalled();
     expect(cookie.set).toEqual([]);
+  });
+
+  it.each([
+    ['ar', null],
+    [undefined, 'chantia.locale=fr'],
+    ['xx', 'chantia.locale=fr'],
+  ])('the visitor’s language %s stays; the account’s only for one who chose none', async (locale, set) => {
+    visitor.locale = locale;
+    const answer = await POST(ask());
+    const sent = answer.headers.get('set-cookie') ?? '';
+    if (set) {
+      expect(sent).toContain(set);
+    } else {
+      expect(sent).not.toContain('chantia.locale');
+    }
   });
 
   it('answers as the API does when this deployment has no demonstration', async () => {

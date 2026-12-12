@@ -280,14 +280,6 @@ export function ExpenseForm({
           <p className="text-sm text-fg-muted">
             {t(attempt ? 'worksiteLocked' : 'worksite', { name: attempt?.worksiteName ?? worksiteName })}
           </p>
-          {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
-          {failure !== null && RESTART_AFTER.has(failure) && (
-            <div>
-              <Button variant="secondary" onClick={restart}>
-                {t('restart')}
-              </Button>
-            </div>
-          )}
 
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             {t('type')}
@@ -407,7 +399,7 @@ export function ExpenseForm({
                 disabled={held || !machines.data?.length}
                 className={SELECT}
               >
-                <option value="">{t('noMachine')}</option>
+                <option value="">{t(machines.isLoading ? 'machinesLoading' : 'noMachine')}</option>
                 {machines.data?.map((machine) => (
                   <option key={machine.id} value={machine.id}>
                     {machineName(machine)}
@@ -472,6 +464,15 @@ export function ExpenseForm({
             />
           </label>
 
+          {/* By the buttons: on a phone, the top of the form is off the screen. */}
+          {failure && <Alert tone="danger">{t(`errors.${failure}`)}</Alert>}
+          {failure !== null && RESTART_AFTER.has(failure) && (
+            <div>
+              <Button variant="secondary" onClick={restart}>
+                {t('restart')}
+              </Button>
+            </div>
+          )}
           <Button type="submit" variant="primary" loading={pending || state === 'waiting'}>
             {t(failure === 'equipmentId' ? 'sendWithoutMachine' : attempt ? 'retry' : 'submit')}
           </Button>

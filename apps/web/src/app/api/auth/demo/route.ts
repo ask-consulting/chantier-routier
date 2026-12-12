@@ -1,3 +1,4 @@
+import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { refuseCrossSite } from '@/shared/api/same-origin';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale } from '@/shared/i18n/config';
@@ -41,7 +42,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
     // The last worksite may be another company's: the new session starts without one.
     response.cookies.delete(WORKSITE_COOKIE);
-    if (isLocale(session.user.locale)) {
+    // The visitor's own language stays; the account's is only for one who never chose.
+    const chosen = (await cookies()).get(LOCALE_COOKIE)?.value;
+    if (!isLocale(chosen) && isLocale(session.user.locale)) {
       response.cookies.set(LOCALE_COOKIE, session.user.locale, { maxAge: LOCALE_COOKIE_MAX_AGE, path: '/', sameSite: 'lax' });
     }
     return response;

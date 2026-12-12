@@ -996,6 +996,7 @@
     "chooseWorker": "Choisir un ouvrier…",
     "machine": "Engin réservé sur le chantier",
     "bookedMachine": "{name}, du {from} au {to}",
+    "bookedDays": "Du {from} au {to}",
     "chooseMachine": "Choisir un engin…",
     "payMode": "Mode de paie",
     "pay": {
@@ -2447,6 +2448,7 @@
     "generalCosts": "Frais généraux du chantier",
     "machine": "Engin (facultatif)",
     "noMachine": "Aucun en particulier",
+    "machinesLoading": "La liste des engins se charge…",
     "machineHint": "Parmi les engins affectés à ce chantier ce jour-là.",
     "noMachineThatDay": "Aucun engin affecté à ce chantier ce jour-là.",
     "machinesError": "Impossible de charger les engins du chantier.",

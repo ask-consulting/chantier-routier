@@ -880,7 +880,7 @@
     "anAccount": "حساب",
     "kinds": {
       "timesheet_validated": "الحضور متاع {date} تصادق: {present, plural, zero {حتى حد حاضر} one {واحد حاضر} two {زوز حاضرين} few {# حاضرين} many {# حاضر} other {# حاضر}}، {absent, plural, zero {حتى غايب} one {واحد غايب} two {زوز غايبين} few {# غايبين} many {# غايب} other {# غايب}}",
-      "timesheet_corrected": "الحضور متاع {named, select, yes {{subject}} other {خدّام}} نهار {date} تصلّح",
+      "timesheet_corrected": "الحضور متاع {named, select, yes {{subject}} other {عامل}} نهار {date} تصلّح",
       "task_done": "«{task}» تعلّمت كمّلت",
       "task_reopened": "«{task}» تحلّت من جديد",
       "quantity_recorded": "{quantity} {unit} من «{subject}» على «{task}»{hasPk, select, both { (PK {pkStart} لـ {pkEnd})} one { (PK {pkStart})} other {}}",
@@ -996,6 +996,7 @@
     "chooseWorker": "اختار عامل…",
     "machine": "ماكينة محجوزة في الحضيرة",
     "bookedMachine": "{name}، من {from} حتى {to}",
+    "bookedDays": "من {from} حتى {to}",
     "chooseMachine": "اختر معدة…",
     "payMode": "طريقة الأجر",
     "pay": {
@@ -2447,6 +2448,7 @@
     "generalCosts": "المصاريف العامة متاع الحضيرة",
     "machine": "الماكينة (موش لازم)",
     "noMachine": "حتى وحدة بالذات",
+    "machinesLoading": "قاعدين نقراو الماكينات…",
     "machineHint": "من الماكينات اللي في الحضيرة هذي النهار هذاكا.",
     "noMachineThatDay": "حتى ماكينة ما كانت في الحضيرة هذي النهار هذاكا.",
     "machinesError": "ما نجّمناش نقراو الماكينات متاع الحضيرة.",
