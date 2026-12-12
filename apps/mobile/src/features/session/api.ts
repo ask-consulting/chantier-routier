@@ -1,5 +1,5 @@
 import type { IAccountChoice, IUser } from '@chantia/shared';
-import { apiClient, sessionClient, toAppError } from '@/shared/api/http-client';
+import { apiClient, sessionClient, toAppError, tokensOf } from '@/shared/api/http-client';
 import { replaceSession, startSession, type SessionTokens } from '@/shared/api/session';
 
 /** What the API answers when it opens a session. */
@@ -10,7 +10,7 @@ interface OpenedSession extends SessionTokens {
 /** Opens a session: the refresh token goes to the secure store before the person is signed in. */
 async function opened(path: string, body?: object): Promise<IUser> {
   const { data } = await apiClient.post<OpenedSession>(path, body);
-  await startSession({ accessToken: data.accessToken, refreshToken: data.refreshToken, expiresIn: data.expiresIn });
+  await startSession(tokensOf(data));
   return data.user;
 }
 
@@ -48,7 +48,7 @@ export async function switchAccount(accountId: string): Promise<IUser> {
         { headers: { Authorization: `Bearer ${bearer}` } },
       );
       user = data.user;
-      return { accessToken: data.accessToken, refreshToken: data.refreshToken, expiresIn: data.expiresIn };
+      return tokensOf(data);
     } catch (error) {
       throw toAppError(error);
     }

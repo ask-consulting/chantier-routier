@@ -85,10 +85,10 @@ export function toAppError(error: unknown): ApiError | NetworkError | SessionCha
   return error instanceof Error ? new Error(error.message) : new Error('Erreur inattendue');
 }
 
-/** The API's session answer, reduced to the tokens. */
-function tokensOf(data: unknown): SessionTokens {
-  const { accessToken, refreshToken, expiresIn } = data as SessionTokens;
-  return { accessToken, refreshToken, expiresIn };
+/** The API's session answer, reduced to the tokens and whose they are. */
+export function tokensOf(data: unknown): SessionTokens {
+  const { accessToken, refreshToken, expiresIn, user } = data as SessionTokens & { user?: { id?: string } };
+  return { accessToken, refreshToken, expiresIn, accountId: user?.id };
 }
 
 /**

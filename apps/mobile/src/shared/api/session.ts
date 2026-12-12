@@ -26,6 +26,33 @@ export interface SessionTokens {
   refreshToken: string;
   /** Seconds the access token lasts. */
   expiresIn: number;
+  /** Whose session it is: kept with the refresh token, in the same write. */
+  accountId?: string;
+}
+
+/** What the secure store holds of the session. */
+interface StoredSession {
+  refreshToken: string;
+  /** `null`: kept by a version that did not write it yet. */
+  accountId: string | null;
+}
+
+/**
+ * One value for both: an app killed at any moment finds the account of the
+ * token it holds, never the one before. A version before this one wrote the
+ * token alone, read as such.
+ */
+const written = ({ refreshToken, accountId }: SessionTokens): string => (accountId ? JSON.stringify({ refreshToken, accountId }) : refreshToken);
+function readBack(raw: string): StoredSession {
+  try {
+    const { refreshToken, accountId } = JSON.parse(raw) as Partial<StoredSession>;
+    if (typeof refreshToken === 'string' && typeof accountId === 'string') {
+      return { refreshToken, accountId };
+    }
+  } catch {
+    // The token alone.
+  }
+  return { refreshToken: raw, accountId: null };
 }
 
 /** Why the session ended: the person left, or the API would not renew it (expired, revoked, account disabled). */
@@ -64,13 +91,14 @@ export function configureSession(next: SessionTransport): void {
 }
 
 /**
- * The stored refresh token — or none when the secure store cannot read it
+ * The stored session — or none when the secure store cannot read it
  * (an Android keystore invalidated by a new lock screen, say): then it is
  * dropped, and the person signs in again rather than the app failing.
  */
-async function storedRefreshToken(): Promise<string | null> {
+async function storedSession(): Promise<StoredSession | null> {
   try {
-    return await SecureStore.getItemAsync(REFRESH_KEY, STORE);
+    const raw = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
+    return raw ? readBack(raw) : null;
   } catch {
     try {
       await SecureStore.deleteItemAsync(REFRESH_KEY, STORE);
@@ -79,6 +107,15 @@ async function storedRefreshToken(): Promise<string | null> {
     }
     return null;
   }
+}
+
+async function storedRefreshToken(): Promise<string | null> {
+  return (await storedSession())?.refreshToken ?? null;
+}
+
+/** Whose session this phone keeps; `null`: none, or kept before its account was. */
+export async function storedAccount(): Promise<string | null> {
+  return (await storedSession())?.accountId ?? null;
 }
 
 export function currentAccessToken(): string | null {
@@ -107,7 +144,7 @@ export function startSession(tokens: SessionTokens): Promise<void> {
 async function keepSession(tokens: SessionTokens, how: 'opened' | 'renewed'): Promise<void> {
   const mine = ++generation;
   try {
-    await SecureStore.setItemAsync(REFRESH_KEY, tokens.refreshToken, STORE);
+    await SecureStore.setItemAsync(REFRESH_KEY, written(tokens), STORE);
   } catch (error) {
     await endSession('expired');
     throw error;
@@ -163,14 +200,14 @@ async function renew(): Promise<string | null> {
     throw new Error('configureSession was not called');
   }
   const started = generation;
-  const stored = await storedRefreshToken();
+  const stored = await storedSession();
   if (!stored) {
     await endSession('expired');
     return null;
   }
   let answer: SessionTokens | 'refused';
   try {
-    answer = await transport.refresh(stored);
+    answer = await transport.refresh(stored.refreshToken);
   } catch {
     // No answer: a network problem is not the end of a session.
     return null;
@@ -186,7 +223,8 @@ async function renew(): Promise<string | null> {
   }
   try {
     // Rotated: the new token is stored before anything uses the new session.
-    await keepSession(answer, 'renewed');
+    // The same account, said again or not.
+    await keepSession({ ...answer, accountId: answer.accountId ?? stored.accountId ?? undefined }, 'renewed');
   } catch {
     return null;
   }

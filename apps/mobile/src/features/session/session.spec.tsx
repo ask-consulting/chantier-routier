@@ -174,6 +174,48 @@ describe('a phone that starts offline (#173)', () => {
   });
 });
 
+describe('whose session the phone keeps', () => {
+  const SFAX = { ...ME, id: 'u2', firstName: 'Amel (Sfax)' };
+  const start = () =>
+    render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+
+  it('killed in the middle of a switch, started again offline: nothing of the account before is opened', async () => {
+    mockStore.set('chantia.session.refresh', JSON.stringify({ refreshToken: 'refresh-5', accountId: 'u2' }));
+    mockStore.set('chantia.session.me', JSON.stringify(ME));
+    renewals.onPost(`${BASE}/auth/refresh`).networkError();
+    await start();
+    await waitFor(() => expect(probe()).toBe('signed-in||'));
+    expect(heldAccount()).toBeNull();
+  });
+
+  it('the same, online: never the account before, even while who-am-I is out — then the next one', async () => {
+    mockStore.set('chantia.session.refresh', JSON.stringify({ refreshToken: 'refresh-5', accountId: 'u2' }));
+    mockStore.set('chantia.session.me', JSON.stringify(ME));
+    renewals.onPost(`${BASE}/auth/refresh`, { refreshToken: 'refresh-5' }).reply(200, { ...opened(6), user: SFAX });
+    let answer: () => void = () => undefined;
+    api.onGet(`${BASE}/auth/me`).reply(() => new Promise((resolve) => (answer = () => resolve([200, SFAX]))));
+    await start();
+    await waitFor(() => expect(probe()).toBe('signed-in||'));
+    expect(heldAccount()).toBeNull();
+    await act(async () => answer());
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel (Sfax)|'));
+    expect(heldAccount()).toBe('u2');
+  });
+
+  it('its own name kept: shown offline, as before', async () => {
+    mockStore.set('chantia.session.refresh', JSON.stringify({ refreshToken: 'refresh-5', accountId: 'u1' }));
+    mockStore.set('chantia.session.me', JSON.stringify(ME));
+    renewals.onPost(`${BASE}/auth/refresh`).networkError();
+    await start();
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+    expect(heldAccount()).toBe('u1');
+  });
+});
+
 describe('a sign-out the person chose', () => {
   it('is said as such — never « your session ended » — even when the API refused the session meanwhile', async () => {
     mockStore.set('chantia.session.refresh', 'refresh-0');
@@ -224,7 +266,7 @@ describe('signing in', () => {
 
     await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
     expect(currentAccessToken()).toBe('access-1');
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+    expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toEqual({ refreshToken: 'refresh-1', accountId: 'u1' });
     // No token sent with the sign-in itself.
     expect(api.history.post[0]?.headers?.Authorization).toBeUndefined();
   });
@@ -316,7 +358,7 @@ describe('my companies and the switch (PR3)', () => {
     await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
 
     await waitFor(() => expect(probe()).toBe('signed-in|Amel (Sfax)|'));
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-5');
+    expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toEqual({ refreshToken: 'refresh-5', accountId: 'u1' });
     expect(currentAccessToken()).toBe('access-5');
     // Nothing of the first company is left in the cache.
     expect(queries.getQueryData(['worksites'])).toBeUndefined();
@@ -435,7 +477,7 @@ describe('my companies and the switch (PR3)', () => {
 
     expect(await screen.findByText('Le changement d’entreprise a échoué. Réessayez.')).toBeTruthy();
     expect(currentAccessToken()).toBe('access-1');
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+    expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toEqual({ refreshToken: 'refresh-1', accountId: 'u1' });
   });
 
   it('switches with a token about to run out — renewed first, never waiting on itself (real clients)', async () => {

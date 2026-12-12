@@ -16,6 +16,7 @@ import {
   restoreSession,
   signOut,
   startSession,
+  storedAccount,
   type SessionEnd,
 } from './session';
 
@@ -94,6 +95,33 @@ describe('the session’s tokens', () => {
     await expect(restoreSession()).resolves.toBe(true);
     expect(currentAccessToken()).toBe('access-1');
     expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+  });
+
+  it('keeps whose session it is in the same write, and through a renewal that does not say it', async () => {
+    createApiClient(BASE);
+    await startSession({ ...tokens(1), accountId: 'u1' });
+    expect(SecureStore.setItemAsync).toHaveBeenCalledTimes(1);
+    expect(await storedAccount()).toBe('u1');
+    api.onPost(`${BASE}/auth/refresh`, { refreshToken: 'refresh-1' }).reply(200, tokens(2));
+    await expect(renewSession()).resolves.toBe('access-2');
+    expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toEqual({ refreshToken: 'refresh-2', accountId: 'u1' });
+  });
+
+  it('a phone that kept the token alone: renewed all the same, and it learns whose it is', async () => {
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    createApiClient(BASE);
+    expect(await storedAccount()).toBeNull();
+    api.onPost(`${BASE}/auth/refresh`, { refreshToken: 'refresh-0' }).reply(200, { ...tokens(1), user: { id: 'u1' } });
+    await expect(restoreSession()).resolves.toBe(true);
+    expect(await storedAccount()).toBe('u1');
+  });
+
+  it.each(['12345', '{"refreshToken":7}', '{"accountId":"u1"}', 'null'])('anything else in the store is a token, never a crash: %s', async (raw) => {
+    mockStore.set('chantia.session.refresh', raw);
+    createApiClient(BASE);
+    api.onPost(`${BASE}/auth/refresh`, { refreshToken: raw }).reply(200, tokens(1));
+    expect(await storedAccount()).toBeNull();
+    await expect(restoreSession()).resolves.toBe(true);
   });
 
   it('has no session to restore without a stored token, and asks the API nothing', async () => {
