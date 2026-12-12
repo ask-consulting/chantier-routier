@@ -81,7 +81,7 @@ describe('the drafts of a tender file, kept apart by company, through HTTP', () 
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: DAO_IMPORT_PORT, useValue: new DaoImportRepository(h.prisma) },
         { provide: BLOB_STORE, useValue: store },
-        { provide: FILE_STORE, useValue: { usedBytes: async () => 0 } },
+        { provide: FILE_STORE, useValue: { spaceUsed: async () => 0 } },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },

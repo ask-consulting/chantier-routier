@@ -53,6 +53,7 @@ const files = {
   findForWorksite: vi.fn(),
   worksiteIsLive: vi.fn(),
   usedBytes: vi.fn(),
+  spaceUsed: vi.fn(),
   findUnclaimed: vi.fn(),
   deleteIfUnclaimed: vi.fn(),
 };
@@ -80,10 +81,10 @@ beforeEach(() => {
 });
 
 describe('the space a company has left', () => {
-  it('says what is used against the limit an upload is refused on', async () => {
+  it('says what is used, the tender drafts with it, against the limit', async () => {
     const limit = 100 * MAX_FILE_BYTES;
     const usage = new GetStorageUsageHandler(files, { getOrThrow: () => ({ quotaBytes: limit }) } as unknown as ConfigService);
-    files.usedBytes.mockResolvedValueOnce(limit * 0.8);
+    files.spaceUsed.mockResolvedValueOnce(limit * 0.8);
     expect(await usage.execute()).toEqual({ usedBytes: limit * 0.8, limitBytes: limit, level: 'low' });
   });
 });
@@ -430,6 +431,7 @@ describe('choosing the store', () => {
 describe('FileRepository', () => {
   const row = { ...record(), createdAt: new Date('2026-12-05T08:00:00.000Z'), organizationId: ORG, uploadedById: 'u' };
   const prisma = {
+    daoImportFile: { aggregate: vi.fn() },
     storedFile: { create: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn() },
     worksite: { count: vi.fn() },
   };
@@ -456,13 +458,15 @@ describe('FileRepository', () => {
 
   it('knows a live worksite, and what the company keeps', async () => {
     prisma.worksite.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
-    prisma.storedFile.aggregate.mockResolvedValueOnce({ _sum: { size: 1234 } }).mockResolvedValueOnce({ _sum: { size: null } });
+    prisma.storedFile.aggregate.mockResolvedValueOnce({ _sum: { size: 1234 } }).mockResolvedValueOnce({ _sum: { size: null } }).mockResolvedValueOnce({ _sum: { size: 1234 } });
+    prisma.daoImportFile.aggregate.mockResolvedValueOnce({ _sum: { size: 100 } });
 
     await expect(repository.worksiteIsLive(WS)).resolves.toBe(true);
     expect(prisma.worksite.count).toHaveBeenCalledWith({ where: { id: WS, deletedAt: null } });
     await expect(repository.worksiteIsLive('gone')).resolves.toBe(false);
     await expect(repository.usedBytes()).resolves.toBe(1234);
     await expect(repository.usedBytes()).resolves.toBe(0);
+    await expect(repository.spaceUsed()).resolves.toBe(1334);
   });
 });
 

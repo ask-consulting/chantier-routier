@@ -59,6 +59,12 @@ export class FileRepository implements FileRepositoryPort {
     return (await this.prisma.storedFile.aggregate({ _sum: { size: true } }))._sum.size ?? 0;
   }
 
+  async spaceUsed(): Promise<number> {
+    // The drafts first: one validated meanwhile moves to the files, and is counted twice rather than not at all.
+    const drafts = await this.prisma.daoImportFile.aggregate({ where: { daoImport: { validatedAt: null } }, _sum: { size: true } });
+    return (drafts._sum.size ?? 0) + (await this.usedBytes());
+  }
+
   async findForWorksite(fileId: string, worksiteId: string, kind: string, uploadedById?: string): Promise<IStoredFile | null> {
     const row = await this.prisma.storedFile.findFirst({
       where: { id: fileId, worksiteId, kind, worksite: { deletedAt: null }, ...(uploadedById === undefined ? {} : { uploadedById }) },

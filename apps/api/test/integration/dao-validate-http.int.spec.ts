@@ -66,7 +66,7 @@ describe('a tender file validated into a worksite, through HTTP', () => {
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: DAO_IMPORT_PORT, useValue: drafts },
         { provide: BLOB_STORE, useValue: { available: true } },
-        { provide: FILE_STORE, useValue: { usedBytes: async () => 0 } },
+        { provide: FILE_STORE, useValue: { spaceUsed: async () => 0 } },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
@@ -160,7 +160,7 @@ describe('a tender file validated into a worksite, through HTTP', () => {
     const a = await aCompany();
     const d = await aReadDraft(a.organizationId, a.adminId);
     const body = aBody();
-    const quotaBefore = await h.as(a.organizationId, async () => (await drafts.draftBytes()) + (await new FileRepository(h.prisma).usedBytes()));
+    const quotaBefore = await h.as(a.organizationId, () => new FileRepository(h.prisma).spaceUsed());
 
     const made = await validate(a.admin, d.id, body);
     expect(made.statusCode).toBe(200);
@@ -186,10 +186,8 @@ describe('a tender file validated into a worksite, through HTTP', () => {
     ]);
     expect(await h.base.daoImport.findUniqueOrThrow({ where: { id: d.id } })).toMatchObject({ worksiteId, validatedById: a.adminId, validateRequestId: body.requestId });
 
-    // The bytes moved from the drafts' count to the files': never twice, never out of the quota.
-    const quotaAfter = await h.as(a.organizationId, async () => ({ drafts: await drafts.draftBytes(), files: await new FileRepository(h.prisma).usedBytes() }));
-    expect(quotaAfter.drafts + quotaAfter.files).toBe(quotaBefore);
-    expect(quotaAfter.files).toBe(6_000);
+    // The bytes moved from the draft to the files: never twice, never out of the quota.
+    expect([quotaBefore, await h.as(a.organizationId, () => new FileRepository(h.prisma).spaceUsed())]).toEqual([6_000, 6_000]);
   });
 
   it('answers the same worksite to the same key and body, refuses the key with another body, and another key on a validated draft', async () => {

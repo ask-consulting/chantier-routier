@@ -59,11 +59,6 @@ export class DaoImportRepository implements DaoImportPort {
     return (name || '—').slice(0, AUTHOR_NAME_MAX);
   }
 
-  async draftBytes(): Promise<number> {
-    const sum = await this.prisma.daoImportFile.aggregate({ where: { daoImport: { validatedAt: null } }, _sum: { size: true } });
-    return sum._sum.size ?? 0;
-  }
-
   async begin(draft: { id: string; organizationId: string; createdById: string; createdByName: string }): Promise<void> {
     await this.prisma.daoImport.create({ data: { ...draft, status: 'uploading' } });
   }

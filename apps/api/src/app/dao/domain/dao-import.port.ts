@@ -43,8 +43,6 @@ export const DAO_IMPORT_PORT = Symbol('DaoImportPort');
 export interface DaoImportPort {
   /** « Prénom Nom » of an account of the company, kept on its drafts. */
   authorName(userId: string): Promise<string>;
-  /** The bytes of the company's drafts not validated: they count in its space. */
-  draftBytes(): Promise<number>;
   /** A draft being sent: `uploading`, never listed nor read, until `open`. */
   begin(draft: { id: string; organizationId: string; createdById: string; createdByName: string }): Promise<void>;
   /** A file's row, written before its bytes are put. */

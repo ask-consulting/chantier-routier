@@ -62,7 +62,6 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
     validate: async () => null,
     authorName: async () => 'Amel Test',
     putProposal: async () => null,
-    draftBytes: async () => 0,
     begin: async (draft) => void sending.set(draft.id, { ...draft, files: [] }),
     addFile: async (id, file) => void sending.get(id)!.files.push(file),
     open: async (id) => {
@@ -120,7 +119,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
       return Object.assign(record, { status: 'reading' as const, failure: null, attempts: 0 });
     },
   };
-  const fileStore = { usedBytes: async () => options.usedBytes ?? 0 } as FileStore;
+  const fileStore = { spaceUsed: async () => options.usedBytes ?? 0 } as FileStore;
   const config = { getOrThrow: () => ({ quotaBytes: options.quotaBytes ?? 1024 * 1024 * 1024 }) };
   const handler = new UploadDaoImportHandler(drafts, store, fileStore, config as never, options.gate ?? new DaoUploadGate());
   return { handler, blobs, deleted, created, sending, drafts };
@@ -200,7 +199,7 @@ describe('sending a tender file (docs/29)', () => {
     expect(created).toEqual([]);
   });
 
-  it('counts the company’s files and drafts against its space', async () => {
+  it('refuses what the company’s space does not hold, and keeps none of it', async () => {
     const { handler, blobs } = setUp({ usedBytes: 100, quotaBytes: 120 });
     await expect(handler.execute(new UploadDaoImportCommand(ADMIN, arriving([{ name: 'a.pdf', bytes: pdf(16) }, { name: 'b.pdf', bytes: pdf(16) }])))).rejects.toBeInstanceOf(
       StorageQuotaExceededException,

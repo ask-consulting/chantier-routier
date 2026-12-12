@@ -53,7 +53,7 @@ Tant qu'il n'est rattaché à aucun chantier, un brouillon est visible par **son
 **Fichiers rattachés, le point UNCLAIMED de la #470** :
 - `dao_document` n'est pas un type purgé (`CLAIMED_FILE_KINDS`) : il appartient au chantier dès sa création.
 - Par précaution, la condition `UNCLAIMED` de `file.repository.ts` est étendue à tous les types : **un fichier cité par une source de la fiche n'est jamais purgé**. Aujourd'hui, une source peut citer un fichier `report` envoyé à la main.
-- Un brouillon jamais validé est supprimé après 30 jours, ses blobs avec lui, par la purge quotidienne existante (provisoire).
+- Un brouillon jamais validé **sera** supprimé 30 jours après sa dernière modification, ses blobs avec lui (provisoire). **Cette purge n'est pas encore écrite** : aujourd'hui, seuls les envois coupés sont effacés chaque nuit, et un brouillon reste sans limite. Elle sera livrée éteinte, en comptant seulement ce qu'elle effacerait, et ne s'allumera qu'avec l'accord du PO.
 
 ### Le dépôt
 
@@ -159,7 +159,7 @@ Les dépôts de la fiche et du bordereau ouvrent aujourd'hui leur propre transac
 - **Idempotence** : `requestId` est une clé propre à l'entreprise. La même clé avec le même corps rend le chantier déjà créé. La même clé avec un autre corps donne une 409 `requestIdTaken`. Un brouillon validé avec une autre clé donne une 409 `alreadyValidated`. L'état du brouillon est relu sous verrou, au début de la transaction.
 - **Ordre des refus** : 403 sans les droits, puis 404 hors de portée. Viennent ensuite les 409, dans cet ordre : validé (ou la clé reprise), non prêt, changé entre-temps, puis la 403 des prix sans `budget:read` (champ `proposal`, `pricesNeedBudget`), un numéro de ligne en double (champ `items`, `params.indexes`), et en dernier un code déjà pris (champ `worksiteCode`). Un refus ne crée rien : ni chantier, ni fichier, ni fiche.
 - **Les fichiers** : un fichier d'un DAO validé ne se supprime pas seul, il appartient au chantier. Aucune route ne supprime un fichier, `POST /files` refuse le type `dao_document`, et `GET /files/:id` ne le sert pas. Ni la purge des envois abandonnés ni celle des fichiers non rattachés ne le prennent. Un chantier n'est jamais supprimé pour de vrai (`deletedAt`) : la seule suppression réelle est la remise à zéro de la démo, qui supprime d'abord ses brouillons. Elle ne supprime pas encore les objets du stockage, comme pour les photos de la démo : c'est une suite possible après le MVP.
-- **Le quota** : à la validation, les octets passent du compte des brouillons (non validés) à celui des fichiers, dans la même transaction. Ils ne sont jamais comptés deux fois et ne sortent jamais du quota.
+- **Le quota** : une seule fonction, `spaceUsed`, compte les fichiers et les brouillons non validés, pour le refus d'un DAO et pour la lecture de l'espace utilisé. Une photo ou un reçu n'est refusé que sur les fichiers : un brouillon oublié ne bloque jamais le chantier. À la validation, les octets passent du compte des brouillons (non validés) à celui des fichiers, dans la même transaction. Ils ne sont jamais comptés deux fois et ne sortent jamais du quota.
 - **Les sources** : une source garde son unité (`unit`), `page` pour un PDF et `part` pour un Word. Une valeur lue dans l'Excel n'a pas de page : elle est gardée sans source, comme une valeur saisie.
 
 **Les montants de la proposition** (prix, montant HT, totaux) ne sont lus **que sous `budget:read`**, comme l'aperçu de l'import. Sans ce droit, la proposition rendue n'en contient aucun. La personne qui valide avec des prix doit avoir `budget:read` sur tous les chantiers (provisoire).
@@ -209,7 +209,7 @@ Il n'y a **pas de clé API** pour l'instant : le PO teste avec son compte Claude
 2. **Le plafond** : 10 $ par entreprise et par jour, réglable par `AI_DAILY_COST_CAP_USD`.
 3. **Les droits pour déposer et valider** : `contract:manage` et `worksite:manage` sur tous les chantiers, plus `budget:read` pour les prix. Une permission `assistant:dao` viendra plus tard.
 4. **Les fichiers** : la table `dao_import_files` est à part, et la clé de stockage est reprise à la validation. L'invariant « un fichier appartient à un chantier » est gardé.
-5. **La conservation d'un brouillon non validé** : 30 jours.
+5. **La conservation d'un brouillon non validé** : 30 jours après sa dernière modification (la purge reste à écrire).
 
 ## Conditions du tech lead
 

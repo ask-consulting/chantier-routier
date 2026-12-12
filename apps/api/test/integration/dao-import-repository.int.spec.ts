@@ -5,6 +5,7 @@ import { PutDaoProposalCommand, PutDaoProposalHandler } from '../../src/app/dao/
 import type { DaoImportPort } from '../../src/app/dao/domain/dao-import.port';
 import type { DaoImportFileRecord } from '../../src/app/dao/domain/dao-import.port';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
+import { FileRepository } from '../../src/app/files/infrastructure/file.repository';
 import { harness } from './harness';
 
 /**
@@ -102,10 +103,11 @@ describe('the drafts of a tender file, in Postgres', () => {
     await expect(h.base.daoImport.update({ where: { id: a.id }, data: { itemCount: null } })).rejects.toThrow();
   });
 
-  it('counts the bytes of its company’s drafts not validated', async () => {
+  it('counts the bytes of its company’s drafts in the company’s space', async () => {
     const [a, b] = [await aDraft(), await aDraft()];
-    expect(await h.as(a.organizationId, () => drafts.draftBytes())).toBe(150);
-    expect(await h.as(b.organizationId, () => drafts.draftBytes())).toBe(150);
+    const files = new FileRepository(h.prisma);
+    expect(await h.as(a.organizationId, () => files.spaceUsed())).toBe(150);
+    expect(await h.as(b.organizationId, () => files.spaceUsed())).toBe(150);
   });
 
   it('refuses a file under another company’s draft, and a draft failed without its reason', async () => {
