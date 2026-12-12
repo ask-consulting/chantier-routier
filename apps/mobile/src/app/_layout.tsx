@@ -164,6 +164,7 @@ function Screens() {
             <Stack.Screen name="expense" options={{ title: t('screens.expense'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="delivery" options={{ title: t('screens.delivery'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="journal" options={{ title: t('screens.journal'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="day-report" options={{ title: t('screens.dayReport'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="journal-day" options={{ title: t('screens.journalDay'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="progress" options={{ title: t('screens.progress'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="quantities" options={{ title: t('screens.quantities'), headerBackTitle: t('screens.back') }} />
