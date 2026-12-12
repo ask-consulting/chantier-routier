@@ -41,3 +41,21 @@ jest.mock('@react-native-async-storage/async-storage', () => require('@react-nat
 
 // The network, online unless a test says otherwise: see src/test/network.ts.
 jest.mock('@react-native-community/netinfo', () => require('./src/test/network').netInfo);
+
+// The tests start at noon in Tunis, on the day they are run, and the clock goes
+// on from there: a file loaded before midnight and run after it read two days.
+// The day itself stays the real one, so that a date written in a test still goes
+// stale in sight. Around midnight: `src/features/after-midnight.spec.tsx`.
+{
+  const RealDate = Date;
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new RealDate());
+  const ahead = RealDate.parse(`${day}T12:00:00+01:00`) - RealDate.now();
+  global.Date = class Date extends RealDate {
+    constructor(...args) {
+      super(...(args.length === 0 ? [RealDate.now() + ahead] : args));
+    }
+    static now() {
+      return RealDate.now() + ahead;
+    }
+  };
+}
