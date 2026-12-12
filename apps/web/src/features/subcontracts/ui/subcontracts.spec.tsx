@@ -394,6 +394,14 @@ describe('deleting a contract with nothing on it', () => {
     expect(api.history.delete).toHaveLength(1);
   });
 
+  it.each([204, 404])('gone (%i), the list not read again: the question closes all the same', async (status) => {
+    const dialog = await ask();
+    api.onDelete('/subcontracts/sc-1').reply(status);
+    api.onGet('/worksites/ws-1/subcontracts').reply(500);
+    confirm(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
+  });
+
   it.each([
     [409, SUBCONTRACT_ERRORS.subcontractInUse, /même annulé : il ne peut plus être supprimé/],
     [409, SUBCONTRACT_ERRORS.worksiteCompleted, /Le chantier est terminé/],
