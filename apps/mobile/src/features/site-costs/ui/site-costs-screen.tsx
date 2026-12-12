@@ -49,14 +49,19 @@ export function SiteCostsScreen({ worksiteId }: { worksiteId: string }) {
           {(
             [
               ['siteCosts.labor', costs.laborCost],
-              ['siteCosts.expenses', costs.expensesCost],
+              ['siteCosts.expenses', costs.expensesCost, 'siteCosts.expensesHelp'],
               ['siteCosts.equipment', costs.equipmentCost],
               ['siteCosts.purchases', costs.purchasesCost],
             ] as const
-          ).map(([label, value]) => (
-            <View key={label} style={styles.row}>
-              <AppText variant="muted">{t(label)}</AppText>
-              <AppText>{amount(value)}</AppText>
+          ).map(([label, value, help]) => (
+            <View key={label}>
+              <View style={styles.row}>
+                <AppText variant="muted" style={{ flexShrink: 1 }}>
+                  {t(label)}
+                </AppText>
+                <AppText>{amount(value)}</AppText>
+              </View>
+              {help && <AppText variant="small">{t(help)}</AppText>}
             </View>
           ))}
           <View style={styles.row}>
