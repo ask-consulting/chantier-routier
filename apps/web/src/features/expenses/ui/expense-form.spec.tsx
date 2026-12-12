@@ -495,3 +495,78 @@ describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
     await waitFor(() => expect(asked().length).toBeGreaterThan(before));
   });
 });
+
+describe('the current worksite changes while an expense is typed', () => {
+  const ID = '5f0c7c1e-5d2f-4a8b-9c7d-1e2f3a4b5c6d';
+  // The two worksites answer alike: a choice still there afterwards would show.
+  const tasks = [{ id: 't-1', label: 'Terrassement' }];
+  const north = <ExpenseForm worksiteId="w-1" worksiteName="RN7 nord" tasks={tasks} />;
+  const south = <ExpenseForm worksiteId="w-2" worksiteName="RN8 sud" tasks={tasks} />;
+  const value = (name: string | RegExp) => (screen.getByRole('combobox', { name }) as HTMLSelectElement).value;
+  const choose = (name: string | RegExp, to: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value: to } });
+  const onMachine = async () => {
+    const view = renderWithProviders(north);
+    fill();
+    choose('Tâche', 't-1');
+    await screen.findByRole('option', { name: 'Niveleuse' });
+    choose('Engin (facultatif)', ID);
+    return view;
+  };
+  beforeEach(() => {
+    flag.machines = true;
+    api.onGet(/\/expenses\/equipment/).reply(200, [{ id: ID, designation: 'Niveleuse', fleetNumber: null }]);
+    api.onGet(/\/expenses\/workers$/).reply(200, [{ id: ID, name: 'Zied Hammami' }]);
+    api.onPost('/worksites/w-2/expenses').reply(201, { ...EXPENSE, worksiteId: 'w-2' });
+  });
+
+  it('nothing sent yet: the task and the machine are emptied, the rest is kept, and it goes to the new one', async () => {
+    const view = await onMachine();
+    view.rerender(south);
+    await screen.findByRole('option', { name: 'Niveleuse' });
+    expect([value('Tâche'), value('Engin (facultatif)')]).toEqual(['', '']);
+    send();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).toMatchObject({ url: '/worksites/w-2/expenses', body: { type: 'fuel', amount: 12_500, taskId: null } });
+    expect(posted()[0]?.body).not.toHaveProperty('equipmentId');
+  });
+
+  it('an advance: its worker is asked again', async () => {
+    const view = renderWithProviders(north);
+    fill();
+    choose('Nature', ExpenseType.ADVANCE);
+    await screen.findByRole('option', { name: 'Zied Hammami' });
+    choose(/Ouvrier qui la reçoit/, ID);
+    view.rerender(south);
+    await screen.findByRole('option', { name: 'Zied Hammami' });
+    expect(value(/Ouvrier qui la reçoit/)).toBe('');
+    send();
+    expect((await screen.findAllByText(/ouvrier/i)).length).toBeGreaterThan(0);
+    expect(posted()).toEqual([]);
+  });
+
+  it('already sent, no answer: nothing is emptied, and the machines shown stay those of its worksite', async () => {
+    api.onPost('/worksites/w-1/expenses').networkError();
+    const view = await onMachine();
+    send();
+    await screen.findByRole('button', { name: 'Renvoyer' });
+    view.rerender(south);
+    expect([value('Tâche'), value('Engin (facultatif)')]).toEqual(['t-1', ID]);
+    api.onPost('/worksites/w-1/expenses').reply(201, EXPENSE);
+    fireEvent.click(screen.getByRole('button', { name: 'Renvoyer' }));
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1]).toEqual(posted()[0]);
+    expect(api.history.get.filter((request) => request.url?.includes('/w-2/expenses/equipment'))).toEqual([]);
+  });
+
+  it('refused, then started again on the new one: what was chosen on the first is emptied', async () => {
+    api.onPost('/worksites/w-1/expenses').reply(400, { message: 'x', errors: [{ field: 'equipmentId', code: EXPENSE_ERRORS.invalid, message: 'x' }] });
+    const view = await onMachine();
+    send();
+    const again = await screen.findByRole('button', { name: 'Recommencer avec une nouvelle saisie' });
+    view.rerender(south);
+    expect(value('Tâche')).toBe('t-1');
+    expect(value('Engin (facultatif)')).toBe(ID);
+    fireEvent.click(again);
+    expect([value('Tâche'), value('Engin (facultatif)')]).toEqual(['', '']);
+  });
+});

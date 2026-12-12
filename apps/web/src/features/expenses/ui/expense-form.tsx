@@ -68,6 +68,8 @@ export function ExpenseForm({
   const [workerId, setWorkerId] = useState('');
   // The machine a fuel or repair expense pays, if one (docs/30 §12.4): of that day, so another day or kind empties it.
   const [equipmentId, setEquipmentId] = useState('');
+  /** The worksite those three were chosen on. */
+  const [chosenOn, setChosenOn] = useState(worksiteId);
   const [receipt, setReceipt] = useState<File | null>(null);
   // Changed to empty the file field: a file input cannot be cleared through its value.
   const [fileField, setFileField] = useState(0);
@@ -80,7 +82,9 @@ export function ExpenseForm({
 
   const millimes = parseExpenseAmount(amount);
   const advance = type === ExpenseType.ADVANCE;
-  const team = useExpenseWorkers(worksiteId, advance);
+  // What was sent stays on its worksite, its worker and its machine shown from there.
+  const site = attempt?.worksiteId ?? worksiteId;
+  const team = useExpenseWorkers(site, advance);
   const workerField = useId();
   const machineField = useId();
   // The worker's own refusal is said under its field too, where a screen reader looks.
@@ -90,10 +94,18 @@ export function ExpenseForm({
   // expense's key, and « start again » would record a second one. Only
   // « start again » and « another expense » free it.
   const held = attempt !== null;
+  // Another worksite with nothing sent, or freed since: its tasks, its people
+  // and its machines are not those chosen. The rest of the entry stays.
+  if (!held && chosenOn !== worksiteId) {
+    setChosenOn(worksiteId);
+    setTaskId('');
+    setWorkerId('');
+    setEquipmentId('');
+  }
   const latest = latestExpenseDay(new Date());
   // A day being typed (« 0002-12-06 ») asks nothing.
   const asksMachine = EXPENSE_EQUIPMENT_READY && paysMachine(type);
-  const machines = useExpenseEquipment(worksiteId, spentOn, asksMachine && spentOn >= '2000' && spentOn <= latest);
+  const machines = useExpenseEquipment(site, spentOn, asksMachine && spentOn >= '2000' && spentOn <= latest);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
