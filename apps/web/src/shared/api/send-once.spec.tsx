@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MockAdapter from 'axios-mock-adapter';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { apiClient } from './http-client';
 import { useSendOnce } from './send-once';
@@ -46,6 +46,26 @@ describe('useSendOnce', () => {
     await waitFor(() => expect([result.current.isPending, result.current.isError]).toEqual([false, end === 'refused']));
     act(() => result.current.mutate('b'));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  });
+
+  it('taken back while it waits for the network: never sent — and the next one goes', async () => {
+    const { answers, send, result } = begin();
+    onlineManager.setOnline(false);
+    act(() => result.current.mutate('a'));
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    act(() => expect(result.current.takeBack()).toBe(true));
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    await act(async () => onlineManager.setOnline(true));
+    expect(send).not.toHaveBeenCalled();
+
+    act(() => result.current.mutate('b'));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    // Gone: it can no longer be taken back, and its answer is waited for.
+    act(() => expect(result.current.takeBack()).toBe(false));
+    expect(result.current.isPending).toBe(true);
+    await act(async () => answers[0]!.resolve('done'));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('waited for, both presses get the same answer', async () => {

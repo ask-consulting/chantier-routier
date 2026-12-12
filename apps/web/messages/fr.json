@@ -1291,6 +1291,7 @@
     "giveUpDescription": "Elle est peut-être déjà enregistrée. Avant de la saisir de nouveau, regardez ce que la commande indique comme livré : sinon elle risque de compter deux fois.",
     "giveUpConfirm": "Abandonner",
     "giveUpBack": "Revenir à la réception",
+    "totalTooBig": "Le total est trop grand : vérifiez les quantités et les prix.",
     "mayBeIssued": "Pas de réponse : la commande a peut-être été émise. Renvoyez-la telle quelle, elle ne le sera qu’une fois.",
     "giveUpOrderTitle": "Abandonner cette commande ?",
     "giveUpOrderDescription": "Elle est peut-être déjà émise. Avant de la saisir de nouveau, regardez la liste des commandes : sinon elle risque d’être émise deux fois.",
@@ -1316,6 +1317,8 @@
       "orderNotDelivered": "Rien n’est encore arrivé : annulez la commande plutôt que de la clôturer.",
       "deliveredOn": "La date de livraison ne peut pas être après demain.",
       "receivedLine": "« {line} » : mettez une quantité au-dessus de zéro, trois décimales au plus.",
+      "quantityInvalid": "Un nombre au-dessus de zéro, trois décimales au plus, moins de 100 milliards.",
+      "priceInvalid": "Un prix en dinars, trois décimales au plus.",
       "orderedLine": "Ligne {n} : vérifiez la matière, la quantité (au-dessus de zéro, trois décimales au plus) et le prix.",
       "orderClientIdTaken": "Cette commande a déjà été envoyée avec un autre contenu : regardez la liste des commandes.",
       "clientIdTaken": "Cette réception a déjà été envoyée avec un autre contenu : regardez les livraisons de la commande."
@@ -2034,6 +2037,11 @@
     "durationPlanned": "Le planning en prévoit {days, plural, one {#} other {#}}.",
     "durationLonger": "Plus long que prévu",
     "clientIdTaken": "Cette saisie n’a pas été enregistrée : sa clé servait déjà à une autre. Renvoyez-la, elle partira sous une nouvelle clé.",
+    "sendAgain": "Renvoyer",
+    "giveUp": "Abandonner",
+    "giveUpTitle": "Abandonner cette quantité ?",
+    "giveUpDescription": "Elle est peut-être déjà enregistrée. Avant de la saisir de nouveau, regardez les quantités de la tâche : sinon elle risque de compter deux fois.",
+    "giveUpBack": "Revenir à la saisie",
     "mayBeRecorded": "Pas de réponse : la saisie a peut-être été enregistrée. Renvoyez-la telle quelle, elle ne sera comptée qu’une fois.",
     "latePenalty": {
       "days": "{count, plural, one {Fin prévue # jour après la fin contractuelle} other {Fin prévue # jours après la fin contractuelle}}",

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -365,41 +366,101 @@ describe('TaskQuantities', () => {
     });
   });
 
-  it('sends the entry under a key: the same entry again under the same, a changed one under a new one', async () => {
-    mock.onPost('/task-contract-items/s-1/quantities').replyOnce(500, {}).onPost('/task-contract-items/s-1/quantities').reply(201, entry);
-    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
-    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '45,5' } });
-    const send = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
-    const keyOf = (index: number) => (JSON.parse(mock.history.post[index]!.data as string) as { clientId: string }).clientId;
+  describe('an entry sent with no answer may be recorded', () => {
+    const URL = '/task-contract-items/s-1/quantities';
+    const amount = () => screen.getByLabelText(/Quantité \(m3\)/) as HTMLInputElement;
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const sent = () => mock.history.post.map((call) => JSON.parse(call.data as string) as { clientId: string; quantity: number });
+    const closed = () => [amount(), screen.getByLabelText('PK début'), screen.getByLabelText('Note'), screen.getByLabelText('Tâche')].map((field) => field.matches(':disabled'));
+    const record = async ({ online = true } = {}) => {
+      renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
+      await screen.findByLabelText(/Quantité \(m3\)/);
+      fireEvent.change(amount(), { target: { value: '45,5' } });
+      onlineManager.setOnline(online);
+      press('Enregistrer la quantité');
+    };
 
-    send();
-    expect(await screen.findByText(/la saisie a peut-être été enregistrée/)).toBeTruthy();
-    // The answer lost: sent again as it was, under the same key — recorded once.
-    send();
-    await waitFor(() => expect(mock.history.post).toHaveLength(2));
-    expect(keyOf(0)).toMatch(/^[0-9a-f-]{36}$/);
-    expect(keyOf(1)).toBe(keyOf(0));
-    await screen.findByText('Quantité enregistrée.');
+    it.each([
+      ['the network cut', (on: ReturnType<typeof mock.onPost>) => on.networkErrorOnce()],
+      ['a 500', (on: ReturnType<typeof mock.onPost>) => on.replyOnce(500, {})],
+      ['a 408', (on: ReturnType<typeof mock.onPost>) => on.replyOnce(408)],
+    ])('%s: held with its task, and goes again as it was, under the same key', async (_, fail) => {
+      fail(mock.onPost(URL)).onPost(URL).reply(201, entry);
+      await record();
+      expect(await screen.findByText(/Renvoyez-la telle quelle, elle ne sera comptée qu.une fois/)).toBeTruthy();
+      expect(screen.queryByText(/enregistrement a échoué/)).toBeNull();
+      expect(closed()).toEqual([true, true, true, true]);
 
-    // Recorded: the next entry is another one, under a new key.
-    fireEvent.change(screen.getByLabelText(/Quantité \(m3\)/), { target: { value: '45,5' } });
-    send();
-    await waitFor(() => expect(mock.history.post).toHaveLength(3));
-    expect(keyOf(2)).not.toBe(keyOf(0));
-  });
+      press('Renvoyer');
+      await screen.findByText('Quantité enregistrée.');
+      expect(sent()[0]!.clientId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(sent()[1]).toEqual(sent()[0]);
+      expect(closed()).toEqual([false, false, false, false]);
 
-  it('says an entry may have been recorded when no answer came — the network gone — and keeps its key', async () => {
-    mock.onPost('/task-contract-items/s-1/quantities').networkErrorOnce().onPost('/task-contract-items/s-1/quantities').reply(201, entry);
-    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
-    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '7' } });
-    const send = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
+      // Recorded: the next entry is another one, under a new key.
+      fireEvent.change(amount(), { target: { value: '45,5' } });
+      press('Enregistrer la quantité');
+      await waitFor(() => expect(sent()).toHaveLength(3));
+      expect(sent()[2]!.clientId).not.toBe(sent()[0]!.clientId);
+    });
 
-    send();
-    expect(await screen.findByText(/Renvoyez-la telle quelle, elle ne sera comptée qu.une fois/)).toBeTruthy();
-    send();
-    await waitFor(() => expect(mock.history.post).toHaveLength(2));
-    const keys = mock.history.post.map((call) => (JSON.parse(call.data as string) as { clientId: string }).clientId);
-    expect(keys[1]).toBe(keys[0]);
+    it('a refusal of the second send says nothing of the first: still held, the reason given', async () => {
+      mock.onPost(URL).networkErrorOnce().onPost(URL).reply(400, { statusCode: 400, message: 'x', errors: [] });
+      await record();
+      await screen.findByText(/peut-être été enregistrée/);
+      press('Renvoyer');
+      expect(await screen.findByText(/enregistrement a échoué/)).toBeTruthy();
+      expect(screen.getByText(/peut-être été enregistrée/)).toBeTruthy();
+      expect(amount().matches(':disabled')).toBe(true);
+    });
+
+    it('given up only after a question: emptied, and the quantities read again', async () => {
+      mock.onPost(URL).networkError();
+      await record();
+      await screen.findByText(/peut-être été enregistrée/);
+      const reads = mock.history.get.length;
+      press('Abandonner');
+      const question = () => within(screen.getByRole('dialog', { name: 'Abandonner cette quantité ?' }));
+      fireEvent.click(question().getAllByRole('button', { name: 'Revenir à la saisie' }).at(-1)!);
+      expect(amount().value).toBe('45,5');
+      press('Abandonner');
+      fireEvent.click(question().getByRole('button', { name: 'Abandonner' }));
+      await waitFor(() => expect(amount().value).toBe(''));
+      expect(screen.queryByText(/peut-être été enregistrée/)).toBeNull();
+      expect(closed()).toEqual([false, false, false, false]);
+      await waitFor(() => expect(mock.history.get.length).toBeGreaterThan(reads));
+      expect(sent()).toHaveLength(1);
+    });
+
+    it('a key refused (409): sent again under a new one', async () => {
+      mock
+        .onPost(URL)
+        .networkErrorOnce()
+        .onPost(URL)
+        .replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'clientId', code: 'quantities.errors.clientIdTaken', message: 'x' }] })
+        .onPost(URL)
+        .reply(201, entry);
+      await record();
+      await screen.findByText(/peut-être été enregistrée/);
+      press('Renvoyer');
+      expect(await screen.findByText(/sa clé servait déjà à une autre/)).toBeTruthy();
+      press('Enregistrer la quantité');
+      await waitFor(() => expect(sent()).toHaveLength(3));
+      expect(sent()[2]!.clientId).not.toBe(sent()[0]!.clientId);
+    });
+
+    it('waiting for the network, taken back: the entry opens as typed, and nothing ever leaves', async () => {
+      mock.onPost(URL).reply(201, entry);
+      try {
+        await record({ online: false });
+        fireEvent.click(await screen.findByRole('button', { name: 'Annuler' }));
+        await waitFor(() => expect(amount().matches(':disabled')).toBe(false));
+        expect(amount().value).toBe('45,5');
+      } finally {
+        await act(async () => onlineManager.setOnline(true));
+      }
+      expect(sent()).toHaveLength(0);
+    });
   });
 
   it('says a refusal of the entry itself as before, not as a lost answer', async () => {
@@ -423,31 +484,6 @@ describe('TaskQuantities', () => {
     await act(async () => answer());
     await screen.findByText('Quantité enregistrée.');
     expect(amount.matches(':disabled')).toBe(false);
-  });
-
-  it('gives a changed entry a new key, and says a key refused (409) — sent again under a new one', async () => {
-    mock
-      .onPost('/task-contract-items/s-1/quantities')
-      .replyOnce(500, {})
-      .onPost('/task-contract-items/s-1/quantities')
-      .replyOnce(409, { statusCode: 409, message: 'x', errors: [{ field: 'clientId', code: 'quantities.errors.clientIdTaken', message: 'x' }] })
-      .onPost('/task-contract-items/s-1/quantities')
-      .reply(201, entry);
-    renderWithProviders(<TaskQuantities worksiteId="ws-1" />);
-    fireEvent.change(await screen.findByLabelText(/Quantité \(m3\)/), { target: { value: '10' } });
-    const send = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la quantité' }));
-    const keyOf = (index: number) => (JSON.parse(mock.history.post[index]!.data as string) as { clientId: string }).clientId;
-
-    send();
-    await screen.findByText(/la saisie a peut-être été enregistrée/);
-    // Changed after the failure: the same key with another body would be refused.
-    fireEvent.change(screen.getByLabelText(/Quantité \(m3\)/), { target: { value: '12' } });
-    send();
-    expect(await screen.findByText(/sa clé servait déjà à une autre/)).toBeTruthy();
-    expect(keyOf(1)).not.toBe(keyOf(0));
-    send();
-    await waitFor(() => expect(mock.history.post).toHaveLength(3));
-    expect(keyOf(2)).not.toBe(keyOf(1));
   });
 
   it('refuses a day not done yet, and a stretch with one end', async () => {
