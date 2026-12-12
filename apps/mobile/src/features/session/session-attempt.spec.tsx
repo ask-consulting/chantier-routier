@@ -413,7 +413,6 @@ describe('a switch without an answer, its access token gone', () => {
     phone.replies.push('cut');
     void phone.switchTo('b').catch(() => undefined);
     await tick();
-    phones.splice(0);
     jest.clearAllMocks();
     return phone.sent[0]!.attempt;
   }
