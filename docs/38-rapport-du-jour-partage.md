@@ -42,8 +42,8 @@ pas d'accident. »
 - **Aucune nouvelle route, aucune permission, aucune dépendance** : la page du jour déjà servie
   (`GET /worksites/:id/journal/:date`) et `Share` de React Native.
 - **En ligne seulement**, sur une page relue à l'ouverture, pas sur la copie gardée.
-- **Au moment de « Partager »**, les droits puis la page sont relus auprès de l'API (décision
-  provisoire du tech lead, 12 décembre 2026). Si un chiffre du texte a changé, ou si une note cochée a
+- **Au moment de « Partager »**, la page puis, en dernier, le compte et ses droits sont relus auprès
+  de l'API (décision provisoire du tech lead, 12 décembre 2026). Si un chiffre du texte a changé, ou si une note cochée a
   été retirée ou corrigée, rien ne s'ouvre : l'écran le dit et propose de refaire le texte. Pendant
   cette relecture, le texte, les coches et la langue ne bougent pas.
 - **La feuille ne s'ouvre que sur cet écran**, au premier plan.

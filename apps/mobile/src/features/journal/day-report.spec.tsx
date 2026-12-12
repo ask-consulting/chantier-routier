@@ -285,6 +285,37 @@ describe('the day’s report, shared from the phone (docs/38)', () => {
       }
     });
 
+    it.each([
+      ['as it was', DAY],
+      ['changed', { ...DAY, facts: { ...DAY.facts, present: 11 } }],
+    ])('another account held while the page is read, %s: the rights read last open nothing, nor say anything of it', async (_how, page) => {
+      await open();
+      await screen.findByLabelText('Texte du rapport');
+      let answer: () => void = () => undefined;
+      api.onGet(PAGE).reply(() => new Promise((resolve) => (answer = () => resolve([200, page]))));
+      const before = api.history.get.length;
+      await fireEvent.press(screen.getByText('Partager'));
+      await waitFor(() => expect(api.history.get).toHaveLength(before + 1));
+      // The page alone left: the rights wait for it.
+      expect(api.history.get.at(-1)?.url).toContain('/journal/');
+      holdAccount('u2');
+      await act(async () => answer());
+      await waitFor(() => expect(field().props.editable).toBe(true));
+      expect(api.history.get.at(-1)?.url).toBe('/me/access');
+      expect(share).not.toHaveBeenCalled();
+      expect(screen.queryByText(/La page du jour a changé/)).toBeNull();
+    });
+
+    it('the right gone, the page refused with it: the screen closes, rather than say the sharing failed', async () => {
+      await open();
+      await screen.findByLabelText('Texte du rapport');
+      api.onGet(PAGE).reply(403);
+      api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ]));
+      await fireEvent.press(screen.getByText('Partager'));
+      expect(await screen.findByText('Vous ne pouvez pas préparer de rapport sur ce chantier.')).toBeTruthy();
+      expect(share).not.toHaveBeenCalled();
+    });
+
     it('left before the page answers: no sheet', async () => {
       const answer = await pressAndHold();
       await view!.unmount();

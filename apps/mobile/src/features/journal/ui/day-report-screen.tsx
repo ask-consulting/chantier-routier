@@ -127,16 +127,17 @@ function Report({ worksiteId, worksite, day, onDay }: { worksiteId: string; work
     setChanged(null);
     setSharing(true);
     try {
-      // Nothing checks after this: the rights, then the page, are read again now — not as they were when the screen opened.
+      // Nothing checks after this: the page, then the account and its rights, are read again now — not as they were
+      // when the screen opened. The rights last, whatever the page answered: one taken away closes the screen.
+      const [page] = await Promise.allSettled([fetchJournalDay(worksiteId, day.date)]);
       if (!(await allowedNow(NEEDED, worksiteId)) || !here.current) {
         return;
       }
-      const now = await fetchJournalDay(worksiteId, day.date);
-      if (!here.current) {
-        return;
+      if (page.status === 'rejected') {
+        throw page.reason;
       }
-      if (reportOutdated(day, now, choice.ticked)) {
-        setChanged(now);
+      if (reportOutdated(day, page.value, choice.ticked)) {
+        setChanged(page.value);
       } else if (onTop.current && AppState.currentState !== 'background') {
         await Share.share({ message: written });
       }
