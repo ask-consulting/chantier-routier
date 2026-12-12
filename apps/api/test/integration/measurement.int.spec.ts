@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { MeasurementStatus, Permission, PRESET_PROFILES, SignatureMode, UserRole, visibleStatuses } from '@chantia/shared';
 import { AccessRepository } from '../../src/app/access/infrastructure/access.repository';
 import { ContractRepository } from '../../src/app/contract/infrastructure/contract.repository';
@@ -131,6 +131,17 @@ describe('measurement statements, on a real database', () => {
     expect(second).toMatchObject({ number: 2, periodStart: '2026-11-16', periodEnd: '2026-11-30' });
     // Cumulative, less what the first kept: 800 − 300 of 3.1; nothing new of 3.2, so no line.
     expect(second.lines).toEqual([expect.objectContaining({ number: '3.1', proposedQuantity: 500, quantity: 500 })]);
+  });
+
+  it('ends a period on tomorrow’s day in Tunis at the latest, from midnight there', async () => {
+    const s = await aSite();
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-04T23:30:00.000Z') });
+    try {
+      await expect(s.as(() => statements.create(s.organizationId, s.worksite.id, '2026-12-07', s.writer))).rejects.toBeInstanceOf(InvalidPeriodEndException);
+      expect((await s.as(() => statements.create(s.organizationId, s.worksite.id, '2026-12-06', s.writer))).periodEnd).toBe('2026-12-06');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows a cut made after a signature in the next statement, as a deduction that says why — never below nothing', async () => {

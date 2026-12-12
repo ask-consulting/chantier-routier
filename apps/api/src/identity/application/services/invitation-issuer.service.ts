@@ -8,7 +8,7 @@ import {
   NotificationLocale,
   NotificationSubject,
 } from '@notification/domain/notification.types';
-import { InvitationStatus, invitationStatusOf } from '@chantia/shared';
+import { InvitationStatus, invitationStatusOf, siteToday } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { InvitationNotPendingException } from '../../domain/exceptions/identity.exceptions';
 import { IdentityConfig } from '../../config/identity.config';
@@ -165,7 +165,7 @@ export class InvitationIssuer {
           firstName: user.firstName,
           organizationName: organization.name,
           invitationUrl: `${this.config.webAppUrl}${invitationPath}`,
-          expiresAt: token.expiresAt.toISOString().slice(0, 10),
+          expiresAt: siteToday(token.expiresAt),
         },
         // The link accepts the invitation: never in a log.
         ['invitationUrl'],

@@ -4,6 +4,7 @@ import {
   IMeasurementLine,
   IMeasurementStatement,
   keepsAtLeastNothing,
+  latestEntryDay,
   lineNeedsNote,
   MeasurementStatus,
   nextPeriodStart,
@@ -29,7 +30,6 @@ type Db = TenantPrismaClient | TenantTransaction;
 type StatementRow = Prisma.MeasurementStatementGetPayload<object>;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const day = (value: Date): string => value.toISOString().slice(0, 10);
 const asDate = (value: string): Date => new Date(`${value}T00:00:00.000Z`);
 const isRealDay = (value: string): boolean => DAY.test(value) && !Number.isNaN(asDate(value).getTime()) && day(asDate(value)) === value;
@@ -232,7 +232,7 @@ export class MeasurementRepository implements MeasurementPort {
         firstEntry: firstEntry ? day(firstEntry.doneOn) : null,
         periodEnd,
       });
-      const tomorrow = day(new Date(Date.now() + DAY_MS));
+      const tomorrow = latestEntryDay(new Date());
       // Not before the worksite starts — nor, with no start, before 2000: a
       // year the database cannot hold is a refusal, never a failure.
       if (

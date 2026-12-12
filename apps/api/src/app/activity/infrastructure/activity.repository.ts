@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ActivityKind } from '@chantia/shared';
+import { siteToday, type ActivityKind } from '@chantia/shared';
 import { TENANT_PRISMA, type TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import type { ActivityCursor } from '../domain/activity-cursor';
 import type { ActivityPort, ActivityRow } from '../domain/activity.port';
@@ -33,6 +33,6 @@ export class ActivityRepository implements ActivityPort {
 
   async trackedSince(): Promise<string> {
     const tracking = await this.prisma.activityTracking.findUnique({ where: { id: true }, select: { startedOn: true } });
-    return (tracking?.startedOn ?? new Date()).toISOString().slice(0, 10);
+    return tracking ? tracking.startedOn.toISOString().slice(0, 10) : siteToday(new Date());
   }
 }
