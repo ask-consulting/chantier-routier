@@ -26,6 +26,9 @@ import { expenseKeys, fetchExpenseWorkers, fetchMyExpenses } from '../api';
 import { keepWorkers, readWorkers } from '../offline/storage';
 import { dayOf } from '@/shared/lib/site-day';
 import { useExpenseQueue } from '../offline/queue-provider';
+import { paysMachine } from '../model/machine';
+import { EXPENSE_EQUIPMENT_READY } from '../ready';
+import { MachinePicker, useExpenseMachines } from './machine-picker';
 
 const ICONS: Record<ExpenseType, typeof Fuel> = {
   [ExpenseType.FUEL]: Fuel,
@@ -77,6 +80,8 @@ export function ExpenseScreen() {
   const [chosen, setChosen] = useState<string | null>(null);
   // An advance's worker, chosen on that worksite: another worksite chosen, nobody is.
   const [worker, setWorker] = useState<{ worksiteId: string; id: string } | null>(null);
+  // The machine a fuel or repair expense pays, if one (docs/30 §12.4): of that day there, so another day, kind or worksite empties it.
+  const [machine, setMachine] = useState<{ on: string; id: string } | null>(null);
   const [paidFrom, setPaidFrom] = useState(ExpensePaidFrom.WORKSITE_CASH);
   const [daysBack, setDaysBack] = useState<0 | 1>(0);
   const [label, setLabel] = useState('');
@@ -92,6 +97,11 @@ export function ExpenseScreen() {
   const team = useExpenseTeam(accountId, advance ? worksiteId : null);
   // Only one still in the team as last read: one gone from it since is chosen no more.
   const workerId = advance && worker && worker.worksiteId === worksiteId && team.data?.value.some((one) => one.id === worker.id) ? worker.id : null;
+  const spentOn = dayOf(new Date(), daysBack);
+  const asksMachine = EXPENSE_EQUIPMENT_READY && paysMachine(type);
+  const machines = useExpenseMachines(accountId, asksMachine ? worksiteId : null, spentOn);
+  // Only one still there that day as last read, as for the team.
+  const equipmentId = asksMachine && machine?.on === spentOn && machines.data?.value.some((one) => one.id === machine.id) ? machine.id : null;
   const millimes = parseExpenseAmount(amount);
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 
@@ -104,7 +114,14 @@ export function ExpenseScreen() {
       setError(`expense.errors.${missing}`);
       return;
     }
-    const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: dayOf(new Date(), daysBack), label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}) };
+    // Midnight gone by since the screen was drawn: the machine was chosen for the other day.
+    const day = dayOf(new Date(), daysBack);
+    if (equipmentId && day !== spentOn) {
+      setMachine(null);
+      setError('expense.errors.dayChanged');
+      return;
+    }
+    const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: day, label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}), ...(equipmentId ? { equipmentId } : {}) };
     try {
       await handOver(() => queue.record(entry, photo?.uri ?? null));
     } catch {
@@ -116,6 +133,11 @@ export function ExpenseScreen() {
     setSaved({ key: entry.key, amount: entry.amount, type: entry.type, worksiteId: entry.worksiteId });
   };
 
+  const chooseDay = (back: 0 | 1) => {
+    setDaysBack(back);
+    setMachine(null);
+  };
+
   /** Another entry: a new key, no photo, any worksite. */
   const again = () => {
     setSaved(null);
@@ -125,6 +147,7 @@ export function ExpenseScreen() {
     setLabel('');
     setSupplier('');
     setWorker(null);
+    setMachine(null);
     if (photo) discardFile(photo.uri);
     setPhoto(null);
     setClientId(randomUUID());
@@ -194,6 +217,7 @@ export function ExpenseScreen() {
                 accessibilityState={{ selected: on }}
                 onPress={() => {
                   setType(key);
+                  setMachine(null);
                   setError(null);
                 }}
                 style={[
@@ -220,7 +244,10 @@ export function ExpenseScreen() {
         ) : (
           <View style={styles.wrap}>
             {worksites.map((worksite) => (
-                <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksite.name} onPress={() => setChosen(worksite.id)} />
+                <Chip key={worksite.id} on={worksiteId === worksite.id} label={worksite.name} onPress={() => {
+                  setChosen(worksite.id);
+                  setMachine(null);
+                }} />
               ))}
           </View>
         )}
@@ -236,9 +263,19 @@ export function ExpenseScreen() {
         )}
         <AppText variant="muted">{t('expense.when')}</AppText>
         <View style={styles.wrap}>
-          <Chip on={daysBack === 0} label={t('expense.today')} onPress={() => setDaysBack(0)} />
-          <Chip on={daysBack === 1} label={t('expense.yesterday')} onPress={() => setDaysBack(1)} />
+          <Chip on={daysBack === 0} label={t('expense.today')} onPress={() => chooseDay(0)} />
+          <Chip on={daysBack === 1} label={t('expense.yesterday')} onPress={() => chooseDay(1)} />
         </View>
+        {asksMachine && worksiteId && (
+          <MachinePicker
+            machines={machines}
+            chosen={equipmentId}
+            onChoose={(id) => {
+              setMachine(id === null ? null : { on: spentOn, id });
+              setError(null);
+            }}
+          />
+        )}
         <AppText variant="muted">{t('expense.paidFrom')}</AppText>
         <View style={styles.wrap}>
           {PAID_FROM.map((key) => (
@@ -343,7 +380,7 @@ function Waiting() {
   const colors = useColors();
   const { takePhoto } = usePhotoPicker();
   const prepare = usePreparePhoto();
-  const { expenses, discard, restart, retakePhoto, sendWithoutPhoto } = useExpenseQueue();
+  const { expenses, discard, restart, retakePhoto, sendWithoutPhoto, sendWithoutMachine } = useExpenseQueue();
   if (expenses.length === 0) {
     return null;
   }
@@ -364,6 +401,7 @@ function Waiting() {
           <View style={styles.line}>
             {/* The key names another entry: the same expense, sent as a new one. */}
             {expense.refused === 'expense.errors.clientIdTaken' && <Button onPress={() => void restart(expense.key)}>{t('expense.restart')}</Button>}
+            {expense.refused === 'expense.errors.equipmentId' && <Button onPress={() => sendWithoutMachine(expense.key)}>{t('expense.sendWithoutMachine')}</Button>}
             {expense.photoLost && !expense.refused && (
               <>
                 <Button
@@ -403,9 +441,13 @@ function MyExpenses({ accountId, worksiteId }: { accountId: string; worksiteId: 
       <AppText variant="title">{t('expense.mine')}</AppText>
       {recent.map((expense) => (
         <View key={expense.id} style={styles.line}>
-          <AppText style={{ flex: 1, textDecorationLine: expense.cancelledAt ? 'line-through' : 'none' }}>
-            {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.spentOn}
-          </AppText>
+          <View style={{ flex: 1 }}>
+            <AppText style={{ textDecorationLine: expense.cancelledAt ? 'line-through' : 'none' }}>
+              {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.spentOn}
+            </AppText>
+            {/* The machine it pays, as the API names it; absent from one that does not say it yet. */}
+            {expense.equipmentLabel ? <AppText variant="small">{`\u2068${expense.equipmentLabel}\u2069`}</AppText> : null}
+          </View>
           <AppText style={{ fontWeight: '600', color: expense.cancelledAt ? colors.fgMuted : colors.fg }}>
             {expense.cancelledAt ? t('expense.cancelled') : formatAmount(expense.amount)}
           </AppText>

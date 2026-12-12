@@ -3,7 +3,7 @@ import { NetworkError } from '@/shared/api/http-client';
 
 /** Every refusal a row may carry: a value read from the phone is checked against it. */
 export const EXPENSE_REFUSALS: ReadonlySet<string> = new Set(
-  ['network', 'failed', 'app', 'clientIdTaken', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'workerId', 'workerRequired', 'invalid'].map((key) => `expense.errors.${key}`),
+  ['network', 'failed', 'app', 'clientIdTaken', 'notYours', 'tooMany', 'amount', 'spentOn', 'receiptFileId', 'workerId', 'workerRequired', 'equipmentId', 'invalid'].map((key) => `expense.errors.${key}`),
 );
 
 /** What went wrong, as a message key — never the API's own words. */
@@ -31,7 +31,8 @@ export function expenseError(error: unknown): string {
     }
     const field = fields[0]?.field;
     // `workerId`: not one of this worksite's — or, once asked, none named (`workerRequired`).
-    return field === 'amount' || field === 'spentOn' || field === 'receiptFileId' || field === 'workerId' ? `expense.errors.${field}` : 'expense.errors.invalid';
+    // `equipmentId`: not assigned to this worksite on that day, whatever the reason.
+    return field === 'amount' || field === 'spentOn' || field === 'receiptFileId' || field === 'workerId' || field === 'equipmentId' ? `expense.errors.${field}` : 'expense.errors.invalid';
   }
   return 'expense.errors.failed';
 }

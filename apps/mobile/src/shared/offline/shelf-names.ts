@@ -12,6 +12,7 @@ export const SHELVES = {
   siteEquipment: 'site-equipment.',
   contractFacts: 'contract.facts.',
   expenseWorkers: 'expenses.workers.',
+  expenseMachines: 'expenses.machines.',
   deliveryOrders: 'deliveries.orders.',
   attendanceDay: 'attendance.day.',
   equipmentDay: 'equipmentDay.day.',

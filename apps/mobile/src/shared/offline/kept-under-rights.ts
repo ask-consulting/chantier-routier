@@ -21,6 +21,8 @@ const RULES: Record<Shelf, (grant: IAccessGrant, worksiteId: string) => boolean>
   contractFacts: (grant, id) => onWorksite(grant, id, Permission.CONTRACT_READ),
   // GET /worksites/:id/expenses/workers — expense:record.
   expenseWorkers: (grant, id) => onWorksite(grant, id, Permission.EXPENSE_RECORD),
+  // GET /worksites/:id/expenses/equipment — not served yet: expense:record (docs/30 §12.5).
+  expenseMachines: (grant, id) => onWorksite(grant, id, Permission.EXPENSE_RECORD),
   // GET /worksites/:id/purchase-orders — purchase:read.
   deliveryOrders: (grant, id) => onWorksite(grant, id, Permission.PURCHASE_READ),
   // GET /worksites/:id/attendance/:date — timesheet:read.
