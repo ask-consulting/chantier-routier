@@ -61,3 +61,9 @@ export function useRecordDelivery() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.all }),
   });
 }
+
+/** Reads the orders and their deliveries again, when one may have been recorded without our knowing. */
+export function useRefreshPurchases(): () => void {
+  const queryClient = useQueryClient();
+  return () => void queryClient.invalidateQueries({ queryKey: purchaseKeys.all });
+}
