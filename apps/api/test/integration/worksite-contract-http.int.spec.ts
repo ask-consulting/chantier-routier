@@ -20,7 +20,7 @@ import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-cont
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
-import { harness } from './harness';
+import { harness, saidIn } from './harness';
 
 const SECRET = 'test-only-secret-for-the-market-sheet-spec-7c1e';
 const ISSUER = 'chantia-identity';
@@ -155,7 +155,7 @@ describe('a worksite’s market sheet, its facts, through HTTP', () => {
       sources: {},
       updatedAt: row.updatedAt.toISOString(),
     } satisfies IWorksiteContract);
-    expect(JSON.stringify(reply.json())).not.toContain('700000000');
+    expect(saidIn(reply.body)).not.toContain('700000000');
     expect((await read(c.noSchedule, c.first.id)).statusCode).toBe(403);
   });
 

@@ -371,8 +371,8 @@ describe('a report’s photos (docs/36 §4, HSE-3)', () => {
 
   it.each([
     [400, 'form.errors.unsupportedFile'],
+    [400, 'form.errors.heicNotSupported'],
     [400, 'form.errors.fileTooLarge'],
-    [409, 'form.errors.storageQuotaExceeded'],
   ])('a photo the API does not take (%s %s): the report held, not refused — sent without it on demand, the other with it', async (status, code) => {
     api.onPost(FILES).replyOnce(status, { statusCode: status, message: 'x', errors: [{ field: 'file', code, message: 'x' }] }).onPost(FILES).reply(201, { id: F2 });
     api.onPost(URL).reply(answer(201));
@@ -381,6 +381,8 @@ describe('a report’s photos (docs/36 §4, HSE-3)', () => {
     await waitFor(() => expect(view.result.current.reports[0]?.photoLost).toBe(true));
     expect(view.result.current.reports[0]?.refused).toBeUndefined();
     expect(bodies).toEqual([]);
+    // Never sent again: off the phone at once, the other one still there.
+    expect(shelf()).toHaveLength(1);
     // Read back as written: never taken for a value the app did not make.
     expect((await readQueue(ME.id)).queue).toHaveLength(1);
     await act(() => view.result.current.sendWithoutPhotos(view.result.current.reports[0]!.key));
@@ -389,6 +391,42 @@ describe('a report’s photos (docs/36 §4, HSE-3)', () => {
     expect(uploads()).toHaveLength(2);
     await waitFor(() => expect(shelf()).toEqual([]));
     await view.unmount();
+  });
+
+  describe('the company’s space full (409 storageQuotaExceeded)', () => {
+    const full = { statusCode: 409, message: 'x', errors: [{ field: 'file', code: 'form.errors.storageQuotaExceeded', message: 'x' }] };
+
+    it('every photo stays on the phone; tried again on demand, under the same key, the one already sent not sent twice', async () => {
+      api.onPost(FILES).replyOnce(201, { id: F1 }).onPost(FILES).replyOnce(409, full).onPost(FILES).reply(201, { id: F2 });
+      api.onPost(URL).reply(answer(201));
+      const view = await mount();
+      await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg', 'file:///ready/b.jpg']));
+      await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.space'));
+      const { key } = view.result.current.reports[0]!;
+      expect(bodies).toEqual([]);
+      expect(shelf()).toHaveLength(2);
+      expect((await readQueue(ME.id)).queue).toHaveLength(1);
+
+      await act(() => view.result.current.restart(key));
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).toMatchObject({ requestId: key, photoIds: [F1, F2] });
+      expect(uploads()).toHaveLength(3);
+      await waitFor(() => expect(shelf()).toEqual([]));
+      await view.unmount();
+    });
+
+    it('sent without those not sent yet on demand, the one already sent with it', async () => {
+      api.onPost(FILES).replyOnce(201, { id: F1 }).onPost(FILES).reply(409, full);
+      api.onPost(URL).reply(answer(201));
+      const view = await mount();
+      await act(() => view.result.current.report(nearMiss, ['file:///ready/a.jpg', 'file:///ready/b.jpg']));
+      await waitFor(() => expect(view.result.current.reports[0]?.refused).toBe('hse.refused.space'));
+      await act(() => view.result.current.sendWithoutPhotos(view.result.current.reports[0]!.key));
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).toMatchObject({ photoIds: [F1] });
+      await waitFor(() => expect(shelf()).toEqual([]));
+      await view.unmount();
+    });
   });
 
   it('an upload refused for another reason keeps its own words', async () => {

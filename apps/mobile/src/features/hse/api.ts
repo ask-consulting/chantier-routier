@@ -1,4 +1,4 @@
-import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseEventCreated, IHseTeamMember, ISafetyTalk } from '@chantia/shared';
+import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseEventCreated, IHsePhotoLink, IHseTeamMember, ISafetyTalk } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 
 const eventsPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/hse-events`;
@@ -17,6 +17,11 @@ export async function fetchReportTeam(worksiteId: string, date: string, signal?:
 /** Under `hse:read`, every report; with `hse:report` alone, the caller's own, as the API cuts them. Never kept on the phone. */
 export async function fetchHseEvents(worksiteId: string, signal?: AbortSignal): Promise<IHseEvent[]> {
   return (await apiClient.get<IHseEvent[]>(eventsPath(worksiteId), { signal })).data;
+}
+
+/** Under `hse:read`: a link that reads one photo for a few minutes. Asked when the photo is opened, kept nowhere. */
+export async function fetchHsePhotoLink(worksiteId: string, eventId: string, fileId: string): Promise<IHsePhotoLink> {
+  return (await apiClient.get<IHsePhotoLink>(`${eventsPath(worksiteId)}/${encodeURIComponent(eventId)}/photos/${encodeURIComponent(fileId)}`)).data;
 }
 
 /** Under `hse:report`. Sent again with the same `requestId` — an answer lost on the way — the same report comes back, `replayed: true`. */

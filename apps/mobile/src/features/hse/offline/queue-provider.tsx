@@ -34,7 +34,7 @@ interface QueueValue {
    * under a new one otherwise, or when the key is another's (`requestIdTaken`).
    */
   restart(key: string): Promise<void>;
-  /** The person's choice for a report held by its photos: sent without those lost or rejected — or, refused for them, without any. */
+  /** The person's choice for a report held by its photos: sent without those lost or, the company's space full, not sent yet — or, refused for them, without any. */
   sendWithoutPhotos(key: string): Promise<void>;
 }
 
@@ -107,7 +107,9 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
             throw error;
           }
           // Its photo refused never costs the report: the person says whether it goes without.
-          await update(next.key, (item) => (isTalk(item) ? item : { ...item, photoLost: true, photos: (item.photos ?? []).map((one) => (one.id === photo.id ? { ...one, rejected: true } : one)) }));
+          // Never sent again, it leaves the phone at once.
+          forgetPhoto(owner, photo.id, SHELF);
+          await update(next.key, (item) => ({ ...item, photoLost: true }));
           return 'next';
         }
         await update(next.key, (item) => (isTalk(item) ? item : { ...item, photos: (item.photos ?? []).map((one) => (one.id === photo.id ? { ...one, fileId } : one)) }));
@@ -211,7 +213,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       const { refused, answerLost, ...rest } = old;
       const taken = refused === 'hse.refused.requestIdTaken';
       const now = Date.now();
-      const same = answerLost && !taken;
+      // No space for a photo: the report itself never left, its key and the photos already sent are still its own.
+      const same = (answerLost && !taken) || refused === 'hse.refused.space';
       // Under a new key, its photos sent again: one sent for a report never recorded is never pointed at by another.
       // Asked by the person, its sends are counted from none again.
       const again = isTalk(old) ? {} : { ...(!same && old.photos ? { photos: old.photos.map(({ id }) => ({ id })) } : {}), resent: undefined };
@@ -229,7 +232,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
         return;
       }
       // Refused for its photos: none goes. Held by some: the others, sent or still here, stay.
-      const kept = held.refused ? [] : (held.photos ?? []).filter((photo) => !photo.rejected && (photo.fileId || hasPhoto(who, photo.id, SHELF)));
+      const full = held.refused === 'hse.refused.space';
+      const kept = held.refused && !full ? [] : (held.photos ?? []).filter((photo) => photo.fileId || (!full && hasPhoto(who, photo.id, SHELF)));
       (held.photos ?? []).filter((photo) => !kept.includes(photo)).forEach((photo) => forgetPhoto(who, photo.id, SHELF));
       const { photos: _photos, photoLost: _lost, resent: _resent, refused: _refused, ...rest } = held;
       await update(who, key, () => ({ ...rest, ...(kept.length > 0 ? { photos: kept } : {}), attempts: 0, nextTryAt: Date.now() }));

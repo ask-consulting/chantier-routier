@@ -9,7 +9,8 @@ import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { dayOf } from '@/shared/lib/site-day';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { discardFile } from '@/shared/offline/photo-store';
@@ -36,6 +37,7 @@ export function JournalScreen() {
   const allows = useAllows();
   const queue = useJournalQueue();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const worksites = (useWorksites(user?.id ?? '').data?.value ?? []).filter((worksite) => allows(Permission.JOURNAL_WRITE, worksite.id));
 
   const [chosen, setChosen] = useState<string | null>(null);
@@ -85,13 +87,12 @@ export function JournalScreen() {
       return;
     }
     try {
-      const prepared = await preparePhoto(taken);
-      setPhotos((current) => [...current, prepared]);
+      const prepared = await prepare(taken);
+      if (prepared) {
+        setPhotos((current) => [...current, prepared]);
+      }
     } catch {
       setSaid('journal.photoFailed');
-    } finally {
-      // The camera's original carries its EXIF and GPS: gone, prepared or not.
-      discardFile(taken.uri);
     }
   }
 
@@ -100,19 +101,21 @@ export function JournalScreen() {
       return;
     }
     setBusy(true);
+    // Moved to the queue from here on: no longer this form's to discard, even left meanwhile.
+    kept.current = [];
     try {
       const now = new Date();
       await queue.record(
         { key: randomUUID(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId, notedAt: now.toISOString() },
         photos.map((photo) => photo.uri),
       );
-      // Moved to the queue: no longer this form's.
       setPhotos([]);
       setWords('');
       setKind(null);
       setTask(null);
       setSaid('journal.kept');
     } catch (error) {
+      kept.current = photos;
       // Refused as written, or the phone could not write it: not the same thing to tell.
       setSaid(error instanceof InvalidNote ? 'journal.errors.invalid' : 'journal.notKept');
     } finally {

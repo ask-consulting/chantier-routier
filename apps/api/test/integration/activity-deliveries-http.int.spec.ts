@@ -32,7 +32,7 @@ import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-cont
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
-import { atOnce, harness, ROUNDS } from './harness';
+import { atOnce, harness, ROUNDS, saidIn } from './harness';
 
 const SECRET = 'test-only-secret-for-the-activity-deliveries-spec-8e41';
 const ISSUER = 'chantia-identity';
@@ -176,7 +176,7 @@ describe('deliveries in the activity feed, through HTTP', () => {
           expect.objectContaining({ subjectLabel: 'Grave locale', subjectId: opened, task: null, params: { quantity: 12.5, unit: c.catalog.unit, order: c.reference } }),
         ]),
       );
-      expect(JSON.stringify(items)).not.toMatch(/45000|31000|Ben Arous|BL 4512|bâché|price|amount/i);
+      expect(saidIn(items)).not.toMatch(/45000|31000|Ben Arous|BL 4512|bâché|price|amount/i);
     }
   });
 

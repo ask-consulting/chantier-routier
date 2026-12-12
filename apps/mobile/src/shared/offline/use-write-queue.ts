@@ -119,8 +119,9 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
     setItems(next);
     setPendingWrites(rules.current.source, rules.current.waiting(next).length);
     const outcome = await rules.current.keep(owner, next);
-    if (current.current.accountId === owner) {
-      told(rules.current.source, outcome, current.current.items.length);
+    // The last write asked speaks, not the last one answered: an earlier one, late, says nothing of the queue now.
+    if (current.current.accountId === owner && current.current.items === next) {
+      told(rules.current.source, outcome, next.length);
     }
   }, []);
 

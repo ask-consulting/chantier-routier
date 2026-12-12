@@ -34,7 +34,7 @@ import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-cont
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
-import { atOnce, harness, ROUNDS } from './harness';
+import { atOnce, harness, ROUNDS, saidIn } from './harness';
 
 const SECRET = 'test-only-secret-for-the-activity-controls-spec-2a77';
 const ISSUER = 'chantia-identity';
@@ -183,7 +183,7 @@ describe('checks and quantities in the activity feed, through HTTP', () => {
           actor: expect.objectContaining({ id: c.foreman.id }),
         }),
       ]);
-      expect(JSON.stringify(items)).not.toMatch(/23500|pluie|droit|note|price/i);
+      expect(saidIn(items)).not.toMatch(/23500|pluie|droit|note|price/i);
     }
   });
 

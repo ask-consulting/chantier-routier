@@ -71,9 +71,11 @@ afterEach(() => {
   renewals.restore();
 });
 
+let client: QueryClient;
 async function open() {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <SessionProvider>
         <I18nProvider accountLocale="fr" known>
           <EventsScreen worksiteId={WS} />
@@ -326,6 +328,77 @@ describe('cancelling a report, under hse:manage (docs/36 §5)', () => {
     await fireEvent.press(screen.getByText('Garder la déclaration'));
     expect(screen.queryByLabelText('Pourquoi l’annuler')).toBeNull();
     expect(api.history.post).toEqual([]);
+    await view.unmount();
+  });
+});
+
+describe('a report’s photos, opened (HSE-3)', () => {
+  const PHOTO = `${URL}/e1/photos/f2`;
+  const SIGNED = 'https://store.test/f2?sig=secret';
+  const link = (ms: number, url = SIGNED) => ({ id: 'f2', url, expiresAt: new Date(Date.now() + ms).toISOString() });
+  const asked = () => api.history.get.filter((call) => call.url?.includes('/photos/')).map((call) => call.url);
+
+  it('a link asked for on the press only, of that photo — kept neither in the query cache, nor on the phone, nor by the image layer', async () => {
+    api.onGet(PHOTO).reply(200, link(300_000));
+    const view = await open();
+    await unfold();
+    expect(screen.getByText('Ouvrir la photo 1')).toBeTruthy();
+    expect(asked()).toEqual([]);
+    await fireEvent.press(screen.getByText('Ouvrir la photo 2'));
+    const image = await screen.findByLabelText('Photo 2');
+    expect(JSON.stringify(image.props.source)).toContain(SIGNED);
+    expect(image.props.cachePolicy).toBe('none');
+    expect(asked()).toHaveLength(1);
+    expect(asked()[0]).toContain('/hse-events/e1/photos/f2');
+    const cached = [...client.getQueryCache().getAll(), ...client.getMutationCache().getAll()].map((one) => one.state);
+    expect(JSON.stringify(cached)).not.toContain('sig=secret');
+    expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toContain('sig=secret');
+    // Folded then unfolded: nothing was held, it is asked again.
+    await unfold();
+    await unfold();
+    expect(screen.queryByLabelText('Photo 2')).toBeNull();
+    await fireEvent.press(screen.getByText('Ouvrir la photo 2'));
+    await screen.findByLabelText('Photo 2');
+    expect(asked()).toHaveLength(2);
+    await view.unmount();
+  });
+
+  it('past its expiry the link goes; opened again, a new one is asked for and shown', async () => {
+    api.onGet(PHOTO).replyOnce(() => [200, link(150)]).onGet(PHOTO).reply(() => [200, link(300_000, 'https://store.test/f2?sig=second')]);
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Ouvrir la photo 2'));
+    await screen.findByLabelText('Photo 2');
+    await fireEvent.press(await screen.findByText('Ouvrir la photo 2'));
+    const image = await screen.findByLabelText('Photo 2');
+    expect(JSON.stringify(image.props.source)).toContain('sig=second');
+    expect(asked()).toHaveLength(2);
+    await view.unmount();
+  });
+
+  it('not found said alike, whatever the reason; any other failure, an expired link or an unreadable image, offered again', async () => {
+    api.onGet(PHOTO).reply(404, { statusCode: 404, message: 'x' });
+    api.onGet(`${URL}/e1/photos/f1`).replyOnce(500).onGet(`${URL}/e1/photos/f1`).replyOnce(200, link(-1000)).onGet(`${URL}/e1/photos/f1`).reply(() => [200, link(300_000)]);
+    const view = await open();
+    await unfold();
+    await fireEvent.press(screen.getByText('Ouvrir la photo 2'));
+    expect(await screen.findByText('Photo 2 introuvable')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Ouvrir la photo 1'));
+    await fireEvent.press(await screen.findByText('Photo 1 indisponible, réessayer'));
+    await waitFor(() => expect(asked()).toHaveLength(3));
+    await fireEvent.press(await screen.findByText('Photo 1 indisponible, réessayer'));
+    const image = await screen.findByLabelText('Photo 1');
+    await fireEvent(image, 'error', { nativeEvent: { error: 'x' } });
+    expect(await screen.findByText('Photo 1 indisponible, réessayer')).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('without hse:read: counted, none to open — even from a list that still holds their ids', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_REPORT]));
+    const view = await open();
+    await unfold();
+    expect(screen.getByText('2 photos')).toBeTruthy();
+    expect(screen.queryByText(/^Ouvrir la photo/)).toBeNull();
     await view.unmount();
   });
 });
