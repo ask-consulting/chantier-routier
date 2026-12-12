@@ -5,6 +5,7 @@ import { PutDaoProposalCommand, PutDaoProposalHandler } from '../../src/app/dao/
 import type { DaoImportPort } from '../../src/app/dao/domain/dao-import.port';
 import type { DaoImportFileRecord } from '../../src/app/dao/domain/dao-import.port';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
+import type { FileStore } from '../../src/app/files/domain/file.ports';
 import { FileRepository } from '../../src/app/files/infrastructure/file.repository';
 import { harness } from './harness';
 
@@ -213,7 +214,7 @@ describe('the drafts of a tender file, in Postgres', () => {
     const caller = { id: a.author, organizationId: a.organizationId, grant: noBudget };
     // Sent as if it had read version 2: the price it would take back is version 1's.
     const sent = { version: 2, facts: {}, sections: [], items: [{ ...line, label: 'Déblai (corrigé)', unitPrice: null }] };
-    await expect(h.as(a.organizationId, () => new PutDaoProposalHandler(between).execute(new PutDaoProposalCommand(caller, a.id, sent)))).rejects.toMatchObject({
+    await expect(h.as(a.organizationId, () => new PutDaoProposalHandler(between, { levelWith: async () => 'ok' } as unknown as FileStore).execute(new PutDaoProposalCommand(caller, a.id, sent)))).rejects.toMatchObject({
       fieldErrors: [expect.objectContaining({ field: 'version', code: 'form.errors.stale' })],
     });
     const row = await h.base.daoImport.findUniqueOrThrow({ where: { id: a.id } });

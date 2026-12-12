@@ -36,6 +36,8 @@ async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
 }
 
+const STORE = { levelWith: async () => 'ok' } as unknown as FileStore;
+
 function setUp(options: { usedBytes?: number; draftsBytes?: number; quotaBytes?: number; createFails?: boolean; openLate?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void>; deleteFails?: boolean; removeFails?: boolean } = {}) {
   const blobs = new Map<string, number>();
   const deleted: string[] = [];
@@ -268,9 +270,9 @@ describe('reading the drafts (docs/29)', () => {
 
   it('gives the amounts under budget:read on every worksite, and leaves them out otherwise — never a zero', async () => {
     const { drafts } = await readyDraft();
-    const full = await new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery(ADMIN, 'd'));
+    const full = await new GetDaoImportHandler(drafts, STORE).execute(new GetDaoImportQuery(ADMIN, 'd'));
     expect(full.proposal).toEqual(proposal);
-    const hidden = await new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery({ ...ADMIN, grant: ONE_SITE }, 'd'));
+    const hidden = await new GetDaoImportHandler(drafts, STORE).execute(new GetDaoImportQuery({ ...ADMIN, grant: ONE_SITE }, 'd'));
     expect(hidden.proposal).not.toHaveProperty('amountExclTax');
     expect(hidden.proposal).not.toHaveProperty('printedTotals');
     expect(hidden.proposal?.items[0]).not.toHaveProperty('unitPrice');
@@ -280,7 +282,7 @@ describe('reading the drafts (docs/29)', () => {
   it('says of each document whether it was read in part, a draft as its summary', async () => {
     const { drafts, created } = await readyDraft();
     Object.assign(created[0]!.files[0]!, { pages: 600, truncated: true });
-    const draft = await new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery(ADMIN, 'd'));
+    const draft = await new GetDaoImportHandler(drafts, STORE).execute(new GetDaoImportQuery(ADMIN, 'd'));
     const [summary] = await new ListDaoImportsHandler(drafts).execute(new ListDaoImportsQuery(ADMIN));
     expect([draft.files, summary!.files].map((files) => files.map(({ pages, truncated }) => ({ pages, truncated })))).toEqual([
       [{ pages: 600, truncated: true }],
@@ -290,7 +292,7 @@ describe('reading the drafts (docs/29)', () => {
 
   it('answers 404 on a draft out of reach', async () => {
     const drafts = { find: async () => null } as unknown as DaoImportPort;
-    await expect(new GetDaoImportHandler(drafts).execute(new GetDaoImportQuery(ADMIN, 'd'))).rejects.toMatchObject({ kind: 'not-found' });
+    await expect(new GetDaoImportHandler(drafts, STORE).execute(new GetDaoImportQuery(ADMIN, 'd'))).rejects.toMatchObject({ kind: 'not-found' });
   });
 });
 

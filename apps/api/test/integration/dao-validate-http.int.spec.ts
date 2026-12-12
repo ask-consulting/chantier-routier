@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -8,10 +8,11 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DEMO_ORGANIZATION_ID, DOCX_CONTENT_TYPE, fitPlainText, plainTextLength, Permission, UserRole } from '@chantia/shared';
+import { DAO_IMPORT_LIMITS, DEMO_ORGANIZATION_ID, DOCX_CONTENT_TYPE, fitPlainText, MAX_FILE_BYTES, plainTextLength, Permission, UserRole, type IDaoImport, type IDaoProposal } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { WorksiteContractRepository } from '../../src/app/contract/infrastructure/worksite-contract.repository';
-import { DeleteDaoImportHandler } from '../../src/app/dao/application/dao-import.handlers';
+import { DeleteDaoImportHandler, GetDaoImportHandler } from '../../src/app/dao/application/dao-import.handlers';
+import { PutDaoProposalHandler } from '../../src/app/dao/application/dao-proposal.handlers';
 import { DaoUploadPurge } from '../../src/app/dao/application/dao-upload-purge.service';
 import { ValidateDaoImportHandler } from '../../src/app/dao/application/dao-validation.handlers';
 import { DAO_IMPORT_PORT } from '../../src/app/dao/domain/dao-import.port';
@@ -19,6 +20,7 @@ import { validationPlan } from '../../src/app/dao/domain/dao-validation';
 import { ABANDONED_AFTER_MS, PrismaDaoImportQueue } from '../../src/app/dao/infrastructure/dao-import.queue';
 import { DaoImportRepository } from '../../src/app/dao/infrastructure/dao-import.repository';
 import { DaoImportController } from '../../src/app/dao/presentation/dao-import.controller';
+import { FileStoreService } from '../../src/app/files/application/file-store.service';
 import { BLOB_STORE, type BlobStore, FILE_STORE } from '../../src/app/files/domain/file.ports';
 import { FileRepository } from '../../src/app/files/infrastructure/file.repository';
 import { ACCESS_GRANTS, JwtAuthGuard, PermissionsGuard, SESSION_LIVENESS, WORKSITE_LOCATOR } from '../../src/app/shared/auth';
@@ -42,6 +44,8 @@ vi.mock('../../src/app/contract/infrastructure/worksite-contract.repository', as
 
 const SECRET = 'test-only-secret-for-the-dao-validate-spec-4b2d';
 const ISSUER = 'chantia-identity';
+/** What one company may keep. */
+const LIMIT = 10 * MAX_FILE_BYTES;
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /**
@@ -83,13 +87,15 @@ describe('a tender file validated into a worksite, through HTTP', () => {
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: DAO_IMPORT_PORT, useValue: drafts },
         { provide: BLOB_STORE, useValue: blobs },
-        { provide: FILE_STORE, useValue: { spaceUsed: async () => ({ files: 0, drafts: 0 }) } },
+        { provide: FILE_STORE, useValue: new FileStoreService(blobs, new FileRepository(h.prisma), { getOrThrow: () => ({ urlTtlSeconds: 600, quotaBytes: LIMIT }) } as unknown as ConfigService) },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
         ValidateDaoImportHandler,
         DeleteDaoImportHandler,
+        GetDaoImportHandler,
+        PutDaoProposalHandler,
       ],
     })
     class HttpModule implements NestModule {
@@ -133,6 +139,7 @@ describe('a tender file validated into a worksite, through HTTP', () => {
       takenCode: worksite.code,
       admin: await token(organizationId, accounts[0]!.id, UserRole.ADMIN),
       oneSite: await token(organizationId, oneSite, UserRole.WORKER),
+      oneSiteId: oneSite,
       maker: await token(organizationId, maker, UserRole.WORKER),
     };
   }
@@ -224,6 +231,22 @@ describe('a tender file validated into a worksite, through HTTP', () => {
       expect((await remove(a.maker, d.id)).statusCode).toBe(204);
     });
 
+    it('is for whoever sees every draft — a colleague’s too; anyone else is told the same of any id, their own included', async () => {
+      const a = await aCompany();
+      const colleagues = await aReadDraft(a.organizationId, a.adminId);
+      const own = await aReadDraft(a.organizationId, a.oneSiteId);
+      const read = (bearer: string, id: string) => app.inject({ method: 'GET', url: `/dao-imports/${id}`, headers: { authorization: `Bearer ${bearer}` } });
+      expect([(await read(a.oneSite, colleagues.id)).statusCode, (await read(a.oneSite, own.id)).statusCode]).toEqual([404, 200]);
+      const told = [await remove(a.oneSite, colleagues.id), await remove(a.oneSite, own.id), await remove(a.oneSite, randomUUID())];
+      expect(told.map(({ statusCode }) => statusCode)).toEqual([403, 403, 403]);
+      expect(new Set(told.map((reply) => (reply.json() as { message: string }).message)).size).toBe(1);
+      // Both still there; who sees them both deletes them both.
+      for (const { id } of [colleagues, own]) {
+        expect((await read(a.maker, id)).statusCode).toBe(200);
+        expect((await remove(a.maker, id)).statusCode).toBe(204);
+      }
+    });
+
     it('is done when the store refuses: seen by no one, never validated nor sent again, and the night’s purge takes the rest', async () => {
       const a = await aCompany();
       const d = await aReadDraft(a.organizationId, a.adminId);
@@ -273,6 +296,42 @@ describe('a tender file validated into a worksite, through HTTP', () => {
       expect(await h.base.worksite.count({ where: { organizationId: a.organizationId } })).toBe(worksites);
       expect(await h.base.daoImport.count({ where: { id: deleted.id } })).toBe(0);
     });
+  });
+
+  it('says where the company’s files will stand once validated — read, then corrected — its other drafts left out', async () => {
+    const [a, b] = [await aCompany(), await aCompany()];
+    const d = await aReadDraft(a.organizationId, a.adminId);
+    const read = async (id = d.id) => (await app.inject({ method: 'GET', url: `/dao-imports/${id}`, headers: { authorization: `Bearer ${a.maker}` } })).json() as IDaoImport;
+    const aFile = async (c: { organizationId: string; adminId: string; takenCode: string }, size: number) => {
+      const site = await h.base.worksite.findFirstOrThrow({ where: { organizationId: c.organizationId, code: c.takenCode } });
+      return h.base.storedFile.create({ data: { organizationId: c.organizationId, worksiteId: site.id, kind: 'site_photo', storageKey: `k/${randomUUID()}`, contentType: 'image/jpeg', size, originalName: 'f.jpg', uploadedById: c.adminId } });
+    };
+    // Another company's files, and another draft of this one: not this one's.
+    await aFile(b, LIMIT);
+    const other = await aReadDraft(a.organizationId, a.adminId);
+    await h.base.daoImportFile.updateMany({ where: { daoImportId: other.id, kind: 'pdf' }, data: { size: DAO_IMPORT_LIMITS.documentBytes } });
+    expect((await read()).storageAfter).toBe('ok');
+
+    // Low only with the 6 000 bytes of its own.
+    const file = await aFile(a, LIMIT * 0.8 - 6_000);
+    expect((await read()).storageAfter).toBe('low');
+    await h.base.storedFile.update({ where: { id: file.id }, data: { size: LIMIT * 0.8 - 6_001 } });
+    expect([(await read()).storageAfter, (await read(other.id)).storageAfter]).toEqual(['ok', 'full']);
+    await h.base.storedFile.update({ where: { id: file.id }, data: { size: LIMIT * 0.9 } });
+    const full = await read();
+    expect(full.storageAfter).toBe('full');
+    expect(JSON.stringify(full)).not.toContain(String(LIMIT));
+
+    const { facts, amountExclTax, sections, items } = (await h.as(a.organizationId, () => drafts.find(d.id, null)))!.proposal as IDaoProposal;
+    const put = await app.inject({ method: 'PUT', url: `/dao-imports/${d.id}/proposal`, payload: { version: full.version, facts, amountExclTax, sections, items }, headers: { authorization: `Bearer ${a.admin}` } });
+    expect([put.statusCode, (put.json() as IDaoImport).storageAfter]).toEqual([200, 'full']);
+
+    // Never refused for it; once validated, nothing more to say.
+    expect((await validate(a.admin, d.id, aBody({ version: full.version! + 1 }))).statusCode).toBe(200);
+    expect((await read()).storageAfter).toBeNull();
+    await h.base.daoImport.update({ where: { id: other.id }, data: { status: 'reading' } });
+    expect((await read(other.id)).storageAfter).toBeNull();
+    await h.base.daoImport.delete({ where: { id: other.id } });
   });
 
   it('makes the worksite, attaches the files under the same keys, writes the sheet, its sources and the schedule, and marks the draft', async () => {

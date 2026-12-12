@@ -1,4 +1,4 @@
-import type { FileKind, IStoredFile } from '@chantia/shared';
+import type { FileKind, IStoredFile, StorageLevel } from '@chantia/shared';
 
 /** The bytes: put once, read through a signed URL, never listed. */
 export const BLOB_STORE = Symbol('BlobStore');
@@ -123,4 +123,6 @@ export interface FileStore {
   purgeUnclaimed(): Promise<number>;
   /** The bytes of the company's files and of its tender drafts not validated: what a tender is refused on. */
   spaceUsed(): Promise<SpaceUsed>;
+  /** How full the company's files would be with `bytes` more, its tender drafts left out. */
+  levelWith(bytes: number): Promise<StorageLevel>;
 }

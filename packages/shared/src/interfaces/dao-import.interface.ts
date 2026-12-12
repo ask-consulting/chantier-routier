@@ -1,3 +1,4 @@
+import type { StorageLevel } from '../files/storage-usage';
 import type { IContractTotals } from './contract-import.interface';
 import type { IPutWorksiteContract, WorksiteContractFactField } from './worksite-contract.interface';
 
@@ -177,10 +178,18 @@ export interface IDaoImport {
    * the screen makes it required with its fixtures.
    */
   version?: number;
+  /**
+   * How full the company's files will be once this draft is validated — its
+   * own files are theirs from then on, and a photo may be refused. A level
+   * alone, never bytes; the other drafts are left out. Nothing is refused for
+   * it: said before « Valider ». Null unless `ready` and not validated yet;
+   * missing from an API that does not say it.
+   */
+  storageAfter?: StorageLevel | null;
 }
 
-/** A draft in the list: what `IDaoImport` holds but its proposal. */
-export type IDaoImportSummary = Omit<IDaoImport, 'proposal'> & {
+/** A draft in the list: what `IDaoImport` holds but its proposal and what its validation would fill. */
+export type IDaoImportSummary = Omit<IDaoImport, 'proposal' | 'storageAfter'> & {
   /** The lines proposed, once `ready`; null before. */
   itemCount: number | null;
 };

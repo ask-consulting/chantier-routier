@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { FileKind, IStoredFile } from '@chantia/shared';
+import { FileKind, IStoredFile, type StorageLevel, storageLevel } from '@chantia/shared';
 import { StorageConfig } from '@config/storage.config';
 import {
   BLOB_STORE,
@@ -26,17 +26,24 @@ export const PURGE_BATCH = 500;
 export class FileStoreService implements FileStore {
   private readonly logger = new Logger(FileStoreService.name);
   private readonly ttlSeconds: number;
+  private readonly limitBytes: number;
 
   constructor(
     @Inject(BLOB_STORE) private readonly blobs: BlobStore,
     @Inject(FILE_REPOSITORY) private readonly files: FileRepositoryPort,
     config: ConfigService,
   ) {
-    this.ttlSeconds = config.getOrThrow<StorageConfig>('storage').urlTtlSeconds;
+    const storage = config.getOrThrow<StorageConfig>('storage');
+    this.ttlSeconds = storage.urlTtlSeconds;
+    this.limitBytes = storage.quotaBytes;
   }
 
   spaceUsed(): Promise<SpaceUsed> {
     return this.files.spaceUsed();
+  }
+
+  async levelWith(bytes: number): Promise<StorageLevel> {
+    return storageLevel((await this.files.usedBytes()) + bytes, this.limitBytes);
   }
 
   findForWorksite(fileId: string, worksiteId: string, kind: FileKind, uploadedById?: string): Promise<IStoredFile | null> {

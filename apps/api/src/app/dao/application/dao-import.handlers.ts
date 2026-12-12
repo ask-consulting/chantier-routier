@@ -17,6 +17,7 @@ import {
   IDaoProposal,
   Permission,
   sniffFileType,
+  StorageLevel,
 } from '@chantia/shared';
 import { StorageConfig } from '@config/storage.config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
@@ -128,14 +129,20 @@ function toSummary(record: Omit<DaoImportRecord, 'proposal'>): IDaoImportSummary
   };
 }
 
-export function toDraft(record: DaoImportRecord, grant: IAccessGrant): IDaoImport {
+export function toDraft(record: DaoImportRecord, grant: IAccessGrant, storageAfter: StorageLevel | null = null): IDaoImport {
   const { itemCount: _count, ...summary } = toSummary(record);
   const proposal = record.status === 'ready' ? (record.proposal as IDaoProposal | null) : null;
   return {
     ...summary,
     version: record.version,
     proposal: proposal && !grantAllowsCompanyWide(grant, Permission.BUDGET_READ) ? daoProposalWithoutAmounts(proposal) : proposal,
+    storageAfter,
   };
+}
+
+/** Where the company's files will stand once this draft, read and not validated yet, brings them its own. */
+export async function storageAfterOf(record: DaoImportRecord, files: FileStore): Promise<StorageLevel | null> {
+  return record.status === 'ready' && record.validatedAt === null ? files.levelWith(record.files.reduce((total, { size }) => total + size, 0)) : null;
 }
 
 /**
@@ -327,7 +334,10 @@ export class ListDaoImportsHandler implements IQueryHandler<ListDaoImportsQuery>
 
 @QueryHandler(GetDaoImportQuery)
 export class GetDaoImportHandler implements IQueryHandler<GetDaoImportQuery> {
-  constructor(@Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort) {}
+  constructor(
+    @Inject(DAO_IMPORT_PORT) private readonly drafts: DaoImportPort,
+    @Inject(FILE_STORE) private readonly files: FileStore,
+  ) {}
 
   /** Out of reach — another's draft, another company's: 404, as an unknown id. */
   async execute({ caller, id }: GetDaoImportQuery): Promise<IDaoImport> {
@@ -335,6 +345,6 @@ export class GetDaoImportHandler implements IQueryHandler<GetDaoImportQuery> {
     if (!record) {
       throw new ResourceNotFoundException('DaoImport', id);
     }
-    return toDraft(record, caller.grant);
+    return toDraft(record, caller.grant, await storageAfterOf(record, this.files));
   }
 }
