@@ -3,7 +3,7 @@ import { focusManager } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AbsenceKind, AbsencePart, Permission, siteToday, type IAttendanceDay, type IAttendanceEntry, type IDayAbsence } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, ATTENDANCE_AUTO_REASONS, Permission, siteToday, type IAttendanceCorrection, type IAttendanceDay, type IAttendanceEntry, type IDayAbsence } from '@chantia/shared';
 import arabic from '../../../../messages/ar.json';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
@@ -109,6 +109,42 @@ describe.each(['fr', 'ar'] as const)('a worker on leave (%s)', (locale) => {
     fireEvent.click(row);
     expect(within(question()!).getByText(said.corrected)).toBeTruthy();
     expect(within(question()!).queryByText(said.ask)).toBeNull();
+  });
+});
+
+describe('a correction of a leave, under the row', () => {
+  const trace = (over: Partial<IAttendanceCorrection>): IAttendanceCorrection => ({
+    id: 'c',
+    correctedById: 'u',
+    correctedBy: 'Amel',
+    correctedAt: READ,
+    reason: 'Oublié',
+    before: { present: false, hours: 0, taskId: null, absence: LEAVE },
+    after: { present: false, hours: 0, taskId: null, absence: { kind: AbsenceKind.UNPAID_LEAVE, part: AbsencePart.HALF } },
+    ...over,
+  });
+  const read = async (correction: IAttendanceCorrection) => {
+    await open(entry({ corrections: [correction] }));
+    return screen.getByRole('list', { name: /Corrections/ }).textContent;
+  };
+
+  it('says the leave before and after', async () => {
+    expect(await read(trace({}))).toContain('Absent · Congé payé · Journée → Absent · Congé sans solde · Demi-journée — « Oublié »');
+  });
+
+  it.each([
+    [ATTENDANCE_AUTO_REASONS.presentOnAbsence, 'Marqué présent : la journée d’absence a été retirée.'],
+    ['attendance.reasons.somethingNew', 'Noté par l’application, sans motif écrit.'],
+  ])('%s, written by nobody: said in words, never as a code', async (reason, said) => {
+    const text = await read(trace({ reason }));
+    expect(text).toContain(`— ${said}`);
+    expect(text).not.toContain('attendance.reasons');
+  });
+
+  it('in the question of a correction too: the leave kept before, gone after', async () => {
+    mock.granted.add(Permission.TIMESHEET_CORRECT);
+    fireEvent.click(await open(entry({}), 'fr', { validatedAt: READ, validatedBy: 'Amel' }));
+    expect(question()!.textContent).toContain('Absent · Congé payé · Journée → Au chantier');
   });
 });
 

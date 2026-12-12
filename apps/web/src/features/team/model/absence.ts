@@ -2,6 +2,7 @@ import {
   AbsenceKind,
   absenceAfter,
   AbsencePart,
+  ATTENDANCE_AUTO_REASONS,
   type IAttendanceEntry,
   type IDayAbsence,
   type IRecordAttendance,
@@ -91,6 +92,14 @@ export const onLeave = (entry: Pick<IAttendanceEntry, 'present' | 'absence'>): b
 /** A leave that this presence takes off: a whole day of it — half a day stays. Never done without being said. */
 export const takesLeaveOff = (entry: Pick<IAttendanceEntry, 'present' | 'absence'>, present: boolean): boolean =>
   onLeave(entry) && tapRemovesAbsence(entry, present);
+
+/**
+ * The reason of a correction nobody typed: a code of the API, as a message
+ * key — one this version does not know says only that nobody typed it, never
+ * the code. `null`: typed by whoever corrected, shown as it is.
+ */
+export const autoReason = (reason: string): 'autoReason.presentOnAbsence' | 'autoReason.other' | null =>
+  reason === ATTENDANCE_AUTO_REASONS.presentOnAbsence ? 'autoReason.presentOnAbsence' : reason.startsWith('attendance.reasons.') ? 'autoReason.other' : null;
 
 /**
  * The PUT of a tap on a name: the presence, and the task when one is picked.

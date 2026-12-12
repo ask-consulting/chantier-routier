@@ -1420,6 +1420,10 @@
     "send": "Envoyer"
   },
   "team": {
+    "autoReason": {
+      "presentOnAbsence": "Marqué présent : la journée d’absence a été retirée.",
+      "other": "Noté par l’application, sans motif écrit."
+    },
     "leave": {
       "word": "congé",
       "ask": "Un congé est posé ce jour-là : le retirer ?",

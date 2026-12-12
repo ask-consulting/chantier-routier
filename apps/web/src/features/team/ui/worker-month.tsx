@@ -12,6 +12,7 @@ import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 import { usePermission } from '@/features/auth';
 import { useAttendanceDay, useWorkerMonth } from '../api/team.queries';
+import { autoReason } from '../model/absence';
 import { monthSummary, monthWeeks, type CalendarDay, type DayStatus } from '../model/month-calendar';
 
 /**
@@ -63,6 +64,10 @@ export function WorkerMonth({ worksiteId, workerId }: { worksiteId: string; work
     new Intl.DateTimeFormat(intlLocale(locale), { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 10, 30 + index))),
   );
 
+  const absenceOf = useAbsenceWords();
+  // Absent: on no worksite — a task only if the day kept one.
+  const placeOf = ({ record }: CalendarDay) => record?.task?.label ?? (record?.present ? t('onWorksite') : null);
+
   const back = (
     <ButtonLink href="/team" variant="ghost" size="sm" className="-ms-3">
       <BackIcon className="size-4 shrink-0 rtl:rotate-180" aria-hidden />
@@ -90,7 +95,8 @@ export function WorkerMonth({ worksiteId, workerId }: { worksiteId: string; work
     [
       formatDate(cell.date, locale),
       t(`status.${cell.status}`),
-      cell.record ? (cell.record.task?.label ?? t('onWorksite')) : null,
+      absenceOf(cell),
+      placeOf(cell),
       cell.record ? (cell.record.validated ? t('validated') : t('pending')) : null,
     ]
       .filter(Boolean)
@@ -173,7 +179,7 @@ export function WorkerMonth({ worksiteId, workerId }: { worksiteId: string; work
                 <button type="button" onClick={() => setOpened(cell)} className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2.5 text-start">
                   <span className="flex flex-col">
                     <span className="text-sm font-medium">{formatDate(cell.date, locale)}</span>
-                    <span className="text-xs text-fg-muted">{cell.record!.task?.label ?? t('onWorksite')}</span>
+                    <span className="text-xs text-fg-muted">{[placeOf(cell), absenceOf(cell)].filter(Boolean).join(' · ')}</span>
                   </span>
                   <span className="flex items-center gap-2">
                     <Badge tone={cell.record!.present ? 'success' : 'danger'}>{t(`status.${cell.status}`)}</Badge>
@@ -190,9 +196,16 @@ export function WorkerMonth({ worksiteId, workerId }: { worksiteId: string; work
   );
 }
 
+/** Why absent, and for how much of the day — `null` for none, or for one nobody gave a reason to. */
+function useAbsenceWords(): (cell: CalendarDay) => string | null {
+  const t = useTranslations('team.absence');
+  return ({ record }) => (record?.absence ? `${t(`kind.${record.absence.kind}`)} · ${t(`part.${record.absence.part}`)}` : null);
+}
+
 function DayCell({ cell, label, onOpen }: { cell: CalendarDay; label: string; onOpen: () => void }) {
   const t = useTranslations('workerMonth');
   const { cell: look, Icon } = LOOK[cell.status];
+  const absence = useAbsenceWords()(cell);
   const body = (
     <>
       <span className="text-sm font-semibold tabular-nums">{cell.day}</span>
@@ -200,6 +213,7 @@ function DayCell({ cell, label, onOpen }: { cell: CalendarDay; label: string; on
         {Icon && <Icon className="size-3.5 shrink-0" aria-hidden />}
         {t(`status.${cell.status}`)}
       </span>
+      {absence && <span className="w-full truncate text-[11px]">{absence}</span>}
       {cell.record && (
         <span className="flex items-center gap-1 text-[11px]">
           {cell.record.validated && <CheckIcon className="size-3 shrink-0" aria-hidden />}
@@ -228,6 +242,9 @@ function DayDetail({ worksiteId, workerId, day, onClose }: { worksiteId: string;
   const roll = useAttendanceDay(day ? worksiteId : null, day?.date ?? '');
   const mayRecord = usePermission(Permission.TIMESHEET_MANAGE, worksiteId);
   const mayCorrect = usePermission(Permission.TIMESHEET_CORRECT, worksiteId);
+  const absenceOf = useAbsenceWords();
+  const absence = day ? absenceOf(day) : null;
+  const tTeam = useTranslations('team');
   const entry = roll.data?.entries.find((candidate) => candidate.workerId === workerId);
   const validated = Boolean(roll.data?.validatedAt);
   const mayChange = validated ? mayCorrect : mayRecord;
@@ -236,10 +253,10 @@ function DayDetail({ worksiteId, workerId, day, onClose }: { worksiteId: string;
     <Dialog open={day !== null} title={day ? formatDate(day.date, locale) : ''} closeLabel={t('close')} onClose={onClose}>
       {day && (
         <div className="flex flex-col gap-3 text-sm">
-          <p className="font-medium">{t(`status.${day.status}`)}</p>
+          <p className="font-medium">{[t(`status.${day.status}`), absence].filter(Boolean).join(' · ')}</p>
           {day.record ? (
             <>
-              <p>{day.record.task?.label ?? t('onWorksite')}</p>
+              {(day.record.task || day.record.present) && <p>{day.record.task?.label ?? t('onWorksite')}</p>}
               {roll.isPending && <Skeleton className="h-10 w-full" />}
               {entry?.hours != null && entry.present && <p>{t('hours', { hours: entry.hours })}</p>}
               {roll.data &&
@@ -252,15 +269,18 @@ function DayDetail({ worksiteId, workerId, day, onClose }: { worksiteId: string;
                 <div className="flex flex-col gap-1">
                   <h3 className="font-semibold">{t('corrections')}</h3>
                   <ul className="flex flex-col gap-1">
-                    {entry.corrections.map((correction) => (
-                      <li key={correction.id}>
-                        {t('correction', {
-                          name: isolate(correction.correctedBy),
-                          at: isolate(formatDate(correction.correctedAt, locale)),
-                          reason: isolate(correction.reason),
-                        })}
-                      </li>
-                    ))}
+                    {entry.corrections.map(({ id, correctedBy, correctedAt, reason }) => {
+                      const auto = autoReason(reason);
+                      return (
+                        <li key={id}>
+                          {t('correction', {
+                            name: isolate(correctedBy),
+                            at: isolate(formatDate(correctedAt, locale)),
+                            reason: isolate(auto ? tTeam(auto) : reason),
+                          })}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}

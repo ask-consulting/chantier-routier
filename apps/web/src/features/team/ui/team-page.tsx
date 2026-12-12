@@ -4,10 +4,12 @@ import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
+  absenceAfter,
   attendanceCount,
   hasReason,
   Permission,
   type IAttendanceEntry,
+  type IDayAbsence,
   type IRecordAttendance,
   siteToday,
 } from '@chantia/shared';
@@ -25,7 +27,7 @@ import {
   useValidateAttendanceDay,
 } from '../api/team.queries';
 import { describeState, nextPresence, placementOf, shiftDay, isCalendarDay } from '../model/team';
-import { absencePayload, ATTENDANCE_ABSENCE_READY, onLeave, takesLeaveOff, tapPayload } from '../model/absence';
+import { absencePayload, ATTENDANCE_ABSENCE_READY, autoReason, keptAbsence, onLeave, takesLeaveOff, tapPayload } from '../model/absence';
 import { AbsenceChoice } from './absence-choice';
 import { LikeYesterday } from './like-yesterday';
 
@@ -114,7 +116,16 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
     );
   };
 
-  const words = { absent: t('absent'), onWorksite: t('onWorksite'), removedTask: t('removedTask') };
+  const words = {
+    absent: t('absent'),
+    onWorksite: t('onWorksite'),
+    removedTask: t('removedTask'),
+    absence: ({ kind, part }: IDayAbsence) => `${t(`absence.kind.${kind}`)} · ${t(`absence.part.${part}`)}`,
+  };
+  const reasonOf = (reason: string) => {
+    const auto = autoReason(reason);
+    return auto ? t(auto) : `« ${reason} »`;
+  };
   const timeOf = (iso: string) => formatMoment(iso, locale);
 
   return (
@@ -258,7 +269,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                               {t('correctedBy', { when: timeOf(correction.correctedAt), who: correction.correctedBy })}
                             </span>{' '}
                             {describeState(correction.before, entry.tasks, words)} →{' '}
-                            {describeState(correction.after, entry.tasks, words)} — « {correction.reason} »
+                            {describeState(correction.after, entry.tasks, words)} — {reasonOf(correction.reason)}
                           </li>
                         ))}
                       </ul>
@@ -400,6 +411,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                 {
                   present: correcting.entry.present === true,
                   taskId: correcting.entry.taskId,
+                  absence: keptAbsence(correcting.entry),
                 },
                 correcting.entry.tasks,
                 words,
@@ -413,6 +425,8 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                       correcting.payload.taskId === undefined
                         ? correcting.entry.taskId
                         : correcting.payload.taskId,
+                    // Named by the correction: said below. Left out: what the day keeps.
+                    absence: correcting.payload.absence === undefined ? absenceAfter(keptAbsence(correcting.entry), correcting.payload).absence : null,
                   },
                   correcting.entry.tasks,
                   words,
@@ -422,7 +436,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                   ` · ${
                     correcting.payload.absence === null
                       ? t(correcting.payload.present ? 'absence.none' : 'absence.toQualify')
-                      : `${t(`absence.kind.${correcting.payload.absence.kind}`)} · ${t(`absence.part.${correcting.payload.absence.part}`)}`
+                      : words.absence(correcting.payload.absence)
                   }`}
               </span>
             </p>
