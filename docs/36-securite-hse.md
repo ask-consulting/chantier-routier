@@ -357,7 +357,12 @@ et trouve `null`, la déclaration entière gardée.
   vérifie que le fichier est bien de la sorte `hse_photo`.
 - `hse_event_versions` : la déclaration d'avant chaque correction, avec motif et auteur. Les
   victimes y sont gardées **en identifiants d'ouvriers** (un tableau d'uuid), jamais en noms.
-- `hse_actions` : les suites du §2.2.
+- `hse_actions` : les suites du §2.2. Une suite s'ajoute, puis finit **une seule fois** : faite, ou
+  retirée avec un motif. Le déclencheur refuse le reste, et tout changement sous une déclaration
+  annulée.
+- `hse_event_closings` : la clôture d'un accident, une ligne au plus par déclaration (qui, quand,
+  pourquoi). Elle a sa propre table plutôt que des colonnes sur `hse_events` : la déclaration et son
+  `updated_at` ne bougent pas, et la migration ne fait qu'ajouter.
 - `safety_talks` (avec exactement l'un de `topic_code`, sous `CHECK` sur la liste de
   `SAFETY_TALK_TOPICS`, ou `topic_text`) et `safety_talk_participants`, avec les deux mêmes
   clés composées (`(talk_id, organization_id, worksite_id)` vers `safety_talks`) et la même
@@ -453,12 +458,13 @@ Quatre règles en plus (tech lead, 11 décembre 2026) :
   l'appelant, sans autre rattachement. Un `hse_photo` ne se rattache jamais ailleurs.
 - L'EXIF est retiré, GPS compris (`image-metadata.ts`).
 
-**L'anonymisation** (§7, point 1) vide aussi `hse_actions.text`, les motifs des corrections
-et de l'annulation, et les `notes` de la causerie. Elle supprime les participants de la
+**L'anonymisation** (§7, point 1) vide aussi `hse_actions.text` et `withdraw_reason`,
+`hse_event_closings.reason`, les motifs des corrections et de l'annulation, et les `notes` de la causerie. Elle supprime les participants de la
 causerie.
 
 **Les noms**
-- `hse_actions.owner_id` et `hse_actions.done_by_id` sont nullables, en `ON DELETE SET NULL`.
+- Les comptes de `hse_actions` (`owner_id`, `created_by_id`, `done_by_id`, `withdrawn_by_id`) et
+  `hse_event_closings.by_id` sont nullables, en `ON DELETE SET NULL`.
 - `safety_talk_participants.worker_id` est en **RESTRICT**, comme les victimes. Un ouvrier
   n'est jamais effacé pour de bon (`deleted_at`) : être venu à une seule causerie ne
   l'empêche donc pas d'être « supprimé ». Le RESTRICT ne joue que pour la purge, qui retire

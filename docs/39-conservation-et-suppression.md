@@ -180,7 +180,10 @@ Les quantités, les dates et l'état restent.
   victimes et les photos sont supprimées.** La sorte, la gravité et la date restent.
 - Causeries : le sujet libre et les notes sont vidés, la feuille signée et les participants sont
   supprimés. Le sujet choisi dans la liste et le jour restent.
-- Actions : le texte est vidé, l'échéance et l'état restent.
+- Actions : le texte et le motif de retrait sont vidés, l'échéance et l'état restent. La clôture perd
+  son motif et garde sa date.
+- La photo d'une feuille signée : la causerie la lâche, et **la purge quotidienne** des fichiers que
+  rien ne cite l'efface ensuite (testé). La tâche du §4.5 n'a pas à le faire elle-même.
 
 ### 4.4 Les tables figées
 
