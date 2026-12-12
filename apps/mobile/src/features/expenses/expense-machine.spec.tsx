@@ -3,6 +3,7 @@ import { ExpensePaidFrom, ExpenseType, Permission, type IExpense, type IMyWorksi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
+import { Text } from 'react-native';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -11,7 +12,8 @@ import { holdClock } from '@/test/clock';
 import { resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { dayOf } from '@/shared/lib/site-day';
-import { ExpenseQueueProvider } from './offline/queue-provider';
+import { ExpenseQueueProvider, useExpenseQueue } from './offline/queue-provider';
+import { readQueue } from './offline/storage';
 import { DroppedExpensesBanner } from './ui/dropped-banner';
 import { ExpenseScreen } from './ui/expense-screen';
 
@@ -109,6 +111,11 @@ async function networkBack() {
 const keptOnPhone = async () => JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()));
 
 let queries: QueryClient;
+/** Asks it of every row, whatever its state: the screen offers it on the right ones only. */
+function WithoutMachine() {
+  const { expenses, sendWithoutMachine } = useExpenseQueue();
+  return <Text onPress={() => expenses.forEach((expense) => sendWithoutMachine(expense.key))}>toutes sans engin</Text>;
+}
 async function open(locale: string | null = null) {
   queries = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
@@ -118,6 +125,7 @@ async function open(locale: string | null = null) {
           <I18nProvider accountLocale={locale} known>
             <DroppedExpensesBanner />
             <ExpenseScreen />
+            <WithoutMachine />
           </I18nProvider>
         </ExpenseQueueProvider>
       </SessionProvider>
@@ -349,6 +357,26 @@ describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
     expect(equipmentId).toBe(GRADER.id);
     expect(posted()[1]).toEqual(rest);
     await waitFor(() => expect(screen.queryByText('Envoyer sans engin')).toBeNull());
+  });
+
+  it.each([
+    ['refused for another reason', () => api.onPost(EXPENSES_URL).reply(400, { message: 'x', errors: [{ field: 'amount', code: 'expenses.errors.invalid', message: 'x' }] })],
+    ['not refused, waiting for the network', () => api.onPost(EXPENSES_URL).networkError()],
+  ])('one %s keeps its machine, even asked to go without', async (_what, answers) => {
+    api.onGet(MACHINES_URL).reply(200, [GRADER]);
+    answers();
+    await start();
+    await fill('12');
+    await fireEvent.press(await screen.findByText('Niveleuse · NIV-2'));
+    await submit();
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    const kept = async () => (await readQueue('u1')).queue;
+    await waitFor(async () => expect((await kept())[0]).toMatchObject({ equipmentId: GRADER.id }));
+    const before = await kept();
+    await fireEvent.press(screen.getByText('toutes sans engin'));
+    await act(async () => undefined);
+    expect(await kept()).toEqual(before);
+    expect(posted()).toHaveLength(1);
   });
 
   it('another expense starts with none', async () => {
