@@ -90,13 +90,20 @@ describe('the actions and the closing of a safety report, through HTTP', () => {
     const site = (name: string) =>
       h.base.worksite.create({ data: { organizationId, code: `RN-${randomUUID().slice(0, 6)}`, name, status: 'in_progress', plannedStartDate: new Date('2026-11-01T00:00:00Z') } });
     const [first, second] = [await site('RN7'), await site('RN8')];
-    const holding = async (index: number, permissions: Permission[], worksiteIds = [first.id], allWorksites = false) => {
-      const { id } = accounts[index]!;
+    const giving = async (id: string, permissions: Permission[], worksiteIds = [first.id], allWorksites = false) => {
       const profile = await h.base.accessProfile.create({ data: { organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, ...permissions] } });
       await h.base.userAccess.deleteMany({ where: { userId: id } });
       await h.base.userAccess.create({ data: { organizationId, userId: id, profileId: profile.id, allWorksites, worksites: { create: allWorksites ? [] : worksiteIds.map((worksiteId) => ({ organizationId, worksiteId })) } } });
       h.access.changed();
       return { id, token: await jwt.signAsync({ sub: id, org: organizationId, role: UserRole.WORKER, email: `${id}@int.test` }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 }) };
+    };
+    const holding = (index: number, ...given: [Permission[], string[]?, boolean?]) => giving(accounts[index]!.id, ...given);
+    /** The client's engineer, with an account and these rights on the first worksite. */
+    const outside = async (permissions: Permission[]) => {
+      const { id } = await h.as(organizationId, () =>
+        h.users.save(User.create({ id: randomUUID(), organizationId, email: `${randomUUID().slice(0, 8)}@moe.int.test`, passwordHash: 'scrypt$test', firstName: 'Nadia', lastName: 'Gharbi', role: UserRole.WORKER, active: true, joinedAt: new Date(), externalRole: ExternalRole.ENGINEER })),
+      );
+      return giving(id, permissions);
     };
     const boss = await holding(1, BOTH, [first.id, second.id]);
     const chief = await holding(2, BOTH, [first.id, second.id]);
@@ -107,7 +114,7 @@ describe('the actions and the closing of a safety report, through HTTP', () => {
       h.base.hseEvent.create({
         data: { organizationId, worksiteId: first.id, requestId: randomUUID(), kind: 'accident', severity: 'medical', occurredAt: new Date(), description: 'Chute', reportedById: foreman.id, ...over },
       });
-    return { organizationId, accounts, first, second, boss, chief, foreman, reader, admin, holding, report };
+    return { organizationId, accounts, first, second, boss, chief, foreman, reader, admin, holding, outside, report };
   }
 
   const send = (token: string, method: 'GET' | 'POST', url: string, payload?: object) => app.inject({ method, url: `/worksites/${url}`, headers: { authorization: `Bearer ${token}` }, ...(payload ? { payload } : {}) });
@@ -211,14 +218,12 @@ describe('the actions and the closing of a safety report, through HTTP', () => {
     expect(new Set(owners.map((owner) => owner.id))).toEqual(new Set([c.boss.id, c.foreman.id, c.admin.id]));
     expect(owners.every((owner) => Object.keys(owner).join() === 'id,label' && owner.label !== '')).toBe(true);
     // An outside party on it is no owner, though active and on the worksite.
-    const outside = await h.as(c.organizationId, () =>
-      h.users.save(User.create({ id: randomUUID(), organizationId: c.organizationId, email: `${randomUUID().slice(0, 8)}@moe.int.test`, passwordHash: 'scrypt$test', firstName: 'Nadia', lastName: 'Gharbi', role: UserRole.WORKER, active: true, joinedAt: new Date(), externalRole: ExternalRole.ENGINEER })),
-    );
-    const profile = await h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ] } });
-    await h.base.userAccess.create({ data: { organizationId: c.organizationId, userId: outside.id, profileId: profile.id, allWorksites: true } });
+    const outside = await c.outside([]);
     expect(((await send(c.boss.token, 'GET', `${c.first.id}/hse-events/owners`)).json() as IHseOwner[]).map((owner) => owner.id)).not.toContain(outside.id);
     const b = await aCompany();
-    for (const ownerId of [elsewhere.id, c.chief.id, outside.id, b.boss.id]) {
+    // Of another company, and on all of its worksites.
+    expect(owners.map((owner) => owner.id)).not.toContain(b.admin.id);
+    for (const ownerId of [elsewhere.id, c.chief.id, outside.id, b.admin.id]) {
       const refused = await send(c.boss.token, 'POST', at(c.first.id, event.id, '/actions'), todo({ ownerId }));
       expect([refused.statusCode, codes(refused)]).toEqual([400, [`ownerId:${HSE_ERRORS.ownerNotOnWorksite}`]]);
     }
@@ -240,10 +245,11 @@ describe('the actions and the closing of a safety report, through HTTP', () => {
     ];
     const statuses = async (asked: (() => ReturnType<typeof send>)[]) => (await Promise.all(asked.map((ask) => ask()))).map((answer) => answer.statusCode);
     // X/Y, then A/B by either worksite: the same 404.
-    for (const [token, worksiteId] of [[c.boss.token, c.second.id], [b.boss.token, b.first.id], [b.boss.token, c.first.id]] as const) {
+    const everywhere = await b.holding(1, BOTH, [], true);
+    for (const [token, worksiteId] of [[c.boss.token, c.second.id], [everywhere.token, b.first.id], [everywhere.token, c.first.id]] as const) {
       expect(await statuses(writings(token, worksiteId, event.id))).toEqual([404, 404, 404, 404]);
     }
-    expect((await send(b.boss.token, 'GET', `${c.first.id}/hse-events/owners`)).statusCode).toBe(404);
+    expect((await send(everywhere.token, 'GET', `${c.first.id}/hse-events/owners`)).statusCode).toBe(404);
     // The action of one report asked on another.
     expect(await statuses(writings(c.boss.token, c.first.id, other.id).slice(1, 3))).toEqual([404, 404]);
     // Its key on another report: taken. In another company: free.
@@ -256,6 +262,40 @@ describe('the actions and the closing of a safety report, through HTTP', () => {
     }
     expect(await read(c.boss.token, c.first.id, event.id)).toMatchObject({ closing: null, actions: [{ doneAt: null, withdrawn: null }] });
     expect(await h.base.hseAction.count({ where: { organizationId: c.organizationId } })).toBe(1);
+  });
+
+  it('refuses an outside party on every route, though it holds both rights on the worksite', async () => {
+    const c = await aCompany();
+    const event = await c.report();
+    const action = ((await send(c.boss.token, 'POST', at(c.first.id, event.id, '/actions'), todo())).json() as IHseEvent).actions[0]!;
+    const { token } = await c.outside(BOTH);
+    const path = at(c.first.id, event.id);
+    const asked = [
+      await send(token, 'GET', `${c.first.id}/hse-events/owners`),
+      await send(token, 'POST', `${path}/actions`, todo()),
+      await send(token, 'POST', `${path}/actions/${action.id}/done`),
+      await send(token, 'POST', `${path}/actions/${action.id}/withdraw`, { reason: 'x' }),
+      await send(token, 'POST', `${path}/close`, { reason: 'x' }),
+    ];
+    expect(asked.map((answer) => answer.statusCode)).toEqual([403, 403, 403, 403, 403]);
+    expect(await read(c.boss.token, c.first.id, event.id)).toMatchObject({ closing: null, actions: [{ id: action.id, doneAt: null, withdrawn: null }] });
+  });
+
+  it('takes nothing more under a report whose words are kept no more', async () => {
+    const c = await aCompany();
+    const event = await c.report();
+    const path = at(c.first.id, event.id);
+    const action = ((await send(c.boss.token, 'POST', `${path}/actions`, todo())).json() as IHseEvent).actions[0]!;
+    await h.base.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('chantia.anonymise_hse_event', ${event.id}, true)`;
+      await tx.$executeRaw`UPDATE "public"."hse_events" SET "description" = NULL, "place" = NULL, "immediate_actions" = NULL, "cancel_reason" = NULL WHERE "id" = ${event.id}::uuid`;
+      await tx.$executeRaw`UPDATE "public"."hse_actions" SET "text" = NULL, "withdraw_reason" = NULL WHERE "event_id" = ${event.id}::uuid`;
+    });
+    for (const [then, body] of [['/actions', todo()], [`/actions/${action.id}/done`, undefined], [`/actions/${action.id}/withdraw`, { reason: 'x' }], ['/close', { reason: 'x' }]] as const) {
+      const refused = await send(c.boss.token, 'POST', `${path}${then}`, body);
+      expect([refused.statusCode, codes(refused)]).toEqual([409, [`updatedAt:${HSE_ERRORS.stale}`]]);
+    }
+    expect((await read(c.boss.token, c.first.id, event.id)).actions).toMatchObject([{ text: null, doneAt: null, withdrawn: null }]);
   });
 
   it('decides two requests at once under the report’s lock: one key one action, one end, and never closed beside an action', async () => {
@@ -277,11 +317,21 @@ describe('the actions and the closing of a safety report, through HTTP', () => {
 
       const open = await c.report();
       const [added, closed] = statuses(await atOnce([async () => send(c.boss.token, 'POST', at(c.first.id, open.id, '/actions'), todo()), async () => send(c.chief.token, 'POST', at(c.first.id, open.id, '/close'), { reason: 'Rien à faire' })]));
-      const kept = await read(c.boss.token, c.first.id, open.id);
-      // Either order is right: closed then opened again, or the action first and no closing.
-      expect([added, closed === 200]).toEqual([201, kept.closing !== null]);
-      expect([200, 409]).toContain(closed);
-      expect(kept.state).toBe('open');
+      const kept = await h.base.hseEvent.findUniqueOrThrow({ where: { id: open.id }, include: { closing: true, actions: true } });
+      // Closed, then opened again by the action; or the action first, and never closed beside it.
+      expect([added, closed]).toEqual([201, kept.closing ? 200 : 409]);
+      if (kept.closing) {
+        expect(kept.closing.at.getTime()).toBeLessThanOrEqual(kept.actions[0]!.createdAt.getTime());
+      }
+
+      const gone = await c.report();
+      const [late, cancelled] = statuses(await atOnce([async () => send(c.boss.token, 'POST', at(c.first.id, gone.id, '/actions'), todo()), async () => send(c.chief.token, 'POST', at(c.first.id, gone.id, '/cancel'), { reason: 'Doublon' })]));
+      const over = await h.base.hseEvent.findUniqueOrThrow({ where: { id: gone.id }, include: { actions: true } });
+      // Cancelled either way: the action before it, or refused.
+      expect([late, cancelled]).toEqual([over.actions.length === 1 ? 201 : 409, 200]);
+      if (over.actions[0]) {
+        expect(over.actions[0].createdAt.getTime()).toBeLessThanOrEqual(over.cancelledAt!.getTime());
+      }
     }
   });
 
@@ -328,10 +378,10 @@ describe('the actions and the closing of a safety report, through HTTP', () => {
     await expect(h.base.hseEventClosing.delete({ where: { eventId: event.id } })).rejects.toThrow(/never deleted/);
     await expect(h.base.hseEventClosing.update({ where: { eventId: event.id }, data: { reason: 'Autre' } })).rejects.toThrow(/never changed/);
     await expect(h.base.hseEventClosing.update({ where: { eventId: event.id }, data: { reason: null } })).rejects.toThrow(/never changed/);
-    const shut = (door: string) =>
+    const shut = (door: string, over: object = {}) =>
       h.base.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('chantia.anonymise_hse_event', ${door}, true)`;
-        await tx.hseEventClosing.update({ where: { eventId: event.id }, data: { reason: null } });
+        await tx.hseEventClosing.update({ where: { eventId: event.id }, data: { reason: null, ...over } });
       });
 
     // The end of keeping, for this report only, what it says and nothing else.
@@ -340,6 +390,7 @@ describe('the actions and the closing of a safety report, through HTTP', () => {
     await expect(sql(open.id, `"text" = NULL`, event.id)).rejects.toThrow(/never changed/);
     await expect(sql(open.id, `${EMPTIED}, "due_on" = now()`, event.id)).rejects.toThrow(/never changed/);
     await expect(shut(sibling.id)).rejects.toThrow(/never changed/);
+    await expect(shut(event.id, { at: new Date(0) })).rejects.toThrow(/never changed/);
     await sql(open.id, EMPTIED, event.id);
     await shut(event.id);
     expect((await read(c.boss.token, c.first.id, event.id)).actions[0]).toMatchObject({ text: null, withdrawn: { at: expect.any(String), reason: null } });
@@ -348,9 +399,18 @@ describe('the actions and the closing of a safety report, through HTTP', () => {
     // Whoever is erased: the ids go by the keys themselves, the rows stay.
     const late = await add({ ownerId: c.chief.id, createdById: c.chief.id });
     await sql(late.id, `"done_at" = now(), "done_by_id" = '${c.chief.id}'::uuid`);
+    const third = await c.report();
+    const taken = await add({ eventId: third.id });
+    await sql(taken.id, `"withdrawn_at" = now(), "withdrawn_by_id" = '${c.chief.id}'::uuid, "withdraw_reason" = 'Doublon'`);
+    await h.base.hseEventClosing.create({ data: { ...on, eventId: third.id, byId: c.chief.id, reason: 'Rien' } });
     await h.base.userAccess.deleteMany({ where: { userId: { in: [c.chief.id] } } });
     await h.base.user.delete({ where: { id: c.chief.id } });
     expect((await read(c.boss.token, c.first.id, event.id)).actions[1]).toMatchObject({ text: 'Ranger', ownerLabel: null, doneAt: expect.any(String), doneByLabel: null });
+    expect(await read(c.boss.token, c.first.id, third.id)).toMatchObject({
+      state: 'closed',
+      closing: { at: expect.any(String), byLabel: null, reason: 'Rien' },
+      actions: [{ text: 'Ranger', withdrawn: { at: expect.any(String), byLabel: null, reason: 'Doublon' } }],
+    });
 
     const standing = await h.base.hseAction.create({ data: { ...on, eventId: sibling.id, requestId: randomUUID(), text: 'Ranger', createdById: c.boss.id } });
     await h.base.hseEvent.update({ where: { id: sibling.id }, data: { cancelledAt: new Date(), cancelReason: 'Doublon' } });

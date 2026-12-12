@@ -208,8 +208,11 @@ describe('what is decided after a safety report', () => {
     }
   });
 
-  it('answers stale on a cancelled report, before the rules of what is asked', async () => {
-    const on = port(row({ actions: [action()], ...CANCELLED }));
+  it.each([
+    ['cancelled', CANCELLED],
+    ['anonymised', { description: null }],
+  ])('answers stale on a %s report, before the rules of what is asked', async (_, over) => {
+    const on = port(row({ actions: [action()], ...over }));
     for (const asked of [add(on, { requestId: 'k-2', text: '' }), done(on), withdraw(on, ''), close(on, '')]) {
       await expect(asked).rejects.toBeInstanceOf(HseStaleException);
     }
