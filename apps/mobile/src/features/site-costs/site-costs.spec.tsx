@@ -257,7 +257,7 @@ describe('what a worksite costs, against its budget — online only', () => {
   });
 
   it('with every right, no tile of the menu stays « Bientôt » — inviting people, done on the web, is not one of them', async () => {
-    api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.BUDGET_READ, Permission.CLIENT_READ, Permission.EQUIPMENT_READ, Permission.WORKSITE_READ]));
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Direction', permissions: [Permission.BUDGET_READ, Permission.CLIENT_READ, Permission.EQUIPMENT_READ, Permission.WORKSITE_READ], allWorksites: true, worksiteIds: [] }] });
     const view = await open(<MenuScreen />);
     expect(await screen.findByLabelText('Coûts et paie')).toBeTruthy();
     expect(screen.queryByText('Bientôt')).toBeNull();
