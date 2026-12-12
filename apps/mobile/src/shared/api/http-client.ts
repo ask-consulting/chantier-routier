@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { ApiError, type FieldError } from '@chantia/shared';
 import { REQUEST_TIMEOUT_MS, resolveApiUrl } from './config';
-import { configureSession, freshAccessToken, renewSession, type SessionTokens } from './session';
+import { configureSession, freshAccessToken, renewSession, sessionHolder, type SessionTokens } from './session';
 
 /**
  * No answer from the API — offline, or past the timeout. Not an `ApiError`:
@@ -14,6 +14,17 @@ export class NetworkError extends Error {
   constructor(readonly timedOut: boolean) {
     super(timedOut ? 'The API did not answer in time' : 'No connection to the API');
     this.name = 'NetworkError';
+  }
+}
+
+/**
+ * The request was not sent: the session it was made under gave way to another
+ * since, or ended. What one account asked never goes under the next one.
+ */
+export class SessionChangedError extends Error {
+  constructor() {
+    super('The session changed before the request was sent');
+    this.name = 'SessionChangedError';
   }
 }
 
@@ -36,8 +47,11 @@ function isApiPath(url: string | undefined): boolean {
   return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//');
 }
 
-/** Marks a request that already went through one renew-and-retry. */
+/** What a request carries from its first sending to its retry. */
 interface RetriableConfig extends InternalAxiosRequestConfig {
+  /** Whose session it was made under (`sessionHolder`). */
+  _holder?: number;
+  /** It already went through one renew-and-retry. */
   _retried?: boolean;
 }
 
@@ -47,7 +61,7 @@ interface RetriableConfig extends InternalAxiosRequestConfig {
  * body with a password or a code — is dropped here, so that no error logged
  * or reported carries it.
  */
-export function toAppError(error: unknown): ApiError | NetworkError | Error {
+export function toAppError(error: unknown): ApiError | NetworkError | SessionChangedError | Error {
   if (isAxiosError(error)) {
     if (error.response) {
       const body = error.response.data as { message?: unknown; errors?: FieldError[] } | undefined;
@@ -55,6 +69,9 @@ export function toAppError(error: unknown): ApiError | NetworkError | Error {
       return new ApiError(error.response.status, message, Array.isArray(body?.errors) ? body.errors : undefined);
     }
     return new NetworkError(error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT');
+  }
+  if (error instanceof SessionChangedError) {
+    return error;
   }
   return error instanceof Error ? new Error(error.message) : new Error('Erreur inattendue');
 }
@@ -107,7 +124,9 @@ export function createApiClients(baseURL: string): { client: AxiosInstance; sess
 
   const client = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false, headers });
 
-  client.interceptors.request.use(async (config) => {
+  client.interceptors.request.use(async (config: RetriableConfig) => {
+    // Before any wait for a token — and kept for the retry, which comes back through here.
+    const holder = (config._holder ??= sessionHolder());
     // As on the web: Fastify refuses a request that announces JSON and
     // carries nothing.
     if (config.data === undefined && !config.headers.has('Content-Type')) {
@@ -117,7 +136,13 @@ export function createApiClients(baseURL: string): { client: AxiosInstance; sess
       // A path of the API only: the bearer never leaves for another host.
       throw new Error('Only paths of the API are requested');
     }
-    const token = NO_BEARER.test(config.url ?? '') ? null : await freshAccessToken();
+    if (NO_BEARER.test(config.url ?? '')) {
+      return config;
+    }
+    const token = await freshAccessToken();
+    if (holder !== sessionHolder()) {
+      throw new SessionChangedError();
+    }
     if (token) {
       config.headers.set('Authorization', `Bearer ${token}`);
     }
