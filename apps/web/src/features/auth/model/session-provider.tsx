@@ -8,6 +8,7 @@ import { ApiError, setAccessToken, setSessionRefresher } from '@/shared/api/http
 import { setCurrency } from '@/shared/lib/currency';
 import * as authApi from '../api/auth.api';
 import type { SessionResponse } from '../api/auth.api';
+import { joinTabs, OTHER_ACCOUNT_URL, type AccountTabs } from './account-tabs';
 
 /** What the sign-in screen may say after a sign-out: a closed list. */
 export const SIGN_OUT_NOTICES = ['passwordChanged', 'passwordUnsure'] as const;
@@ -87,29 +88,75 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
    */
   const opened = useRef(0);
 
+  /**
+   * The last account this tab held, kept once its session has run out. The
+   * tabs share one cookie: what a renewal brings back is the browser's
+   * account, which another tab may have changed.
+   */
+  const held = useRef<string | null>(null);
+  /** On the way to a full load: nothing more is put in place in this page. */
+  const departing = useRef(false);
+
   const apply = useCallback((session: SessionResponse | null) => {
-    setAccessToken(session?.accessToken ?? null, session?.expiresIn);
+    setAccessToken(session?.accessToken ?? null, session?.expiresIn, session?.user.id);
     setCurrency(session?.currency);
     setUser(session?.user ?? null);
+    held.current = session?.user.id ?? held.current;
   }, []);
+
+  /** Aborted when this session ends here, then renewed for the next. */
+  const ending = useRef(new AbortController());
+  const sessionSignal = useCallback(() => ending.current.signal, []);
+
+  /**
+   * Starts the page again at `url`, with nothing of this account left
+   * meanwhile: no token, no work under way, no cache, no screen — it waits, as
+   * on the first load, rather than sending to the sign-in page.
+   */
+  const startAgain = useCallback(
+    (url: string) => {
+      if (departing.current) {
+        return;
+      }
+      departing.current = true;
+      ending.current.abort();
+      ending.current = new AbortController();
+      window.location.assign(url);
+      setLoading(true);
+      queryClient.clear();
+      apply(null);
+    },
+    [apply, queryClient],
+  );
 
   const refresh = useCallback(async (): Promise<string | null> => {
     if (inFlight.current) {
       return inFlight.current;
     }
+    if (departing.current) {
+      return null;
+    }
     const before = opened.current;
     inFlight.current = authApi
       .refreshSession()
       .then((session) => {
-        if (opened.current === before) {
-          apply(session);
+        // A session opened meanwhile stays: this one is not in place, nor is its token given to anyone.
+        if (opened.current !== before || departing.current) {
+          return null;
         }
+        if (held.current !== null && held.current !== session.user.id) {
+          startAgain(OTHER_ACCOUNT_URL);
+          return null;
+        }
+        apply(session);
         return session.accessToken;
       })
       .catch(() => {
         // Leaving: the session ended at the API on purpose — kept here until
         // the sign-out, which says why. A session opened meanwhile stays.
-        if (leaving.current === null && opened.current === before) {
+        if (leaving.current === null && opened.current === before && !departing.current) {
+          // Whoever signs in next finds nothing read under this one.
+          queryClient.clear();
           apply(null);
         }
         return null;
@@ -118,14 +165,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         inFlight.current = null;
       });
     return inFlight.current;
-  }, [apply]);
+  }, [apply, startAgain, queryClient]);
 
   // Rebuild the session on load, then keep it alive. The access token lasts five
   // minutes; renewing a minute early means a call is never made with a token
   // that expires mid-flight.
   useEffect(() => {
     setSessionRefresher(refresh);
-    void refresh().finally(() => setLoading(false));
+    // Departing, it keeps waiting: the next page is on its way.
+    void refresh().finally(() => !departing.current && setLoading(false));
 
     const timer = setInterval(() => void refresh(), 4 * 60 * 1000);
     return () => {
@@ -134,15 +182,50 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refresh]);
 
+  // Another tab opened a session or ended it: said at once, rather than found
+  // at the next renewal. Only a tab that held an account has something to leave.
+  const tabs = useRef<AccountTabs | null>(null);
+  useEffect(() => {
+    const joined = joinTabs((account) => {
+      if (held.current !== null && held.current !== account) {
+        startAgain(account === null ? '/login' : OTHER_ACCOUNT_URL);
+      }
+    });
+    tabs.current = joined;
+    return () => {
+      tabs.current = null;
+      joined.close();
+    };
+  }, [startAgain]);
+
+  // A page the browser kept whole and shows again (« back ») is the one of
+  // then: its account, its figures. It starts again from the cookie.
+  useEffect(() => {
+    const shown = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        window.location.reload();
+      }
+    };
+    window.addEventListener('pageshow', shown);
+    return () => window.removeEventListener('pageshow', shown);
+  }, []);
+
   /**
    * A session just opened: its access token is already here, in memory. The
    * first page is reached without a reload, so it is not renewed at once — one
    * call fewer when a session starts. `refresh()` re-renders the server's part
-   * with the language cookie the sign-in may have set.
+   * with the language cookie the sign-in may have set. Under another account
+   * than the one this tab held, it is a full load: no work started under the
+   * first goes on under the second.
    */
   const enter = useCallback(
     (session: SessionResponse) => {
       opened.current += 1;
+      tabs.current?.tell(session.user.id);
+      if (held.current !== null && held.current !== session.user.id) {
+        startAgain('/');
+        return;
+      }
       // Nothing read under another session stays: the cache starts empty
       // before the new one is in place.
       queryClient.clear();
@@ -150,7 +233,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       router.replace('/');
       router.refresh();
     },
-    [apply, router, queryClient],
+    [apply, router, queryClient, startAgain],
   );
 
   const signIn = useCallback(
@@ -177,10 +260,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     },
     [enter],
   );
-
-  /** Aborted when this session ends here, then renewed for the next. */
-  const ending = useRef(new AbortController());
-  const sessionSignal = useCallback(() => ending.current.signal, []);
 
   const switchAccount = useCallback(
     async (accountId: string) => {
@@ -213,12 +292,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         switching.current = false;
         throw error;
       }
-      queryClient.clear();
-      apply(session);
-      // A full load as well: nothing of the other company's data stays in memory.
-      window.location.assign('/');
+      tabs.current?.tell(session.user.id);
+      // A full load: nothing of the other company's data stays in memory, and
+      // nothing more is asked from this page, under either account.
+      startAgain('/');
     },
-    [apply, refresh, queryClient],
+    [refresh, startAgain],
   );
 
   const leave = useCallback((): number | null => {
@@ -244,6 +323,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // The refresh cookie names the session to end: nothing to renew first,
     // however long the tab slept.
     await authApi.signOut().catch(() => undefined);
+    tabs.current?.tell(null);
     // The way out first, then the session forgotten: the guard of the page
     // must not send to /login without what the sign-in screen is to say.
     window.location.assign(options?.notice ? `/login?notice=${options.notice}` : '/login');

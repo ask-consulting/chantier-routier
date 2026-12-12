@@ -1,6 +1,7 @@
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  AccountChangedError,
   ApiError,
   apiClient,
   apiFetch,
@@ -295,5 +296,43 @@ describe('apiFetch after a sleep', () => {
     }
     expect(apiMock.history.get.map((request) => request.headers?.Authorization)).toEqual(Array(4).fill('Bearer jeton'));
     expect(apiMock.history.post.map((request) => request.headers?.Authorization)).toEqual([undefined, undefined, undefined]);
+  });
+});
+
+describe('a call keeps to the account it was made under', () => {
+  /** A renewal that puts another account in place and gives its token, whatever the provider does about it. */
+  const renewsAs = (account: string) =>
+    setSessionRefresher(async () => {
+      setAccessToken(`token-${account}`, 300, account);
+      return `token-${account}`;
+    });
+  const post = () => apiFetch('/suppliers', { method: 'POST', data: { name: 'x' } });
+  const sent = () => apiMock.history.post.map((call) => call.headers?.Authorization as string);
+
+  it('not sent again under another one after a 401, and nothing counts as saved', async () => {
+    setAccessToken('token-a', 300, 'a');
+    renewsAs('b');
+    apiMock.onPost('/suppliers').replyOnce(401).onPost('/suppliers').reply(201, {});
+    const error = await post().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(AccountChangedError);
+    expect(error).toMatchObject({ status: 401 });
+    expect(sent()).toEqual(['Bearer token-a']);
+  });
+
+  it('not sent at all when the renewal before it brings another one', async () => {
+    setAccessToken('token-a', 30, 'a');
+    renewsAs('b');
+    apiMock.onPost('/suppliers').reply(201, {});
+    await expect(post()).rejects.toBeInstanceOf(AccountChangedError);
+    expect(sent()).toEqual([]);
+  });
+
+  it('goes on under its own, before a call and after a 401', async () => {
+    setAccessToken('old', 30, 'a');
+    renewsAs('a');
+    apiMock.onPost('/suppliers').replyOnce(201, {}).onPost('/suppliers').replyOnce(401).onPost('/suppliers').reply(201, {});
+    await post();
+    await post();
+    expect(sent()).toEqual(Array(3).fill('Bearer token-a'));
   });
 });

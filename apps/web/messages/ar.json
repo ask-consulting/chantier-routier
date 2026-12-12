@@ -345,7 +345,8 @@
     "nameRequired": "اكتب اسمك ولقبك."
   },
   "session": {
-    "signOut": "اخرج"
+    "signOut": "اخرج",
+    "otherAccount": "فما حساب آخر محلول في المتصفّح هذا."
   },
   "invitationStatus": {
     "pending": "في الانتظار",

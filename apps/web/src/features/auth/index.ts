@@ -22,6 +22,7 @@ export {
 } from './model/use-permissions';
 
 export { Can } from './ui/can';
+export { OtherAccountNotice } from './ui/other-account-notice';
 export { RequireSession } from './ui/require-session';
 export { UserMenu } from './ui/user-menu';
 export { LoginForm } from './ui/login-form';
