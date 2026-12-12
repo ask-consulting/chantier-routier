@@ -69,6 +69,24 @@ export async function keepPhoto(accountId: string, key: string, uri: string, she
   }
 }
 
+/**
+ * Moves an entry's photos onto its shelf, each under its own id. One that
+ * cannot be moved never costs the entry, nor the photos already moved: its
+ * copy goes, and its id is given back, for the entry to say it is lost.
+ */
+export async function keepPhotos(accountId: string, photos: readonly { id: string }[], uris: readonly string[], shelf: PhotoShelf): Promise<ReadonlySet<string>> {
+  const lost = new Set<string>();
+  for (const [at, uri] of uris.entries()) {
+    try {
+      await keepPhoto(accountId, photos[at]!.id, uri, shelf);
+    } catch {
+      lost.add(photos[at]!.id);
+      discardFile(uri);
+    }
+  }
+  return lost;
+}
+
 /** Deletes a file of the caches, if it is there: a photo no one waits for. */
 export function discardFile(uri: string): void {
   try {

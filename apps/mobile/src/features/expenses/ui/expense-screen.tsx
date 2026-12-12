@@ -4,7 +4,7 @@ import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { BrickWall, Camera, CircleCheck, Ellipsis, Forklift, Fuel, Handshake, HardHat, Truck, UserRound, Wrench } from 'lucide-react-native';
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
@@ -21,6 +21,7 @@ import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
+import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { expenseKeys, fetchExpenseWorkers, fetchMyExpenses } from '../api';
 import { keepWorkers, readWorkers } from '../offline/storage';
 import { dayOf } from '@/shared/lib/site-day';
@@ -248,7 +249,7 @@ export function ExpenseScreen() {
         <TextInput value={supplier} onChangeText={setSupplier} accessibilityLabel={t('expense.supplier')} placeholder={t('expense.supplier')} placeholderTextColor={colors.fgSubtle} maxLength={200} style={field} />
         <View style={[styles.receipt, { borderTopColor: colors.border }]}>
           <View style={[styles.preview, { backgroundColor: colors.surfaceMuted }]}>
-            {photo ? <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} accessibilityLabel={t('expense.receipt')} /> : <Camera size={24} color={colors.fgMuted} />}
+            {photo ? <TakenPhoto photo={photo} style={StyleSheet.absoluteFill} label={t('expense.receipt')} /> : <Camera size={24} color={colors.fgMuted} />}
           </View>
           <View style={{ flex: 1 }}>
             <AppText style={{ fontWeight: '600' }}>{t('expense.receipt')}</AppText>

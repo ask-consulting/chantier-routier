@@ -1,12 +1,13 @@
 import { router } from 'expo-router';
 import { Camera, CircleCheck, ImagePlus, X } from 'lucide-react-native';
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { ME, WORKSITES } from '@/preview';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { usePhotoPicker, type PickedPhoto } from '@/shared/lib/use-photo-picker';
 import { AppText, Avatar, Button, Card, Chip, PreviewBanner, Screen } from '@/shared/ui/kit';
+import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { DRAFT_ERRORS, PROGRESS_STEPS, validateDraft, type DraftError } from '../model/feed';
 
 /**
@@ -96,7 +97,7 @@ export function PublishScreen() {
         <View style={styles.grid}>
           {photos.map((photo) => (
             <View key={photo.uri} style={styles.thumb}>
-              <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} accessibilityLabel={photo.name} />
+              <TakenPhoto photo={photo} style={StyleSheet.absoluteFill} label={photo.name} />
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Retirer ${photo.name}`}

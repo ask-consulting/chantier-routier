@@ -146,19 +146,40 @@ describe('the site journal, a note', () => {
     expect(screen.queryByText('Un champ de la note n’est pas accepté. Vérifiez la saisie.')).toBeNull();
   });
 
-  it('says the phone could not keep the note — not that the note was refused', async () => {
-    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
-    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+  it('a second photo that cannot be moved: the note is kept with the first, says one is lost, and goes without it when asked', async () => {
+    api.onPost(/\/worksites\/00000000-0000-4000-8000-0000000007a7\/files$/).reply(201, { id: 'f1' });
+    api.onPost(/\/journal\/\d{4}-\d{2}-\d{2}\/entries$/).reply(201, { id: 'n1', late: false, clockAdjusted: false, taskDropped: false });
     await open();
-    await screen.findByText('Incident');
-    await fireEvent.press(screen.getByText('Incident'));
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
     await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
-    await fireEvent.press(screen.getByText('Ajouter une photo'));
-    await screen.findByLabelText('Photo 1');
-    // The phone full: the prepared photo cannot be moved to the queue.
-    files.clear();
+    for (const [at, name] of ['a', 'b'].entries()) {
+      picked.photos = [{ uri: `file:///camera/${name}.jpg`, name: `${name}.jpg` }];
+      files.set(`file:///camera/${name}.jpg`, { modificationTime: 0 });
+      await fireEvent.press(screen.getByText('Ajouter une photo'));
+      await screen.findByLabelText(`Photo ${at + 1}`);
+    }
+    const real = File.prototype.move;
+    let moves = 0;
+    const move = jest.spyOn(File.prototype, 'move').mockImplementation(function (this: File, target: File) {
+      moves += 1;
+      return moves === 1 ? real.call(this, target) : Promise.reject(new Error('disk is full'));
+    });
     await fireEvent.press(screen.getByText('Garder la note'));
-    expect(await screen.findByText('La note n’a pas pu être gardée sur le téléphone. Libérez de la place, puis réessayez.')).toBeTruthy();
+    expect(await screen.findByText(/Une photo n’est plus sur le téléphone/)).toBeTruthy();
+    move.mockRestore();
+    // Kept: the words are not typed again. The first photo on its shelf, no copy of the second.
+    expect(screen.getByLabelText('Texte de la note').props.value).toBe('');
+    const [kept] = (await readQueue('u1')).queue;
+    expect(kept).toMatchObject({ text: 'Canalisation touchée.', photos: [{ id: expect.any(String) }, { id: expect.any(String), lost: true }] });
+    expect(kept!.photos[0]).not.toHaveProperty('lost');
+    expect([...files.keys()]).toEqual([expect.stringMatching(new RegExp(`/chantia-photos/u1/journal-${kept!.photos[0]!.id}\\.jpg$`))]);
+
+    await act(async () => goOnline());
+    expect(posted()).toHaveLength(0);
+    await fireEvent.press(screen.getByText('Envoyer sans les photos'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0].photoFileIds).toEqual(['f1']);
   });
 
   it('keeps nothing until a kind and words are given — spaces are no words', async () => {
@@ -236,24 +257,6 @@ describe('the site journal, a note', () => {
     await screen.unmount();
     letGo('refused');
     await waitFor(() => expect([...files.keys()]).toEqual([]));
-  });
-
-  it('not saved for its photo: said, and the photo goes when the form is left', async () => {
-    await open();
-    await fireEvent.press(await screen.findByText('Incident'));
-    await act(async () => goOffline());
-    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
-    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
-    files.set('file:///camera/a.jpg', { modificationTime: 0 });
-    await fireEvent.press(screen.getByText('Ajouter une photo'));
-    await screen.findByLabelText('Photo 1');
-    const move = jest.spyOn(File.prototype, 'move').mockRejectedValue(new Error('disk is full'));
-    await fireEvent.press(screen.getByText('Garder la note'));
-    expect(await screen.findByText(/^La note n’a pas pu être gardée/)).toBeTruthy();
-    move.mockRestore();
-    expect([...files.keys()]).toHaveLength(1);
-    await screen.unmount();
-    expect([...files.keys()]).toEqual([]);
   });
 
   it('left while its photo is made ready: no copy stays on the phone', async () => {
