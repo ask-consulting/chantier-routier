@@ -1254,6 +1254,9 @@ export const fr = {
     reasonTooLong: 'Trop long.',
     invalid: 'Un champ de la déclaration n’est pas valide.',
     photoRemoved: 'Une photo de la déclaration manque : relisez-la, puis recommencez.',
+    // A correction refused on the API's rules (#717), the web's words.
+    victimNotOnWorksite: 'Une des personnes choisies n’est pas sur ce chantier.',
+    tooOld: 'Arrivé il y a plus de 7 jours : trop ancien pour l’application.',
     // The web's words (hse.correct, hse.form.correction*, hse.form.errors.*) where the two say alike.
     correctForm: {
       open: 'Corriger la déclaration',
@@ -1301,7 +1304,8 @@ export const fr = {
       discard: 'Retirer du téléphone',
       descriptionRequired: 'Dites ce qui s’est passé.',
       problem: {
-        victimsRequired: 'Choisissez qui a été blessé : de 1 à 10.',
+        // The web's words (hse.form.errors.victimsRequired): the limit from shared, never written here.
+        victimsRequired: 'Choisissez qui a été touché : de 1 à {max} personnes.',
         severityRequired: 'Dites la gravité.',
         occurredInFuture: 'Cette heure n’est pas encore passée.',
         occurredTooLongAgo: 'Plus de 7 jours : trop ancienne pour l’app, donnez-la au conducteur.',

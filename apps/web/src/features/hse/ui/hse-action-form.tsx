@@ -7,7 +7,7 @@ import { ApiError } from '@/shared/api/http-client';
 import { useRequestId } from '@/shared/lib/request-id';
 import { Alert, Button, Field, Select } from '@/shared/ui';
 import { useAddHseAction, useHseOwners } from '../api/hse.queries';
-import { actionBody, actionProblems, hseErrorKey, isolate, type HseActionDraft, type HseFormProblem } from '../model/hse-form';
+import { actionBody, actionProblems, hseRefusals, isolate, type HseActionDraft, type HseFormProblem } from '../model/hse-form';
 import { TextArea } from './hse-report-form';
 
 const FIELDS = new Set<HseFormProblem['field']>(['text', 'ownerId', 'dueOn']);
@@ -31,13 +31,10 @@ export function HseActionForm({ worksiteId, event, onDone }: { worksiteId: strin
   const [tried, setTried] = useState(false);
 
   const local = tried ? actionProblems(draft) : [];
-  const fromApi: HseFormProblem[] =
-    add.error instanceof ApiError
-      ? (add.error.fields ?? []).map((field) => ({
-          field: FIELDS.has(field.field as HseFormProblem['field']) ? (field.field as HseFormProblem['field']) : 'form',
-          key: hseErrorKey(field.code),
-        }))
-      : [];
+  const fromApi: HseFormProblem[] = hseRefusals(add.error).map((one) => ({
+    field: FIELDS.has(one.field as HseFormProblem['field']) ? (one.field as HseFormProblem['field']) : 'form',
+    key: one.key,
+  }));
   const problems = local.length > 0 ? local : fromApi;
   const errorOf = (field: HseFormProblem['field']) => {
     const problem = problems.find((one) => one.field === field);

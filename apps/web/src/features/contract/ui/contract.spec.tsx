@@ -27,8 +27,11 @@ import { TaskQuantities } from './task-quantities';
  */
 
 let granted = new Set<Permission>(Object.values(Permission));
+/** Whether the account's own rights are read: until then the role's base profile answers. */
+let grantRead = true;
 vi.mock('@/features/auth', () => ({
   usePermission: (permission: Permission) => granted.has(permission),
+  useAccessGrant: () => (grantRead ? {} : null),
 }));
 
 const item: IContractItem = {
@@ -93,6 +96,7 @@ let mock: MockAdapter;
 
 beforeEach(() => {
   granted = new Set(Object.values(Permission));
+  grantRead = true;
   mock = new MockAdapter(apiClient);
   mock.onGet('/worksites/ws-1/contract-items').reply(200, [item]);
   mock.onGet('/worksites/ws-1/plan').reply(200, { tasks: [task('p', 'Chaussée', [task('t-1', 'Couche de base')])] });
@@ -152,6 +156,19 @@ describe('ContractItems', () => {
     await waitFor(() => expect(reads()).toBe(1));
   });
 
+  it('the account’s rights not read yet — the role’s guess holding budget:read: no price drawn, nothing read again; the real answer shows them', async () => {
+    grantRead = false;
+    const view = renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    expect(await screen.findByText('Couche de base en grave concassée')).toBeTruthy();
+    expect(screen.queryByText('Prix unitaire')).toBeNull();
+    expect(screen.queryByText(/DT|TND/)).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(mock.history.get.filter((call) => call.url === '/worksites/ws-1/contract-items')).toHaveLength(1);
+    grantRead = true;
+    view.rerender(<ContractItems worksiteId="ws-1" />);
+    expect(screen.getByText('Prix unitaire')).toBeTruthy();
+  });
+
   it('shows a foreman the quantities, no price and no action', async () => {
     granted = new Set([Permission.CONTRACT_READ]);
     mock.onGet('/worksites/ws-1/contract-items').reply(200, [unpriced]);
@@ -198,6 +215,23 @@ describe('ContractItems', () => {
       contractQuantity: 12.5,
       unitPrice: 1250,
     });
+  });
+});
+
+describe('ItemDialog before the account’s rights are read', () => {
+  it('neither asks for a price nor sends one on the role’s guess alone', async () => {
+    grantRead = false;
+    mock.onPost('/worksites/ws-1/contract-items').reply(201, item);
+    renderWithProviders(<ContractItems worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ajouter un article' }));
+    expect(screen.queryByLabelText(/Prix unitaire/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^N°/), { target: { value: '4.1' } });
+    fireEvent.change(screen.getByLabelText(/^Unité/), { target: { value: 'm2' } });
+    fireEvent.change(screen.getByLabelText(/Qté au marché/), { target: { value: '12,5' } });
+    fireEvent.change(screen.getByLabelText(/^Désignation/), { target: { value: 'Imprégnation' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(mock.history.post).toHaveLength(1));
+    expect(JSON.parse(mock.history.post[0]!.data as string)).not.toHaveProperty('unitPrice');
   });
 });
 

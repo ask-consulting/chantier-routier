@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
+import { ApiError, HSE_ERRORS, HSE_LIMITS, HseEventKind, HseSeverity, type IHseEvent } from '@chantia/shared';
 import {
+  hseRefusals,
   actionBody,
   actionProblems,
   cancelBody,
@@ -208,5 +209,23 @@ describe('what follows a report (docs/36 §2.2)', () => {
     expect(hseErrorKey(HSE_ERRORS.notClosable)).toBe('notClosable');
     expect(hseErrorKey(HSE_ERRORS.ownerNotOnWorksite)).toBe('ownerNotOnWorksite');
     expect(hseErrorKey(HSE_ERRORS.reasonTooLong)).toBe('tooLong');
+  });
+});
+
+describe('hseRefusals', () => {
+  it('a known code keeps its words, on its field; an unknown 400 says the form is wrong', () => {
+    expect(hseRefusals(new ApiError(400, 'x', [{ field: 'reason', code: HSE_ERRORS.reasonTooLong, message: 'x' }]))).toEqual([{ field: 'reason', key: 'tooLong' }]);
+    expect(hseRefusals(new ApiError(400, 'x', [{ field: 'place', code: 'hse.errors.somethingNew', message: 'x' }]))).toEqual([{ field: 'place', key: 'invalid' }]);
+  });
+
+  it('a 409 with an unknown code, or none, is « changed in between »; a known 409 code keeps its own words', () => {
+    expect(hseRefusals(new ApiError(409, 'x', [{ field: 'eventId', code: 'hse.errors.alreadyCancelled', message: 'x' }]))).toEqual([{ field: 'eventId', key: 'stale' }]);
+    expect(hseRefusals(new ApiError(409, 'x'))).toEqual([{ field: undefined, key: 'stale' }]);
+    expect(hseRefusals(new ApiError(409, 'x', [{ field: 'actionId', code: HSE_ERRORS.actionAlreadyDone, message: 'x' }]))).toEqual([{ field: 'actionId', key: 'actionAlreadyDone' }]);
+  });
+
+  it('nothing for what is not the API’s refusal', () => {
+    expect(hseRefusals(new Error('network'))).toEqual([]);
+    expect(hseRefusals(null)).toEqual([]);
   });
 });
