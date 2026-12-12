@@ -1,4 +1,4 @@
-import { HSE_LIMITS, HseEventKind, HseSeverity, Permission, type IHseAction, type IHseChange, type IHseEvent } from '@chantia/shared';
+import { countedHseActions, HSE_LIMITS, HseEventKind, HseSeverity, Permission, type IHseAction, type IHseChange, type IHseEvent } from '@chantia/shared';
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { dayLabel, momentLabel } from '@/features/activity/model/activity-text';
@@ -58,7 +58,8 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
               onToggle={() => setOpened(opened === event.id ? null : event.id)}
               accountId={user?.id ?? ''}
               worksiteId={worksiteId}
-              manages={allows(Permission.HSE_MANAGE, worksiteId)}
+              // Both, as the API asks (docs/36 §2.3): a correction sends back the whole report.
+              manages={allows(Permission.HSE_MANAGE, worksiteId) && allows(Permission.HSE_READ, worksiteId)}
               reads={allows(Permission.HSE_READ, worksiteId)}
             />
           ))
@@ -78,7 +79,11 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
 function EventRow({ event, open, onToggle, accountId, worksiteId, manages, reads }: { event: IHseEvent; open: boolean; onToggle(): void; accountId: string; worksiteId: string; manages: boolean; reads: boolean }) {
   const { t, locale } = useI18n();
   const kind = t(`pending.detail.hse.${event.kind}`);
-  const state = t(event.cancelled ? 'hse.read.cancelled' : `hse.read.state.${event.state}`);
+  // Only the actions that count: one withdrawn stays readable, and is expected no more.
+  const counted = countedHseActions(event);
+  const left = counted.filter((action) => action.doneAt === null).length;
+  // Open with nothing decided yet — an accident waiting for its actions or its closing: not « actions under way ».
+  const state = t(event.cancelled ? 'hse.read.cancelled' : event.state === 'open' && counted.length === 0 ? 'hse.read.state.undecided' : `hse.read.state.${event.state}`);
   const reason = (change: IHseChange) => (change.reason === null ? t('hse.read.reserved') : isolate(change.reason));
   return (
     <Card style={styles.card}>
@@ -113,12 +118,13 @@ function EventRow({ event, open, onToggle, accountId, worksiteId, manages, reads
             </AppText>
           ))}
           {event.cancelled && <AppText variant="muted">{t('hse.read.cancelledOn', { date: momentLabel(event.cancelled.at, locale), reason: reason(event.cancelled) })}</AppText>}
-          {event.closing && <AppText variant="muted">{t('hse.read.closedOn', { date: momentLabel(event.closing.at, locale), reason: reason(event.closing) })}</AppText>}
-          {event.actions.length > 0 && <AppText variant="muted">{t('hse.read.actions', { done: event.actions.filter((action) => action.doneAt !== null).length, total: event.actions.length })}</AppText>}
+          {event.closing && <AppText variant="muted">{t(counted.length > 0 ? 'hse.read.closedThenReopened' : 'hse.read.closedOn', { date: momentLabel(event.closing.at, locale), reason: reason(event.closing) })}</AppText>}
+          {counted.length > 0 && <AppText variant="muted">{t('hse.read.actions', { done: counted.length - left, total: counted.length })}</AppText>}
           {event.actions.map((action) => (
-            <ActionRow key={action.id} action={action} />
+            <ActionRow key={action.id} action={action} anonymised={event.description === null} />
           ))}
-          {/* hse:manage on the worksite: a report not cancelled yet may be — never deleted. */}
+          {!manages && !event.cancelled && left > 0 && <AppText variant="muted">{t('hse.read.tellTheManager')}</AppText>}
+          {/* hse:manage and hse:read on the worksite: a report not cancelled yet may be — never deleted. */}
           {/* Corrected only when read whole: what the reader did not see could not be sent back. */}
           {manages && correctable(event) && <CorrectReport event={event} accountId={accountId} worksiteId={worksiteId} />}
           {manages && !event.cancelled && <CancelReport accountId={accountId} worksiteId={worksiteId} eventId={event.id} />}
@@ -182,18 +188,20 @@ function CancelReport({ accountId, worksiteId, eventId }: { accountId: string; w
 
 /**
  * One action decided after the report, read only (docs/36 §2.2): what, who by
- * the directory's name, for when, done or not. Its text emptied by the
- * anonymisation is said so; no owner — nobody yet, or an account gone — is
+ * the directory's name, for when, done, withdrawn or neither. No text: emptied
+ * with the whole report by the anonymisation, or withheld without `hse:read`
+ * — each said as it is; no owner — nobody yet, or an account gone — is
  * left out, as on the web: not withheld, just not there.
  */
-function ActionRow({ action }: { action: IHseAction }) {
+function ActionRow({ action, anonymised }: { action: IHseAction; anonymised: boolean }) {
   const { t, locale } = useI18n();
   const done = action.doneAt !== null;
+  const withdrawn = action.withdrawn ?? null;
   return (
     <View style={styles.action}>
-      <Badge tone={done ? 'success' : 'neutral'}>{t(done ? 'hse.read.actionDone' : 'hse.read.actionOpen')}</Badge>
+      <Badge tone={done ? 'success' : 'neutral'}>{t(withdrawn ? 'hse.read.actionWithdrawn' : done ? 'hse.read.actionDone' : 'hse.read.actionOpen')}</Badge>
       <View style={{ flexShrink: 1, gap: 2 }}>
-        <AppText>{action.text === null ? t('hse.read.anonymised') : action.text}</AppText>
+        <AppText>{action.text ?? t(anonymised ? 'hse.read.anonymised' : 'hse.read.actionWithheld')}</AppText>
         {action.ownerLabel !== null && <AppText variant="muted">{t('hse.read.actionOwner', { name: isolate(action.ownerLabel) })}</AppText>}
         {action.dueOn !== null && <AppText variant="muted">{t('hse.read.actionDue', { date: dayLabel(action.dueOn, locale) })}</AppText>}
         {action.doneAt !== null && (
@@ -201,6 +209,11 @@ function ActionRow({ action }: { action: IHseAction }) {
             {action.doneByLabel === null
               ? t('hse.read.actionDoneOn', { date: momentLabel(action.doneAt, locale) })
               : t('hse.read.actionDoneBy', { name: isolate(action.doneByLabel), date: momentLabel(action.doneAt, locale) })}
+          </AppText>
+        )}
+        {withdrawn && (
+          <AppText variant="muted">
+            {t('hse.read.actionWithdrawnOn', { date: momentLabel(withdrawn.at, locale), reason: withdrawn.reason === null ? t('hse.read.reserved') : isolate(withdrawn.reason) })}
           </AppText>
         )}
       </View>

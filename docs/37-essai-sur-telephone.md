@@ -121,12 +121,14 @@ Le rapport partagé (docs/38) est fermé dans ce build. Avant de l'ouvrir, dans 
 | Faites | Vous devez voir |
 |---|---|
 | Ouvrez « Coûts et paie » sur un chantier, puis la liste des applications récentes. | Chantia y est, sans aucun montant ni texte lisible. |
+| Allez sur l'accueil, ouvrez une autre application, puis la liste des applications récentes. | Même chose. **C'est cette étape qui juge** : ouverte depuis Chantia, la liste peut montrer l'écran encore vivant sur certains Android, sans que ce soit un échec. |
 | Revenez dans Chantia. | L'écran, tout de suite. Rien ne reste par-dessus. |
 | Recommencez avec la feuille « Ajouter » ouverte, puis avec la correction d'un pointage ouverte. | Même chose : rien de lisible. |
 | Tapez la moitié d'une dépense, allez dans une autre application, revenez. | La saisie est intacte. |
 | Prenez une photo de reçu, en acceptant l'autorisation si elle est demandée. | L'appareil photo n'est jamais caché, et la photo arrive dans la dépense. |
 | Faites une capture d'écran. | Elle marche. |
 | Sur iPhone, ouvrez le centre de contrôle, puis fermez-le. | L'écran revient seul. |
+| Sur iPhone, refaites la première étape pendant un chargement, puis en verrouillant le téléphone. | Aucun montant. S'il en apparaît un, il faudra un cache natif. |
 
 La feuille de partage se vérifie avec le rapport du jour, quand il sera ouvert : elle ne doit pas être cachée non plus.
 
