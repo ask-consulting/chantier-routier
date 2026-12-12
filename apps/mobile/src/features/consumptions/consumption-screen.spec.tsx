@@ -22,6 +22,7 @@ import { ProgressScreen } from '@/features/worksites/ui/progress-screen';
 import { QuantityQueueProvider } from '@/features/quantities/offline/queue-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { fillPhone } from '@/test/phone-full';
 import { resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import type { QueuedConsumption } from './offline/queue';
@@ -177,6 +178,21 @@ describe('the entry', () => {
 });
 
 describe('without network', () => {
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    await open();
+    await screen.findByText('Grave');
+    await act(async () => goOffline());
+    const free = fillPhone();
+    try {
+      await enter('3');
+      expect(await screen.findByText(/^Le téléphone n’a pas pu garder cette saisie/)).toBeTruthy();
+      expect(screen.queryByText(/^Gardé sur le téléphone/)).toBeNull();
+    } finally {
+      free();
+    }
+    await screen.unmount();
+  });
+
   it('enters from the materials kept, and sends once back online', async () => {
     const first = await open();
     await screen.findByText('Grave');

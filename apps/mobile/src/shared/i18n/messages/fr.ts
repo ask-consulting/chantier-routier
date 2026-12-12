@@ -78,6 +78,10 @@ export const fr = {
     toRedo: { one: '{count} envoi à reprendre', other: '{count} envois à reprendre' },
     see: 'Voir',
   },
+  notKept: {
+    banner: 'Le téléphone n’a pas pu garder vos dernières saisies : il est peut-être plein. Libérez de la place, et ne fermez pas l’application avant leur envoi.',
+    entry: 'Le téléphone n’a pas pu garder cette saisie : ne fermez pas l’application avant son envoi.',
+  },
   pending: {
     none: 'Rien en attente : tout ce qui a été saisi sur ce téléphone est parti.',
     someWorksite: 'Chantier',

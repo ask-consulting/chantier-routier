@@ -19,7 +19,7 @@ function queueOf(kept: Item[], source = 'test') {
   const spec: WriteQueueSpec<Item> = {
     source,
     read: async () => ({ queue: kept, dropped: 0 }),
-    keep: async () => undefined,
+    keep: async () => 'kept' as const,
     nextDue: (queue, now) => queue.find((one) => one.refused === undefined && !one.held && (one.attempts === 0 || one.nextTryAt <= now)),
     waiting: (queue) => queue.filter((one) => one.refused === undefined),
     timed: (one) => one.refused === undefined && one.attempts > 0,

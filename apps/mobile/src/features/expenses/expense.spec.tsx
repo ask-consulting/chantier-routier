@@ -12,6 +12,7 @@ import { keepPhoto } from '@/shared/offline/photo-store';
 import { files } from '@/test/file-system';
 import { manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { fillPhone } from '@/test/phone-full';
 import { dayOf } from '@/shared/lib/site-day';
 import { LOCAL_ERROR_TRIES } from './offline/queue';
 import { ExpenseQueueProvider } from './offline/queue-provider';
@@ -225,6 +226,25 @@ describe('an expense, online', () => {
     expect(pendingWrites()).toBe(0);
     // Sent: the amount leaves the phone with it.
     await waitFor(async () => expect(await keptOnPhone()).not.toMatch(/(?<!\d)(?:12500)(?!\d)/));
+  });
+
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => goOffline());
+    await fill('12,5');
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/ardée sur le téléphone/)).toBeNull();
+      // And on its own row, back on the form.
+      await fireEvent.press(screen.getByText('Saisir une autre dépense'));
+      expect(await screen.findByText(/^Le téléphone n’a pas pu garder cette saisie/)).toBeTruthy();
+      expect(screen.queryByText(/ardée sur le téléphone/)).toBeNull();
+    } finally {
+      free();
+    }
   });
 
   it('sends again under the same key, the receipt once, after a server error', async () => {
