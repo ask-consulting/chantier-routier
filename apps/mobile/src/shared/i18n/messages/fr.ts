@@ -128,7 +128,7 @@ export const fr = {
     materials: 'Matières',
     costs: 'Coûts et paie',
     soon: 'Bientôt',
-    soonLabel: '{label}, bientôt',
+    rightsUnread: 'Vos droits n’ont pas pu être lus : les rubriques ne sont pas affichées.',
     settings: 'Réglages',
     theme: 'Thème',
     themeDark: 'Sombre, comme le téléphone',

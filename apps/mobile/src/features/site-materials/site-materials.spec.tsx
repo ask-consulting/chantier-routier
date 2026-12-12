@@ -159,10 +159,11 @@ describe('the worksite’s planned materials, read only', () => {
     await picker.unmount();
   });
 
-  it('the menu tile without any worksite to read: « Bientôt »', async () => {
-    api.onGet(`${BASE}/me/access`).reply(200, grant([]));
+  it('the menu tile without any worksite to read: not there', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Bureau', permissions: [Permission.CLIENT_READ], allWorksites: true, worksiteIds: [] }] });
     const view = await open(<MenuScreen />);
-    expect(await screen.findByLabelText('Matières, bientôt')).toBeTruthy();
+    expect(await screen.findByLabelText('Clients')).toBeTruthy();
+    expect(screen.queryByText('Matières')).toBeNull();
     await view.unmount();
   });
 });

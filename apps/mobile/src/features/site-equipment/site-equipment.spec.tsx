@@ -214,7 +214,7 @@ describe('the machines on the worksite (docs/02 §3.9), read only', () => {
     await view.unmount();
   });
 
-  it('the menu tile: open with the fleet’s right, « Bientôt » without', async () => {
+  it('the menu tile: open with the fleet’s right, not there without', async () => {
     const view = await open(<MenuScreen />);
     await waitFor(() => expect(screen.getByLabelText('Parc matériel')).toBeTruthy());
     await fireEvent.press(screen.getByLabelText('Parc matériel'));
@@ -222,7 +222,8 @@ describe('the machines on the worksite (docs/02 §3.9), read only', () => {
     await view.unmount();
     api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ]));
     const without = await open(<MenuScreen />);
-    expect(await screen.findByLabelText('Parc matériel, bientôt')).toBeTruthy();
+    expect(await screen.findByLabelText('Matières')).toBeTruthy();
+    expect(screen.queryByText('Parc matériel')).toBeNull();
     await without.unmount();
   });
 });

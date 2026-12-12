@@ -191,7 +191,7 @@ describe('the company’s clients, read only, online only', () => {
     await view.unmount();
   });
 
-  it('the menu tile: open with client:read, « Bientôt » without', async () => {
+  it('the menu tile: open with client:read, not there without', async () => {
     const view = await open(<MenuScreen />);
     await waitFor(() => expect(screen.getByLabelText('Clients')).toBeTruthy());
     await fireEvent.press(screen.getByLabelText('Clients'));
@@ -199,7 +199,8 @@ describe('the company’s clients, read only, online only', () => {
     await view.unmount();
     api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ]));
     const without = await open(<MenuScreen />);
-    expect(await screen.findByLabelText('Clients, bientôt')).toBeTruthy();
+    expect(await screen.findByLabelText('Matières')).toBeTruthy();
+    expect(screen.queryByText('Clients')).toBeNull();
     await without.unmount();
   });
 });

@@ -132,7 +132,7 @@ export const ar = {
     materials: 'المواد',
     costs: 'التكاليف والخلاص',
     soon: 'قريب',
-    soonLabel: '{label}، قريب',
+    rightsUnread: 'ما نجّمناش نقراو الحقوق متاعك: الأقسام ما تظهرش.',
     settings: 'الإعدادات',
     theme: 'الألوان',
     themeDark: 'غامق، كيف التليفون',
