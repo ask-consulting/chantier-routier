@@ -27,6 +27,8 @@ interface QueueValue {
   retakePhoto(key: string, uri: string): Promise<void>;
   /** Sends one whose photo was lost without it, as the person chose. */
   sendWithoutPhoto(key: string): void;
+  /** Sends one refused for its machine without naming any, as the person chose: nothing was recorded under its key. */
+  sendWithoutMachine(key: string): void;
 }
 
 const QueueContext = createContext<QueueValue | null>(null);
@@ -203,9 +205,20 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [owner, flush, update],
   );
 
+  const sendWithoutMachine = useCallback(
+    (key: string) => {
+      const who = owner();
+      if (who) {
+        const now = Date.now();
+        void update(who, key, ({ equipmentId: _gone, refused: _refused, ...expense }) => ({ ...expense, attempts: 0, nextTryAt: now })).then(() => flush());
+      }
+    },
+    [owner, flush, update],
+  );
+
   const value = useMemo<QueueValue>(
-    () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto }),
-    [expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto],
+    () => ({ expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto, sendWithoutMachine }),
+    [expenses, dropped, acknowledgeDropped, record, discard, restart, retakePhoto, sendWithoutPhoto, sendWithoutMachine],
   );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }

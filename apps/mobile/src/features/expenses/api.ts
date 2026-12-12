@@ -1,4 +1,4 @@
-import type { ICreateExpense, IExpense, IExpenseWorker } from '@chantia/shared';
+import type { ICreateExpense, IExpense, IExpenseEquipment, IExpenseWorker } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
@@ -7,6 +7,7 @@ import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
 export const expenseKeys = {
   mine: (accountId: string, worksiteId: string) => ['expenses', accountId, 'mine', worksiteId] as const,
   workers: (accountId: string, worksiteId: string) => ['expenses', accountId, 'workers', worksiteId] as const,
+  machines: (accountId: string, worksiteId: string, on: string) => ['expenses', accountId, 'machines', worksiteId, on] as const,
 };
 
 /** The receipt's photo, sent to the worksite before the expense that points at it. */
@@ -29,4 +30,11 @@ export async function fetchExpenseWorkers(worksiteId: string): Promise<IExpenseW
   const read = (await apiClient.get<IExpenseWorker[]>(`/worksites/${encodeURIComponent(worksiteId)}/expenses/workers`)).data;
   // Only what the picker shows: should the API ever say more of them, none of it is kept.
   return read.map(({ id, name }) => ({ id, name }));
+}
+
+/** The machines a fuel or repair expense of that day may pay: those assigned to the worksite then, in the API's order. */
+export async function fetchExpenseMachines(worksiteId: string, on: string): Promise<IExpenseEquipment[]> {
+  const read = (await apiClient.get<IExpenseEquipment[]>(`/worksites/${encodeURIComponent(worksiteId)}/expenses/equipment`, { params: { on } })).data;
+  // As for the team: only what the picker shows.
+  return read.map(({ id, designation, fleetNumber }) => ({ id, designation, fleetNumber }));
 }

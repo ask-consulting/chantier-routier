@@ -44,6 +44,7 @@ const shelvesOf = (id: string) => [
   `${SHELVES.contractFacts}${id}`,
   `${SHELVES.deliveryOrders}${id}`,
   `${SHELVES.expenseWorkers}${id}`,
+  `${SHELVES.expenseMachines}${id}.2026-12-10`,
   `${SHELVES.siteEquipment}${id}`,
   `${SHELVES.equipmentDay}${id}.2026-12-10`,
   `${SHELVES.consumptionChoices}${id}.task-1`,
@@ -81,7 +82,6 @@ describe('what is kept under a right goes with the right — as the API asks it'
   it.each([
     ['client:read', Permission.CLIENT_READ, SHELVES.clientContacts],
     ['equipment:read', Permission.EQUIPMENT_READ, SHELVES.siteEquipment],
-    ['expense:record', Permission.EXPENSE_RECORD, SHELVES.expenseWorkers],
     ['purchase:read', Permission.PURCHASE_READ, SHELVES.deliveryOrders],
     ['timesheet:read', Permission.TIMESHEET_READ, SHELVES.attendanceDay],
     ['journal:read', Permission.JOURNAL_READ, SHELVES.journalDay],
@@ -89,6 +89,11 @@ describe('what is kept under a right goes with the right — as the API asks it'
   ])('%s gone: its shelf goes on every worksite, the others stay', async (_what, permission, prefix) => {
     await purgeByRights(ME.id, grant(ALL.filter((one) => one !== permission)));
     expect(await names()).toEqual(without(prefix));
+  });
+
+  it('expense:record gone: the team and the machines go together', async () => {
+    await purgeByRights(ME.id, grant(ALL.filter((one) => one !== Permission.EXPENSE_RECORD)));
+    expect(await names()).toEqual(without(SHELVES.expenseWorkers, SHELVES.expenseMachines));
   });
 
   it('contract:read gone: the facts, the deadline and the task items go together', async () => {
