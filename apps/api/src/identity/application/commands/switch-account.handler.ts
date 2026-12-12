@@ -8,7 +8,7 @@ import {
 } from '../../domain/ports/refresh-token-repository.port';
 import { TOKEN_ISSUER_PORT, TokenIssuerPort } from '../../domain/ports/token-issuer.port';
 import { USER_REPOSITORY_PORT, UserRepositoryPort } from '../../domain/ports/user-repository.port';
-import { revokeAllSessionsOfPerson } from '../services/revoke-person-sessions';
+import { endReplayedSession } from '../services/end-replayed-session';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
 import { SwitchAccountCommand } from './switch-account.command';
 
@@ -33,11 +33,11 @@ export class SwitchAccountHandler implements ICommandHandler<SwitchAccountComman
     // This session's own token, still live: another account's, or one already
     // rotated, switches nothing.
     const session = await this.refreshTokens.findByTokenHash(this.tokenIssuer.hashToken(command.refreshToken));
-    // A token already replaced, coming back past the grace: what /auth/refresh
-    // treats as a theft, so here too — every session of the person ends, in
-    // every company. Revoked otherwise (or just now): refused below, nothing more.
+    // A token already replaced, coming back past the grace: the same rule as on
+    // /auth/refresh — its session ends, or every one of the person's, in every
+    // company. Revoked otherwise (or just now): refused below, nothing more.
     if (session?.isReplayed()) {
-      await revokeAllSessionsOfPerson(session.userId, this.users, this.refreshTokens);
+      await endReplayedSession(session, this.users, this.refreshTokens);
       throw new InvalidRefreshTokenException();
     }
     if (!session?.isUsable() || session.userId !== command.accountId) {
