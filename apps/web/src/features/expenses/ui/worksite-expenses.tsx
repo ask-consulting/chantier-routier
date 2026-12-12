@@ -50,10 +50,10 @@ export function WorksiteExpenses({ worksiteId, mine = false }: { worksiteId: str
       <p className="text-sm text-fg-muted">
         {t('total')} <span className="font-semibold text-fg tabular-nums">{formatAmount(totalOfExpenses(list), locale)}</span>
       </p>
-      <div className="md:hidden">
+      <div className="lg:hidden">
         <ExpenseCards {...rows} />
       </div>
-      <div className="hidden md:block">
+      <div className="hidden lg:block">
         <ExpenseTable {...rows} />
       </div>
       {cancelling && <CancelDialog worksiteId={worksiteId} expense={cancelling} onClose={() => setCancelling(null)} />}
@@ -69,7 +69,7 @@ interface RowsProps {
 
 const amountClasses = (expense: IExpense) => `tabular-nums ${expense.cancelledAt !== null ? 'line-through text-fg-muted' : ''}`;
 
-/** From `md`: below, the last column would be off the screen. */
+/** From `lg`: below, the last column would be off the screen. */
 function ExpenseTable({ list, canManage, onCancel }: RowsProps) {
   const t = useTranslations('worksiteExpenses');
   const locale = useLocale() as Locale;
@@ -105,7 +105,7 @@ function ExpenseTable({ list, canManage, onCancel }: RowsProps) {
   );
 }
 
-/** On a phone: what it is and how much first, the receipt within reach — nothing to scroll sideways for. */
+/** On a phone or a tablet: what it is and how much first, the receipt within reach — nothing to scroll sideways for. */
 function ExpenseCards({ list, canManage, onCancel }: RowsProps) {
   const t = useTranslations('worksiteExpenses');
   const locale = useLocale() as Locale;
@@ -175,7 +175,8 @@ function ExpenseActions({ expense, canManage, onCancel }: { expense: IExpense } 
     return null;
   }
   return (
-    <div className="flex flex-wrap justify-end gap-2">
+    // One below the other on a card that is too narrow; always side by side in the table, whose column would shrink to one.
+    <div className="flex flex-wrap justify-end gap-2 lg:flex-nowrap">
       {expense.hasReceipt && <ReceiptLink id={expense.id} />}
       {cancellable && (
         <Button variant="ghost" size="sm" onClick={() => onCancel(expense)} aria-label={t('cancelNamed', { label: expense.label ?? EXPENSE_TYPE_LABELS[expense.type][locale] })}>
