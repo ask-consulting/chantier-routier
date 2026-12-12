@@ -1,7 +1,15 @@
 'use client';
 
 import { useCallback, useRef } from 'react';
-import { useMutation, type MutateOptions, type UseMutationOptions, type UseMutationResult } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type MutateOptions, type UseMutationOptions, type UseMutationResult } from '@tanstack/react-query';
+
+export type SendOnce<TData, TError, TVariables, TContext> = UseMutationResult<TData, TError, TVariables, TContext> & {
+  /**
+   * Takes back a send still held for want of network: nothing has left, and
+   * nothing will. False once it has gone, or when there is none.
+   */
+  takeBack: () => boolean;
+};
 
 /**
  * `useMutation`, for what creates something: while a send is on its way, a
@@ -14,16 +22,21 @@ import { useMutation, type MutateOptions, type UseMutationOptions, type UseMutat
  */
 export function useSendOnce<TData, TError = Error, TVariables = void, TContext = unknown>(
   options: UseMutationOptions<TData, TError, TVariables, TContext>,
-): UseMutationResult<TData, TError, TVariables, TContext> {
+): SendOnce<TData, TError, TVariables, TContext> {
+  const queryClient = useQueryClient();
   const mutation = useMutation(options);
   const onItsWay = useRef<Promise<TData> | null>(null);
-  const { mutateAsync: send } = mutation;
+  const sent = useRef<TVariables | null>(null);
+  const { mutateAsync: send, reset } = mutation;
 
   const mutateAsync = useCallback(
     (variables: TVariables, callbacks?: MutateOptions<TData, TError, TVariables, TContext>) => {
-      onItsWay.current ??= send(variables, callbacks).finally(() => {
-        onItsWay.current = null;
-      });
+      if (onItsWay.current === null) {
+        sent.current = variables;
+        onItsWay.current = send(variables, callbacks).finally(() => {
+          onItsWay.current = null;
+        });
+      }
       return onItsWay.current;
     },
     [send],
@@ -35,5 +48,17 @@ export function useSendOnce<TData, TError = Error, TVariables = void, TContext =
     },
     [mutateAsync],
   );
-  return { ...mutation, mutate, mutateAsync } as UseMutationResult<TData, TError, TVariables, TContext>;
+  const takeBack = useCallback(() => {
+    const cache = queryClient.getMutationCache();
+    const held = onItsWay.current && cache.find({ predicate: ({ state }) => state.isPaused && state.failureCount === 0 && state.variables === sent.current });
+    if (!held) {
+      return false;
+    }
+    // Out of the cache, react-query has nothing to resume when the network is back.
+    cache.remove(held);
+    onItsWay.current = null;
+    reset();
+    return true;
+  }, [queryClient, reset]);
+  return { ...mutation, mutate, mutateAsync, takeBack } as SendOnce<TData, TError, TVariables, TContext>;
 }

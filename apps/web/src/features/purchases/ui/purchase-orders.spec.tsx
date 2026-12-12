@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MaterialUnit, Permission, PurchaseOrderStatus, type ICreateDelivery, type ICreatePurchaseOrder, type IPurchaseOrder } from '@chantia/shared';
@@ -207,11 +208,12 @@ describe('PurchaseOrders', () => {
   describe('a delivery sent with no answer may be recorded', () => {
     const DELIVERIES = '/purchase-orders/po-1/deliveries';
     const sent = () => mock.history.post.map((call) => JSON.parse(call.data as string) as ICreateDelivery);
-    const open = async () => {
+    const open = async ({ online = true } = {}) => {
       granted = new Set([Permission.PURCHASE_READ, Permission.DELIVERY_RECORD]);
       renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
       fireEvent.click(await screen.findByRole('button', { name: 'Réceptionner' }));
       fireEvent.change(quantity(), { target: { value: '7,5' } });
+      onlineManager.setOnline(online);
       press('Réceptionner');
     };
     const dialog = () => within(screen.getAllByRole('dialog')[0]!);
@@ -294,6 +296,29 @@ describe('PurchaseOrders', () => {
       expect(new Set(sent().map((data) => data.clientId)).size).toBe(1);
     });
 
+    it('waiting for the network, « Annuler » closes it and nothing ever leaves', async () => {
+      mock.onPost(DELIVERIES).reply(201, {});
+      try {
+        await open({ online: false });
+        await dialog().findByText(/En attente du réseau/);
+        press('Annuler');
+        expect(screen.queryByRole('dialog')).toBeNull();
+      } finally {
+        await act(async () => onlineManager.setOnline(true));
+      }
+      expect(sent()).toHaveLength(0);
+    });
+
+    it('more than the API takes is not sent', async () => {
+      mock.onPost(DELIVERIES).reply(400, { message: 'x' });
+      await open();
+      await dialog().findByText(/n’a pas pu être enregistrée/);
+      fireEvent.change(quantity(), { target: { value: '100000000000' } });
+      expect((dialog().getByRole('button', { name: 'Réceptionner' }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(quantity(), { target: { value: '99999999999' } });
+      expect((dialog().getByRole('button', { name: 'Réceptionner' }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
     it('closed only after a question; given up, the order is read again', async () => {
       mock.onPost(DELIVERIES).networkError();
       await open();
@@ -352,7 +377,7 @@ describe('PurchaseOrders', () => {
     const press = (name: string) => fireEvent.click(drawer().getByRole('button', { name }));
     const closed = (label: string) => (drawer().getByLabelText(label) as HTMLInputElement).matches(':disabled');
     const FIELDS = ['Fournisseur', 'Matière', 'Quantité (t)', 'Prix unitaire', 'Date de commande'];
-    const issue = async () => {
+    const issue = async ({ online = true } = {}) => {
       renderWithProviders(<PurchaseOrders worksiteId="ws-1" MaterialPicker={Picker} />);
       fireEvent.click(await screen.findByRole('button', { name: 'Nouvelle commande' }));
       await screen.findByRole('option', { name: 'Carrière Ben Arous' });
@@ -360,6 +385,7 @@ describe('PurchaseOrders', () => {
       fireEvent.change(drawer().getByLabelText('Matière'), { target: { value: 'gravel' } });
       fireEvent.change(drawer().getByLabelText('Quantité (t)'), { target: { value: '12,5' } });
       fireEvent.change(drawer().getByLabelText('Prix unitaire'), { target: { value: '18,333' } });
+      onlineManager.setOnline(online);
       press('Émettre la commande');
     };
     const refusal = (field: string, code: string) => ({ message: 'x', errors: [{ field, code, message: 'x' }] });
@@ -386,6 +412,63 @@ describe('PurchaseOrders', () => {
       expect(FIELDS.map(closed)).toEqual(FIELDS.map(() => true));
       await act(async () => cut());
       expect(await drawer().findByText(/a peut-être été émise/)).toBeTruthy();
+    });
+
+    it('what it came to is said beside its button, not above what was typed', async () => {
+      mock.onPost(ORDERS).networkErrorOnce().onPost(ORDERS).reply(400, refusal('lines.0.quantity', 'form.errors.invalid'));
+      await issue();
+      const form = screen.getAllByRole('dialog')[0]!.querySelector('form')!;
+      const held = await drawer().findByText(/a peut-être été émise/);
+      press('Renvoyer');
+      const why = await drawer().findByText(/Ligne 1 : vérifiez/);
+      for (const message of [held, why]) {
+        expect(form.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(message.closest('[role=alert]')).toBeTruthy();
+      }
+    });
+
+    it('waiting for the network, « Annuler » closes it and nothing ever leaves', async () => {
+      mock.onPost(ORDERS).reply(201, order);
+      try {
+        await issue({ online: false });
+        await drawer().findByText(/En attente du réseau/);
+        press('Annuler');
+        expect(screen.queryByRole('dialog')).toBeNull();
+      } finally {
+        await act(async () => onlineManager.setOnline(true));
+      }
+      expect(sent()).toHaveLength(0);
+    });
+
+    it('takes the biggest total the API keeps, says one past it, and never brings the page down', async () => {
+      mock.onPost(ORDERS).reply(400, { message: 'x' });
+      await issue();
+      await drawer().findByText(/n’a pas pu être émise/);
+      const type = (quantity: string, price: string) => {
+        fireEvent.change(drawer().getByLabelText('Quantité (t)'), { target: { value: quantity } });
+        fireEvent.change(drawer().getByLabelText('Prix unitaire'), { target: { value: price } });
+      };
+      const button = () => drawer().getByRole('button', { name: 'Émettre la commande' }) as HTMLButtonElement;
+      // 6361 × 1 416 003 655,831 DT: to the millime, the biggest amount the API takes.
+      type('6361', '1416003655,831');
+      expect(drawer().getAllByText(/740,991/).length).toBeGreaterThan(0);
+      expect(button().disabled).toBe(false);
+      press('Émettre la commande');
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      const line = sent()[1]!.lines[0]!;
+      expect(line.quantity * line.unitPrice).toBe(Number.MAX_SAFE_INTEGER);
+
+      await waitFor(() => expect(closed('Quantité (t)')).toBe(false));
+      type('6362', '1416003655,831');
+      expect(drawer().getAllByText('montant trop grand').length).toBeGreaterThan(0);
+      expect(drawer().getByText(/Le total est trop grand/)).toBeTruthy();
+      expect(button().disabled).toBe(true);
+
+      type('99999999999999', '12');
+      expect(drawer().getByText(/moins de 100 milliards/)).toBeTruthy();
+      expect(button().disabled).toBe(true);
+      type('99999999999', '1');
+      expect(button().disabled).toBe(false);
     });
 
     it('a refusal of the second send says nothing of the first: still held, the reason given', async () => {

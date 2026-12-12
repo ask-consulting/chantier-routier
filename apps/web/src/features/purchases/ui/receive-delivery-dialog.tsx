@@ -1,8 +1,8 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { translated, type ICreateDelivery, type IPurchaseOrder } from '@chantia/shared';
+import { MAX_QUANTITY, translated, type ICreateDelivery, type IPurchaseOrder } from '@chantia/shared';
 import { Alert, Button, ConfirmDialog, Dialog, Field } from '@/shared/ui';
 import { ApiError } from '@/shared/api/http-client';
 import type { Locale } from '@/shared/i18n/config';
@@ -35,8 +35,6 @@ export function ReceiveDeliveryDialog({
   // What was sent and may be recorded: the very same body goes again, whatever the later refusals say.
   const [held, setHeld] = useState<ICreateDelivery | null>(null);
   const [leaving, setLeaving] = useState(false);
-  // Two presses in one frame: the pending state is not there yet, this is.
-  const sending = useRef(false);
   // Closed from the press: what is shown while it goes is what went.
   const fixed = held !== null || record.isPending;
   const [deliveredOn, setDeliveredOn] = useState(today);
@@ -50,7 +48,7 @@ export function ReceiveDeliveryDialog({
   const lines = order.lines.map((line) => ({ line, text: quantities[line.id] ?? '' }));
   const received = lines
     .filter(({ text }) => text.trim() !== '')
-    .map(({ line, text }) => ({ orderLineId: line.id, quantity: typed(text, 0) }));
+    .map(({ line, text }) => ({ orderLineId: line.id, quantity: typed(text, 0, MAX_QUANTITY) }));
   const valid = received.length > 0 && received.every((entry) => entry.quantity !== null && entry.quantity > 0);
 
   const nameOf = (line: IPurchaseOrder['lines'][number]) => line.label ?? translated(line.labels, locale, line.materialId);
@@ -72,10 +70,6 @@ export function ReceiveDeliveryDialog({
         : t('receiveFailed');
 
   const submit = () => {
-    if (sending.current) {
-      return;
-    }
-    sending.current = true;
     const data: ICreateDelivery = held ?? {
       clientId: crypto.randomUUID(),
       deliveredOn,
@@ -91,13 +85,20 @@ export function ReceiveDeliveryDialog({
             setHeld(data);
           }
         },
-        onSettled: () => {
-          sending.current = false;
-        },
       },
     );
   };
-  const leave = () => (held ? setLeaving(true) : onClose());
+  const leave = () => {
+    // Waiting for the network, nothing has left: that send is taken back. Gone meanwhile, it is waited for.
+    if (record.isPaused && !record.takeBack()) {
+      return;
+    }
+    if (held) {
+      setLeaving(true);
+    } else {
+      onClose();
+    }
+  };
   const giveUp = () => {
     // It may be there: the order says what it has received before anyone types it again.
     refresh();
@@ -111,15 +112,21 @@ export function ReceiveDeliveryDialog({
         title={t('receiveTitle', { reference: order.reference })}
         closeLabel={t('close')}
         onClose={leave}
-        busy={record.isPending}
+        busy={record.isPending && !record.isPaused}
+        // What the send came to is said by its button: at the top, it was out of sight of who pressed.
         footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={leave} disabled={record.isPending}>
-              {t(held ? 'giveUp' : 'cancel')}
-            </Button>
-            <Button variant="primary" loading={record.isPending} disabled={!held && !valid} onClick={submit}>
-              {t(held ? 'sendAgain' : 'receive')}
-            </Button>
+          <div className="flex flex-col gap-3">
+            {held && <Alert tone="signal">{t('mayBeReceived')}</Alert>}
+            {/* Held, a refusal of the second send is said too: it tells nothing of the first. */}
+            {record.isError && savedNothing(record.error) && <Alert tone="danger">{why}</Alert>}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={leave} disabled={record.isPending && !record.isPaused}>
+                {t(held ? 'giveUp' : 'cancel')}
+              </Button>
+              <Button variant="primary" loading={record.isPending} disabled={!held && !valid} onClick={submit}>
+                {t(held ? 'sendAgain' : 'receive')}
+              </Button>
+            </div>
           </div>
         }
       >
@@ -130,9 +137,6 @@ export function ReceiveDeliveryDialog({
               {t('allTheRest')}
             </Button>
           </div>
-          {held && <Alert tone="signal">{t('mayBeReceived')}</Alert>}
-          {/* Held, a refusal of the second send is said too: it tells nothing of the first. */}
-          {record.isError && savedNothing(record.error) && <Alert tone="danger">{why}</Alert>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label={t('deliveredOn')} type="date" required disabled={fixed} value={deliveredOn} onChange={(event) => setDeliveredOn(event.target.value)} />
             <Field label={t('noteNumber')} maxLength={60} disabled={fixed} value={noteNumber} onChange={(event) => setNoteNumber(event.target.value)} />

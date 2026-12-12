@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   durationFromRates,
@@ -14,18 +14,20 @@ import {
   type IRecordQuantity,
   type ITaskContractItem,
 } from '@chantia/shared';
-import { Alert, Badge, Button, Card, CardBody, Checkbox, Dialog, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
+import { Alert, Badge, Button, Card, CardBody, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, Select, Skeleton } from '@/shared/ui';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import { today, typed } from '@/shared/lib/typed';
 import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
+import { savedNothing } from '@/shared/lib/request-id';
 import {
   useContractItems,
   useCorrectQuantity,
   useCorrections,
   usePlanTasks,
   useRecordQuantity,
+  useRefreshContract,
   useSetTaskShares,
   useTaskQuantities,
   useTaskShares,
@@ -41,6 +43,8 @@ export function TaskQuantities({ worksiteId }: { worksiteId: string }) {
   const t = useTranslations('contract');
   const plan = usePlanTasks(worksiteId);
   const [taskId, setTaskId] = useState<string | null>(null);
+  // An entry on its way, or that may be recorded, stays with its task: another one would lose it and its key.
+  const [waiting, setWaiting] = useState(false);
   const leaves = leafTasks(plan.data?.tasks ?? []);
   const chosen = leaves.find((leaf) => leaf.task.id === taskId) ?? leaves[0];
 
@@ -65,6 +69,7 @@ export function TaskQuantities({ worksiteId }: { worksiteId: string }) {
             label: `\u2068${leaf.within}\u2069 · ${leaf.task.progress} %`,
           }))}
           value={chosen.task.id}
+          disabled={waiting}
           onChange={(event) => setTaskId(event.target.value)}
         />
       </div>
@@ -72,13 +77,24 @@ export function TaskQuantities({ worksiteId }: { worksiteId: string }) {
         key={chosen.task.id}
         worksiteId={worksiteId}
         taskId={chosen.task.id}
+        onWaiting={setWaiting}
         plannedDays={chosen.task.plannedStart && chosen.task.plannedEnd ? planDays(chosen.task.plannedStart, chosen.task.plannedEnd) : null}
       />
     </div>
   );
 }
 
-function TaskPanel({ worksiteId, taskId, plannedDays }: { worksiteId: string; taskId: string; plannedDays: number | null }) {
+function TaskPanel({
+  worksiteId,
+  taskId,
+  plannedDays,
+  onWaiting,
+}: {
+  worksiteId: string;
+  taskId: string;
+  plannedDays: number | null;
+  onWaiting: (waiting: boolean) => void;
+}) {
   const t = useTranslations('contract');
   const locale = useLocale() as Locale;
   const shares = useTaskShares(taskId);
@@ -143,7 +159,7 @@ function TaskPanel({ worksiteId, taskId, plannedDays }: { worksiteId: string; ta
         </CardBody>
       </Card>
 
-      {canRecord && shares.data && shares.data.length > 0 && <RecordForm worksiteId={worksiteId} shares={shares.data} />}
+      {canRecord && shares.data && shares.data.length > 0 && <RecordForm worksiteId={worksiteId} shares={shares.data} onWaiting={onWaiting} />}
       {correcting && (
         <CorrectDialog
           worksiteId={worksiteId}
@@ -208,36 +224,6 @@ function TaskPanel({ worksiteId, taskId, plannedDays }: { worksiteId: string; ta
   );
 }
 
-type QuantityBody = Omit<IRecordQuantity, 'clientId'>;
-
-/** One entry as last sent: the share it went to, and its body exactly. */
-interface Attempt {
-  shareId: string;
-  body: QuantityBody;
-}
-
-/** The same entry again: the same share, the same body — the API's own test for its key. */
-function sameEntry(attempt: Attempt | null, shareId: string, body: QuantityBody): boolean {
-  return (
-    attempt !== null &&
-    attempt.shareId === shareId &&
-    attempt.body.doneOn === body.doneOn &&
-    attempt.body.quantity === body.quantity &&
-    attempt.body.pkStartM === body.pkStartM &&
-    attempt.body.pkEndM === body.pkEndM &&
-    attempt.body.note === body.note
-  );
-}
-
-/**
- * No answer, or the server's own failure: the entry may well have been
- * recorded. Sent again as it is, under its key, it counts once; changed first,
- * it would go under a new key and might count twice — the message says so.
- */
-function answerLost(error: unknown): boolean {
-  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
-}
-
 function clientIdTaken(error: unknown): boolean {
   return error instanceof ApiError && (error.fields ?? []).some((field) => field.code === QUANTITY_ERRORS.clientIdTaken);
 }
@@ -247,19 +233,28 @@ function clientIdTaken(error: unknown): boolean {
  * refused — tomorrow is the furthest, on the site's clock, as the API says.
  * Going past what was planned is allowed: the badge says so, nothing stops it.
  */
-function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskContractItem[] }) {
+function RecordForm({
+  worksiteId,
+  shares,
+  onWaiting,
+}: {
+  worksiteId: string;
+  shares: ITaskContractItem[];
+  onWaiting: (waiting: boolean) => void;
+}) {
   const t = useTranslations('contract');
   const tForm = useTranslations('form.errors');
   const record = useRecordQuantity(worksiteId);
-  // The entry's key, drawn with the form, and what it was sent with: the same
-  // entry sent again (an answer lost, a second click) goes under it and is
-  // recorded once; an entry changed since gets a new one, as the next entry does.
-  const [clientId, setClientId] = useState(() => crypto.randomUUID());
-  const [attempt, setAttempt] = useState<Attempt | null>(null);
-  const renew = () => {
-    setAttempt(null);
-    setClientId(crypto.randomUUID());
-  };
+  const refresh = useRefreshContract(worksiteId);
+  // What was sent and may be recorded: the very same entry goes again, key included — it counts once.
+  const [held, setHeld] = useState<{ shareId: string; data: IRecordQuantity } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  // Closed while it goes, and once it may be recorded: what is shown is what went.
+  const fixed = record.isPending || held !== null;
+  useEffect(() => {
+    onWaiting(fixed);
+    return () => onWaiting(false);
+  }, [fixed, onWaiting]);
   const [shareId, setShareId] = useState(shares[0]!.id);
   const [doneOn, setDoneOn] = useState(today);
   const [amount, setAmount] = useState('');
@@ -281,45 +276,46 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
   const unit = shares.find((share) => share.id === shareId)?.unit ?? '';
 
   const submit = () => {
-    if (!ok || quantity === null || record.isPending) {
+    if (!ok || quantity === null) {
       return;
     }
-    const body = { doneOn, quantity, pkStartM: pkStart, pkEndM: pkEnd, note: note.trim() || null };
-    const key = attempt === null || sameEntry(attempt, shareId, body) ? clientId : crypto.randomUUID();
-    setClientId(key);
-    setAttempt({ shareId, body });
-    record.mutate(
-      { shareId, data: { ...body, clientId: key } },
-      {
-        onSuccess: () => {
-          renew();
-          setAmount('');
-          setStart('');
-          setEnd('');
-          setNote('');
-        },
-        onError: (error) => {
+    const entry = held ?? {
+      shareId,
+      data: { clientId: crypto.randomUUID(), doneOn, quantity, pkStartM: pkStart, pkEndM: pkEnd, note: note.trim() || null },
+    };
+    record.mutate(entry, {
+      onSuccess: clear,
+      onError: (error) => {
+        if (!savedNothing(error)) {
+          setHeld(entry);
+        } else if (clientIdTaken(error)) {
           // The key refused: nothing of this entry was recorded — sent again, it goes under a new one.
-          if (clientIdTaken(error)) {
-            renew();
-          }
-        },
+          setHeld(null);
+        }
       },
-    );
+    });
+  };
+  const clear = () => {
+    setHeld(null);
+    setAmount('');
+    setStart('');
+    setEnd('');
+    setNote('');
+  };
+  const giveUp = () => {
+    // It may be there: the quantities say so before anyone types it again.
+    refresh();
+    setLeaving(false);
+    record.reset();
+    clear();
   };
 
   return (
     <Card>
       <CardBody className="flex flex-col gap-3">
         <h2 className="font-semibold">{t('recordTitle')}</h2>
-        {record.isError && (
-          <Alert tone="danger">
-            {keyTaken ? t('clientIdTaken') : answerLost(record.error) ? t('mayBeRecorded') : why ? tForm(why) : t('saveError')}
-          </Alert>
-        )}
         {record.isSuccess && <Alert tone="success">{t('recorded')}</Alert>}
-        {/* Closed while it goes: what is typed then would be cleared with what was recorded. */}
-        <fieldset disabled={record.isPending} className="flex min-w-0 flex-col gap-3">
+        <fieldset disabled={fixed} className="flex min-w-0 flex-col gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <Select
               label={t('item')}
@@ -367,12 +363,36 @@ function RecordForm({ worksiteId, shares }: { worksiteId: string; shares: ITaskC
           </div>
           <Field label={t('note')} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} />
         </fieldset>
-        <div className="flex justify-end">
+        {held && <Alert tone="signal">{t('mayBeRecorded')}</Alert>}
+        {record.isError && savedNothing(record.error) && (
+          <Alert tone="danger">{keyTaken ? t('clientIdTaken') : why ? tForm(why) : t('saveError')}</Alert>
+        )}
+        <div className="flex justify-end gap-2">
+          {record.isPaused ? (
+            // Waiting for the network, nothing has left: the entry opens again.
+            <Button onClick={record.takeBack}>{t('cancel')}</Button>
+          ) : (
+            held && (
+              <Button onClick={() => setLeaving(true)} disabled={record.isPending}>
+                {t('giveUp')}
+              </Button>
+            )
+          )}
           <Button variant="primary" loading={record.isPending} disabled={!ok} onClick={submit}>
-            {t('record')}
+            {t(held ? 'sendAgain' : 'record')}
           </Button>
         </div>
       </CardBody>
+      <ConfirmDialog
+        open={leaving}
+        tone="danger"
+        title={t('giveUpTitle')}
+        description={t('giveUpDescription')}
+        confirmLabel={t('giveUp')}
+        cancelLabel={t('giveUpBack')}
+        onConfirm={giveUp}
+        onCancel={() => setLeaving(false)}
+      />
     </Card>
   );
 }

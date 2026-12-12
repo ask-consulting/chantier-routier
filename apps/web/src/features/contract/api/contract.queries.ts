@@ -125,6 +125,12 @@ export function useRecordQuantity(worksiteId: string) {
   });
 }
 
+/** Reads the quantities again, when one may have been recorded without our knowing. */
+export function useRefreshContract(worksiteId: string): () => void {
+  const queryClient = useQueryClient();
+  return () => void refresh(queryClient, worksiteId);
+}
+
 export function useCorrectQuantity(worksiteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
