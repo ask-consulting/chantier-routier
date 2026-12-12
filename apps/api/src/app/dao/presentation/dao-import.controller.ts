@@ -83,6 +83,7 @@ export class DaoImportController {
   @ApiResponse({ status: 201, description: 'The draft, `reading`' })
   @ApiResponse({ status: 400, description: 'No file, another type, too many files, or past the bytes: 22 MB a PDF, 2 MB the .xlsx, 60 MB in all' })
   @ApiResponse({ status: 403, description: 'Not on every worksite' })
+  @ApiResponse({ status: 409, description: 'No room left: among the drafts of the company, `daoImport.errors.draftsFull`, or in its space, `form.errors.storageQuotaExceeded`' })
   @ApiResponse({ status: 429, description: 'Another upload of the company, or two in all, under way' })
   upload(
     @CurrentUser('id') id: string,

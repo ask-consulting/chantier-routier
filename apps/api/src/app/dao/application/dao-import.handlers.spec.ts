@@ -1,6 +1,6 @@
 import { compoundFile, wordDocument } from '../domain/cfb-fixtures';
 import { describe, expect, it, vi } from 'vitest';
-import { baseGrant, DAO_IMPORT_LIMITS, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
+import { baseGrant, DAO_IMPORT_ERRORS, DAO_IMPORT_LIMITS, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
 import { StorageQuotaExceededException } from '../../files/domain/file.exceptions';
 import type { BlobStore, FileStore } from '../../files/domain/file.ports';
 import { DaoImportAlreadyValidatedException, DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException, DaoImportUnderReadingException } from '../domain/dao-import.exceptions';
@@ -36,7 +36,7 @@ async function* arriving(files: ArrivingFile[]): AsyncGenerator<ArrivingFile> {
   yield* files;
 }
 
-function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?: boolean; openLate?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void>; deleteFails?: boolean; removeFails?: boolean } = {}) {
+function setUp(options: { usedBytes?: number; draftsBytes?: number; quotaBytes?: number; createFails?: boolean; openLate?: boolean; gate?: DaoUploadGate; putWaits?: Promise<void>; createWaits?: Promise<void>; deleteFails?: boolean; removeFails?: boolean } = {}) {
   const blobs = new Map<string, number>();
   const deleted: string[] = [];
   const created: DaoImportRecord[] = [];
@@ -120,7 +120,7 @@ function setUp(options: { usedBytes?: number; quotaBytes?: number; createFails?:
       return Object.assign(record, { status: 'reading' as const, failure: null, attempts: 0 });
     },
   };
-  const fileStore = { spaceUsed: async () => options.usedBytes ?? 0 } as FileStore;
+  const fileStore = { spaceUsed: async () => ({ files: options.usedBytes ?? 0, drafts: options.draftsBytes ?? 0 }) } as FileStore;
   const config = { getOrThrow: () => ({ quotaBytes: options.quotaBytes ?? 1024 * 1024 * 1024 }) };
   const handler = new UploadDaoImportHandler(drafts, store, fileStore, config as never, options.gate ?? new DaoUploadGate());
   return { handler, blobs, deleted, created, sending, drafts };
@@ -206,6 +206,22 @@ describe('sending a tender file (docs/29)', () => {
       StorageQuotaExceededException,
     );
     expect(blobs.size).toBe(0);
+  });
+
+  it('refuses what the company’s drafts have no room for, whatever its space holds, and keeps none of it', async () => {
+    const two = [{ name: 'a.pdf', bytes: pdf(16) }, { name: 'b.pdf', bytes: pdf(16) }];
+    const size = two.reduce((sum, { bytes }) => sum + bytes.length, 0);
+    const past = setUp({ draftsBytes: DAO_IMPORT_LIMITS.companyDraftsBytes - size + 1 });
+    await expect(past.handler.execute(new UploadDaoImportCommand(ADMIN, arriving(two)))).rejects.toMatchObject({ kind: 'conflict', fieldErrors: [{ field: 'files', code: DAO_IMPORT_ERRORS.draftsFull }] });
+    expect([past.blobs.size, past.created.length, past.sending.size]).toEqual([0, 0, 0]);
+
+    // To the byte; and the files of the worksites take nothing of the drafts' own room.
+    const fits = setUp({ draftsBytes: DAO_IMPORT_LIMITS.companyDraftsBytes - size, usedBytes: DAO_IMPORT_LIMITS.companyDraftsBytes });
+    await expect(fits.handler.execute(new UploadDaoImportCommand(ADMIN, arriving(two)))).resolves.toMatchObject({ status: 'reading' });
+  });
+
+  it('has room for several drafts of the largest size', () => {
+    expect(DAO_IMPORT_LIMITS.companyDraftsBytes).toBeGreaterThanOrEqual(3 * DAO_IMPORT_LIMITS.draftBytes);
   });
 
   it('takes nothing back once the draft is being opened: an opening that fails, or comes past its time, leaves it whole to the purge', async () => {

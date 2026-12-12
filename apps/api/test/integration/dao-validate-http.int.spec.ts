@@ -83,7 +83,7 @@ describe('a tender file validated into a worksite, through HTTP', () => {
         { provide: WORKSITE_LOCATOR, useValue: new PrismaWorksiteLocator(h.prisma) },
         { provide: DAO_IMPORT_PORT, useValue: drafts },
         { provide: BLOB_STORE, useValue: blobs },
-        { provide: FILE_STORE, useValue: { spaceUsed: async () => 0 } },
+        { provide: FILE_STORE, useValue: { spaceUsed: async () => ({ files: 0, drafts: 0 }) } },
         { provide: SESSION_LIVENESS, useValue: new PrismaSessionLiveness(new IdentityPrismaService(h.prisma, h.tenant)) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
@@ -186,12 +186,12 @@ describe('a tender file validated into a worksite, through HTTP', () => {
       const a = await aCompany();
       const d = await aReadDraft(a.organizationId, a.adminId);
       const keys = await keysOf(d.id);
-      expect(await space(a.organizationId)).toBe(6_000);
+      expect(await space(a.organizationId)).toEqual({ files: 0, drafts: 6_000 });
       expect((await remove(a.admin, d.id)).statusCode).toBe(204);
       expect(keys).toHaveLength(3);
       expect(store.deleted.filter((key) => key.includes(d.id)).sort()).toEqual(keys);
       expect(await h.base.daoImport.count({ where: { id: d.id } })).toBe(0);
-      expect(await space(a.organizationId)).toBe(0);
+      expect(await space(a.organizationId)).toEqual({ files: 0, drafts: 0 });
       expect((await remove(a.admin, d.id)).statusCode).toBe(404);
 
       const failed = await aReadDraft(a.organizationId, a.adminId);
@@ -239,7 +239,7 @@ describe('a tender file validated into a worksite, through HTTP', () => {
       expect((await validate(a.admin, d.id, aBody())).statusCode).toBe(404);
       expect((await remove(a.admin, d.id)).statusCode).toBe(404);
       // Its files are still there, and still count.
-      expect(await space(a.organizationId)).toBe(6_000);
+      expect(await space(a.organizationId)).toEqual({ files: 0, drafts: 6_000 });
       expect(await h.base.daoImport.findUniqueOrThrow({ where: { id: d.id } })).toMatchObject({ status: 'uploading', proposal: null });
 
       // An upload still within its time neither opens it nor adds to it.
@@ -253,7 +253,7 @@ describe('a tender file validated into a worksite, through HTTP', () => {
       await purge.run();
       expect(store.deleted.filter((key) => key.includes(d.id)).sort()).toEqual(keys);
       expect(await h.base.daoImport.count({ where: { id: d.id } })).toBe(0);
-      expect(await space(a.organizationId)).toBe(0);
+      expect(await space(a.organizationId)).toEqual({ files: 0, drafts: 0 });
     });
 
     const row = (id: string) => Prisma.sql`SELECT "id" FROM "public"."dao_imports" WHERE "id" = ${id}::uuid FOR UPDATE`;
@@ -306,7 +306,7 @@ describe('a tender file validated into a worksite, through HTTP', () => {
     expect(await h.base.daoImport.findUniqueOrThrow({ where: { id: d.id } })).toMatchObject({ worksiteId, validatedById: a.adminId, validateRequestId: body.requestId });
 
     // The bytes moved from the draft to the files: never twice, never out of the quota.
-    expect([quotaBefore, await h.as(a.organizationId, () => new FileRepository(h.prisma).spaceUsed())]).toEqual([6_000, 6_000]);
+    expect([quotaBefore, await h.as(a.organizationId, () => new FileRepository(h.prisma).spaceUsed())]).toEqual([{ files: 0, drafts: 6_000 }, { files: 6_000, drafts: 0 }]);
   });
 
   it('answers the same worksite to the same key and body, refuses the key with another body, and another key on a validated draft', async () => {

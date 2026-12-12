@@ -22,7 +22,7 @@ import { StorageConfig } from '@config/storage.config';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { StorageQuotaExceededException, StorageUnavailableException } from '../../files/domain/file.exceptions';
 import { BLOB_STORE, BlobStore, FILE_STORE, FileStore } from '../../files/domain/file.ports';
-import { DaoImportAlreadyValidatedException, DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException, DaoImportUnderReadingException } from '../domain/dao-import.exceptions';
+import { DaoImportAlreadyValidatedException, DaoImportFileException, DaoImportForbiddenException, DaoImportNotFailedException, DaoImportReadAgainSpentException, DaoImportUnderReadingException, DaoImportDraftsFullException } from '../domain/dao-import.exceptions';
 import { ContractImportGate } from '../../contract/application/contract-import.gate';
 import { DAO_IMPORT_PORT, DaoImportFileRecord, DaoImportPort, DaoImportRecord } from '../domain/dao-import.port';
 import { isWordDocument } from '../domain/cfb.cjs';
@@ -194,7 +194,10 @@ export class UploadDaoImportHandler implements ICommandHandler<UploadDaoImportCo
         if (file.bytes.length > maxBytes || total > DAO_IMPORT_LIMITS.draftBytes) {
           throw new DaoImportFileException('tooLarge');
         }
-        if (used + total > this.quotaBytes) {
+        if (used.drafts + total > DAO_IMPORT_LIMITS.companyDraftsBytes) {
+          throw new DaoImportDraftsFullException();
+        }
+        if (used.files + used.drafts + total > this.quotaBytes) {
           throw new StorageQuotaExceededException();
         }
         cut.throwIfAborted();

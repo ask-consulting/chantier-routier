@@ -10,6 +10,7 @@ import {
   FILE_REPOSITORY,
   FileRepositoryPort,
   FileStore,
+  SpaceUsed,
   UNCLAIMED_FILE_GRACE_DAYS,
 } from '../domain/file.ports';
 
@@ -34,7 +35,7 @@ export class FileStoreService implements FileStore {
     this.ttlSeconds = config.getOrThrow<StorageConfig>('storage').urlTtlSeconds;
   }
 
-  spaceUsed(): Promise<number> {
+  spaceUsed(): Promise<SpaceUsed> {
     return this.files.spaceUsed();
   }
 

@@ -64,6 +64,8 @@ export const DAO_IMPORT_LIMITS = {
   pdfPages: 600,
   /** Every file of a draft together. */
   draftBytes: 60 * 1024 * 1024,
+  /** Every draft of a company not validated yet, together: past it, one goes before another comes (provisional). */
+  companyDraftsBytes: 200 * 1024 * 1024,
   /** A file's name as shown, once cleaned. */
   originalName: 255,
   /** The tender's lots a draft lists. */
@@ -89,6 +91,8 @@ export const DAO_IMPORT_ERRORS = {
   tooManyFiles: 'daoImport.errors.tooManyFiles',
   busy: 'daoImport.errors.busy', // 429: another upload of the company, or two in all, under way
   tooLarge: 'daoImport.errors.tooLarge',
+  /** 409 at the upload, field `files`: the company's drafts take all `companyDraftsBytes` gives them — one is deleted or validated first. */
+  draftsFull: 'daoImport.errors.draftsFull',
   /** 409 on `…/read`: only a failed draft is read again. */
   notFailed: 'daoImport.errors.notFailed',
   /** 409 on `…/read`: read again `DAO_IMPORT_LIMITS.readAgains` times already. */

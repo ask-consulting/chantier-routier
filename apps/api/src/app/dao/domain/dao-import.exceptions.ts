@@ -13,6 +13,16 @@ export class DaoImportFileException extends DomainException {
   }
 }
 
+/** No room left among the company's drafts: 409, nothing kept — one deleted or validated makes some. */
+export class DaoImportDraftsFullException extends DomainException {
+  readonly kind: DomainErrorKind = 'conflict';
+
+  constructor() {
+    const message = 'The tender drafts of the company take all the room they may';
+    super(message, [{ field: 'files', code: DAO_IMPORT_ERRORS.draftsFull, message }]);
+  }
+}
+
 /** Sending a tender file makes a worksite once validated: its permissions on every worksite, not one. */
 export class DaoImportForbiddenException extends DomainException {
   readonly kind: DomainErrorKind = 'forbidden';

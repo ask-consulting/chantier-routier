@@ -106,8 +106,8 @@ describe('the drafts of a tender file, in Postgres', () => {
   it('counts the bytes of its company’s drafts in the company’s space', async () => {
     const [a, b] = [await aDraft(), await aDraft()];
     const files = new FileRepository(h.prisma);
-    expect(await h.as(a.organizationId, () => files.spaceUsed())).toBe(150);
-    expect(await h.as(b.organizationId, () => files.spaceUsed())).toBe(150);
+    expect(await h.as(a.organizationId, () => files.spaceUsed())).toEqual({ files: 0, drafts: 150 });
+    expect(await h.as(b.organizationId, () => files.spaceUsed())).toEqual({ files: 0, drafts: 150 });
   });
 
   it('refuses a file under another company’s draft, and a draft failed without its reason', async () => {
