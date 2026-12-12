@@ -1,3 +1,6 @@
+import { Locale } from '@chantia/shared';
+import { translate } from '@/shared/i18n/i18n';
+
 /**
  * Every address the app opens has its screen: a route removed — the demo's
  * feed, its posts, its notifications — leaves no button that leads nowhere.
@@ -42,6 +45,21 @@ describe('the app’s addresses', () => {
       expect(ROUTES.has(gone)).toBe(false);
     }
     expect(ROUTES.has('/menu')).toBe(true);
+  });
+
+  it('each screen is declared under the session’s guard — but the two opened without one', () => {
+    const layout = readFileSync(join(SRC, 'app', '_layout.tsx'), 'utf8');
+    const names = (block: string) => [...block.matchAll(/<Stack\.Screen\s+name="([^"]+)"/g)].map((found) => found[1]!);
+    const [, without, within] = /<Stack\.Protected guard=\{!signedIn\}>(.*?)<\/Stack\.Protected>.*?<Stack\.Protected guard=\{signedIn\}>(.*?)<\/Stack\.Protected>/s.exec(layout)!;
+    expect(names(without!)).toEqual(['sign-in', 'invitation']);
+    const screens = files(join(SRC, 'app')).map((file) => relative(join(SRC, 'app'), file).replace(/\.tsx$/, ''));
+    const own = screens.filter((name) => name !== '_layout' && !name.startsWith('(tabs)/') && !names(without!).includes(name));
+    expect(own.length).toBeGreaterThan(25);
+    expect(names(within!).sort()).toEqual(['(tabs)', ...own].sort());
+    // Its title said in both languages: a key missing comes back as itself.
+    const titles = [...layout.matchAll(/title: t\('([^']+)'\)/g)].map((found) => found[1]!);
+    expect(titles.length).toBeGreaterThan(25);
+    expect(titles.filter((key) => translate(Locale.FRENCH, key) === key || translate(Locale.ARABIC, key) === key)).toEqual([]);
   });
 
   it('reads them however they are written', () => {

@@ -1,5 +1,6 @@
 import { HseEventKind, type ICancelHseEvent, type ICorrectHseEvent, type IHseEvent } from '@chantia/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useOnlyThisScope, type HseScope } from './rights';
 import { cancelHseEvent, correctHseEvent, fetchHseEvents, fetchSafetyTalks } from './api';
 
 const KINDS: readonly string[] = Object.values(HseEventKind);
@@ -14,27 +15,31 @@ export const knownEvents = (events: readonly IHseEvent[]): IHseEvent[] => events
  */
 export const hseEventsKey = (accountId: string, worksiteId: string) => ['hse', accountId, worksiteId] as const;
 
-export function useHseEvents(accountId: string, worksiteId: string, enabled: boolean) {
-  return useQuery({
-    queryKey: hseEventsKey(accountId, worksiteId),
+export function useHseEvents(accountId: string, worksiteId: string, scope: HseScope | null) {
+  const events = useQuery({
+    queryKey: [...hseEventsKey(accountId, worksiteId), scope],
     queryFn: async ({ signal }) => knownEvents(await fetchHseEvents(worksiteId, signal)),
-    enabled,
+    enabled: scope !== null,
     gcTime: 60_000,
   });
+  useOnlyThisScope(hseEventsKey(accountId, worksiteId), scope, events.failureReason);
+  return events;
 }
 
 export const hseTalksKey = (accountId: string, worksiteId: string) => ['hse', accountId, 'talks', worksiteId] as const;
 
 /** The worksite's safety talks, page by page back in time: in memory only, as the reports. */
-export function useSafetyTalks(accountId: string, worksiteId: string, enabled: boolean) {
-  return useInfiniteQuery({
-    queryKey: hseTalksKey(accountId, worksiteId),
+export function useSafetyTalks(accountId: string, worksiteId: string, scope: HseScope | null) {
+  const talks = useInfiniteQuery({
+    queryKey: [...hseTalksKey(accountId, worksiteId), scope],
     queryFn: ({ pageParam, signal }) => fetchSafetyTalks(worksiteId, pageParam, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
-    enabled,
+    enabled: scope !== null,
     gcTime: 60_000,
   });
+  useOnlyThisScope(hseTalksKey(accountId, worksiteId), scope, talks.failureReason);
+  return talks;
 }
 
 /** Cancelling a report, online only; the list is read again whatever the answer — another may have cancelled it first. */

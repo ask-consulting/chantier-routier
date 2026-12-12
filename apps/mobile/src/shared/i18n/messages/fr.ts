@@ -1456,6 +1456,7 @@ export const fr = {
       openPhoto: 'Ouvrir la photo {number}',
       photoFailed: 'Photo {number} indisponible, réessayer',
       photoGone: 'Photo {number} introuvable',
+      photoRefused: '{photo} : accès réservé',
       photosReserved: { one: '{count} photo — réservée', other: '{count} photos — réservées' },
       reportedBy: 'Déclarée par {name}, le {date}',
       reportedNoAuthor: 'Déclarée le {date}',

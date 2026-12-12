@@ -112,7 +112,8 @@ export default function RootLayout() {
  * Signed in, the app; signed out, the sign-in screen alone. The guards are
  * the session's: when it ends — signed out, expired, revoked — the protected
  * screens leave the navigation, history included, and nothing of the
- * previous account stays one « back » away.
+ * previous account stays one « back » away. A screen not declared here is
+ * under no guard: `test/guards/routes.spec.ts` refuses one.
  */
 const clearCache = () => queryClient.clear();
 const ended = (reason: SessionEnd, accountId: string | null) => sessionEnded(reason, accountId, clearCache);
@@ -183,6 +184,19 @@ function Screens() {
             <Stack.Screen name="my-reimbursements" options={{ title: t('screens.myReimbursements'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="pending" options={{ title: t('screens.pending'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="planning" options={{ title: t('screens.planning'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="contract" options={{ title: t('contract.title'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="clients/index" options={{ title: t('clients.title'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="clients/[id]" options={{ title: t('clients.title'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="client-contacts" options={{ title: t('clientContacts.title'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="measurements" options={{ title: t('measurements.title'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="measurement" options={{ title: t('measurements.title'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="site-costs" options={{ title: t('siteCosts.title'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="site-equipment" options={{ title: t('siteEquipment.title'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="site-materials" options={{ title: t('siteMaterials.title'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="hse" options={{ title: t('compose.problem.label'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="hse-events" options={{ title: t('hse.read.open'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="hse-talks" options={{ title: t('hse.talks.open'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="safety-talk" options={{ title: t('hse.talk.title'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="settings/index" options={{ title: t('screens.settings'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="settings/password" options={{ title: t('screens.password'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="settings/privacy" options={{ title: t('screens.privacy'), headerBackTitle: t('screens.back') }} />
