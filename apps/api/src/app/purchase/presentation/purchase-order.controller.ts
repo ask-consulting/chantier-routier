@@ -1,12 +1,14 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Param, Post, Res } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { FastifyReply } from 'fastify';
 import { grantAllows, IAccessGrant, IPurchaseOrder, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import {
   CancelPurchaseOrderCommand,
   GetPurchaseOrderQuery,
   GetPurchaseOrdersQuery,
+  IssuedOrderResult,
   IssuePurchaseOrderCommand,
 } from '../application/purchase-order.messages';
 import { CancelPurchaseOrderDto, IssuePurchaseOrderDto } from './purchase-order.dto';
@@ -57,15 +59,19 @@ export class PurchaseOrderController {
     summary: 'Issue a purchase order',
     description: 'Numbered per company and year (BC-2026-0007). Unit, price and line totals are frozen.',
   })
+  @ApiResponse({ status: 201, description: 'Issued' })
+  @ApiResponse({ status: 200, description: 'Already issued under this `clientId`, by the caller, on this worksite, with the same content: that order' })
+  @ApiResponse({ status: 409, description: 'The `clientId` was used for another order (clientIdTaken)' })
   @ApiResponse({ status: 400, description: 'No line, a bad quantity or price, an unknown supplier or material' })
-  issue(
+  async issue(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') userId: string,
     @CurrentUser('grant') grant: IAccessGrant,
     @Param('worksiteId', UuidPipe) worksiteId: string,
     @Body() dto: IssuePurchaseOrderDto,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<IPurchaseOrder> {
-    return this.commandBus.execute(
+    const { order, replayed } = await this.commandBus.execute<IssuePurchaseOrderCommand, IssuedOrderResult>(
       new IssuePurchaseOrderCommand(
         organizationId,
         worksiteId,
@@ -74,6 +80,10 @@ export class PurchaseOrderController {
         grantAllows(grant, Permission.BUDGET_READ, worksiteId),
       ),
     );
+    if (replayed) {
+      reply.status(HttpStatus.OK);
+    }
+    return order;
   }
 
   @Post('purchase-orders/:id/cancel')

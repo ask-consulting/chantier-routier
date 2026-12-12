@@ -59,7 +59,20 @@ export interface ICreatePurchaseOrderLine {
   unitPrice: number;
 }
 
+/**
+ * `POST /worksites/:worksiteId/purchase-orders`, under `purchase:order`: 201
+ * with the order, or 200 with the one already issued under this `clientId`.
+ */
 export interface ICreatePurchaseOrder {
+  /**
+   * Chosen by the client, once per order, and sent again with every retry: the
+   * same key, by the same author on the same worksite with the same content,
+   * gives back the order already issued (200) as it is now — cancelled or
+   * closed since included —, never a second one nor another number. Any other
+   * use of the key: 409 `purchases.errors.clientIdTaken`, field `clientId`,
+   * and nothing is issued.
+   */
+  clientId?: string | null;
   supplierId: string;
   /** `YYYY-MM-DD`. */
   orderedOn: string;

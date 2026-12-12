@@ -11,7 +11,7 @@ import {
 } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { MaterialRef, NewPurchaseOrder } from '../domain/purchase-order';
-import { PurchaseOrderPort } from '../domain/purchase-order.port';
+import { IssuedOrder, PurchaseOrderPort } from '../domain/purchase-order.port';
 
 const FULL = {
   supplier: { select: { name: true } },
@@ -134,6 +134,11 @@ export class PurchaseOrderRepository implements PurchaseOrderPort {
   async findById(id: string): Promise<IPurchaseOrder | null> {
     const row = await this.prisma.purchaseOrder.findFirst({ where: { id }, include: FULL });
     return row ? toPurchaseOrder(row) : null;
+  }
+
+  async findIssued(id: string): Promise<IssuedOrder | null> {
+    const row = await this.prisma.purchaseOrder.findFirst({ where: { id }, include: FULL });
+    return row ? { order: toPurchaseOrder(row), createdById: row.createdById } : null;
   }
 
   async listForWorksite(worksiteId: string): Promise<IPurchaseOrder[]> {

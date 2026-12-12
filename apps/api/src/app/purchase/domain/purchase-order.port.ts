@@ -1,6 +1,11 @@
 import { IPurchaseOrder, MaterialUnit } from '@chantia/shared';
 import { MaterialRef, NewPurchaseOrder } from './purchase-order';
 
+export interface IssuedOrder {
+  order: IPurchaseOrder;
+  createdById: string;
+}
+
 /**
  * Purchase orders, scoped to the caller's company by the `purchase_orders`
  * table (docs/09). Reads return the full order, prices included: withholding
@@ -14,6 +19,8 @@ export interface PurchaseOrderPort {
   /** Gives the order the next number of its year, and writes it with its lines — atomically. */
   issue(order: NewPurchaseOrder, year: number): Promise<IPurchaseOrder>;
   findById(id: string): Promise<IPurchaseOrder | null>;
+  /** The order with who issued it, to tell a resend from another order. */
+  findIssued(id: string): Promise<IssuedOrder | null>;
   /** Newest first. */
   listForWorksite(worksiteId: string): Promise<IPurchaseOrder[]>;
   /** `null` when the order is not found. */
