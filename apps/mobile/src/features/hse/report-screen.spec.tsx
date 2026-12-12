@@ -10,6 +10,7 @@ import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { fr } from '@/shared/i18n/messages/fr';
 import { dayOf } from '@/shared/lib/site-day';
 import { resumeWrites } from '@/shared/offline/outbox';
+import { holdClock } from '@/test/clock';
 import { File, files } from '@/test/file-system';
 import { manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
@@ -109,6 +110,7 @@ beforeEach(async () => {
 afterEach(() => {
   api.restore();
   renewals.restore();
+  jest.useRealTimers();
 });
 
 /** The app around the report's screen, or with that screen left. */
@@ -134,6 +136,8 @@ const describeIt = async (words: string) => fireEvent.changeText(screen.getByLab
 
 describe('a safety report from the « + » (docs/36 §4)', () => {
   it('a near miss: three fields — no victim, no severity asked or sent', async () => {
+    // The clock held: the minute offered when the screen opens is the one looked for after the send.
+    holdClock(new Date(`${siteDay()}T11:00:00Z`));
     const view = await open();
     await fireEvent.press(screen.getByText('Presqu’accident'));
     expect(screen.queryByText('Qui a été blessé')).toBeNull();

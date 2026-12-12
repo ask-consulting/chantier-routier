@@ -222,6 +222,22 @@ describe('the site journal, a note', () => {
     await waitFor(() => expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/')]));
   });
 
+  it('left right after it is saved, and the photo cannot be moved: no copy stays on the phone', async () => {
+    await open();
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await screen.unmount();
+    letGo('refused');
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
   it('not saved for its photo: said, and the photo goes when the form is left', async () => {
     await open();
     await fireEvent.press(await screen.findByText('Incident'));

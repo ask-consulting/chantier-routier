@@ -1,7 +1,7 @@
 import { ApiError, Permission, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, type IJournalEntry, type IJournalFacts, type IJournalWeather } from '@chantia/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { NetworkError } from '@/shared/api/http-client';
@@ -10,6 +10,7 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { dayOf } from '@/shared/lib/site-day';
 import { radius, space, type Tone } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
+import { RemotePhoto } from '@/shared/ui/remote-photo';
 import { fetchJournalDay } from '../api';
 import { forgetDay, keepDay, readDay, type KeptDay, type KeptEntry } from '../offline/kept-day';
 import { correctedBy, formatDay, keptSaid, nextDay, siteTime } from '../model/day';
@@ -253,7 +254,7 @@ function Entry({
       {entry.photos && entry.photos.length > 0 && (
         <View style={styles.row}>
           {entry.photos.map((photo, at) => (
-            <Image key={photo.fileId} source={{ uri: photo.url }} onError={onPhotoError} style={styles.thumb} accessibilityLabel={t('journal.photo', { number: at + 1 })} />
+            <RemotePhoto key={photo.fileId} url={photo.url} onError={onPhotoError} style={styles.thumb} label={t('journal.photo', { number: at + 1 })} />
           ))}
         </View>
       )}

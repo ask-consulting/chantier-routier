@@ -548,6 +548,22 @@ describe('DeliveryScreen, on the API', () => {
     await waitFor(() => expect(files.has(PHOTO_1)).toBe(true));
   });
 
+  it('left right after it is saved, and the photo cannot be moved: no copy stays on the phone', async () => {
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    goOffline();
+    await fireEvent.changeText(screen.getByLabelText(GRAVEL_FIELD), '40');
+    files.set('file:///note.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
+    await screen.unmount();
+    letGo('refused');
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
   it('records nothing of a reception given up while its photo was on its way', async () => {
     const upload = heldUpload();
     api.onPost(RECORD_URL).reply(201, delivered('d-new'));
@@ -670,6 +686,23 @@ describe('DeliveryScreen, on the API', () => {
     expect(await screen.findByText(/reçue contre BC-2026-0007/)).toBeTruthy();
     expect(posts(FILES_URL)).toHaveLength(1);
     expect(JSON.parse(posts(RECORD_URL)[0]!.data as string)).toEqual(expect.objectContaining({ clientId: 'key-1', noteFileId: 'file-2' }));
+  });
+
+  it('a photo retaken that cannot be moved: the reception still asks for one, no copy stays', async () => {
+    await open();
+    await receiveOffline();
+    files.clear();
+    goOnline();
+    await screen.findAllByText(LOST);
+
+    picked.photos = [{ uri: 'file:///again.jpg', name: 'IMG_2.jpg' }];
+    files.set('file:///again.jpg', { modificationTime: 0 });
+    const move = jest.spyOn(PhoneFile.prototype, 'move').mockRejectedValue(new Error('disk is full'));
+    await fireEvent.press(screen.getByText('Reprendre la photo'));
+    await waitFor(() => expect(move).toHaveBeenCalled());
+    move.mockRestore();
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+    expect(screen.getAllByText(LOST).length).toBeGreaterThan(0);
   });
 
   it('sends one whose photo is lost without it only when the person says so', async () => {

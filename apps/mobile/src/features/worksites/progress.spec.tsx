@@ -374,6 +374,19 @@ describe('a control, checked on the site', () => {
     await waitFor(() => expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/')]));
   });
 
+  it('left right after it is saved, and the photo cannot be moved: no copy stays on the phone', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await screen.unmount();
+    letGo('refused');
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
   it('not saved for its photo: said, and the photo goes when the form is left', async () => {
     api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
     await begin();

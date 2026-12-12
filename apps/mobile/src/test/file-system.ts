@@ -40,20 +40,22 @@ export class File {
   }
 }
 
-/** Every move of a file waits from now on, until the test lets them go — and back to normal then. */
-export function holdMoves(): () => void {
+/** Every move of a file waits from now on, until the test lets them go — or refuses them, the phone full — and back to normal then. */
+export function holdMoves(): (refused?: 'refused') => void {
   const move = File.prototype.move;
   let open = () => {};
-  const passed = new Promise<void>((resolve) => {
+  let refuse = () => {};
+  const passed = new Promise<void>((resolve, reject) => {
     open = resolve;
+    refuse = () => reject(new Error('disk is full'));
   });
   File.prototype.move = async function (this: File, target: File) {
     await passed;
     return move.call(this, target);
   };
-  return () => {
+  return (refused) => {
     File.prototype.move = move;
-    open();
+    (refused ? refuse : open)();
   };
 }
 
