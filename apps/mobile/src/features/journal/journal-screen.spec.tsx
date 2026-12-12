@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { PixelRatio } from 'react-native';
+import { AccessibilityInfo, PixelRatio } from 'react-native';
 import { largeTextProblems } from '@/test/large-text';
 import { Permission, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -100,9 +100,15 @@ describe('the site journal, a note', () => {
     await screen.findByLabelText('Photo 1');
     // The camera's original, with its EXIF, is gone once prepared.
     expect(files.has('file:///camera/a.jpg')).toBe(false);
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
     await fireEvent.press(screen.getByText('Garder la note'));
 
     expect(await screen.findByText('Note gardée sur le téléphone : elle part dès que le réseau le permet.')).toBeTruthy();
+    // Beside the button pressed, not at the top of a long form — and read aloud.
+    const page = JSON.stringify(screen.toJSON());
+    expect(page.indexOf('Note gardée')).toBeGreaterThan(page.indexOf('Ajouter une photo'));
+    expect(announce).toHaveBeenCalledWith('Note gardée sur le téléphone : elle part dès que le réseau le permet.');
+    announce.mockRestore();
     expect(await screen.findByText('1 note pas encore envoyée')).toBeTruthy();
     expect(pendingWrites()).toBe(1);
     expect(posted()).toHaveLength(0);

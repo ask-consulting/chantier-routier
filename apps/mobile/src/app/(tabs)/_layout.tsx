@@ -1,9 +1,10 @@
 import { router, Tabs } from 'expo-router';
 import { HardHat, House, LayoutGrid, Plus, Users } from 'lucide-react-native';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { useColors } from '@/shared/theme/use-colors';
+import { tabBarHeight } from '@/shared/ui/text-room';
 
 /**
  * Five places under the thumb — the same tab bar as the web on a phone:
@@ -16,6 +17,7 @@ export default function TabsLayout() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
+  const { fontScale } = useWindowDimensions();
   return (
     <Tabs
       screenOptions={{
@@ -28,7 +30,8 @@ export default function TabsLayout() {
         tabBarStyle: {
           backgroundColor: colors.surfaceRaised,
           borderTopColor: colors.border,
-          height: 64 + insets.bottom,
+          // A larger text adds to its labels' line.
+          height: tabBarHeight(fontScale, insets.bottom),
           paddingTop: 6,
           paddingBottom: insets.bottom,
         },

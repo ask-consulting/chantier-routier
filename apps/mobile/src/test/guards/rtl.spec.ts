@@ -91,6 +91,16 @@ describe('right to left (the guard)', () => {
     expect(namesSide('      // the account is being left: nothing more to wait for.')).toBe(false);
   });
 
+  it('every arrow that points forward or back turns in Arabic', () => {
+    const arrows = sources(SRC).flatMap((path) =>
+      readFileSync(path, 'utf8')
+        .split('\n')
+        .filter((text) => /<(Chevron|Arrow)(Left|Right)\b/.test(text)),
+    );
+    expect(arrows.length).toBeGreaterThan(3);
+    expect(arrows.filter((text) => !turned.test(text))).toEqual([]);
+  });
+
   it('keeps every allowed line in use: one no longer there leaves the list', () => {
     for (const allowed of ALLOWED) {
       expect(readFileSync(join(SRC, allowed.file), 'utf8').split('\n').some((text) => allowed.line.test(text))).toBe(true);

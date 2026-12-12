@@ -8,6 +8,7 @@ import { screen } from '@testing-library/react-native';
  *
  * - no text forbidden to grow (`allowFontScaling={false}`, a `maxFontSizeMultiplier` under 2);
  * - no fixed `height` around a text: it would cut it — `minHeight` grows with it;
+ * - two buttons with words on one row that does not wrap: the last one leaves the screen, or its words are cut;
  * - a target a finger presses is 44 pt at least, high and wide, `hitSlop` included, when its size is set.
  *
  * A picture's text is left out — an avatar's letters are drawn to fit it, the
@@ -24,6 +25,8 @@ const textOf = (node: Host): string =>
   node.children.map((child) => (typeof child === 'string' ? child : textOf(child))).join('').slice(0, 60);
 
 const holdsText = (node: Host): boolean => node.children.some((child) => typeof child === 'string' || (child.type === 'Text' ? true : holdsText(child)));
+
+const isPressed = ({ props }: Host): boolean => typeof props.onClick === 'function' || props.accessibilityRole === 'button' || props.accessibilityRole === 'link';
 
 const flat = (style: unknown): Record<string, unknown> => (StyleSheet.flatten(style as never) ?? {}) as Record<string, unknown>;
 
@@ -50,7 +53,11 @@ export function largeTextProblems(): string[] {
       return;
     }
     const style = flat(node.props.style);
-    const pressed = typeof node.props.onClick === 'function' || node.props.accessibilityRole === 'button' || node.props.accessibilityRole === 'link';
+    const pressed = isPressed(node);
+    const worded = node.children.filter((child): child is Host => typeof child !== 'string' && isPressed(child) && holdsText(child));
+    if (style.flexDirection === 'row' && style.flexWrap !== 'wrap' && worded.length > 1) {
+      found.push(`buttons on a row that does not wrap: « ${worded.map(textOf).join(' » « ')} »`);
+    }
     if (pressed && node.type !== 'Text') {
       for (const axis of ['height', 'width'] as const) {
         const size = reach(style, axis, node.props.hitSlop);

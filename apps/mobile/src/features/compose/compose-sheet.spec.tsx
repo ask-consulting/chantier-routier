@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, within } from '@testing-library/react-native';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
+import { largeTextProblems } from '@/test/large-text';
 import { resetMocks } from '@/test/mocks';
 import AddSheet from '@/app/compose';
 
@@ -14,6 +15,18 @@ async function sheet(locale: 'fr' | 'ar') {
     </I18nProvider>,
   );
 }
+
+describe('the « + » sheet, on a small phone or with a larger text', () => {
+  it('scrolls: its height is fixed, its last rows stay within reach', async () => {
+    const view = await sheet('fr');
+    // The scroll view is the sheet itself, its rows inside.
+    const root = screen.root!;
+    expect(root.type).toBe('RCTScrollView');
+    expect(within(root).getByText('Causerie sécurité')).toBeTruthy();
+    expect(largeTextProblems()).toEqual([]);
+    await view.unmount();
+  });
+});
 
 describe('the « + » sheet, in the account’s language', () => {
   it('in tounsi: every row and « Bientôt » said in Arabic — no French left', async () => {

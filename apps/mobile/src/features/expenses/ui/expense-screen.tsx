@@ -4,7 +4,7 @@ import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { BrickWall, Camera, CircleCheck, Ellipsis, Forklift, Fuel, Handshake, HardHat, Truck, UserRound, Wrench } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
@@ -22,6 +22,7 @@ import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { TakenPhoto } from '@/shared/ui/taken-photo';
+import { tilesAcross, useTextRoom } from '@/shared/ui/text-room';
 import { expenseKeys, fetchExpenseWorkers, fetchMyExpenses } from '../api';
 import { keepWorkers, readWorkers } from '../offline/storage';
 import { dayOf } from '@/shared/lib/site-day';
@@ -66,6 +67,10 @@ const PAID_FROM = [ExpensePaidFrom.WORKSITE_CASH, ExpensePaidFrom.COMPANY, Expen
 export function ExpenseScreen() {
   const colors = useColors();
   const notKept = useNotKept('expenses');
+  const room = useTextRoom();
+  const { width, fontScale } = useWindowDimensions();
+  // The screen's margins and the card's, on both sides.
+  const across = tilesAcross(width, fontScale, 2 * (space.md + space.lg));
   const { t, locale, formatAmount } = useI18n();
   const { user } = useSession();
   const accountId = user?.id ?? '';
@@ -221,6 +226,7 @@ export function ExpenseScreen() {
                 }}
                 style={[
                   styles.tile,
+                  { width: TILE_WIDTH[across] },
                   on
                     ? { borderWidth: 2, borderColor: colors.primary, backgroundColor: colors.primarySubtle }
                     : { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.surfaceRaised },
@@ -287,7 +293,7 @@ export function ExpenseScreen() {
           <View style={[styles.preview, { backgroundColor: colors.surfaceMuted }]}>
             {photo ? <TakenPhoto photo={photo} style={StyleSheet.absoluteFill} label={t('expense.receipt')} /> : <Camera size={24} color={colors.fgMuted} />}
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={room(80)}>
             <AppText style={{ fontWeight: '600' }}>{t('expense.receipt')}</AppText>
             <AppText variant="muted">{photo ? t('expense.receiptTaken') : t('expense.receiptHint')}</AppText>
           </View>
@@ -374,6 +380,7 @@ function TeamPicker({ team, chosen, onChoose }: { team: ReturnType<typeof useExp
 
 /** The expenses on the phone not yet taken by the API: waiting for the network, or refused — given up by the person. */
 function Waiting() {
+  const room = useTextRoom();
   const { t, locale, formatAmount } = useI18n();
   const words = useKeptWords('expenses');
   const colors = useColors();
@@ -389,7 +396,7 @@ function Waiting() {
       {expenses.map((expense) => (
         <View key={expense.key} style={{ gap: 4 }}>
           <View style={styles.line}>
-            <AppText style={{ flex: 1 }}>
+            <AppText style={room(100)}>
               {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.worksiteName}
             </AppText>
             <AppText style={{ fontWeight: '600' }}>{formatAmount(expense.amount)}</AppText>
@@ -428,6 +435,7 @@ function Waiting() {
 
 /** The person's own last expenses there: online only, held in memory a minute, never on the phone. */
 function MyExpenses({ accountId, worksiteId }: { accountId: string; worksiteId: string }) {
+  const room = useTextRoom();
   const { t, locale, formatAmount } = useI18n();
   const colors = useColors();
   const mine = useQuery({ queryKey: expenseKeys.mine(accountId, worksiteId), queryFn: () => fetchMyExpenses(worksiteId), networkMode: 'online', gcTime: 60_000 });
@@ -440,7 +448,7 @@ function MyExpenses({ accountId, worksiteId }: { accountId: string; worksiteId: 
       <AppText variant="title">{t('expense.mine')}</AppText>
       {recent.map((expense) => (
         <View key={expense.id} style={styles.line}>
-          <View style={{ flex: 1 }}>
+          <View style={room(100)}>
             <AppText style={{ textDecorationLine: expense.cancelledAt ? 'line-through' : 'none' }}>
               {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.spentOn}
             </AppText>
@@ -456,14 +464,16 @@ function MyExpenses({ accountId, worksiteId }: { accountId: string; worksiteId: 
   );
 }
 
+const TILE_WIDTH = { 1: '100%', 2: '48%', 3: '31.5%' } as const;
+
 const styles = StyleSheet.create({
   amount: { minWidth: 80, flexShrink: 1, fontSize: 40, fontWeight: '800', textAlign: 'center' },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  tile: { width: '31.5%', minHeight: 84, borderRadius: radius.surface, alignItems: 'center', justifyContent: 'center', gap: 6, padding: 4 },
+  tile: { minHeight: 84, borderRadius: radius.surface, alignItems: 'center', justifyContent: 'center', gap: 6, padding: 4 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   field: { borderWidth: 1, borderRadius: radius.control, paddingHorizontal: space.md, paddingVertical: space.sm, fontSize: text.md, minHeight: 44 },
-  receipt: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
+  receipt: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
   preview: { width: 60, height: 60, borderRadius: radius.control, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  line: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
   box: { padding: space.md, borderRadius: radius.control },
 });

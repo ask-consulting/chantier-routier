@@ -85,7 +85,7 @@ export function ConsumptionScreen({ worksiteId, taskId, taskLabel }: { worksiteI
   }
   const { value: list, keptAt } = choices.data;
   return (
-    <Screen>
+    <Screen edges={['bottom']}>
       <AppText variant="title">{taskLabel}</AppText>
       {keptAt !== null && <KeptOn at={keptAt} />}
       <Waiting taskId={taskId} />

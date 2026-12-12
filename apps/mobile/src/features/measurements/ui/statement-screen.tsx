@@ -211,6 +211,6 @@ function StatementOf({ accountId, id }: { accountId: string; id: string }) {
 
 const styles = StyleSheet.create({
   card: { padding: space.lg, gap: space.sm },
-  actions: { flexDirection: 'row', gap: space.sm },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   field: { borderWidth: 1, borderRadius: radius.control, padding: space.md, minHeight: 96, fontSize: text.md, textAlignVertical: 'top' },
 });

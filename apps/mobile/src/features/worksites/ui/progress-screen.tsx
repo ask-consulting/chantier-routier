@@ -18,6 +18,7 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, ProgressBar, Screen } from '@/shared/ui/kit';
+import { Said } from '@/shared/ui/said';
 import { recordTaskProgress, worksiteKeys } from '../api';
 import { useCompletions } from '../queries';
 import { progressError, progressLines, stepped, type ProgressLine } from '../model/progress';
@@ -56,7 +57,8 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
       void refetch();
     }
   }, [online, failedOffline, refetch]);
-  const [said, setSaid] = useState<string | null>(null);
+  /** What became of the last gesture, said on the line it was made on. */
+  const [said, setSaid] = useState<{ line: string; key: string } | null>(null);
   const words = useKeptWords('controls');
 
   if (access.state !== 'known') {
@@ -94,26 +96,28 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
       </Screen>
     );
   }
+  const saidWords = (key: string) => t(key === 'controls.kept' ? words(key) : key);
   const lines = progressLines(plan.data.value.lines);
   const keptAt = plan.data.keptAt;
   const readAgain = async () => (await refetch()).data?.keptAt === null;
-  const settled = (key: string) => {
-    setSaid(key);
+  const settled = (line: string, key: string) => {
+    setSaid({ line, key });
     // Read again in every case: saved, it shows; refused, the next try starts from what is there.
     void queryClient.invalidateQueries({ queryKey: planningKey(accountId, worksiteId) });
     void queryClient.invalidateQueries({ queryKey: worksiteKeys.one(accountId, worksiteId) });
     void queryClient.invalidateQueries({ queryKey: worksiteKeys.list(accountId) });
   };
   return (
-    <Screen>
-      {said && <AppText>{t(said === 'controls.kept' ? words(said) : said)}</AppText>}
+    <Screen edges={['bottom']}>
+      {/* Its line gone from the plan read since: still said. */}
+      {said && !lines.some((line) => line.id === said.line) && <Said>{saidWords(said.key)}</Said>}
       {keptAt !== null && <AppText variant="muted">{t('progress.keptAt', { day: formatDay(siteToday(new Date(keptAt)), locale), time: siteTime(new Date(keptAt).toISOString(), locale) })}</AppText>}
       {!online && <AppText variant="muted">{t('progress.offlineChecks')}</AppText>}
       <WaitingChecks worksiteId={worksiteId} />
       {lines.length === 0 ? <AppText variant="muted">{t('progress.noPlan')}</AppText> : null}
       {lines.map((line) => (
         // Keyed by what was read: read again, the line starts from it.
-        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}-${line.completionId ?? ''}`} worksiteId={worksiteId} line={line} online={online} reopen={{ fresh: keptAt === null, readAgain, onSettled: settled }} onSettled={settled} onSaid={setSaid} />
+        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}-${line.completionId ?? ''}`} worksiteId={worksiteId} line={line} online={online} said={said?.line === line.id ? saidWords(said.key) : null} reopen={{ fresh: keptAt === null, readAgain, onSettled: (key) => settled(line.id, key) }} onSettled={(key) => settled(line.id, key)} onSaid={(key) => setSaid(key === null ? null : { line: line.id, key })} />
       ))}
     </Screen>
   );
@@ -123,6 +127,7 @@ function Line({
   worksiteId,
   line,
   online,
+  said,
   reopen,
   onSettled,
   onSaid,
@@ -130,9 +135,10 @@ function Line({
   worksiteId: string;
   line: ProgressLine;
   online: boolean;
+  said: string | null;
   reopen: Reopening;
   onSettled: (key: string) => void;
-  onSaid: (key: string) => void;
+  onSaid: (key: string | null) => void;
 }) {
   const { t } = useI18n();
   const [checking, setChecking] = useState(false);
@@ -146,6 +152,7 @@ function Line({
 
   async function save() {
     setBusy(true);
+    onSaid(null);
     try {
       // The value read with it: changed meanwhile elsewhere, nothing is written over it (409).
       await recordTaskProgress(line.id, value, line.progress);
@@ -240,6 +247,7 @@ function Line({
           </Button>
         </View>
       )}
+      {said && <Said>{said}</Said>}
     </Card>
   );
 }

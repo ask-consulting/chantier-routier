@@ -3,6 +3,7 @@ import { dt } from '@/test/money';
 import { ExpensePaidFrom, ExpenseType, parseExpenseAmount, Permission, type IExpense, type IMyWorksite } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
@@ -12,6 +13,7 @@ import { keepPhoto } from '@/shared/offline/photo-store';
 import { files, File, holdMoves } from '@/test/file-system';
 import { holdPreparation, manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { largeTextProblems } from '@/test/large-text';
 import { fillPhone } from '@/test/phone-full';
 import { dayOf } from '@/shared/lib/site-day';
 import { LOCAL_ERROR_TRIES } from './offline/queue';
@@ -571,6 +573,8 @@ describe('an expense, online', () => {
     await fireEvent.press(screen.getByText('Saisir une autre dépense'));
     await act(async () => goOnline());
     await screen.findByText(/La photo du reçu a disparu du téléphone/);
+    // Its three buttons, and the form under them: none leaves the screen.
+    expect(largeTextProblems()).toEqual([]);
 
     picked.photos = [{ uri: 'file:///camera/nouveau.jpg', name: 'nouveau.jpg' }];
     files.set('file:///camera/nouveau.jpg', { modificationTime: 0 });
@@ -832,5 +836,27 @@ describe('an expense, online', () => {
     expect(await screen.findByText('المحروقات')).toBeTruthy();
     expect(screen.getByText('من جيبي')).toBeTruthy();
     expect(screen.getByText('سجّل المصروف')).toBeTruthy();
+  });
+});
+
+describe('the expense on a small phone, with a larger text', () => {
+  const sizes = Dimensions.get('window');
+  afterEach(() => act(async () => Dimensions.set({ window: sizes })));
+
+  it.each([
+    [360, 1, '31.5%'],
+    [360, 1.3, '48%'],
+    [320, 2, '100%'],
+  ])('%s wide, text at %s: tiles %s wide, so no word is cut; what does not fit beside the receipt goes under it', async (width, fontScale, tile) => {
+    await act(async () => Dimensions.set({ window: { ...sizes, width, fontScale } }));
+    const view = await open();
+    await screen.findByText('RN7 nord');
+    const styleOf = (node: { props: Record<string, unknown> } | null) => StyleSheet.flatten(node!.props.style as never) as object;
+    expect(styleOf(screen.getByText('Carburant').parent)).toMatchObject({ width: tile });
+    const receipt = screen.getByText('Photo du reçu').parent;
+    expect(styleOf(receipt)).toMatchObject({ flexBasis: 80 * fontScale });
+    expect(styleOf(receipt!.parent)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+    expect(largeTextProblems()).toEqual([]);
+    await view.unmount();
   });
 });
