@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { BrickWall, Camera, CircleCheck, Ellipsis, Forklift, Fuel, Handshake, HardHat, Truck, UserRound, Wrench } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
@@ -15,6 +15,7 @@ import { discardFile } from '@/shared/offline/photo-store';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { formatDay, siteTime } from '@/features/journal/model/day';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { useFormPhotos } from '@/shared/lib/use-form-photos';
 import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
@@ -83,12 +84,7 @@ export function ExpenseScreen() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ key: string; amount: number; type: ExpenseType; worksiteId: string } | null>(null);
   const [clientId, setClientId] = useState(() => randomUUID());
-  const kept = useRef<string | null>(null);
-  useEffect(() => {
-    kept.current = photo?.uri ?? null;
-  }, [photo]);
-  // Leaving the form: the prepared photo goes too.
-  useEffect(() => () => void (kept.current && discardFile(kept.current)), []);
+  const handOver = useFormPhotos(photo ? [photo] : []);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
   const advance = type === ExpenseType.ADVANCE;
@@ -108,13 +104,10 @@ export function ExpenseScreen() {
       return;
     }
     const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: dayOf(new Date(), daysBack), label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}) };
-    // Moved to the queue from here on: no longer this form's to discard, even left meanwhile.
-    kept.current = null;
     try {
-      await queue.record(entry, photo?.uri ?? null);
+      await handOver(() => queue.record(entry, photo?.uri ?? null));
     } catch {
       // The phone could not move the receipt: nothing is queued, all typed is still there.
-      kept.current = photo?.uri ?? null;
       setError('expense.errors.failed');
       return;
     }
@@ -377,7 +370,8 @@ function Waiting() {
                     const [taken] = await takePhoto();
                     const prepared = taken && (await prepare(taken));
                     if (prepared) {
-                      await retakePhoto(expense.key, prepared.uri);
+                      // Moved onto the row — or gone: nobody else holds it.
+                      await retakePhoto(expense.key, prepared.uri).catch(() => discardFile(prepared.uri));
                     }
                   }}
                 >

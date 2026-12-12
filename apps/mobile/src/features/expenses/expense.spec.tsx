@@ -556,6 +556,32 @@ describe('an expense, online', () => {
     await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 
+  it('a photo retaken for a lost receipt that cannot be moved: the row still asks for one, no copy stays', async () => {
+    picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
+    files.set('file:///camera/recu.jpg', { modificationTime: 0 });
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => goOffline());
+    await fill('40');
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Reçu photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.findByText(/gardée sur le téléphone/);
+    files.clear();
+    await fireEvent.press(screen.getByText('Saisir une autre dépense'));
+    await act(async () => goOnline());
+    await screen.findByText(/La photo du reçu a disparu du téléphone/);
+
+    picked.photos = [{ uri: 'file:///camera/nouveau.jpg', name: 'nouveau.jpg' }];
+    files.set('file:///camera/nouveau.jpg', { modificationTime: 0 });
+    const move = jest.spyOn(File.prototype, 'move').mockRejectedValue(new Error('disk is full'));
+    await fireEvent.press(screen.getByText('Reprendre la photo'));
+    await waitFor(() => expect(move).toHaveBeenCalled());
+    move.mockRestore();
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+    expect(screen.getByText(/La photo du reçu a disparu du téléphone/)).toBeTruthy();
+  });
+
   it('sends a lost receipt’s expense without it only when the person says so', async () => {
     picked.photos = [{ uri: 'file:///camera/recu.jpg', name: 'recu.jpg' }];
     files.set('file:///camera/recu.jpg', { modificationTime: 0 });
@@ -621,6 +647,22 @@ describe('an expense, online', () => {
     await screen.unmount();
     letGo();
     await waitFor(() => expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/')]));
+  });
+
+  it('left right after it is saved, and the photo cannot be moved: no copy stays on the phone', async () => {
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => goOffline());
+    await fill('12,5');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Refaire');
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.unmount();
+    letGo('refused');
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 
   it('not saved for its photo: said, and the photo goes when the form is left', async () => {

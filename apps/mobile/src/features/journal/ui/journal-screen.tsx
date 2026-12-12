@@ -2,7 +2,7 @@ import { saysSomething, taskOptions, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_PHOTOS_M
 import { useQuery } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
@@ -10,6 +10,7 @@ import { useWorksites } from '@/features/worksites/queries';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { useFormPhotos } from '@/shared/lib/use-form-photos';
 import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { dayOf } from '@/shared/lib/site-day';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
@@ -47,12 +48,7 @@ export function JournalScreen() {
   const [said, setSaid] = useState<string | null>(null);
   const keptWords = useKeptWords('journal');
   const [busy, setBusy] = useState(false);
-  // Leaving the form: its prepared photos go too.
-  const kept = useRef<PreparedPhoto[]>([]);
-  useEffect(() => {
-    kept.current = photos;
-  }, [photos]);
-  useEffect(() => () => kept.current.forEach((photo) => discardFile(photo.uri)), []);
+  const handOver = useFormPhotos(photos);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
   // Today's page, as last read: closed, a note taken now is added as late — said before it is taken.
@@ -101,13 +97,13 @@ export function JournalScreen() {
       return;
     }
     setBusy(true);
-    // Moved to the queue from here on: no longer this form's to discard, even left meanwhile.
-    kept.current = [];
     try {
       const now = new Date();
-      await queue.record(
-        { key: randomUUID(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId, notedAt: now.toISOString() },
-        photos.map((photo) => photo.uri),
+      await handOver(() =>
+        queue.record(
+          { key: randomUUID(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId, notedAt: now.toISOString() },
+          photos.map((photo) => photo.uri),
+        ),
       );
       setPhotos([]);
       setWords('');
@@ -115,7 +111,6 @@ export function JournalScreen() {
       setTask(null);
       setSaid('journal.kept');
     } catch (error) {
-      kept.current = photos;
       // Refused as written, or the phone could not write it: not the same thing to tell.
       setSaid(error instanceof InvalidNote ? 'journal.errors.invalid' : 'journal.notKept');
     } finally {

@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { Image as RemoteImage } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Image, StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { keptSaid } from '@/features/journal/model/day';
@@ -15,6 +15,7 @@ import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { useFormPhotos } from '@/shared/lib/use-form-photos';
 import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { discardFile } from '@/shared/offline/photo-store';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
@@ -163,12 +164,7 @@ function OrderForm({
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [noteNumber, setNoteNumber] = useState('');
   const [photo, setPhoto] = useState<PreparedPhoto | null>(null);
-  // Leaving the form: its prepared photo goes too — unless it is being moved to the queue.
-  const held = useRef<string | null>(null);
-  useEffect(() => {
-    held.current = photo?.uri ?? null;
-  }, [photo]);
-  useEffect(() => () => void (held.current && discardFile(held.current)), []);
+  const handOver = useFormPhotos(photo ? [photo] : []);
   const [error, setError] = useState<DeliveryError | null>(null);
   // This reception's key: every try of it carries the same one.
   const [clientId] = useState(() => randomUUID());
@@ -187,9 +183,8 @@ function OrderForm({
     const number = noteNumber.trim();
     setKeeping(true);
     setNotKept(false);
-    held.current = null;
-    queue
-      .receive(
+    handOver(() =>
+      queue.receive(
         {
           key: clientId,
           worksiteId,
@@ -201,13 +196,11 @@ function OrderForm({
           ...(number ? { noteNumber: number } : {}),
         },
         photo?.uri ?? null,
-      )
+      ),
+    )
       .then(
         () => setReceived(true),
-        () => {
-          held.current = photo?.uri ?? null;
-          setNotKept(true);
-        },
+        () => setNotKept(true),
       )
       .finally(() => setKeeping(false));
   };
@@ -375,7 +368,8 @@ function Waiting() {
                     const [taken] = await takePhoto();
                     const prepared = taken && (await prepare(taken));
                     if (prepared) {
-                      await retakePhoto(reception.key, prepared.uri);
+                      // Moved onto the row — or gone: nobody else holds it.
+                      await retakePhoto(reception.key, prepared.uri).catch(() => discardFile(prepared.uri));
                     }
                   }}
                 >
