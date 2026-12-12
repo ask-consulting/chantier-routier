@@ -1,5 +1,6 @@
 import { ApiError, CONTROL_COMMENT_MAX, CONTROL_PHOTOS_MAX, CONTROL_PHOTOS_MIN, ControlResult, isControlCheckBody, type ICreateControlCheck } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
+import { isStorageFull, STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
 import { withinAge } from '@/shared/offline/device-store';
 import { isDue, settled } from '@/shared/offline/retry';
 import { controlError } from '../model/progress';
@@ -38,7 +39,7 @@ export interface QueuedCheck {
   refused?: string;
 }
 
-export const CONTROL_REFUSALS: ReadonlySet<string> = new Set(['notAControl', 'taskHasChildren', 'notYours', 'invalid', 'failed', 'photos', 'app'].map((key) => `controls.errors.${key}`));
+export const CONTROL_REFUSALS: ReadonlySet<string> = new Set([STORAGE_FULL_NOTE, ...['notAControl', 'taskHasChildren', 'notYours', 'invalid', 'failed', 'photos', 'app'].map((key) => `controls.errors.${key}`)]);
 export const LOCAL_ERROR_TRIES = 5;
 const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -115,6 +116,9 @@ export function outcomeOf(error: unknown, attempts: number): Outcome {
   }
   if (error.status === 401) {
     return { kind: 'session' };
+  }
+  if (isStorageFull(error)) {
+    return { kind: 'refused', reason: STORAGE_FULL_NOTE };
   }
   const refused = controlError(error);
   return refused === 'photos' ? { kind: 'resendPhotos' } : refused === 'clientIdTaken' ? { kind: 'restart' } : { kind: 'refused', reason: `controls.errors.${refused}` };

@@ -187,6 +187,10 @@ export const fr = {
       existingMaybeReady: 'Mot de passe incorrect, ou votre compte est peut-être déjà prêt : essayez de vous connecter.',
     },
   },
+  storageFull: {
+    note: 'Pas envoyé : l’espace de l’entreprise pour les fichiers est plein. La saisie reste sur le téléphone, avec ses photos. Dites-le à votre administrateur, puis réessayez.',
+    retry: 'Réessayer',
+  },
   expense: {
     amount: 'Montant',
     amountHint: 'Par exemple 350 ou 12,500 (douze dinars cinq cents).',
