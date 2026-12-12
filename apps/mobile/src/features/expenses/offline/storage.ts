@@ -2,7 +2,7 @@ import { keep, read, whenExpired } from '@/shared/offline/device-store';
 import { SHELVES } from '@/shared/offline/kept-under-rights';
 import { givenUpList } from '@/shared/offline/given-up';
 import { forgetPhoto, forgetPhotosExcept } from '@/shared/offline/photo-store';
-import type { IExpenseEquipment, IExpenseWorker } from '@chantia/shared';
+import { tellApart, type IExpenseEquipment, type IExpenseWorker } from '@chantia/shared';
 import { isQueuedExpense, KEY, splitByAge, type QueuedExpense } from './queue';
 
 const QUEUE = 'expenses.queue';
@@ -62,9 +62,15 @@ export function isKeptWorker(value: unknown): value is IExpenseWorker {
 /** The worksite's team, for an advance entered without network: per account, seven days at most. */
 export const keepWorkers = (accountId: string, worksiteId: string, workers: readonly IExpenseWorker[]) => keep(accountId, workersName(worksiteId), workers);
 
+/** A list kept before the API told two of the same name apart says nothing of them: said alike here. One kept since is left as it was. */
+const withAlike = (workers: IExpenseWorker[]): IExpenseWorker[] => {
+  const apart = tellApart(workers);
+  return workers.map(({ id, name }, index) => ({ id, name, ...apart[index] }));
+};
+
 export async function readWorkers(accountId: string, worksiteId: string): Promise<{ value: IExpenseWorker[]; savedAt: number } | null> {
   const stored = await read<unknown>(accountId, workersName(worksiteId));
-  return stored && Array.isArray(stored.value) && stored.value.every(isKeptWorker) ? { value: stored.value, savedAt: stored.savedAt } : null;
+  return stored && Array.isArray(stored.value) && stored.value.every(isKeptWorker) ? { value: withAlike(stored.value), savedAt: stored.savedAt } : null;
 }
 
 const machinesName = (worksiteId: string, on: string) => `${SHELVES.expenseMachines}${worksiteId}.${on}`;

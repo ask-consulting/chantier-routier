@@ -178,7 +178,7 @@ describe('the worksite’s activity', () => {
 
   it.each([
     ['fr', 'Pointage d’un ouvrier du 5 déc. 2026 corrigé'],
-    ['ar', 'الحضور متاع خدّام نهار'],
+    ['ar', 'الحضور متاع عامل نهار'],
   ] as const)('a timesheet corrected for a worker not named (no timesheet:read, or deleted): « a worker », never a dash — %s (as the web, #713)', (lang, said) => {
     const t = (key: string, values?: Record<string, string | number>) => translate(lang as Locale, key, values);
     const line = bare(activityLine({ ...ev('c', 'timesheet.corrected'), subjectLabel: null } as IActivityItem, lang, t));

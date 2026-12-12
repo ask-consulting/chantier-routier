@@ -380,7 +380,7 @@ describe('an expense, online', () => {
     [403, {}, 'Vous ne pouvez pas saisir de dépense sur ce chantier.'],
     [409, { message: 'x', errors: [{ field: 'clientId', code: 'expenses.errors.clientIdTaken' }] }, 'Cette saisie a déjà servi pour une autre dépense. Recommencez pour l’envoyer comme une nouvelle.'],
     [400, { message: 'x', errors: [{ field: 'spentOn', code: 'form.errors.invalid' }] }, 'La date de la dépense n’est pas acceptée.'],
-    [400, { message: 'x', errors: [{ field: 'receiptFileId', code: 'form.errors.invalid' }] }, 'La photo du reçu n’a pas été acceptée. Reprenez-la.'],
+    [400, { message: 'x', errors: [{ field: 'receiptFileId', code: 'form.errors.invalid' }] }, 'La photo du justificatif n’a pas été acceptée. Reprenez-la.'],
   ])('a %i is said, kept on its row, and not sent again until given up', async (status, body, words) => {
     api.onPost(EXPENSES_URL).reply(status, body);
     await open();
@@ -506,7 +506,7 @@ describe('an expense, online', () => {
     await fireEvent.press(screen.getByText('Enregistrer la dépense'));
     await waitFor(() => expect(posted()).toHaveLength(1));
     // Not refused: waiting to send its receipt again.
-    expect(screen.queryByText(/La photo du reçu n’a pas été acceptée/)).toBeNull();
+    expect(screen.queryByText(/La photo du justificatif n’a pas été acceptée/)).toBeNull();
 
     later(6_000);
     await networkBack();
@@ -533,7 +533,7 @@ describe('an expense, online', () => {
 
     later(6_000);
     await networkBack();
-    expect(await screen.findByText(/La photo du reçu a disparu du téléphone/)).toBeTruthy();
+    expect(await screen.findByText(/La photo du justificatif a disparu du téléphone/)).toBeTruthy();
     expect(posted()).toHaveLength(1);
   });
 
@@ -554,7 +554,7 @@ describe('an expense, online', () => {
       later(10 * 60_000 * sent);
       await networkBack();
     }
-    expect((await screen.findAllByText('La photo du reçu n’a pas été acceptée. Reprenez-la.')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('La photo du justificatif n’a pas été acceptée. Reprenez-la.')).length).toBeGreaterThan(0);
     expect(posted()).toHaveLength(LOCAL_ERROR_TRIES);
     await networkBack();
     expect(posted()).toHaveLength(LOCAL_ERROR_TRIES);
@@ -578,7 +578,7 @@ describe('an expense, online', () => {
     await fireEvent.press(screen.getByText('Saisir une autre dépense'));
 
     await act(async () => goOnline());
-    expect(await screen.findByText(/La photo du reçu a disparu du téléphone/)).toBeTruthy();
+    expect(await screen.findByText(/La photo du justificatif a disparu du téléphone/)).toBeTruthy();
     expect(posted()).toHaveLength(0);
     expect(api.history.post.filter((request) => request.url?.endsWith('/files'))).toHaveLength(0);
     await networkBack();
@@ -607,7 +607,7 @@ describe('an expense, online', () => {
     files.clear();
     await fireEvent.press(screen.getByText('Saisir une autre dépense'));
     await act(async () => goOnline());
-    await screen.findByText(/La photo du reçu a disparu du téléphone/);
+    await screen.findByText(/La photo du justificatif a disparu du téléphone/);
     // Its three buttons, and the form under them: none leaves the screen.
     expect(largeTextProblems()).toEqual([]);
 
@@ -618,7 +618,7 @@ describe('an expense, online', () => {
     await waitFor(() => expect(move).toHaveBeenCalled());
     move.mockRestore();
     await waitFor(() => expect([...files.keys()]).toEqual([]));
-    expect(screen.getByText(/La photo du reçu a disparu du téléphone/)).toBeTruthy();
+    expect(screen.getByText(/La photo du justificatif a disparu du téléphone/)).toBeTruthy();
   });
 
   it('sends a lost receipt’s expense without it only when the person says so', async () => {
@@ -636,7 +636,7 @@ describe('an expense, online', () => {
     files.clear();
     await fireEvent.press(screen.getByText('Saisir une autre dépense'));
     await act(async () => goOnline());
-    await fireEvent.press(await screen.findByText('Envoyer sans reçu'));
+    await fireEvent.press(await screen.findByText('Envoyer sans le justificatif'));
 
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0].receiptFileId).toBeNull();
@@ -684,7 +684,7 @@ describe('an expense, online', () => {
       await enter();
       await screen.findByText(/pour les fichiers est plein/);
       const { key } = (await readQueue('u1')).queue[0]!;
-      await fireEvent.press(screen.getByText('Envoyer sans reçu'));
+      await fireEvent.press(screen.getByText('Envoyer sans le justificatif'));
       await waitFor(() => expect(posted()).toEqual([expect.objectContaining({ clientId: key, receiptFileId: null })]));
       expect(uploads()).toHaveLength(1);
       await waitFor(() => expect(receipts()).toEqual([]));
@@ -695,7 +695,7 @@ describe('an expense, online', () => {
       api.onPost(EXPENSES_URL).networkErrorOnce().onPost(EXPENSES_URL).reply(201, recorded({ hasReceipt: true }));
       await enter();
       await waitFor(() => expect(posted()).toHaveLength(1));
-      expect(screen.queryByText('Envoyer sans reçu')).toBeNull();
+      expect(screen.queryByText('Envoyer sans le justificatif')).toBeNull();
       const { key } = (await readQueue('u1')).queue[0]!;
       await act(async () => {
         probe.queue!.sendWithoutPhoto(key);
@@ -890,7 +890,13 @@ describe('an expense, online', () => {
         expect(chip.props.accessibilityState).toEqual({ selected: false });
       }
       await fireEvent.press(screen.getByText(welder));
+      goOffline();
       await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      // Waiting on the phone: who it goes to, nothing of what told them apart.
+      await waitFor(async () => expect((await readQueue('u1')).queue).toHaveLength(1));
+      expect((await readQueue('u1')).queue[0]).toMatchObject({ workerId: ALI[2] });
+      expect(JSON.stringify((await readQueue('u1')).queue)).not.toMatch(/Soudeur|alike|qualification/);
+      goOnline();
       await waitFor(() => expect(posted()).toHaveLength(1));
       expect(posted()[0]).toMatchObject({ workerId: ALI[2] });
       expect(JSON.stringify(posted()[0])).not.toMatch(/Soudeur|alike|qualification/);
@@ -1006,7 +1012,7 @@ describe('the expense on a small phone, with a larger text', () => {
     expect(line(tiles + 1)).toBeGreaterThan(room);
     // Nothing left empty but what rounding takes.
     expect(room - line(tiles)).toBeLessThan(tiles + 1);
-    const receipt = screen.getByText('Photo du reçu').parent;
+    const receipt = screen.getByText('Photo du justificatif').parent;
     expect(styleOf(receipt)).toMatchObject({ flexBasis: 80 * fontScale });
     expect(styleOf(receipt!.parent)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
     expect(largeTextProblems()).toEqual([]);

@@ -5,12 +5,19 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import MockAdapter from 'axios-mock-adapter';
 import { Alert, type AlertButton } from 'react-native';
 import { SessionProvider } from '@/features/session/session-provider';
-import { apiClient, sessionClient } from '@/shared/api/http-client';
+import { apiClient, sessionClient, SessionChangedError, underThisSession } from '@/shared/api/http-client';
+import { signOut } from '@/shared/api/session';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { goBack, resetMocks } from '@/test/mocks';
 import { goOnline } from '@/test/network';
+import { dayOf } from '@/shared/lib/site-day';
+import { pressTwice } from '@/test/press-twice';
+import { addHseAction } from './api';
+import { hseOwnersKey } from './queries';
 import { EventsScreen } from './ui/events-screen';
 
+let mockKeys = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `key-${++mockKeys}` }));
 jest.mock('./hse-ready', () => ({ HSE_READY: true }));
 
 const mockStore = new Map<string, string>();
@@ -89,11 +96,13 @@ const unfold = async () => fireEvent.press(await screen.findByText('Accident'));
 
 
 const manager = [Permission.HSE_READ, Permission.HSE_MANAGE];
+const OWNER = '00000000-0000-4000-8000-0000000000f1';
 const ACTIONS = `${URL}/e1/actions`;
 const todo: IHseAction = { id: 'a9', text: 'Gants neufs', dueOn: null, ownerLabel: null, doneAt: null, doneByLabel: null };
 const bare: IHseEvent = { ...full, actions: [] };
 const PATH = URL.replace(BASE, '');
 const posted = () => api.history.post.filter((request) => request.url?.startsWith(PATH)).map((request) => ({ url: request.url, body: request.data ? (JSON.parse(request.data as string) as Record<string, unknown>) : null }));
+const reads = () => api.history.get.filter((request) => request.url === PATH).length;
 
 describe('deciding what follows a report, under hse:manage and hse:read (docs/36 §2.3)', () => {
   let alert: jest.SpyInstance;
@@ -102,6 +111,7 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
     alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     api.onGet(`${BASE}/me/access`).reply(200, access(manager));
     api.onGet(URL).reply(200, [bare]);
+    api.onGet(`${URL}/owners`).reply(200, [{ id: OWNER, label: 'Karim Chef', email: 'k@b.tn' }]);
   });
   afterEach(async () => {
     alert.mockRestore();
@@ -112,18 +122,264 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
     view = await open();
     await unfold();
   };
+  const startAdding = async () => {
+    await start();
+    await fireEvent.press(screen.getByText('Ajouter une suite'));
+    await screen.findByText('\u2068Karim Chef\u2069');
+  };
+  const type = (said: string) => fireEvent.changeText(screen.getByLabelText('Ce qui doit être fait'), said);
+  const send = () => fireEvent.press(screen.getByText('Ajouter la suite'));
+
   it.each([
     ['hse:read alone', [Permission.HSE_READ], bare],
     ['hse:manage without hse:read', [Permission.HSE_MANAGE, Permission.HSE_REPORT], bare],
+    ['an anonymised report', manager, { ...bare, description: null, place: null, immediateActions: null }],
     ['a cancelled report', manager, { ...bare, cancelled: { at: '2026-12-11T09:00:00.000Z', byLabel: null, reason: 'Doublon' } }],
-  ])('%s: nothing to decide', async (_case, permissions, event) => {
+  ])('%s: nothing to decide, the owners never asked', async (_case, permissions, event) => {
     api.onGet(`${BASE}/me/access`).reply(200, access(permissions));
     api.onGet(URL).reply(200, [{ ...event, actions: [todo] }]);
     await start();
     expect(screen.getByText('Gants neufs')).toBeTruthy();
-    for (const label of ['Marquer faite', 'Retirer la suite', 'Clore sans suite', 'Annuler la déclaration']) {
+    for (const label of ['Ajouter une suite', 'Marquer faite', 'Retirer la suite', 'Clore sans suite', 'Annuler la déclaration']) {
       expect(screen.queryByText(label)).toBeNull();
     }
+    expect(api.history.get.filter((request) => request.url?.endsWith('/owners'))).toEqual([]);
+  });
+
+  it('an anonymised report, read without deciding: nobody is sent to the manager for it', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, access([Permission.HSE_READ]));
+    api.onGet(URL).reply(200, [{ ...bare, actions: [todo] }]);
+    await start();
+    expect(screen.getByText(/^Une suite est faite \?/)).toBeTruthy();
+    await view.unmount();
+    api.onGet(URL).reply(200, [{ ...bare, description: null, actions: [{ ...todo, text: null }] }]);
+    await start();
+    expect(screen.queryByText(/^Une suite est faite \?/)).toBeNull();
+  });
+
+  describe('adding an action', () => {
+    it('what, who and for when: sent trimmed, then read again and the form closed', async () => {
+      api.onPost(ACTIONS).reply(201, {});
+      await startAdding();
+      await type('  Baliser la fouille  ');
+      expect(screen.queryByText(/ne prévient pas cette personne/)).toBeNull();
+      await fireEvent.press(screen.getByText('\u2068Karim Chef\u2069'));
+      expect(screen.getByText('L’application ne prévient pas cette personne : dites-le-lui.')).toBeTruthy();
+      await fireEvent.press(screen.getByText('Dans 3 jours'));
+      api.onGet(URL).reply(200, [{ ...bare, actions: [{ ...todo, text: 'Baliser la fouille' }] }]);
+      await send();
+      expect(await screen.findByText('Baliser la fouille')).toBeTruthy();
+      expect(screen.queryByLabelText('Ce qui doit être fait')).toBeNull();
+      expect(posted()).toEqual([{ url: ACTIONS.replace(BASE, ''), body: { requestId: expect.any(String), text: 'Baliser la fouille', ownerId: OWNER, dueOn: dayOf(new Date(), -3) } }]);
+    });
+
+    it('nothing written: said, nothing sent; nobody and no day are fine', async () => {
+      api.onPost(ACTIONS).reply(201, {});
+      await startAdding();
+      await type('   ');
+      await send();
+      expect(screen.getByText('Dites ce qui doit être fait.')).toBeTruthy();
+      expect(posted()).toEqual([]);
+      await type('Baliser');
+      await send();
+      await waitFor(() => expect(posted()).toHaveLength(1));
+      expect(posted()[0]!.body).toMatchObject({ ownerId: null, dueOn: null });
+    });
+
+    it('the owners: their name alone, gone from memory with the form, never on the phone', async () => {
+      await startAdding();
+      const owners = () => queries.getQueryData(hseOwnersKey(ME.id, WS));
+      expect(owners()).toEqual([{ id: OWNER, label: 'Karim Chef' }]);
+      await fireEvent.press(screen.getByText('Fermer'));
+      await act(() => new Promise((done) => setTimeout(done, 20)));
+      expect(owners()).toBeUndefined();
+      expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toMatch(/Karim|0000000000f1/);
+    });
+
+    it('the owners unreadable: said, the action still added', async () => {
+      api.onGet(`${URL}/owners`).reply(500);
+      api.onPost(ACTIONS).reply(201, {});
+      await start();
+      await fireEvent.press(screen.getByText('Ajouter une suite'));
+      expect(await screen.findByText(/la suite peut être ajoutée sans responsable/)).toBeTruthy();
+      await type('Baliser');
+      await send();
+      await waitFor(() => expect(posted()).toHaveLength(1));
+    });
+
+    it('an owner gone from the worksite since: said, the choice taken off, the text kept', async () => {
+      api.onPost(ACTIONS).reply(400, { errors: [{ field: 'ownerId', code: HSE_ERRORS.ownerNotOnWorksite, message: '' }] });
+      await startAdding();
+      await type('Baliser');
+      await fireEvent.press(screen.getByText('\u2068Karim Chef\u2069'));
+      api.onGet(`${URL}/owners`).reply(200, []);
+      await send();
+      expect(await screen.findByText('Cette personne n’a plus accès au chantier : choisissez-en une autre.')).toBeTruthy();
+      // The list read again: no longer offered.
+      await waitFor(() => expect(screen.queryByText('\u2068Karim Chef\u2069')).toBeNull());
+      expect(screen.getByLabelText('Personne pour l’instant').props.accessibilityState).toMatchObject({ selected: true });
+      expect(screen.getByLabelText('Ce qui doit être fait').props.value).toBe('Baliser');
+    });
+
+    it.each([
+      [400, 'dueOn', HSE_ERRORS.dueInPast, 'Ce jour est déjà passé : choisissez-en un autre.'],
+      [409, 'eventId', HSE_ERRORS.tooManyActions, 'Cette déclaration a déjà le plus grand nombre de suites possible.'],
+    ])('refused (%s, %s): why, in words', async (status, field, code, said) => {
+      api.onPost(ACTIONS).reply(status, { errors: [{ field, code, message: '' }] });
+      await startAdding();
+      await type('Baliser');
+      await send();
+      expect(await screen.findByText(said)).toBeTruthy();
+    });
+
+    it('pressed twice in the same instant: sent once', async () => {
+      api.onPost(ACTIONS).reply(201, {});
+      await startAdding();
+      await type('Baliser');
+      await pressTwice(screen.getByText('Ajouter la suite'));
+      await waitFor(() => expect(screen.queryByLabelText('Ce qui doit être fait')).toBeNull());
+      expect(posted()).toHaveLength(1);
+    });
+
+    it('under the session it was pressed in, or not at all', async () => {
+      api.onPost(ACTIONS).reply(201, {});
+      const before = underThisSession();
+      await signOut();
+      await expect(addHseAction(WS, 'e1', { requestId: 'key-1', text: 'Baliser' }, before)).rejects.toBeInstanceOf(SessionChangedError);
+      expect(posted()).toEqual([]);
+      view = await open();
+    });
+
+    it.each([
+      ['no network', () => api.onPost(ACTIONS).networkErrorOnce(), /Renvoyez-la telle quelle/],
+      ['a server that failed', () => api.onPost(ACTIONS).replyOnce(502), /Renvoyez-la telle quelle/],
+      ['a server that gave up waiting', () => api.onPost(ACTIONS).replyOnce(408), /Renvoyez-la telle quelle/],
+    ])('%s, sent again as it was: the same key', async (_case, fail, said) => {
+      fail();
+      api.onPost(ACTIONS).reply(201, {});
+      await startAdding();
+      await type('Baliser');
+      await send();
+      expect(await screen.findByText(said)).toBeTruthy();
+      await send();
+      await waitFor(() => expect(posted()).toHaveLength(2));
+      expect(posted()[0]!.body!.requestId).toMatch(/^key-/);
+      expect(posted()[1]).toEqual(posted()[0]);
+    });
+
+    it('a refusal, then changed: a new key, no reading first', async () => {
+      api.onPost(ACTIONS).replyOnce(400, { errors: [{ field: 'text', code: HSE_ERRORS.invalid, message: '' }] });
+      api.onPost(ACTIONS).reply(201, {});
+      await startAdding();
+      await type('Baliser');
+      await send();
+      expect(await screen.findByText('Un champ de la déclaration n’est pas valide.')).toBeTruthy();
+      const before = reads();
+      await type('Baliser la fouille');
+      await send();
+      await waitFor(() => expect(posted()).toHaveLength(2));
+      expect(posted()[1]!.body!.requestId).not.toBe(posted()[0]!.body!.requestId);
+      // Only the list read again after the answer, none before the sending.
+      await waitFor(() => expect(reads()).toBe(before + 1));
+    });
+
+    describe('no answer, then changed', () => {
+      const cut = async () => {
+        api.onPost(ACTIONS).networkErrorOnce();
+        api.onPost(ACTIONS).reply(201, {});
+        await startAdding();
+        await type('Baliser');
+        await send();
+        await screen.findByText(/^Pas de réponse/);
+        await type('Baliser la fouille');
+      };
+
+      it('the first one is there after all: said, nothing sent — once more, it is another one', async () => {
+        await cut();
+        api.onGet(URL).reply(200, [{ ...bare, actions: [{ ...todo, text: 'Baliser' }] }]);
+        await send();
+        expect(await screen.findByText(/^La première suite est bien enregistrée/)).toBeTruthy();
+        // « Dans la liste »: the one on the screen, read again.
+        expect(screen.getByText('Baliser')).toBeTruthy();
+        expect(posted()).toHaveLength(1);
+        expect(screen.getByLabelText('Ce qui doit être fait').props.value).toBe('Baliser la fouille');
+        await send();
+        await waitFor(() => expect(posted()).toHaveLength(2));
+        expect(posted()[1]!.body!.requestId).not.toBe(posted()[0]!.body!.requestId);
+      });
+
+      it('it is not there: the new one goes, under a new key', async () => {
+        await cut();
+        // Another's, for another day: not mine.
+        api.onGet(URL).reply(200, [{ ...bare, actions: [{ ...todo, text: 'Baliser', dueOn: '2026-12-30' }] }]);
+        await send();
+        await waitFor(() => expect(posted()).toHaveLength(2));
+        expect(posted()[1]!.body).toMatchObject({ text: 'Baliser la fouille' });
+        expect(posted()[1]!.body!.requestId).not.toBe(posted()[0]!.body!.requestId);
+      });
+
+      it('refused meanwhile on a second sending as it was: that says nothing of the first — still looked up', async () => {
+        api.onPost(ACTIONS).networkErrorOnce();
+        api.onPost(ACTIONS).replyOnce(429);
+        await startAdding();
+        await type('Baliser');
+        await send();
+        await screen.findByText(/^Pas de réponse/);
+        await send();
+        await screen.findByText(/La suite n’a pas été ajoutée/);
+        await type('Baliser la fouille');
+        api.onGet(URL).reply(200, [{ ...bare, actions: [{ ...todo, text: 'Baliser' }] }]);
+        await send();
+        expect(await screen.findByText(/^La première suite est bien enregistrée/)).toBeTruthy();
+        expect(posted()).toHaveLength(2);
+      });
+
+      it('the screen gone while the report is read again: nothing sent', async () => {
+        await cut();
+        let give: (value: [number, unknown]) => void = () => undefined;
+        api.onGet(URL).reply(() => new Promise((resolve) => (give = resolve)));
+        const before = reads();
+        await send();
+        await waitFor(() => expect(reads()).toBe(before + 1));
+        await view.unmount();
+        await act(async () => give([200, [bare]]));
+        await act(() => new Promise((done) => setTimeout(done, 20)));
+        expect(posted()).toHaveLength(1);
+        view = await open();
+      });
+
+      it('the report cannot be read again: said, nothing sent', async () => {
+        await cut();
+        api.onGet(URL).networkError();
+        await send();
+        expect(await screen.findByText(/^La première suite est peut-être déjà enregistrée/)).toBeTruthy();
+        expect(posted()).toHaveLength(1);
+      });
+    });
+
+    it('one saying the same was there before the sending: never taken for it', async () => {
+      api.onGet(URL).reply(200, [{ ...bare, actions: [{ ...todo, text: 'Baliser' }] }]);
+      api.onPost(ACTIONS).networkErrorOnce();
+      api.onPost(ACTIONS).reply(201, {});
+      await startAdding();
+      await type('Baliser');
+      await send();
+      await screen.findByText(/^Pas de réponse/);
+      await type('Baliser encore');
+      await send();
+      await waitFor(() => expect(posted()).toHaveLength(2));
+    });
+
+    it('fifty already, the withdrawn ones included: none to add', async () => {
+      const many = (count: number) => Array.from({ length: count }, (_, index) => ({ ...todo, id: `m${index}`, withdrawn: { at: '2026-12-11T09:00:00.000Z', byLabel: null, reason: 'x' } }));
+      api.onGet(URL).reply(200, [{ ...bare, actions: many(50) }]);
+      await start();
+      expect(screen.queryByText('Ajouter une suite')).toBeNull();
+      await view.unmount();
+      api.onGet(URL).reply(200, [{ ...bare, actions: many(49) }]);
+      await start();
+      expect(screen.getByText('Ajouter une suite')).toBeTruthy();
+    });
   });
 
   describe('done', () => {
@@ -143,6 +399,16 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
       // Done: neither again, nor withdrawn.
       expect(screen.queryByText('Marquer faite')).toBeNull();
       expect(screen.queryByText('Retirer la suite')).toBeNull();
+    });
+
+    it('the screen gone while the question is open: nothing sent', async () => {
+      api.onPost(`${ACTIONS}/a9/done`).reply(200, {});
+      await start();
+      await fireEvent.press(screen.getByText('Marquer faite'));
+      await view.unmount();
+      await answer('Marquer faite');
+      expect(posted()).toEqual([]);
+      view = await open();
     });
 
     it('no answer: it may be done — said, and the list read again', async () => {
@@ -238,6 +504,7 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
     beforeEach(() => left.mockClear());
 
     it.each([
+      ['an action', 'Ajouter une suite', 'Ce qui doit être fait'],
       ['why close', 'Clore sans suite', 'Pourquoi aucune suite'],
       ['why cancel', 'Annuler la déclaration', 'Pourquoi l’annuler'],
       ['a correction', 'Corriger la déclaration', 'Ce qui s’est passé'],
@@ -259,6 +526,20 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
       // Gone: nothing more to ask.
       goBack(left);
       expect(left).toHaveBeenCalledTimes(2);
+    });
+
+    it('an owner or a day alone is something too', async () => {
+      await startAdding();
+      await fireEvent.press(screen.getByText('Demain'));
+      goBack(left);
+      expect(left).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByText('Sans date'));
+      await fireEvent.press(screen.getByText('\u2068Karim Chef\u2069'));
+      goBack(left);
+      expect(left).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByText('Personne pour l’instant'));
+      goBack(left);
+      expect(left).toHaveBeenCalledTimes(1);
     });
   });
 });

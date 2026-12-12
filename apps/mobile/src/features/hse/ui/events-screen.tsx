@@ -1,4 +1,4 @@
-import { countedHseActions, HseEventKind, HseSeverity, Permission, type IHseChange, type IHseEvent } from '@chantia/shared';
+import { countedHseActions, HSE_LIMITS, HseEventKind, HseSeverity, Permission, type IHseChange, type IHseEvent } from '@chantia/shared';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { momentLabel } from '@/features/activity/model/activity-text';
@@ -11,6 +11,7 @@ import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { useCancelHseEvent, useCloseHseEvent, useHseEvents } from '../queries';
 import { useHseScope } from '../rights';
 import { ActionRow } from './action-row';
+import { AddAction } from './add-action';
 import { ReasonForm } from './reason-form';
 import { CorrectReport, correctable } from './correct-report';
 import { EventPhoto } from './event-photo';
@@ -87,6 +88,8 @@ function EventRow({ event, open, onToggle, accountId, worksiteId, manages, reads
   // Only the actions that count: one withdrawn stays readable, and is expected no more.
   const counted = countedHseActions(event);
   const left = counted.filter((action) => action.doneAt === null).length;
+  // Nothing more is decided of a report cancelled, nor of one whose words are kept no more: the API refuses both.
+  const standing = !event.cancelled && event.description !== null;
   // Open with nothing decided yet — an accident waiting for its actions or its closing: not « actions under way ».
   const state = t(event.cancelled ? 'hse.read.cancelled' : event.state === 'open' && counted.length === 0 ? 'hse.read.state.undecided' : `hse.read.state.${event.state}`);
   const reason = (change: IHseChange) => (change.reason === null ? t('hse.read.reserved') : isolate(change.reason));
@@ -126,12 +129,12 @@ function EventRow({ event, open, onToggle, accountId, worksiteId, manages, reads
           {event.closing && <AppText variant="muted">{t(counted.length > 0 ? 'hse.read.closedThenReopened' : 'hse.read.closedOn', { date: momentLabel(event.closing.at, locale), reason: reason(event.closing) })}</AppText>}
           {counted.length > 0 && <AppText variant="muted">{t('hse.read.actions', { done: counted.length - left, total: counted.length })}</AppText>}
           {event.actions.map((action) => (
-            <ActionRow key={action.id} action={action} event={event} manages={manages && !event.cancelled} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} />
+            <ActionRow key={action.id} action={action} event={event} manages={manages && standing} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} />
           ))}
-          {!manages && !event.cancelled && left > 0 && <AppText variant="muted">{t('hse.read.tellTheManager')}</AppText>}
+          {!manages && standing && left > 0 && <AppText variant="muted">{t('hse.read.tellTheManager')}</AppText>}
           {/* hse:manage and hse:read on the worksite: a report not cancelled yet may be — never deleted. */}
           {/* Corrected only when read whole: what the reader did not see could not be sent back. */}
-          {manages && !event.cancelled && <Decide event={event} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} />}
+          {manages && standing && <Decide event={event} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} />}
         </View>
       )}
     </Card>
@@ -146,6 +149,7 @@ function Decide({ event, accountId, worksiteId, onTyped }: { event: IHseEvent; a
   const closable = event.kind === HseEventKind.ACCIDENT && event.closing === null && countedHseActions(event).length === 0;
   return (
     <>
+      {event.actions.length < HSE_LIMITS.actionsMax && <AddAction event={event} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} />}
       {closable && <ReasonForm form="closeForm" write={close} onTyped={onTyped} />}
       {correctable(event) && <CorrectReport event={event} accountId={accountId} worksiteId={worksiteId} onTyped={onTyped} />}
       <ReasonForm form="cancelForm" write={cancel} onTyped={onTyped} />

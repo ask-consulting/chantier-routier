@@ -2,6 +2,7 @@ import type { IHseAction, IHseEvent } from '@chantia/shared';
 import { Alert, StyleSheet, View } from 'react-native';
 import { dayLabel, momentLabel } from '@/features/activity/model/activity-text';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { useMounted } from '@/shared/lib/use-mounted';
 import type { SayTyped } from '@/shared/lib/use-ask-before-losing';
 import { space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
@@ -55,10 +56,11 @@ function ActOn({ action, event, accountId, worksiteId, onTyped }: { action: IHse
   const colors = useColors();
   const done = useHseActionDone(accountId, worksiteId, event.id, action.id);
   const withdraw = useWithdrawHseAction(accountId, worksiteId, event.id, action.id);
+  const mounted = useMounted();
   const ask = () =>
     Alert.alert(t('hse.doneForm.open'), t('hse.doneForm.forGood'), [
       { text: t('hse.doneForm.keep'), style: 'cancel' },
-      { text: t('hse.doneForm.open'), onPress: () => done.mutate() },
+      { text: t('hse.doneForm.open'), onPress: () => (mounted.current ? done.mutate() : undefined) },
     ]);
   return (
     <>
