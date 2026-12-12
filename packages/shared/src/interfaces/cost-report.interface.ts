@@ -36,7 +36,7 @@ export interface IFigureGaps {
   unvalidatedDays: number;
   /** Worker-days worked on no task — one per worker and date: counted to the worksite, on the « unassigned » line. */
   unassignedDays: number;
-  /** Expenses not cancelled, on no task. A task with expenses cannot be removed (`onDelete: Restrict`). */
+  /** Expenses not cancelled, on no task — but for a subcontract's payments, which cost no line. A task with expenses cannot be removed (`onDelete: Restrict`). */
   unassignedExpenses: number;
 }
 

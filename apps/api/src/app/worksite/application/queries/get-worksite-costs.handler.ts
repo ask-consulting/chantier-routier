@@ -21,7 +21,7 @@ export class GetWorksiteCostsHandler implements IQueryHandler<GetWorksiteCostsQu
       throw new ResourceNotFoundException('Worksite', query.worksiteId);
     }
 
-    const { timesheets, expenses, equipment, purchases } = await this.repository.findCostInputs(
+    const { timesheets, expenses, subcontracts, equipment, purchases } = await this.repository.findCostInputs(
       query.worksiteId,
     );
 
@@ -30,6 +30,7 @@ export class GetWorksiteCostsHandler implements IQueryHandler<GetWorksiteCostsQu
       worksiteId: worksite.id,
       timesheets,
       expenses,
+      subcontracts,
       equipment,
       purchases,
       totalBudget: worksite.totalBudget,

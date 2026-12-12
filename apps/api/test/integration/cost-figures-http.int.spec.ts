@@ -9,6 +9,9 @@ import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { COST_ERRORS, CostPost, ExternalRole, FigureAlertKind, moneyKeysIn, Permission, siteToday, UserRole, type ITaskFinance, type IWorksiteFigures, type IWorksiteFinanceSummary, type IWorksiteFinances } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
+import { GetWorksiteCostsHandler } from '../../src/app/worksite/application/queries/get-worksite-costs.handler';
+import { GetWorksiteCostsQuery } from '../../src/app/worksite/application/queries/get-worksite-costs.query';
+import { WorksiteRepository } from '../../src/app/worksite/infrastructure/repositories/worksite.repository';
 import { COST_REPORT_HANDLERS } from '../../src/app/cost-report/application/cost-figures.handlers';
 import { COST_FIGURES_PORT } from '../../src/app/cost-report/domain/cost-figures.port';
 import { COST_FINANCES_PORT } from '../../src/app/cost-report/domain/cost-finances.port';
@@ -577,6 +580,108 @@ describe('the figures of a worksite, through HTTP', () => {
       h.access.changed();
       const response = await direction(await c.token(account!.id, UserRole.WORKER));
       expect([response.statusCode, response.json()]).toEqual([200, []]);
+    });
+  });
+
+  describe('the subcontracts in the cost (docs/35 §3.5)', () => {
+    const at = (day: number) => new Date(`2026-02-0${day}T08:00:00Z`);
+    const finances = async (token: string, worksiteId: string) => {
+      const reply = await app.inject({ method: 'GET', url: `/worksites/${worksiteId}/finances`, headers: { authorization: `Bearer ${token}` } });
+      expect(reply.statusCode).toBe(200);
+      return reply.json() as IWorksiteFinances;
+    };
+    /** The other route: the worksite's own screen. */
+    const costs = (organizationId: string, worksiteId: string) =>
+      h.as(organizationId, () => new GetWorksiteCostsHandler(new WorksiteRepository(h.prisma)).execute(new GetWorksiteCostsQuery(worksiteId)));
+    const figure = (read: IWorksiteFinances) => read.posts.find((one) => one.post === CostPost.SUBCONTRACTING)!;
+
+    async function contracted(c: Awaited<ReturnType<typeof aCompany>>, worksiteId: string, amount: bigint, taskIds: string[] = []) {
+      const { organizationId } = c;
+      const supplier = await h.base.supplier.create({ data: { organizationId, name: `s-${randomUUID()}` } });
+      return h.base.subcontract.create({
+        data: {
+          organizationId,
+          worksiteId,
+          supplierId: supplier.id,
+          label: 'Bordures',
+          amount,
+          requestId: randomUUID(),
+          requestDigest: 'd'.repeat(64),
+          ...(taskIds.length > 0 ? { tasks: { create: taskIds.map((taskId) => ({ taskId })) } } : {}),
+        },
+      });
+    }
+    const stated = (contract: { id: string; organizationId: string; worksiteId: string }, percent: number, amount: bigint, receivedAt: Date) =>
+      h.base.subcontractStatement.create({
+        data: { organizationId: contract.organizationId, worksiteId: contract.worksiteId, subcontractId: contract.id, percent, amount, statedOn: new Date('2026-02-01T00:00:00Z'), requestId: randomUUID(), receivedAt },
+      });
+    const paid = async (c: Awaited<ReturnType<typeof aCompany>>, amount: bigint, subcontractId: string | null) =>
+      h.base.expense.create({
+        data: {
+          organizationId: c.organizationId,
+          worksiteId: c.first.id,
+          type: 'subcontracting',
+          amount,
+          date: new Date('2026-02-01T00:00:00Z'),
+          paidFrom: 'company',
+          label: 'Acompte',
+          recordedById: (await h.base.user.findFirstOrThrow({ where: { organizationId: c.organizationId, role: UserRole.ADMIN } })).id,
+          recordedByLabel: 'Karim',
+          subcontractId,
+        },
+      });
+
+    it('counts a payment of no contract as before, one linked nowhere, and the last statement — the same on both routes', async () => {
+      const c = await aCompany();
+      await paid(c, 700_000n, null);
+      const [before, beforeCosts, gaps] = [await finances(c.admin, c.first.id), await costs(c.organizationId, c.first.id), (await finances(c.admin, c.first.id)).gaps];
+      expect(figure(before)).toMatchObject({ costToDate: 700_000, committed: 0 });
+
+      // Paid ahead, nothing stated: no cost yet, the whole contract committed.
+      const contract = await contracted(c, c.first.id, 8_000_000n, [c.baseTaskId]);
+      await paid(c, 2_000_000n, contract.id);
+      const ahead = await finances(c.admin, c.first.id);
+      expect(figure(ahead)).toMatchObject({ costToDate: 700_000, committed: 8_000_000 });
+      expect(ahead.gaps).toEqual(gaps);
+      expect(await costs(c.organizationId, c.first.id)).toEqual(beforeCosts);
+
+      // The last one received holds, lower though it is.
+      await stated(contract, 50, 4_000_000n, at(1));
+      await stated(contract, 40, 3_200_000n, at(2));
+      const after = await finances(c.admin, c.first.id);
+      expect(figure(after)).toMatchObject({ costToDate: 700_000 + 3_200_000, committed: 4_800_000 });
+      expect(after.costToDate).toBe(before.costToDate + 3_200_000);
+      const afterCosts = await costs(c.organizationId, c.first.id);
+      expect(afterCosts.expensesCost).toBe(beforeCosts.expensesCost + 3_200_000);
+      expect(afterCosts.actualCost).toBe(beforeCosts.actualCost + 3_200_000);
+    });
+
+    it('moves a payment linked afterwards from the paid to the certified', async () => {
+      const c = await aCompany();
+      const contract = await contracted(c, c.first.id, 8_000_000n);
+      await stated(contract, 10, 800_000n, at(1));
+      const payment = await paid(c, 2_000_000n, null);
+      expect(figure(await finances(c.admin, c.first.id)).costToDate).toBe(2_800_000);
+      await h.base.expense.update({ where: { id: payment.id }, data: { subcontractId: contract.id } });
+      expect(figure(await finances(c.admin, c.first.id)).costToDate).toBe(800_000);
+    });
+
+    it('never counts another worksite’s contract or another company’s, read alone or with others', async () => {
+      const c = await aCompany();
+      const b = await aCompany();
+      await stated(await contracted(c, c.second.id, 5_000_000n), 100, 5_000_000n, at(1));
+      await stated(await contracted(b, b.first.id, 6_000_000n), 100, 6_000_000n, at(1));
+      expect(figure(await finances(c.admin, c.first.id))).toMatchObject({ costToDate: 0, committed: 0 });
+      const lines = (await app.inject({ method: 'GET', url: '/finances/worksites', headers: { authorization: `Bearer ${c.admin}` } })).json() as IWorksiteFinanceSummary[];
+      expect(lines.find((line) => line.worksiteId === c.second.id)!.costToDate).toBe(5_000_000);
+      expect(lines.find((line) => line.worksiteId === c.first.id)!.costToDate).toBe((await finances(c.admin, c.first.id)).costToDate);
+    });
+
+    it('commits nothing more once the worksite is completed', async () => {
+      const c = await aCompany();
+      await stated(await contracted(c, c.first.id, 8_000_000n), 40, 3_200_000n, at(1));
+      await h.base.worksite.update({ where: { id: c.first.id }, data: { status: 'completed' } });
+      expect(figure(await finances(c.admin, c.first.id))).toMatchObject({ costToDate: 3_200_000, committed: 0 });
     });
   });
 });

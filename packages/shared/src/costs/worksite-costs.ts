@@ -15,6 +15,11 @@ export interface ExpenseCost {
   amount: number;
 }
 
+/** A subcontract reduced to its cost (docs/35 §3.5): the last statement's amount, 0 without one — never what is paid. */
+export interface SubcontractCost {
+  certified: number;
+}
+
 /**
  * A machine's stay on the worksite, reduced to its cost — the one stored on
  * the assignment, computed from the pricing agreed when it was made (see
@@ -38,7 +43,10 @@ export interface PurchaseCost {
 export interface CalculateActualCostInput {
   worksiteId: string;
   timesheets: TimesheetCost[];
+  /** Not cancelled, and paying no subcontract. */
   expenses: ExpenseCost[];
+  /** Absent means none. */
+  subcontracts?: SubcontractCost[];
   /** Absent means none — callers that predate equipment keep working. */
   equipment?: EquipmentAssignmentCost[];
   /** Every delivery line received on the worksite. Absent means none. */
@@ -55,9 +63,9 @@ export function calculateLaborCost(timesheets: TimesheetCost[]): number {
   return timesheets.reduce((total, day) => total + dayCost(day), 0);
 }
 
-/** Expenses cost = Σ amount. */
-export function calculateExpensesCost(expenses: ExpenseCost[]): number {
-  return expenses.reduce((total, e) => total + e.amount, 0);
+/** Expenses cost = Σ amount, and what is certified on the subcontracts: no longer the sum of the expenses listed, whose payments of a contract are left out. */
+export function calculateExpensesCost(expenses: ExpenseCost[], subcontracts: SubcontractCost[] = []): number {
+  return expenses.reduce((total, e) => total + e.amount, 0) + subcontracts.reduce((total, one) => total + one.certified, 0);
 }
 
 /**
@@ -92,7 +100,7 @@ export function calculatePurchasesCost(lines: PurchaseCost[]): number {
  */
 export function calculateActualCost(input: CalculateActualCostInput): IWorksiteCosts {
   const laborCost = calculateLaborCost(input.timesheets);
-  const expensesCost = calculateExpensesCost(input.expenses);
+  const expensesCost = calculateExpensesCost(input.expenses, input.subcontracts);
   const equipmentCost = calculateEquipmentCost(input.equipment ?? []);
   const purchasesCost = calculatePurchasesCost(input.purchases ?? []);
   const actualCost = laborCost + expensesCost + equipmentCost + purchasesCost;

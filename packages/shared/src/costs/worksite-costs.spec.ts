@@ -163,3 +163,10 @@ describe('the purchases in a worksite’s cost', () => {
     expect(calculateActualCost({ worksiteId: 'w', timesheets: [], expenses: [{ amount: 7 }] })).toMatchObject({ purchasesCost: 0, actualCost: 7 });
   });
 });
+
+describe('the subcontracts in the actual cost', () => {
+  it('adds what is certified to the expenses, the parts still the whole', () => {
+    const costs = calculateActualCost({ worksiteId: 'w', timesheets: [], expenses: [{ amount: 1_000 }], subcontracts: [{ certified: 400 }, { certified: 0 }], totalBudget: 2_000 });
+    expect(costs).toMatchObject({ expensesCost: 1_400, actualCost: 1_400, variance: 600 });
+  });
+});

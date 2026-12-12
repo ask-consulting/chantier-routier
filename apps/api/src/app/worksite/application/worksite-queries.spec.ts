@@ -38,6 +38,7 @@ function repositoryWith(found: Worksite | null) {
     findCostInputs: vi.fn(async (..._args: unknown[]) => ({
       timesheets: [{ present: true, hours: 8, payMode: PayMode.HOUR, rate: 20 }],
       expenses: [{ amount: 1_000 }],
+      subcontracts: [{ certified: 0 }],
       // One machine, its stay stored at 300.
       equipment: [{ cost: 300 }],
       // 2 t received at 150 the tonne.
