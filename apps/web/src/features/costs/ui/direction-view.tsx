@@ -2,11 +2,11 @@
 
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
+import { byRisk, partialTotal, spentShare } from '@chantia/shared';
 import { Alert, Badge, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { formatAmount, formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useDirection } from '../api/cost.queries';
-import { byRisk, spentShare, partialTotal } from '../model/cost-view';
 
 /**
  * The direction's view (docs/20, screen 4): the worksites in progress where
