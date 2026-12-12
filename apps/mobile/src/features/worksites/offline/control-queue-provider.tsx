@@ -21,6 +21,8 @@ interface QueueValue {
   record(check: NewCheck, photos: readonly string[]): Promise<void>;
   /** Gives it up: the check and its photos leave the phone, nothing is sent. */
   discard(key: string): void;
+  /** One held because the company's space was full, sent again as it is, under its key. */
+  retry(key: string): void;
 }
 
 export class InvalidCheck extends Error {
@@ -120,7 +122,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       };
     },
   });
-  const { items: checks, dropped, owner, current, add, update } = queue;
+  const { items: checks, dropped, owner, current, add, update, flush } = queue;
 
   const record = useCallback(
     async (check: NewCheck, uris: readonly string[]) => {
@@ -155,9 +157,20 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [owner, current, update],
   );
 
+  const retry = useCallback(
+    (key: string) => {
+      const who = owner();
+      if (who) {
+        const now = Date.now();
+        void update(who, key, ({ refused: _refused, ...check }) => ({ ...check, attempts: 0, nextTryAt: now })).then(() => flush());
+      }
+    },
+    [owner, flush, update],
+  );
+
   const { acknowledgeDropped } = queue;
 
-  const value = useMemo<QueueValue>(() => ({ checks, dropped, acknowledgeDropped, record, discard }), [checks, dropped, acknowledgeDropped, record, discard]);
+  const value = useMemo<QueueValue>(() => ({ checks, dropped, acknowledgeDropped, record, discard, retry }), [checks, dropped, acknowledgeDropped, record, discard, retry]);
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
 

@@ -2,6 +2,7 @@ import { ApiError, type ICreateDelivery } from '@chantia/shared';
 import { NetworkError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
 import { isDue, settled } from '@/shared/offline/retry';
+import { STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
 import { sendFailure, type SendFailure } from '../model/delivery';
 
 /**
@@ -37,7 +38,11 @@ export const MAX_LINES = 200;
 /** An id as the API gives them: letters, digits, hyphens — never a slash or a dot. The API checks the rest. */
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const REFUSALS = new Set(['cancelled', 'taken', 'gone', 'refused']);
+const REFUSALS = new Set(['cancelled', 'taken', 'gone', 'refused', 'space']);
+
+/** A refusal, as the message its row says. */
+export const refusalKey = (refused: NonNullable<QueuedReception['refused']>) => (refused === 'space' ? STORAGE_FULL_NOTE : `deliveries.send.${refused}`);
+
 const id = (value: unknown) => typeof value === 'string' && ID.test(value);
 const text = (value: unknown, max: number) => typeof value === 'string' && value.length > 0 && value.length <= max;
 const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;

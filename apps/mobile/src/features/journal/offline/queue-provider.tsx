@@ -6,7 +6,8 @@ import { discardFile, forgetPhoto, hasPhoto, keepPhotos, photoUri } from '@/shar
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
 import { recordJournalEntry, uploadJournalPhoto } from '../api';
-import { bodyOf, held, heldPhoto, isQueuedNote, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedNote, type QueuedPhoto } from './queue';
+import { STORAGE_FULL_NOTE } from '@/shared/api/storage-full';
+import { bodyOf, held, isQueuedNote, leftBehind, LOCAL_ERROR_TRIES, nextDue, outcomeOf, waiting, type QueuedNote, type QueuedPhoto } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue, SHELF } from './storage';
 
 export type NewNote = Pick<QueuedNote, 'key' | 'worksiteId' | 'date' | 'kind' | 'text' | 'taskId' | 'notedAt'>;
@@ -29,6 +30,8 @@ interface QueueValue {
   restart(key: string): void;
   /** Sends one held for its photos — gone from the phone, or never taken by the API — without them, as the person chose. */
   sendWithoutHeldPhotos(key: string): void;
+  /** One held because the company's space was full, sent again as it is, under its key. */
+  retry(key: string): void;
   /** Notes taken by the API without their task — no longer the worksite's (`taskDropped`) — not yet acknowledged. */
   tasksDropped: number;
   acknowledgeTasksDropped(): void;
@@ -206,17 +209,35 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     [owner, current, flush, update],
   );
 
+  const retry = useCallback(
+    (key: string) => {
+      const who = owner();
+      if (who) {
+        const now = Date.now();
+        void update(who, key, (note) => {
+          if (note.refused !== STORAGE_FULL_NOTE) {
+            return note;
+          }
+          const { refused: _refused, ...rest } = note;
+          return { ...rest, attempts: 0, nextTryAt: now };
+        }).then(() => flush());
+      }
+    },
+    [owner, flush, update],
+  );
+
   const sendWithoutHeldPhotos = useCallback(
     (key: string) => {
       const who = owner();
       const note = current().find((one) => one.key === key);
-      if (who && note) {
+      // Nothing recorded under its key then: after a send without an answer, never changed.
+      if (who && note && (held(note) || note.refused === STORAGE_FULL_NOTE)) {
         // Those the API would not take are still on the phone: they go from it too.
-        for (const photo of note.photos.filter(heldPhoto)) {
+        for (const photo of note.photos.filter((one) => leftBehind(note, one))) {
           forgetPhoto(who, photo.id, SHELF);
         }
         const now = Date.now();
-        void update(who, key, (kept) => ({ ...kept, photos: kept.photos.filter((photo) => !heldPhoto(photo)), attempts: 0, nextTryAt: now })).then(() => flush());
+        void update(who, key, ({ refused: _refused, ...kept }) => ({ ...kept, photos: kept.photos.filter((photo) => !leftBehind(note, photo)), attempts: 0, nextTryAt: now })).then(() => flush());
       }
     },
     [owner, current, flush, update],
@@ -225,8 +246,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const acknowledgeTasksDropped = useCallback(() => setTasksDropped(0), []);
 
   const value = useMemo<QueueValue>(
-    () => ({ notes, dropped, acknowledgeDropped, record, discard, restart, sendWithoutHeldPhotos, tasksDropped, acknowledgeTasksDropped }),
-    [notes, dropped, acknowledgeDropped, record, discard, restart, sendWithoutHeldPhotos, tasksDropped, acknowledgeTasksDropped],
+    () => ({ notes, dropped, acknowledgeDropped, record, discard, restart, retry, sendWithoutHeldPhotos, tasksDropped, acknowledgeTasksDropped }),
+    [notes, dropped, acknowledgeDropped, record, discard, restart, retry, sendWithoutHeldPhotos, tasksDropped, acknowledgeTasksDropped],
   );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }
