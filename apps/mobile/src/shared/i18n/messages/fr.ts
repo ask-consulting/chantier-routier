@@ -1224,11 +1224,11 @@ export const fr = {
     intro: 'Chantia sert à suivre les chantiers de votre entreprise. L’app ne lit sur votre téléphone que ce dont elle a besoin, et seulement quand vous le demandez.',
     reads: {
       title: 'Ce que l’app lit',
-      photos: 'Les photos : l’appareil photo ou la galerie, seulement quand vous ajoutez une photo (chantier, reçu, contrôle, journal). Elles sont réduites sur le téléphone avant l’envoi, et le serveur en retire les informations cachées, comme l’endroit où la photo a été prise.',
+      photos: 'Les photos : l’appareil photo, seulement quand vous ajoutez une photo (chantier, reçu, contrôle, journal). Elles sont réduites sur le téléphone avant l’envoi, et le serveur en retire les informations cachées, comme l’endroit où la photo a été prise.',
       position: 'La position : une seule fois, à la validation du pointage, pour voir si vous êtes près du chantier. Jamais en arrière-plan. Seule la distance arrondie est gardée, jamais l’endroit exact. Un refus ne bloque rien.',
       account: 'Votre compte : nom, e-mail et langue, et le type de téléphone, pour « Mes appareils ».',
       entries: 'Ce que vous saisissez : pointage, dépenses, quantités, journal, contrôles.',
-      never: 'L’app ne lit ni vos contacts, ni le micro, ni vos autres fichiers. Elle n’a ni publicité ni mesure d’audience.',
+      never: 'L’app ne lit ni vos contacts, ni le micro, ni votre galerie, ni vos autres fichiers. Elle n’a ni publicité ni mesure d’audience.',
     },
     goes: {
       title: 'Où ça va',

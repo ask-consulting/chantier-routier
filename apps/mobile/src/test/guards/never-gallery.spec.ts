@@ -20,10 +20,20 @@ const sources = (dir: string): string[] =>
 /** What would put a photo in the phone's gallery, where any app and any backup reads it. */
 export const GALLERY = /expo-media-library|MediaLibrary|saveToLibraryAsync|saveToPhotos|CameraRoll|createAssetAsync/;
 
+/** What would open it to read: a photo comes from the camera, and the privacy page says so. */
+const OPENS_GALLERY = /launchImageLibraryAsync/;
+
 describe('a photo never goes to the phone’s gallery (docs/36 §7)', () => {
   it('no source of the app writes there — an injury photo stays in the app, then goes', () => {
     const found = [...sources(join(ROOT, 'src')), ...sources(join(ROOT, 'plugins'))]
       .filter((path) => GALLERY.test(readFileSync(path, 'utf8')))
+      .map((path) => path.slice(ROOT.length + 1));
+    expect(found).toEqual([]);
+  });
+
+  it('nor is the gallery opened to pick one: its permission is declared nowhere', () => {
+    const found = sources(join(ROOT, 'src'))
+      .filter((path) => OPENS_GALLERY.test(readFileSync(path, 'utf8')))
       .map((path) => path.slice(ROOT.length + 1));
     expect(found).toEqual([]);
   });

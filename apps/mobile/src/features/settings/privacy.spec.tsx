@@ -109,7 +109,7 @@ describe('« Confidentialité »', () => {
 
   it('says only what the binary does: no microphone, no position in the background, no backup', () => {
     const { android, plugins } = appJson.expo;
-    expect(plugins).toContainEqual(['expo-image-picker', expect.objectContaining({ microphonePermission: false })]);
+    expect(plugins).toContainEqual(['expo-image-picker', expect.objectContaining({ microphonePermission: false, photosPermission: false })]);
     expect(plugins).toContainEqual(['expo-location', expect.objectContaining({ isIosBackgroundLocationEnabled: false, isAndroidBackgroundLocationEnabled: false })]);
     expect(android.allowBackup).toBe(false);
     // No Face ID: the app never asks for it, so it never declares it.
@@ -117,9 +117,9 @@ describe('« Confidentialité »', () => {
     expect(android.blockedPermissions).toContain('android.permission.ACCESS_BACKGROUND_LOCATION');
   });
 
-  it('the camera and the photos are asked for in French and in tounsi on iOS, as the position is', () => {
+  it('the camera is asked for in French and in tounsi on iOS, as the position is — the photos never are', () => {
     for (const locale of [frLocale, arLocale]) {
-      expect(Object.keys(locale.ios).sort()).toEqual(['NSCameraUsageDescription', 'NSLocationWhenInUseUsageDescription', 'NSPhotoLibraryUsageDescription']);
+      expect(Object.keys(locale.ios).sort()).toEqual(['NSCameraUsageDescription', 'NSLocationWhenInUseUsageDescription']);
     }
   });
 });

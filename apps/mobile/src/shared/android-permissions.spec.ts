@@ -21,8 +21,10 @@ describe('the permissions the Android binary declares', () => {
     ]);
   });
 
-  it('neither drawing over other apps, nor reading the phone’s storage: photos come through the system picker', () => {
-    expect(blocked).toEqual(expect.arrayContaining(['android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.READ_EXTERNAL_STORAGE']));
+  it('neither drawing over other apps, nor reading the phone’s storage or photos, whatever a library asks for: a photo comes from the camera', () => {
+    expect(blocked).toEqual(
+      expect.arrayContaining(['SYSTEM_ALERT_WINDOW', 'READ_EXTERNAL_STORAGE', 'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_VISUAL_USER_SELECTED'].map((name) => `android.permission.${name}`)),
+    );
   });
 
   it('keeps writing to storage: the camera needs it under Android 10 (expo-image-picker), and the app runs from Android 7', () => {

@@ -18,12 +18,13 @@ Dans l'app, l'écran « Confidentialité » de « Mon compte » dit la même cho
 | `ACCESS_WIFI_STATE` | `@react-native-community/netinfo` | Le type de connexion, sans donnée |
 | `VIBRATE` | Le gabarit de l'app | Sans donnée |
 
-**Retirées du manifeste** (`tools:node="remove"`) : `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE_LOCATION`, `READ_EXTERNAL_STORAGE`, `SYSTEM_ALERT_WINDOW` et `RECORD_AUDIO`. `allowBackup` vaut `false`.
+**Retirées du manifeste** (`tools:node="remove"`) : `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE_LOCATION`, `READ_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_VISUAL_USER_SELECTED`, `SYSTEM_ALERT_WINDOW` et `RECORD_AUDIO`. `allowBackup` vaut `false`.
 
 **iOS** (`Info.plist`), avec ses textes en français et en tounsi (`locales/`) :
 - `NSCameraUsageDescription` ;
-- `NSPhotoLibraryUsageDescription` ;
 - `NSLocationWhenInUseUsageDescription`.
+
+**La galerie n'est plus lue** : une photo vient toujours de l'appareil photo, donc `NSPhotoLibraryUsageDescription` n'est pas déclaré. `expo-image-picker` contient pourtant du code qui sait l'ouvrir : si l'App Store réclame ce texte au premier envoi, le remettre en disant que l'app n'ouvre pas la galerie.
 
 Ni l'arrière-plan, ni le mouvement, ni la précision complète, ni le micro ne sont déclarés. **Face ID est retiré dans cette PR** : `expo-secure-store` le déclarait par défaut, avec un texte en anglais, alors que l'app ne s'en sert pas.
 
