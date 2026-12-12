@@ -1185,7 +1185,7 @@ export const fr = {
     keptAt: 'Hors réseau : contacts lus à {time}.',
     keptOn: 'Hors réseau : contacts lus le {day} à {time}.',
   },
-  // The web's words (worksites.*) for what the two say alike.
+  // The web's words (direction.*).
   direction: {
     loading: 'Lecture des chantiers…',
     loadError: 'La vue direction n’a pas pu être lue. Réessayez.',
@@ -1212,6 +1212,7 @@ export const fr = {
     open: 'Ouvrir le chantier',
     openNamed: 'Ouvrir le chantier {name}',
   },
+  // The web's words (worksites.*) for what the two say alike.
   siteCosts: {
     title: 'Coûts',
     noAccess: 'Vous ne voyez pas les coûts de ce chantier.',

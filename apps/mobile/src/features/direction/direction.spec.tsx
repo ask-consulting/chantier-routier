@@ -4,11 +4,11 @@ import { FinanceAlertKind, FigureAlertKind, Permission, type IWorksiteFinanceSum
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import type { ReactElement } from 'react';
-import { AppState, StyleSheet, type AppStateStatus } from 'react-native';
+import { useState, type ReactElement } from 'react';
+import { AppState, StyleSheet, Text, type AppStateStatus } from 'react-native';
 import MenuScreen from '@/app/(tabs)/menu';
 import DirectionRoute from '@/app/direction';
-import { SessionProvider } from '@/features/session/session-provider';
+import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { MY_ACCESS_KEY } from '@/features/session/use-permission';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -106,6 +106,26 @@ async function open(node: ReactElement = <DirectionRoute />, locale = 'fr') {
     </QueryClientProvider>,
   );
 }
+/** The screen, closed and opened again. */
+function Closable() {
+  const [there, setThere] = useState(true);
+  return (
+    <>
+      <Text onPress={() => setThere(!there)}>toggle</Text>
+      {there && <DirectionRoute />}
+    </>
+  );
+}
+function Switching() {
+  const { user, switchAccount } = useSession();
+  return (
+    <>
+      <Text>{user?.firstName ?? ''}</Text>
+      <Text onPress={() => void switchAccount('u2')}>switch</Text>
+      <DirectionRoute />
+    </>
+  );
+}
 const iso = (text: string) => `\u2068${text}\u2069`;
 const asked = () => api.history.get.filter((call) => call.url === '/finances/worksites').length;
 const opened = () => screen.queryAllByLabelText(/^Ouvrir le chantier/).map((button) => (button.props.accessibilityLabel as string).slice(-30).replace(/.*\u2068|\u2069/g, ''));
@@ -149,14 +169,19 @@ describe('the direction’s view (docs/20 §4)', () => {
     expect(screen.queryByText(dt('0,000 DT'))).toBeNull();
   });
 
-  it('opens a worksite one may read, offers it on no other', async () => {
-    api.onGet(`${BASE}/me/access`).reply(200, grant([1, 3], [3]));
-    api.onGet(URL).reply(200, [ROWS[0], ROWS[2]]);
+  it('opens a worksite', async () => {
+    api.onGet(URL).reply(200, [ROWS[2]]);
     await open();
-    await screen.findByText(iso('Villa'));
-    expect(opened()).toEqual(['RN7']);
-    await fireEvent.press(screen.getByText('Ouvrir le chantier'));
+    await fireEvent.press(await screen.findByText('Ouvrir le chantier'));
     expect(router.push).toHaveBeenCalledWith(`/worksites/${id(3)}`);
+  });
+
+  it('lists, as the API, only where one reads the worksite and its budget — neither right alone, even sent', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, grant([1, 3], [2, 3]));
+    await open();
+    await screen.findByText(iso('RN7'));
+    expect(opened()).toEqual(['RN7']);
+    expect(screen.getByText(/1 chantier en cours dont vous voyez le budget/)).toBeTruthy();
   });
 
   it('keeps no amount on the phone, nor anything the API adds', async () => {
@@ -264,6 +289,24 @@ describe('the direction’s view (docs/20 §4)', () => {
       await waitFor(() => expect(sent).toEqual(['access', 'direction']));
     });
 
+    it('the screen closed, the app left, back on it: no amount before they are read anew', async () => {
+      await open(<Closable />);
+      await screen.findByText(iso('RN7'));
+      await fireEvent.press(screen.getByText('toggle'));
+      await waitFor(() => expect(queries.getQueryData(directionKey(ME.id))).toBeUndefined());
+      await appIs('background');
+      await appIs('active');
+      let answer: () => void = () => undefined;
+      api.onGet(URL).reply(() => new Promise((resolve) => (answer = () => resolve([200, [ROWS[0]]]))));
+      const before = asked();
+      await fireEvent.press(screen.getByText('toggle'));
+      await waitFor(() => expect(asked()).toBe(before + 1));
+      expect(screen.queryByText(iso('RN7'))).toBeNull();
+      expect(screen.queryByText(/ DT$/)).toBeNull();
+      await act(async () => answer());
+      expect(await screen.findByText(iso('Villa'))).toBeTruthy();
+    });
+
     it('a glance at the notifications (inactive) is not leaving', async () => {
       await open();
       await screen.findByText(iso('RN7'));
@@ -272,6 +315,25 @@ describe('the direction’s view (docs/20 §4)', () => {
       expect(screen.getByText(iso('RN7'))).toBeTruthy();
       expect(asked()).toBe(1);
     });
+  });
+
+  it('the former account’s answer, late: nothing of it under the next one, on the screen nor in memory', async () => {
+    const NEXT = { ...ME, id: 'u2', firstName: 'Nadia' };
+    const answers: ((rows: unknown) => void)[] = [];
+    api.onGet(URL).reply(() => new Promise((resolve) => answers.push((rows) => resolve([200, rows]))));
+    renewals.onPost('/auth/switch').reply(200, { accessToken: 'access-2', refreshToken: 'refresh-2', expiresIn: 300, user: NEXT });
+    await open(<Switching />);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await fireEvent.press(screen.getByText('switch'));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[0]!(ROWS));
+    expect(screen.getByText('Nadia')).toBeTruthy();
+    expect(screen.queryByText(iso('RN7'))).toBeNull();
+    expect(queries.getQueryData(directionKey(NEXT.id))).toBeUndefined();
+    expect(queries.getQueryData(directionKey(ME.id))).toBeUndefined();
+    await act(async () => answers[1]!([ROWS[0]]));
+    expect(await screen.findByText(iso('Villa'))).toBeTruthy();
+    expect(opened()).toEqual(['Villa']);
   });
 
   it('the network lost: no old amount, the screen says it needs it — read anew once it is back', async () => {

@@ -10,7 +10,7 @@ import { directionRow, type DirectionRow } from './model';
 
 export const directionKey = (accountId: string) => ['direction', accountId] as const;
 
-/** Only the worksites where the account holds `budget:read`: the API lists no other. */
+/** Only the worksites where the account holds `worksite:read` and `budget:read`: the API lists no other. */
 async function fetchDirection(signal?: AbortSignal): Promise<DirectionRow[]> {
   return (await apiClient.get<IWorksiteFinanceSummary[]>('/finances/worksites', { signal })).data.map(directionRow);
 }
@@ -20,8 +20,9 @@ async function fetchDirection(signal?: AbortSignal): Promise<DirectionRow[]> {
  * held nowhere any more. Every budget is on one screen, so it is stricter than
  * a worksite's costs (`useSiteCosts`): out of the foreground or out of network,
  * the amounts leave memory at once; back, the rights are read again, then the
- * amounts — never an old one meanwhile. One worksite's right taken away: its
- * line goes with the rights, before the list is read again.
+ * amounts — never an old one meanwhile, and none left by a screen closed before.
+ * One worksite's right taken away, either of the two: its line goes with the
+ * rights, before the list is read again.
  */
 export function useDirection(accountId: string) {
   const queries = useQueryClient();
@@ -51,7 +52,9 @@ export function useDirection(accountId: string) {
     enabled: shown && Boolean(accountId) && settled,
     refetchOnWindowFocus: false,
     networkMode: 'always',
-    gcTime: 60_000,
+    // Gone with the screen: closed, nothing here would hear the app being left.
+    gcTime: 0,
   });
-  return { allowed, online, read, rows: shown ? read.data?.filter((row) => allows(Permission.BUDGET_READ, row.worksiteId)) : undefined };
+  const seen = ({ worksiteId }: DirectionRow) => allows(Permission.WORKSITE_READ, worksiteId) && allows(Permission.BUDGET_READ, worksiteId);
+  return { allowed, online, read, rows: shown ? read.data?.filter(seen) : undefined };
 }

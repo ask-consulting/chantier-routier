@@ -1,10 +1,9 @@
-import { byRisk, partialTotal, Permission, spentShare } from '@chantia/shared';
+import { byRisk, partialTotal, spentShare } from '@chantia/shared';
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { dayLabel } from '@/features/activity/model/activity-text';
 import { useSession } from '@/features/session/session-provider';
 import { useNotKnown } from '@/features/session/ui/not-known';
-import { useAllows } from '@/features/session/use-permission';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
@@ -24,7 +23,6 @@ const isolate = (text: string) => `\u2068${text}\u2069`;
 export function DirectionScreen() {
   const { t, formatAmount } = useI18n();
   const { user } = useSession();
-  const allows = useAllows();
   const { allowed, online, read, rows } = useDirection(user?.id ?? '');
   const notKnown = useNotKnown();
   if (notKnown) {
@@ -66,13 +64,13 @@ export function DirectionScreen() {
         {total(t('direction.expectedMargin'), partialTotal(rows.map((row) => row.expectedMargin)))}
       </Card>
       {byRisk(rows).map((row) => (
-        <Worksite key={row.worksiteId} row={row} opens={allows(Permission.WORKSITE_READ, row.worksiteId)} />
+        <Worksite key={row.worksiteId} row={row} />
       ))}
     </Screen>
   );
 }
 
-function Worksite({ row, opens }: { row: DirectionRow; opens: boolean }) {
+function Worksite({ row }: { row: DirectionRow }) {
   const { t, locale, formatAmount } = useI18n();
   const colors = useColors();
   const share = spentShare(row.costToDate, row.budget);
@@ -95,11 +93,9 @@ function Worksite({ row, opens }: { row: DirectionRow; opens: boolean }) {
           {t('direction.forecast', { date: dayLabel(row.forecastEnd, locale) })}
         </AppText>
       )}
-      {opens && (
-        <Button accessibilityLabel={t('direction.openNamed', { name: isolate(row.name) })} onPress={() => router.push(`/worksites/${row.worksiteId}`)}>
-          {t('direction.open')}
-        </Button>
-      )}
+      <Button accessibilityLabel={t('direction.openNamed', { name: isolate(row.name) })} onPress={() => router.push(`/worksites/${row.worksiteId}`)}>
+        {t('direction.open')}
+      </Button>
     </Card>
   );
 }

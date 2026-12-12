@@ -91,8 +91,8 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 **Sur le téléphone** (décision provisoire du tech lead, 12 décembre 2026) : la même vue, depuis le menu, sous le même droit et avec les mêmes règles de tri et de total.
 
 - En ligne seulement : aucun montant gardé sur le téléphone. Sans réseau, l'écran le dit et ne montre pas d'ancien montant.
-- Application quittée ou réseau perdu : les montants sortent de la mémoire. Au retour, les droits sont relus, puis les montants.
-- « Ouvrir le chantier » n'apparaît que si la personne a aussi `worksite:read` dessus.
+- Application quittée, écran fermé ou réseau perdu : les montants sortent de la mémoire. Au retour, les droits sont relus, puis les montants.
+- Un chantier n'est montré que si la personne a `worksite:read` **et** `budget:read` dessus, comme dans l'API.
 - Lecture seule, ni partage ni export. La capture d'écran n'est pas bloquée pour le MVP.
 
 ## Les droits : qui voit les coûts et les salaires
