@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { SessionChangedError } from '@/shared/api/http-client';
 import { goOffline, goOnline } from '@/test/network';
 import { resumeWrites, stopWrites } from './outbox';
 import { pendingRows, usePendingRows, type PendingRow } from './pending-rows';
@@ -57,6 +58,17 @@ describe('useWriteQueue', () => {
     });
 
     await waitFor(() => expect(answers.map((one) => one.key)).toEqual(['a', 'b']));
+    await unmount();
+  });
+
+  it('its session over before it left: as it was, no try counted, and nothing more goes', async () => {
+    const { spec, answers } = queueOf([item('a'), item('b')]);
+    const { result, unmount } = await renderHook(() => useWriteQueue('u1', spec));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0]!.settle(new SessionChangedError()));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(answers.map((one) => one.key)).toEqual(['a']);
+    expect(result.current.current()).toEqual([item('a'), item('b')]);
     await unmount();
   });
 
