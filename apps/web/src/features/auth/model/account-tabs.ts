@@ -10,7 +10,8 @@ const CHANNEL = 'chantia:account';
 
 /** Where a tab starts again when the browser's account is no longer its own. */
 export const OTHER_ACCOUNT = 'otherAccount';
-export const OTHER_ACCOUNT_URL = `/?notice=${OTHER_ACCOUNT}`;
+/** The same, when something was being sent as the account changed: it may not have been saved. */
+export const OTHER_ACCOUNT_UNSURE = 'otherAccountUnsure';
 
 export interface AccountTabs {
   tell: (account: string | null) => void;

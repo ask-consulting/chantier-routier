@@ -119,7 +119,7 @@ apiClient.interceptors.request.use(async (config: RetriableConfig) => {
     config._account = accessTokenAccount;
   }
   if (accessTokenStale() && refreshSession && !(await refreshSession())) {
-    // Not renewed: the session is over. The call does not go with a dead
+    // Not renewed: the session is over, or out of reach for now. The call does not go with a dead
     // token — it is answered as the API would, a 401.
     throw new ApiError(401, 'Session expired');
   }
@@ -181,16 +181,27 @@ export interface ApiRequestConfig {
   signal?: AbortSignal;
 }
 
+let writes = 0;
+/** Something is being sent: a page that goes now takes the answer with it. */
+export const writesUnderWay = (): boolean => writes > 0;
+
 /** A call to the Nest API, carrying the access token. */
 export async function apiFetch<T>(path: string, config: ApiRequestConfig = {}): Promise<T> {
-  const response = await apiClient.request<T>({
-    url: path,
-    method: config.method ?? 'GET',
-    data: config.data,
-    headers: config.headers,
-    signal: config.signal,
-  });
-  return response.data;
+  const method = config.method ?? 'GET';
+  const write = method === 'GET' ? 0 : 1;
+  writes += write;
+  try {
+    const response = await apiClient.request<T>({
+      url: path,
+      method,
+      data: config.data,
+      headers: config.headers,
+      signal: config.signal,
+    });
+    return response.data;
+  } finally {
+    writes -= write;
+  }
 }
 
 /**

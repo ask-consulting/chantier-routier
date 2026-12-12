@@ -23,6 +23,13 @@ describe('why the tab started again', () => {
     expect(screen.queryByText(WORDS)).toBeNull();
   });
 
+  it('says too that the last entry may not have been saved, when something was being sent', () => {
+    window.history.replaceState(null, '', '/?notice=otherAccountUnsure');
+    renderWithProviders(<OtherAccountNotice />);
+    expect(screen.getByText(/Un autre compte est ouvert.*n’a peut-être pas été enregistrée/)).toBeTruthy();
+    expect(window.location.search).toBe('');
+  });
+
   it('only for its own word, and only on the page it came on', () => {
     window.history.replaceState(null, '', '/?notice=other');
     renderWithProviders(<OtherAccountNotice />);
