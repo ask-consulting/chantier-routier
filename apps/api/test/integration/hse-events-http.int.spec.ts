@@ -141,8 +141,8 @@ describe('the safety reports of a worksite, through HTTP', () => {
     const safety = await holding(3, [Permission.HSE_READ]);
     const reader = await holding(4, []);
     const manager = await holding(0, [Permission.WORKSITE_MANAGE]);
-    const worker = async (name: string, worksiteId = first.id) => {
-      const one = await h.base.worker.create({ data: { organizationId, name } });
+    const worker = async (name: string, worksiteId = first.id, qualification: string | null = null) => {
+      const one = await h.base.worker.create({ data: { organizationId, name, qualification } });
       await h.base.worksiteWorker.create({ data: { organizationId, worksiteId, workerId: one.id, payMode: 'day', rate: 40_000n } });
       return one;
     };
@@ -404,6 +404,7 @@ describe('the safety reports of a worksite, through HTTP', () => {
     const outside = await c.token(account.id);
     expect((await report(outside, c.first.id, nearMiss())).statusCode).toBe(403);
     expect((await list(outside, c.first.id)).statusCode).toBe(403);
+    expect((await send(outside, 'GET', `/worksites/${c.first.id}/hse-events/team?date=${siteToday(new Date())}`)).statusCode).toBe(403);
     expect((await one(outside, c.first.id, event.id)).statusCode).toBe(403);
     expect((await send(outside, 'POST', `/worksites/${c.first.id}/hse-events/${event.id}/cancel`, { reason: 'Doublon' })).statusCode).toBe(403);
     expect(await h.base.hseEvent.count({ where: { worksiteId: c.first.id } })).toBe(1);
@@ -1244,6 +1245,27 @@ describe('the safety reports of a worksite, through HTTP', () => {
       }
       // The day bounds the asking only: a week back, the same team.
       expect((await team(c.foreman.token, c.first.id, daysBack(HSE_LIMITS.occurredDaysMax))).json()).toEqual(members);
+    });
+
+    it('tells two of the same name apart by their trade — no one else’s is said, and none goes into the report', async () => {
+      const c = await aCompany();
+      const [mason, welder] = [await c.worker('Ali', c.first.id, 'Maçon'), await c.worker('ali ', c.first.id, 'Soudeur')];
+      const amel = await c.worker('Amel', c.first.id, 'Grutière');
+      await c.worker('Amel', c.second.id, 'Coffreuse');
+      const read = async () => new Map(((await team(c.foreman.token, c.first.id, today())).json() as IHseTeamMember[]).map((member) => [member.workerId, member]));
+      const apart = await read();
+      expect(apart.size).toBe(3);
+      expect([apart.get(mason.id), apart.get(welder.id), apart.get(amel.id)]).toEqual([
+        { workerId: mason.id, name: 'Ali', qualification: 'Maçon' },
+        { workerId: welder.id, name: 'ali ', qualification: 'Soudeur' },
+        { workerId: amel.id, name: 'Amel' },
+      ]);
+      await h.base.worker.update({ where: { id: welder.id }, data: { qualification: 'MAÇON' } });
+      expect((await read()).get(mason.id)).toEqual({ workerId: mason.id, name: 'Ali', qualification: 'Maçon', alike: true });
+      const sent = await report(c.foreman.token, c.first.id, accident([mason.id]));
+      expect(sent.statusCode).toBe(201);
+      const kept = await one(c.safety.token, c.first.id, (sent.json() as IHseEvent).id);
+      expect((kept.json() as IHseEvent).victims).toEqual([{ workerId: mason.id, name: 'Ali' }]);
     });
 
     it('answers 404 out of reach, then 403 without hse:report, then 400 on the day', async () => {

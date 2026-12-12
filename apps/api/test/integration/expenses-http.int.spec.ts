@@ -8,7 +8,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, ExternalRole, Permission, UserRole, type ICreateExpense, type IExpense, type IExpenseEquipment } from '@chantia/shared';
+import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, ExternalRole, Permission, UserRole, type ICreateExpense, type IExpenseWorker, type IExpense, type IExpenseEquipment } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import {
   CancelExpenseHandler,
@@ -385,7 +385,7 @@ describe('the expenses, through HTTP', () => {
   });
   describe('an advance and its worker (docs/21 §3)', () => {
     /** A worker of the company, put on the first worksite as said — or nowhere. */
-    async function aWorker(c: Awaited<ReturnType<typeof aCompany>>, name: string, on: 'worksite' | 'task' | 'day' | 'nowhere', extra: { active?: boolean } = {}) {
+    async function aWorker(c: Awaited<ReturnType<typeof aCompany>>, name: string, on: 'worksite' | 'task' | 'day' | 'nowhere', extra: { active?: boolean; qualification?: string; hourlyRate?: bigint } = {}) {
       const worker = await h.base.worker.create({ data: { organizationId: c.organizationId, name, ...extra } });
       if (on === 'worksite') {
         await h.base.worksiteWorker.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, workerId: worker.id, payMode: 'day', rate: 40_000n } });
@@ -487,13 +487,55 @@ describe('the expenses, through HTTP', () => {
       await aWorker(c, 'Sami', 'nowhere');
       const team = await call(c.recorder.token, 'GET', `/worksites/${c.first.id}/expenses/workers`);
       expect(team.statusCode).toBe(200);
-      const listed = team.json() as { id: string; name: string }[];
+      const listed = team.json() as IExpenseWorker[];
       expect(listed.map((worker) => worker.name)).toEqual(['Amel', 'Zied']);
       expect(Object.keys(listed[0]!).sort()).toEqual(['id', 'name']);
       // Another worksite: out of the recorder's scope.
       expect((await call(c.recorder.token, 'GET', `/worksites/${c.second.id}/expenses/workers`)).statusCode).toBe(404);
       // A reader who does not record: not theirs.
       expect((await call(c.reader.token, 'GET', `/worksites/${c.first.id}/expenses/workers`)).statusCode).toBe(403);
+    });
+
+    it('tells two of the same name apart by their trade — of this worksite only, and never copied into the advance', async () => {
+      const c = await aCompany();
+      const mason = await aWorker(c, 'Ali Ben Salah', 'worksite', { qualification: 'Maçon', hourlyRate: 5_000n });
+      const welder = await aWorker(c, 'ALI  Ben Salah', 'task', { qualification: 'Soudeur' });
+      const amel = await aWorker(c, 'Amel', 'worksite', { qualification: 'Grutière' });
+      // The same name elsewhere: not in this list, so Amel's trade is not said.
+      await aWorker(c, 'Amel', 'nowhere', { qualification: 'Coffreuse' });
+      const listed = async () => (await call(c.recorder.token, 'GET', `/worksites/${c.first.id}/expenses/workers`)).json() as IExpenseWorker[];
+      const byId = (list: IExpenseWorker[]) => new Map(list.map((worker) => [worker.id, worker]));
+      const apart = byId(await listed());
+      expect(apart.size).toBe(3);
+      expect(apart.get(mason.id)).toEqual({ id: mason.id, name: 'Ali Ben Salah', qualification: 'Maçon' });
+      expect(apart.get(welder.id)).toEqual({ id: welder.id, name: 'ALI  Ben Salah', qualification: 'Soudeur' });
+      expect(apart.get(amel.id)).toEqual({ id: amel.id, name: 'Amel' });
+
+      await h.base.worker.updateMany({ where: { id: { in: [mason.id, welder.id] } }, data: { qualification: null } });
+      const alike = byId(await listed());
+      expect([alike.get(mason.id), alike.get(welder.id)]).toEqual([
+        { id: mason.id, name: 'Ali Ben Salah', alike: true },
+        { id: welder.id, name: 'ALI  Ben Salah', alike: true },
+      ]);
+
+      await h.base.worker.update({ where: { id: mason.id }, data: { qualification: 'Maçon' } });
+      const given = await call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, type: ExpenseType.ADVANCE, workerId: mason.id });
+      expect([given.statusCode, given.body.includes('Maçon')]).toEqual([201, false]);
+    });
+
+    it('never lists them to an outside party, whatever their profile holds', async () => {
+      const c = await aCompany();
+      await aWorker(c, 'Amel', 'worksite');
+      for (const externalRole of Object.values(ExternalRole)) {
+        const account = await h.as(c.organizationId, () =>
+          h.users.save(
+            User.create({ id: randomUUID(), organizationId: c.organizationId, email: `${randomUUID().slice(0, 8)}@ext.int.test`, passwordHash: 'scrypt$test', firstName: 'Nadia', lastName: 'Gharbi', role: UserRole.WORKER, active: true, joinedAt: new Date(), externalRole }),
+          ),
+        );
+        const { token } = await c.holding(account.id, [Permission.EXPENSE_RECORD]);
+        const refused = await call(token, 'GET', `/worksites/${c.first.id}/expenses/workers`);
+        expect([externalRole, refused.statusCode]).toEqual([externalRole, 403]);
+      }
     });
   });
 

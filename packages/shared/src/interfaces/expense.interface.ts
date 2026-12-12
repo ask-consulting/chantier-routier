@@ -1,3 +1,4 @@
+import type { ITellsApart } from '../text/tell-apart';
 import { ExpensePaidFrom, ExpenseType } from '../enums/expense.enums';
 
 /*
@@ -137,9 +138,11 @@ export interface ICancelExpense {
  * A worker an advance may be given to, for the form's picker: the active
  * workers of the worksite's team — attached to it or to one of its tasks —
  * by name. Nothing else of them: no rate, no contact (`worker:read` is not
- * asked of who records an expense).
+ * asked of who records an expense) — but the trade of two who have the same
+ * name (`tellApart`): the advance is held back from the pay of the one chosen.
+ * For the choice alone: never copied into the expense.
  */
-export interface IExpenseWorker {
+export interface IExpenseWorker extends ITellsApart {
   id: string;
   name: string;
 }

@@ -47,7 +47,7 @@ export class ExpenseController {
   @RequirePermissions(Permission.EXPENSE_RECORD)
   @ApiOperation({
     summary: 'Who an advance may be given to: the active workers of the worksite’s team, by name',
-    description: 'Names only — no rate, no contact: who records an expense does not hold `worker:read`.',
+    description: 'Names — no rate, no contact: who records an expense does not hold `worker:read`. For two of the same name only, `qualification`, the trade on their file, or `alike` when it does not tell them apart.',
   })
   @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
   workers(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IExpenseWorker[]> {

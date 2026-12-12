@@ -89,9 +89,9 @@ function port(over: Partial<HsePort> = {}): HsePort {
     create: vi.fn(async (event: NewHseEvent) => row({ requestId: event.requestId, reportedById: event.reportedById })),
     hasPhoto: vi.fn(async () => true),
     team: vi.fn(async () => [
-      { workerId: 'w-2', name: 'Sami' },
-      { workerId: 'w-1', name: 'Sami' },
-      { workerId: 'w-3', name: 'Ali' },
+      { workerId: 'w-2', name: 'Sami', qualification: null },
+      { workerId: 'w-1', name: 'Sami', qualification: null },
+      { workerId: 'w-3', name: 'Ali', qualification: null },
     ]),
     correct: vi.fn(async () => row({ version: 2, corrections: [{ at: NOW, byId: 'safety', reason: 'Gravité revue' }] })),
     cancel: vi.fn(async () => row({ cancelledAt: NOW, cancelledById: 'safety', cancelReason: 'Doublon' })),
@@ -558,16 +558,18 @@ describe('whom an accident may name', () => {
   // 10:00 UTC, 11:00 in Tunis: the site's day is the 11th.
   const ask = (hse: HsePort, who: HseCaller, date: string | undefined) => new GetHseTeamHandler(hse).execute(new GetHseTeamQuery('org', who, SITE, date, NOW));
 
-  it('lists the team assigned as it is read, by name then id, each member its two fields only', async () => {
-    const extra = { workerId: 'w-9', name: 'Zied', rate: 40_000n, phone: '+216' } as unknown as { workerId: string; name: string };
-    const hse = port({ team: vi.fn(async () => [extra, { workerId: 'w-2', name: 'Sami' }, { workerId: 'w-1', name: 'Sami' }]) });
+  it('lists the team assigned as it is read, by name then id — the trade of two of the same name, and no other field', async () => {
+    const extra = { workerId: 'w-9', name: 'Zied', qualification: 'Grutier', rate: 40_000n, phone: '+216' };
+    const sami = (workerId: string, qualification: string | null) => ({ workerId, name: 'Sami', qualification, rate: 40_000n, phone: '+216' });
+    const hse = port({ team: vi.fn(async () => [extra, sami('w-2', 'Maçon'), sami('w-1', 'Coffreur'), sami('w-3', null), sami('w-4', null)]) });
     const team = await ask(hse, FOREMAN, '2026-12-11');
     expect(team).toEqual([
-      { workerId: 'w-1', name: 'Sami' },
-      { workerId: 'w-2', name: 'Sami' },
+      { workerId: 'w-1', name: 'Sami', qualification: 'Coffreur' },
+      { workerId: 'w-2', name: 'Sami', qualification: 'Maçon' },
+      { workerId: 'w-3', name: 'Sami', alike: true },
+      { workerId: 'w-4', name: 'Sami', alike: true },
       { workerId: 'w-9', name: 'Zied' },
     ]);
-    expect(team.every((member) => Object.keys(member).sort().join() === 'name,workerId')).toBe(true);
     expect(hse.team).toHaveBeenCalledWith('org', SITE);
   });
 
@@ -591,9 +593,9 @@ describe('whom an accident may name', () => {
   });
 
   it('reads the team from the very query the writing checks its victims with, unheld', async () => {
-    const queryRaw = vi.fn(async () => [{ worker_id: 'w-1', name: 'Ali' }, { worker_id: 'w-1', name: 'Ali' }]);
+    const queryRaw = vi.fn(async () => [{ worker_id: 'w-1', name: 'Ali', qualification: 'Maçon' }, { worker_id: 'w-1', name: 'Ali', qualification: 'Maçon' }]);
     const team = await new HseRepository({ $queryRaw: queryRaw } as unknown as TenantPrismaClient).team('org', SITE);
-    expect(team).toEqual([{ workerId: 'w-1', name: 'Ali' }]);
+    expect(team).toEqual([{ workerId: 'w-1', name: 'Ali', qualification: 'Maçon' }]);
     const sql = (queryRaw.mock.calls[0] as unknown as [TemplateStringsArray])[0].join('?');
     expect(sql).toContain('"deleted_at" IS NULL');
   });

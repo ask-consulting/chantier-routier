@@ -151,6 +151,7 @@ export * from './http/send-id';
 export * from './http/session-attempt';
 export * from './i18n/messages';
 export * from './text/says-something';
+export * from './text/tell-apart';
 export * from './text/clean-text';
 export * from './text/plain-text-length';
 export * from './errors/scrub-error-event';
