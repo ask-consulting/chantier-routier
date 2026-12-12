@@ -98,7 +98,7 @@ describe('EquipmentRepository', () => {
     expect(args.where.deletedAt).toBeNull();
     expect(args.where.typeId).toEqual({ in: ['bulldozer'] });
     expect(args.where.organizationId).toBeUndefined();
-    expect(args.orderBy).toEqual({ designation: 'asc' });
+    expect(args.orderBy).toEqual([{ designation: 'asc' }, { id: 'asc' }]);
     expect(
       (prisma.equipment.count.mock.calls[0][0] as { where: { deletedAt: null } }).where.deletedAt,
     ).toBeNull();

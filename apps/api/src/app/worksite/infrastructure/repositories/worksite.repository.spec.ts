@@ -156,9 +156,7 @@ describe('WorksiteRepository — the client', () => {
 
     await repository.search({ sort: { field: 'client', order: 'desc' } });
 
-    expect((findMany.mock.calls[0][0] as { orderBy: unknown }).orderBy).toEqual({
-      client: { displayName: 'desc' },
-    });
+    expect((findMany.mock.calls[0][0] as { orderBy: unknown }).orderBy).toEqual([{ client: { displayName: 'desc' } }, { id: 'asc' }]);
   });
 
   it('reads the client’s name with the worksite', async () => {

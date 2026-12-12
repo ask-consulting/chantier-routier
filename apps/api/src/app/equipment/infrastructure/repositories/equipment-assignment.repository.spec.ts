@@ -80,7 +80,7 @@ describe('EquipmentAssignmentRepository', () => {
       orderBy: unknown;
     };
     expect(args.where).toEqual({ equipmentId: 'eq-1' });
-    expect(args.orderBy).toEqual({ startDate: 'asc' });
+    expect(args.orderBy).toEqual([{ startDate: 'asc' }, { id: 'asc' }]);
     expect(result.items[0].cost).toBe(4_500);
     expect(result.items[0].worksite?.code).toBe('RN1');
   });

@@ -100,6 +100,8 @@ describe('InvitationRepository.search', () => {
       { acceptedAt: { sort: 'asc', nulls: 'first' } },
       // …and within the nulls, the furthest expiry first puts live above lapsed.
       { expiresAt: 'desc' },
+      // Sent at once, they expire at once: the id keeps the pages apart.
+      { id: 'asc' },
     ]);
   });
 

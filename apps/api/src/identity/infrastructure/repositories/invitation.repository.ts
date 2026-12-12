@@ -71,7 +71,7 @@ export class InvitationRepository implements InvitationRepositoryPort {
         // first separates "still open or missed" from "done". Within the nulls,
         // the furthest expiry comes first, which puts everything still live
         // above everything already lapsed.
-        orderBy: [{ acceptedAt: { sort: 'asc', nulls: 'first' } }, { expiresAt: 'desc' }],
+        orderBy: [{ acceptedAt: { sort: 'asc', nulls: 'first' } }, { expiresAt: 'desc' }, { id: 'asc' }],
         skip,
         take,
       }),
