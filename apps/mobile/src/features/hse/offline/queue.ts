@@ -17,6 +17,8 @@ export interface QueuedHsePhoto {
   id: string;
   /** Sent as an `hse_photo`: a retry reuses it. */
   fileId?: string;
+  /** The API did not take the file itself — its type, its size, the company's space: never sent again. */
+  rejected?: true;
 }
 
 export interface QueuedReport {
@@ -33,7 +35,7 @@ export interface QueuedReport {
   severity?: HseSeverity;
   /** 0 to `photosMax`: sent first, each as an `hse_photo`, then the report points at them. */
   photos?: QueuedHsePhoto[];
-  /** A photo left the phone before it was sent: the report waits for the person, never sent without it. */
+  /** A photo left the phone before it was sent, or was rejected: the report waits for the person, never sent without it. */
   photoLost?: true;
   /** How many times the API did not take its photos: sent `LOCAL_ERROR_TRIES` times in all, then refused. */
   resent?: number;
@@ -64,7 +66,7 @@ const isPhoto = (value: unknown): value is QueuedHsePhoto => {
     return false;
   }
   const photo = value as Record<string, unknown>;
-  return Object.keys(photo).every((field) => field === 'id' || field === 'fileId') && id(photo.id) && (photo.fileId === undefined || id(photo.fileId));
+  return Object.keys(photo).every((field) => field === 'id' || field === 'fileId' || field === 'rejected') && id(photo.id) && (photo.fileId === undefined || id(photo.fileId)) && (photo.rejected === undefined || photo.rejected === true);
 };
 const SEVERITIES: readonly unknown[] = Object.values(HseSeverity);
 
@@ -134,6 +136,9 @@ export function splitByAge(queue: readonly Queued[], now: number): { fresh: Queu
   }
   return { fresh, dropped };
 }
+
+/** An upload refused for the file itself: the API names its `file` field, whatever the status. */
+export const fileRejected = (error: unknown) => error instanceof ApiError && (error.fields ?? []).some((field) => field.field === 'file');
 
 /** A report's photos on the shelf, by name. */
 export const photosOf = (queue: readonly Queued[]) => queue.flatMap((item) => (isTalk(item) ? [] : (item.photos ?? []).map((photo) => photo.id)));
