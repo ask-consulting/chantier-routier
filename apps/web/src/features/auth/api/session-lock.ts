@@ -1,3 +1,5 @@
+import { SESSION_CALL_TIMEOUT_MS } from '@/shared/api/session-call';
+
 /**
  * One use of the refresh token at a time, across every tab of the browser.
  *
@@ -12,13 +14,6 @@
  */
 const LOCK = 'chantia:session-refresh-token';
 
-/**
- * The longest a call may hold the lock: one that never answers would otherwise
- * keep every tab from renewing. Past it the call is abandoned — it fails, as
- * a call without network does.
- */
-export const SESSION_CALL_TIMEOUT_MS = 15_000;
-
 function timeoutSignal(ms: number): AbortSignal {
   if (typeof AbortSignal.timeout === 'function') {
     return AbortSignal.timeout(ms);
@@ -30,6 +25,8 @@ function timeoutSignal(ms: number): AbortSignal {
 
 export function underSessionLock<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  // A call that never answers would otherwise keep every tab from renewing: past the limit it
+  // fails, as a call without network does.
   // Counted from the moment the lock is held: waiting for another tab is not the call's time.
   const run = () => work(timeoutSignal(SESSION_CALL_TIMEOUT_MS));
   if (!locks?.request) {

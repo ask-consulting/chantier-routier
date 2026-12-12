@@ -7,9 +7,11 @@ import {
   apiFetch,
   authClient,
   authFetch,
+  SessionUnreachableError,
   setAccessToken,
   setSessionRefresher,
 } from './http-client';
+import { savedNothing } from '@/shared/lib/request-id';
 
 /**
  * The one file every call goes through, and the one that had almost no tests.
@@ -154,6 +156,19 @@ describe('apiFetch and the expired session', () => {
     // Twice, never more: an expired session must not become a burst of requests.
     expect(apiMock.history.get).toHaveLength(2);
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('a renewal without an answer is not a 401: the call was refused for its token, and nothing was saved', async () => {
+    setAccessToken('jeton-vieux');
+    setSessionRefresher(vi.fn(async () => Promise.reject(new SessionUnreachableError())));
+    apiMock.onPost('/worksites').reply(401, { message: 'expiré' });
+
+    const refusal = await apiFetch('/worksites', { method: 'POST', data: {} }).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(SessionUnreachableError);
+    expect(refusal).toMatchObject({ status: 503 });
+    expect(savedNothing(refusal)).toBe(true);
+    expect(savedNothing(new ApiError(503, 'x'))).toBe(false);
+    expect(apiMock.history.post).toHaveLength(1);
   });
 
   it('does not retry when the refresh itself comes back empty', async () => {

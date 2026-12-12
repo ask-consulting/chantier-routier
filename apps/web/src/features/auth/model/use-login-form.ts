@@ -13,7 +13,28 @@ import { useSession } from './session-provider';
  * wording into the layer that is supposed to hold none, and would make the hook
  * untestable without a translation provider.
  */
-export type LoginErrorKey = 'invalidCredentials' | 'disabled';
+export type LoginErrorKey = 'invalidCredentials' | 'disabled' | 'tooMany' | 'unreachable';
+
+/**
+ * The API answers 401 for both a wrong password and an unknown address,
+ * deliberately — collapsing them here keeps that property. A 400 says the
+ * same: an address it cannot read. A disabled account is told apart, because
+ * the person cannot fix it by retrying; so is a server that did not answer —
+ * the right password must never be called wrong.
+ */
+function reasonOf(error: unknown): LoginErrorKey {
+  switch (error instanceof ApiError ? error.status : 0) {
+    case 400:
+    case 401:
+      return 'invalidCredentials';
+    case 403:
+      return 'disabled';
+    case 429:
+      return 'tooMany';
+    default:
+      return 'unreachable';
+  }
+}
 
 /**
  * Everything the sign-in screen does that is not drawing.
@@ -47,10 +68,7 @@ export function useLoginForm() {
       // No `setPending(false)` on success: `signIn` navigates away, and clearing
       // the flag would flash an enabled button over a page that is leaving.
     } catch (caught) {
-      // The API answers 401 for both a wrong password and an unknown address,
-      // deliberately — collapsing them here keeps that property. Only a disabled
-      // account is told apart, because the person cannot fix it by retrying.
-      setError(caught instanceof ApiError && caught.status === 403 ? 'disabled' : 'invalidCredentials');
+      setError(reasonOf(caught));
       setPending(false);
     }
   }

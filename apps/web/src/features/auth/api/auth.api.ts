@@ -24,13 +24,14 @@ export interface SessionResponse {
   currency: string;
 }
 
+// Opening a session replaces the refresh cookie, and ends the one it held: under the same lock.
 export function signIn(email: string, password: string): Promise<SessionResponse> {
-  return authFetch<SessionResponse>('login', { email, password });
+  return underSessionLock((signal) => authFetch<SessionResponse>('login', { email, password }, { signal }));
 }
 
 /** « Essayer la démo »: the demonstration's session, for a browser that has none. */
 export function enterDemo(): Promise<SessionResponse> {
-  return authFetch<SessionResponse>('demo', {});
+  return underSessionLock((signal) => authFetch<SessionResponse>('demo', {}, { signal }));
 }
 
 /** With the name the new person confirmed or corrected (#132): theirs from then on. */
@@ -40,7 +41,7 @@ export function acceptInvitation(
   password: string,
   name: { firstName: string; lastName: string },
 ): Promise<SessionResponse> {
-  return authFetch<SessionResponse>('accept-invitation', { token, code, password, ...name });
+  return underSessionLock((signal) => authFetch<SessionResponse>('accept-invitation', { token, code, password, ...name }, { signal }));
 }
 
 /**
@@ -59,11 +60,13 @@ export function acceptInvitationWithExistingAccount(
   email: string,
   password: string,
 ): Promise<SessionResponse> {
-  return authFetch<SessionResponse>('accept-invitation/existing-account', { token, code, email, password });
+  return underSessionLock((signal) =>
+    authFetch<SessionResponse>('accept-invitation/existing-account', { token, code, email, password }, { signal }),
+  );
 }
 
 /** Moves this browser's session to another of one's accounts. */
-// The three calls that present the refresh cookie: one at a time, across tabs.
+// The calls that present the refresh cookie: one at a time, across tabs.
 export function switchAccount(accountId: string): Promise<SessionResponse> {
   return underSessionLock((signal) => authFetch<SessionResponse>('switch', { accountId }, { withAccess: true, signal }));
 }

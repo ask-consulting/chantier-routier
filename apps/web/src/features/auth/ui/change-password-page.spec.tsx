@@ -194,11 +194,44 @@ describe('leaving, while the API ends every session', () => {
     }
   });
 
-  it('with no answer at all, signs out all the same — and says the change could not be confirmed', async () => {
-    api.onPost('/auth/change-password').networkError();
+  it.each([
+    ['no answer at all', null],
+    ['a fault on the way', 502],
+    ['an answer too late', 408],
+  ])('with %s, signs out all the same — and says the change could not be confirmed', async (_, status) => {
+    const asked = api.onPost('/auth/change-password');
+    if (status === null) {
+      asked.networkError();
+    } else {
+      asked.reply(status, {});
+    }
     await open();
     fill('Ancien-mot-2026', 'Nouveau-mot-2027!');
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/login?notice=passwordUnsure'));
+  });
+
+  it.each([
+    ['no network', null],
+    ['the server down', 503],
+  ])('the token run out and %s: nothing is sent, the person stays signed in and is told why', async (_, status) => {
+    await open();
+    const renewal = auth.onPost('refresh');
+    if (status === null) {
+      renewal.networkError();
+    } else {
+      renewal.reply(status, {});
+    }
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 6 * 60_000);
+      fill('Ancien-mot-2026', 'Nouveau-mot-2027!');
+      expect(await screen.findByText('Le serveur ne répond pas. Réessayez dans un moment.')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(api.history.post).toHaveLength(0);
+    expect(auth.history.post.some((request) => request.url === 'logout')).toBe(false);
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it('after a refusal, the session is the ordinary one again: a renewal refused later ends it as usual', async () => {

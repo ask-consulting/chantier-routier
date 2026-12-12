@@ -73,9 +73,10 @@ describe('the session routes answer this app only', () => {
   it.each(Object.entries(ROUTES))('%s: this app’s own call goes through — same origin, as JSON, or JSON from an old browser', async (_name, route) => {
     const own: Record<string, string>[] = [{ 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, { 'content-type': 'application/json; charset=utf-8' }];
     for (const headers of own) {
+      server.callApi.mockClear();
       expect((await call(route, headers)).status).not.toBe(403);
+      expect(server.callApi).toHaveBeenCalled();
     }
-    expect(server.callApi).toHaveBeenCalledTimes(2);
   });
 
   it('reads JSON as JSON only — not a type that merely starts the same', () => {
