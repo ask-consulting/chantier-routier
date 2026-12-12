@@ -6,6 +6,8 @@ export class RecordExpenseCommand {
     public readonly worksiteId: string,
     public readonly userId: string,
     public readonly data: ICreateExpense,
+    /** `purchase:read` on the worksite: a contract is read under it (docs/35 §4) — without it, one named is unknown. */
+    public readonly readsContracts = false,
   ) {}
 }
 
