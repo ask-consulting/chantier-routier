@@ -279,7 +279,7 @@ export const fr = {
       equipmentId: 'Cet engin n’est pas affecté à ce chantier ce jour-là : rien n’a été enregistré. Envoyez la dépense sans engin, ou abandonnez-la et refaites-la.',
       dayChanged: 'Le jour a changé : choisissez l’engin de nouveau, ou aucun.',
       contract: 'Choisissez le contrat payé, ou « Hors contrat ».',
-      subcontractId: 'Ce contrat, ou ce chantier, ne vous est plus ouvert : rien n’a été enregistré. Recommencez pour en choisir un autre.',
+      subcontractId: 'Ce contrat, ou ce chantier, ne vous est plus ouvert. Avant de recommencer, vérifiez avec le bureau que cette dépense n’est pas déjà enregistrée.',
       workerId: 'Cet ouvrier ne peut pas recevoir d’avance sur ce chantier : rien n’a été enregistré. Abandonnez cette saisie et refaites-la avec un ouvrier de l’équipe.',
       invalid: 'Un champ n’est pas accepté. Vérifiez la saisie.',
       notYours: 'Vous ne pouvez pas saisir de dépense sur ce chantier.',

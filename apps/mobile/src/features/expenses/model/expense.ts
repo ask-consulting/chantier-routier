@@ -23,7 +23,7 @@ export function expenseError(error: unknown, onContract = false): string {
   if (error.status === 409 && fields.some((field) => field.code === EXPENSE_ERRORS.clientIdTaken)) {
     return 'expense.errors.clientIdTaken';
   }
-  // The contract or the worksite, the API does not say which. It answers a known key first: nothing is recorded under this one.
+  // The contract or the worksite, the API does not say which. Never said as « nothing recorded »: the worksite is checked before the key, so an earlier send whose answer was lost may be there.
   if (error.status === 404 && onContract) {
     return 'expense.errors.subcontractId';
   }
