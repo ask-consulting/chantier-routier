@@ -339,6 +339,27 @@ describe('the roll call without network', () => {
     expect((await readQueue(ME.id)).queue).toHaveLength(2);
   });
 
+  it('the phone full, then the account left: nothing said to the next one', async () => {
+    answers(siteDay(), [entry(W1, 'Hedi Jaziri')]);
+    await open();
+    await screen.findByText('0 / 1');
+    await act(async () => goOffline());
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByLabelText(/^Hedi Jaziri, /));
+      expect(await screen.findByText(/^Le téléphone n’a pas pu garder/)).toBeTruthy();
+      await screen.unmount();
+    } finally {
+      free();
+    }
+    await render(
+      <I18nProvider accountLocale="fr" known>
+        <NotKeptBanner />
+      </I18nProvider>,
+    );
+    expect(screen.queryByText(/^Le téléphone n’a pas pu garder/)).toBeNull();
+  });
+
   it('says the day the list was read when it was not today', async () => {
     const today = siteDay();
     const yesterday = Date.now() - 86_400_000;

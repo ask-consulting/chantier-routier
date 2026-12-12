@@ -212,7 +212,7 @@ function OrderForm({
               ? t('deliveries.done', { supplier: order.supplierName, reference: order.reference })
               : held
                 ? t(stateOf(held, words))
-                : t(words('deliveries.state.waiting'))}
+                : t('deliveries.state.waiting')}
           </AppText>
         </View>
         <Button onPress={onAnother}>{t('deliveries.another')}</Button>

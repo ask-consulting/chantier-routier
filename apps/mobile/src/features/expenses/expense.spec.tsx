@@ -238,6 +238,10 @@ describe('an expense, online', () => {
       await fireEvent.press(screen.getByText('Enregistrer la dépense'));
       expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
       expect(screen.queryByText(/ardée sur le téléphone/)).toBeNull();
+      // And on its own row, back on the form.
+      await fireEvent.press(screen.getByText('Saisir une autre dépense'));
+      expect(await screen.findByText(/^Le téléphone n’a pas pu garder cette saisie/)).toBeTruthy();
+      expect(screen.queryByText(/ardée sur le téléphone/)).toBeNull();
     } finally {
       free();
     }
