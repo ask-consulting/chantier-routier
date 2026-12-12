@@ -1395,6 +1395,7 @@ describe('a session request sent again with its attempt', () => {
   it.each([
     ['another attempt', (first: string) => renew(first, N2)],
     ['a switch', (first: string) => switchTo(first)],
+    ['a switch to its own account', (first: string) => switchTo(first, N1, AT_A)],
   ])('ends that session at once, the others standing, for a renewed token presented with %s', async (_label, send) => {
     await signIn();
     const first = await signIn();
@@ -1426,7 +1427,7 @@ describe('a session request sent again with its attempt', () => {
   it('answers nothing more, and ends nothing, for a switched token presented by another account', async () => {
     const first = await signIn();
     await switchTo(first);
-    await refused(switchTo(first, N1, AT_B, 'someone-else'));
+    await refused(switchTo(first, N1, AT_B, AT_B));
     expect(h.refreshTokens.live(AT_B)).toHaveLength(1);
   });
 

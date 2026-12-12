@@ -11,7 +11,7 @@ import {
   REFRESH_TOKEN_REPOSITORY_PORT,
   RefreshTokenRepositoryPort,
 } from '../../domain/ports/refresh-token-repository.port';
-import { TOKEN_ISSUER_PORT, TokenIssuerPort } from '../../domain/ports/token-issuer.port';
+import { AttemptedRotation, TOKEN_ISSUER_PORT, TokenIssuerPort } from '../../domain/ports/token-issuer.port';
 
 /** What register, login and refresh all return. */
 export interface IssuedSession {
@@ -57,8 +57,8 @@ export class SessionIssuer {
       replacing?: RefreshToken;
       /** `rotating` is replaced on behalf of another token presented within the grace. */
       inGrace?: boolean;
-      /** The client's attempt, with the clear-text token it presented: the new token can then be given again (`answerAgain`). */
-      attempted?: { presented: string; attempt: string };
+      /** What the client asked, with its attempt: the new token can then be given again (`answerAgain`). */
+      attempted?: Pick<AttemptedRotation, 'kind' | 'presented' | 'attempt'>;
     } = {},
   ): Promise<IssuedSession> {
     // One device, one session: a refresh and a switch carry it on, a sign-in
@@ -66,7 +66,7 @@ export class SessionIssuer {
     const id = randomUUID();
     const sessionId = (options.rotating ?? options.replacing)?.sessionId ?? id;
     const refreshToken = this.tokenIssuer.issueRefreshToken(
-      options.attempted && { kind: options.replacing ? 'switch' : 'refresh', ...options.attempted, id, sessionId, userId: user.id },
+      options.attempted && { ...options.attempted, id, sessionId, userId: user.id },
     );
     const next = RefreshToken.issue({
       id,
