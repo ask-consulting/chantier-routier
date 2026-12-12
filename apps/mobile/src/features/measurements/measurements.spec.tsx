@@ -217,7 +217,7 @@ describe('the statements, for the client’s engineer', () => {
       api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(200, signedNow('Nadia K.'));
       api.onPost(`${ONE_URL}/signature`).timeout();
       await signNow();
-      expect(await screen.findByText(/^Visé par ⁨Nadia K\.⁩/)).toBeTruthy();
+      expect(await screen.findByText(/^Visé par \u2068Nadia K\.\u2069/)).toBeTruthy();
       expect(screen.queryByText(/Pas de réponse|rien n’a été enregistré|a changé/)).toBeNull();
       expect(offered()).toBe(0);
     });
