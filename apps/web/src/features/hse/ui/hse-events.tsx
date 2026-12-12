@@ -303,7 +303,7 @@ function HsePhotoLink({ worksiteId, eventId, fileId, number }: { worksiteId: str
     );
   }
   return (
-    <Button variant="ghost" size="sm" loading={pending} onClick={() => void ask()}>
+    <Button variant="secondary" size="sm" loading={pending} onClick={() => void ask()}>
       {failed === 'retry' ? t('photoFailed', { number }) : t('photo', { number })}
     </Button>
   );

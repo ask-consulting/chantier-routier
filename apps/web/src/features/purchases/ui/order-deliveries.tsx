@@ -68,7 +68,7 @@ function NoteLink({ id }: { id: string }) {
     );
   }
   return (
-    <Button variant="ghost" size="sm" loading={pending} onClick={() => void ask()}>
+    <Button variant="secondary" size="sm" loading={pending} onClick={() => void ask()}>
       {failed === 'retry' ? t('notePhotoFailed') : t('notePhoto')}
     </Button>
   );
