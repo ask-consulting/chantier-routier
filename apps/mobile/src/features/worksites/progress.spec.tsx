@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
+import { useEffect } from 'react';
 import MockAdapter from 'axios-mock-adapter';
 import { ControlResult, Permission, PlanNodeLevel, STORAGE_QUOTA_EXCEEDED, type IMyWorksite, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -16,7 +17,7 @@ import { fillPhone } from '@/test/phone-full';
 import { pressTwice } from '@/test/press-twice';
 import { progressLines, stepped } from './model/progress';
 import { isQueuedCheck, type QueuedCheck } from './offline/control-queue';
-import { ControlQueueProvider } from './offline/control-queue-provider';
+import { ControlQueueProvider, useControlQueue } from './offline/control-queue-provider';
 import { keepChecks, readChecks } from './offline/control-storage';
 import { ProgressScreen } from './ui/progress-screen';
 import { WorksiteScreen } from './ui/worksite-screen';
@@ -81,13 +82,26 @@ afterEach(() => {
   renewals.restore();
 });
 
+/** The queue as the app holds it now. */
+const probe: { queue?: ReturnType<typeof useControlQueue> } = {};
+function Probe() {
+  const value = useControlQueue();
+  useEffect(() => {
+    probe.queue = value;
+  }, [value]);
+  return null;
+}
+
 async function open(ui: React.ReactElement, permissions: Permission[] = FOREMAN, locale: string | null = null) {
   api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Chef', permissions, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
   await render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <SessionProvider>
         <I18nProvider accountLocale={locale} known>
-          <ControlQueueProvider>{ui}</ControlQueueProvider>
+          <ControlQueueProvider>
+            <Probe />
+            {ui}
+          </ControlQueueProvider>
         </I18nProvider>
       </SessionProvider>
     </QueryClientProvider>,
@@ -480,6 +494,27 @@ describe('a control, checked on the site', () => {
     await fireEvent.press(screen.getByText('Réessayer'));
     await waitFor(() => expect(checks()).toEqual([expect.objectContaining({ clientId: key, photoFileIds: ['11111111-1111-4111-8111-111111111111'] })]));
     await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it.each([
+    ['refused for another reason', () => api.onPost(CHECK_URL).reply(400, {}), 'controls.errors.invalid'],
+    ['sent without an answer', () => api.onPost(CHECK_URL).networkError(), undefined],
+  ])('a check %s is not tried again as one held for lack of space', async (_what, answers, refused) => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    api.onPost(FILES_URL).reply(201, { id: '11111111-1111-4111-8111-111111111111' });
+    answers();
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    const kept = async () => (await readChecks('u1')).queue[0]!;
+    await waitFor(async () => expect(refused ?? (await kept()).attempts).toBe(refused ? (await kept()).refused : 1));
+    const before = await kept();
+    expect(screen.queryByText('Réessayer')).toBeNull();
+    await act(async () => probe.queue!.retry(before.key));
+    expect(await kept()).toEqual(before);
+    expect(checks()).toHaveLength(1);
   });
 
   it('refuses only with a reason that says something', async () => {
