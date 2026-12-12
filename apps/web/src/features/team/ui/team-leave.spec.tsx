@@ -119,6 +119,13 @@ describe('a leave, and what is not one', () => {
     await waitFor(() => expect(sent()).toEqual([{ present: true }]));
   });
 
+  it('present, half a day of leave is not said on the row: they are here', async () => {
+    const tasks = [{ id: 't1', label: 'Fondations' }, { id: 't2', label: 'Murs' }];
+    const row = await open(entry({ present: true, tasks, absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.HALF } }));
+    expect(within(row).getByText('Chef')).toBeTruthy();
+    expect(within(row).queryByText(/congé/)).toBeNull();
+  });
+
   it('an absence not justified is only « absent », a worker with no trade is only « congé »', async () => {
     const row = await open(entry({ absence: { kind: AbsenceKind.UNJUSTIFIED, part: AbsencePart.FULL } }));
     expect(within(row).getByText('Chef')).toBeTruthy();
