@@ -109,6 +109,8 @@ describe.each(['fr', 'ar'] as const)('a worker on leave (%s)', (locale) => {
     fireEvent.click(row);
     expect(within(question()!).getByText(said.corrected)).toBeTruthy();
     expect(within(question()!).queryByText(said.ask)).toBeNull();
+    // Before, then after, the way the sentence is read.
+    expect(question()!.textContent).toContain(locale === 'ar' ? ' ← ' : ' → ');
   });
 });
 

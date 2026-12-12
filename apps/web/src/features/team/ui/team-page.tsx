@@ -122,6 +122,8 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
     removedTask: t('removedTask'),
     absence: ({ kind, part }: IDayAbsence) => `${t(`absence.kind.${kind}`)} · ${t(`absence.part.${part}`)}`,
   };
+  // The way it is read: not mirrored by itself in a right-to-left sentence.
+  const becomes = directionOf(locale) === 'rtl' ? '←' : '→';
   const reasonOf = (reason: string) => {
     const auto = autoReason(reason);
     return auto ? t(auto) : `« ${reason} »`;
@@ -268,7 +270,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                             <span className="font-medium text-signal-on-subtle">
                               {t('correctedBy', { when: timeOf(correction.correctedAt), who: correction.correctedBy })}
                             </span>{' '}
-                            {describeState(correction.before, entry.tasks, words)} →{' '}
+                            {describeState(correction.before, entry.tasks, words)} {becomes}{' '}
                             {describeState(correction.after, entry.tasks, words)} — {reasonOf(correction.reason)}
                           </li>
                         ))}
@@ -416,7 +418,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                 correcting.entry.tasks,
                 words,
               )}{' '}
-              →{' '}
+              {becomes}{' '}
               <span className="font-semibold">
                 {describeState(
                   {
