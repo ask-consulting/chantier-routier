@@ -119,6 +119,70 @@ describe('the month a worker is taken on or leaves: the working days the contrac
   });
 });
 
+describe('a month that begins or ends on a Sunday (provisional, for the chartered accountant)', () => {
+  const rules = [SalaryChangeRule.PRORATA, SalaryChangeRule.WHOLE_MONTH];
+
+  it('is whole for a worker taken on the Monday after the 1st: every working day covered', () => {
+    // November 2026: Sunday the 1st, 25 working days.
+    for (const rule of rules) {
+      expect(monthSalary('2026-11', [{ rate: 1_300_000, effectiveFrom: '2026-11-02' }], rule)).toBe(1_300_000);
+      expect(monthSalary('2026-11', [{ rate: 1_300_000, effectiveFrom: '2026-11-03' }], rule)).toBe(24 * 50_000);
+    }
+  });
+
+  it('is whole for a worker leaving on the Saturday before a Sunday the 31st — at their last salary', () => {
+    // January 2027: 31 days, Sunday the 31st, 26 working days.
+    const raised = [...SALARY, { rate: 2_600_000, effectiveFrom: '2027-01-18' }];
+    for (const rule of rules) {
+      expect(monthSalary('2027-01', [{ rate: 1_300_000, effectiveFrom: '2026-01-01' }], rule, '2027-01-30')).toBe(1_300_000);
+      expect(monthSalary('2027-01', [{ rate: 1_300_000, effectiveFrom: '2026-01-01' }], rule, '2027-01-29')).toBe(25 * 50_000);
+    }
+    const from2026 = raised.map((line, at) => (at === 0 ? { ...line, effectiveFrom: '2026-01-01' } : line));
+    expect(monthSalary('2027-01', from2026, SalaryChangeRule.WHOLE_MONTH, '2027-01-30')).toBe(2_600_000);
+    // 14 working days at the first salary, 12 at the second.
+    expect(monthSalary('2027-01', from2026, SalaryChangeRule.PRORATA, '2027-01-30')).toBe(14 * 50_000 + 12 * 100_000);
+  });
+
+  it('pays 26 / 26 for the 27 working days of a month, never 27', () => {
+    for (const rule of rules) {
+      expect(monthSalary('2027-03', [{ rate: 1_300_000, effectiveFrom: '2027-03-01' }], rule)).toBe(1_300_000);
+      expect(monthSalary('2027-03', [{ rate: 1_300_000, effectiveFrom: '2027-03-01' }], rule, '2027-03-30')).toBe(1_300_000);
+      expect(monthSalary('2027-03', [{ rate: 1_300_000, effectiveFrom: '2027-03-01' }], rule, '2027-03-29')).toBe(25 * 50_000);
+    }
+  });
+});
+
+describe('a month the file pays another way for some days', () => {
+  // March 2027: 27 working days, Sundays the 7th, 14th, 21st and 28th.
+  const month = (effectiveFrom: string, rate = 1_300_000) => ({ rate, effectiveFrom });
+  const otherWay = (effectiveFrom: string) => ({ rate: 0, effectiveFrom });
+  const rules = [SalaryChangeRule.PRORATA, SalaryChangeRule.WHOLE_MONTH];
+
+  it('pays the days the salary covers, before and after — the same with either rule', () => {
+    for (const rule of rules) {
+      // By the day from Monday the 8th to Saturday the 13th: 27 − 6 = 21 working days of 26.
+      expect(monthSalary('2027-03', [...SALARY, otherWay('2027-03-08'), month('2027-03-15')], rule)).toBe(1_050_000);
+      // Back at another salary: 6 days at the first, 15 at the second.
+      expect(monthSalary('2027-03', [...SALARY, otherWay('2027-03-08'), month('2027-03-15', 2_600_000)], rule)).toBe(6 * 50_000 + 15 * 100_000);
+      // For good: the 6 working days before it, never nothing.
+      expect(monthSalary('2027-03', [...SALARY, otherWay('2027-03-08')], rule)).toBe(300_000);
+      expect(monthSalary('2027-04', [...SALARY, otherWay('2027-03-08')], rule)).toBe(0);
+    }
+  });
+
+  it('pays the month whole when the change was taken back the same day, or held a Sunday only', () => {
+    for (const rule of rules) {
+      expect(monthSalary('2027-03', [...SALARY, otherWay('2027-03-10'), month('2027-03-10')], rule)).toBe(1_300_000);
+      expect(monthSalary('2027-03', [...SALARY, otherWay('2027-03-14'), month('2027-03-15')], rule)).toBe(1_300_000);
+    }
+  });
+
+  it('withholds nothing on a day paid another way', () => {
+    const days = [absent('2027-03-10', AbsenceKind.UNJUSTIFIED), absent('2027-03-16', AbsenceKind.UNJUSTIFIED)];
+    expect(monthlyPay('2027-03', [...SALARY, otherWay('2027-03-08'), month('2027-03-15')], SalaryChangeRule.PRORATA, days)).toMatchObject({ withheldDays: 1, deduction: 50_000, base: 1_000_000 });
+  });
+});
+
 describe('a day withheld is a working day (provisional, for the chartered accountant)', () => {
   it('withholds nothing for an unpaid leave set on a Sunday', () => {
     // The 7th of March 2027 is a Sunday; the 8th a Monday.

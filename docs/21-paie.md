@@ -343,6 +343,17 @@ L'API arrive en quatre PR, dans l'ordre **A → D → B → C**, une migration �
 - **B, l'absence au pointage** (le PUT, le retrait tracé, le congé protégé par la version).
 - **C, le réglage, la validation et la clôture** (`ownLine`, `absencesRemovedByPresence`, `linesToValidate`).
 
+**C est coupée en deux PR empilées** (décisions provisoires, validées par le tech lead le 2026-12-11) :
+
+- **C1, le mois calculé au mois** : le brut d'un salarié au mois est `monthlyPay(...).base`, sur l'historique de sa fiche et la règle de l'entreprise (`prorata` à défaut), plus le coût de ses jours dans un autre mode, d'avant son passage au mois. Il a une ligne même sans aucun pointage, dès qu'un salaire est en vigueur un jour du mois.
+  - Chaque jour est payé une seule fois, selon le mode de la fiche ce jour-là : par le salaire quand elle paie au mois, sinon au taux figé du jour. Toutes les périodes au mois comptent : un ouvrier passé au jour puis revenu au mois est payé pour les deux. Une erreur corrigée le jour même ne change rien.
+  - Le salaire n'est dû qu'à partir du jour où la fiche paie au mois, et jusqu'au jour où l'ouvrier est supprimé (inclus). Un mois qu'il ne couvre pas en entier est payé aux jours ouvrables couverts, divisés par 26, avec les deux règles.
+  - Seuls les jours validés retiennent. Une absence non validée, de toute nature, compte dans `unvalidatedDays` un jour que la fiche paie au mois : elle bloque la clôture, comme un jour présent non validé.
+  - Un mois clos se recalcule avec la règle figée à sa clôture (`payroll_months.salary_change_rule`) : changer la règle ensuite ne crée aucun écart.
+  - La ligne porte `payBasis`, `untypedAbsences` (pour un salarié au mois seulement) et `absencesRemovedByPresence` (dates distinctes, d'après l'état des traces).
+  - La lecture du mois fait le même nombre de requêtes, quel que soit le nombre de salariés au mois.
+- **C2, le réglage, la validation et la clôture** : les routes `/payroll/settings`, `validate`, `linesToValidate`.
+
 **L'état d'une ligne n'est jamais stocké.** Une ligne est « validée » si sa dernière validation porte un `computedAmount` égal au calcul du jour, et « proposée » sinon. La comparaison porte **sur le montant seul** : deux changements qui se compensent au millime près laissent la ligne validée. C'est accepté, puisque le montant payé est le même. La trace garde le `computedAmount` validé, le montant retenu, le motif, l'heure et le compte (`validated_by_id`). Le nom de ce compte se lit à la lecture, jamais figé en libellé. Une trace n'est jamais modifiée ni supprimée (trigger), sauf le compte remis à null quand il est effacé, et la purge de la démonstration.
 
 **La fiche (A)** :
@@ -476,6 +487,7 @@ La réponse du PUT porte en plus la version que l'API vient d'écrire, dans un c
   - Une embauche le lundi 29 mars 2027 donne 3/26.
   - Une embauche le lundi 15 février 2027 donne 12/26.
   - Un départ le vendredi 5 mars 2027 donne 5/26.
+  - Un dimanche non couvert ne retire rien (décision provisoire du tech lead, 2026-12-12) : si tous les jours ouvrables sont couverts, le mois est entier. Une embauche le lundi 2 novembre 2026, ou un départ le samedi 30 janvier 2027, donne le salaire entier.
   - Une absence après le départ ne retient rien. Les mêmes jours ouvrables servent aux retenues.
 
 Rien de cette liste n'est codé avant sa réponse :

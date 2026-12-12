@@ -10,8 +10,9 @@ import { HOURS_PER_DAY, SALARY_DAYS } from '../planning/pay';
  * rate frozen on a day, which is the assignment's.
  */
 
-/** One line of the file's salary history: the salary, and the day it starts. */
+/** One line of the file's salary history: the salary, and the day it starts. Of two on one day, the later in the list. */
 export interface DatedSalary {
+  /** `0`: from that day, the file pays another way — or not at all. */
   rate: number;
   /** `YYYY-MM-DD`. */
   effectiveFrom: string;
@@ -51,8 +52,8 @@ export function salaryOn(history: readonly DatedSalary[], day: string): number {
   return inForce?.rate ?? 0;
 }
 
-/** The salary in force on a day, `0` once the worker has left (`endsOn`, their last day paid). */
-function salaryUntil(history: readonly DatedSalary[], endsOn: string | null): (date: string) => number {
+/** The salary in force on a day, `0` while the file pays another way, and once the worker has left (`endsOn`, their last day paid). */
+export function salaryUntil(history: readonly DatedSalary[], endsOn: string | null): (date: string) => number {
   return (date) => (endsOn !== null && date > endsOn ? 0 : salaryOn(history, date));
 }
 
@@ -89,28 +90,30 @@ export function withheldOn(lines: readonly MonthlyDay[]): number {
  *   (Monday to Saturday) of the month before each change, at most 26:
  *   `old × j / 26 + new × (26 − j) / 26` for one change.
  * - `wholeMonth`: the salary in force on the month's last day.
- * - The month a worker is taken on or leaves, whatever the rule: the working
- *   days the contract covers in it, each at its salary, over 26 (provisional
- *   decision of the tech lead, 2026-12-11). Taken on Monday the 29th of a
- *   month ending on Wednesday: 3 / 26. At most 26 / 26 without a rule of its
- *   own: such a month misses its first or its last day, and 27 working days
- *   need both (a 31 days with four Sundays only).
+ * - The month a worker is taken on or leaves, or is paid another way for some
+ *   of its working days, whatever the rule: the working days the salary
+ *   covers in it, each at its salary, over 26 (provisional decision of the
+ *   tech lead, 2026-12-11). Taken on Monday the 29th of a
+ *   month ending on Wednesday: 3 / 26. A Sunday alone not covered takes nothing
+ *   off: the month is whole once its working days are. At most 26 / 26
+ *   without a rule of its own: such a month misses a working day, and has
+ *   27 at most.
  *
  * `endsOn`: the last day paid of a worker who leaves, `null` otherwise.
  */
 export function monthSalary(month: string, history: readonly DatedSalary[], rule: SalaryChangeRule, endsOn: string | null = null): number {
   const dates = datesOf(month);
-  const first = dates[0]!;
   const last = dates[dates.length - 1]!;
   const salaryAt = salaryUntil(history, endsOn);
-  const takenOn = history.length > 0 && history.every((line) => line.effectiveFrom > first) && history.some((line) => line.effectiveFrom <= last);
-  const leaves = endsOn !== null && endsOn >= first && endsOn < last;
-  if (takenOn || leaves) {
-    const covered = dates.filter((date) => isWorkingDay(date) && salaryAt(date) > 0);
+  const working = dates.filter(isWorkingDay);
+  const covered = working.filter((date) => salaryAt(date) > 0);
+  if (covered.length < working.length) {
     return roundMinor(covered.reduce((total, date) => total + salaryAt(date), 0) / SALARY_DAYS);
   }
+  // The month's last salary: its last working day's when a Sunday ends it, the worker gone the day before.
+  const lastSalary = salaryAt(last) || salaryAt(working[working.length - 1]!);
   if (rule === SalaryChangeRule.WHOLE_MONTH) {
-    return salaryAt(last);
+    return lastSalary;
   }
   let total = 0;
   let counted = 0;
@@ -124,7 +127,7 @@ export function monthSalary(month: string, history: readonly DatedSalary[], rule
   // 25 working days counts it once or twice more; one of 27 once less — its
   // 27th working day is always its last day (a 31st that is a Sunday makes
   // five Sundays), so this is j at most 26.
-  total += salaryAt(last) * (SALARY_DAYS - counted);
+  total += lastSalary * (SALARY_DAYS - counted);
   return roundMinor(total / SALARY_DAYS);
 }
 
