@@ -78,6 +78,9 @@ export function SupplierDrawer({
       closeLabel={t('close')}
       onClose={close}
       busy={save.isPending}
+      notice={
+        maybeSaved ? <Alert tone="signal">{tCommon('maybeSaved')}</Alert> : failed && <Alert tone="danger">{t('saveFailed')}</Alert>
+      }
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={close} disabled={save.isPending}>
@@ -103,8 +106,6 @@ export function SupplierDrawer({
           save.mutate({ id: supplier?.id, data: payloadOf(values) }, { onSuccess: close });
         }}
       >
-        {maybeSaved && <Alert tone="signal">{tCommon('maybeSaved')}</Alert>}
-        {failed && <Alert tone="danger">{t('saveFailed')}</Alert>}
         <Field label={t('name')} required maxLength={150} value={values.name} onChange={set('name')} error={fieldError('name')} />
         <Field
           label={t('taxId')}

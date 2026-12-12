@@ -120,6 +120,7 @@ function EquipmentForm({
           </Button>
         </div>
   );
+  const notice = form.error && <Alert tone={form.error === 'maybeSaved' ? 'signal' : 'danger'}>{form.error === 'maybeSaved' ? tCommon('maybeSaved') : t(`error.${form.error}`)}</Alert>;
   const body = (
       <form
         id="equipment-form"
@@ -133,8 +134,6 @@ function EquipmentForm({
         }}
         className="flex flex-col gap-section"
       >
-        {form.error && <Alert tone={form.error === 'maybeSaved' ? 'signal' : 'danger'}>{form.error === 'maybeSaved' ? tCommon('maybeSaved') : t(`error.${form.error}`)}</Alert>}
-
         <fieldset className="flex flex-col gap-stack">
           <legend className="mb-2 text-sm font-semibold">{t('identification')}</legend>
 
@@ -348,6 +347,7 @@ function EquipmentForm({
       <Card>
         <CardBody className="flex flex-col gap-section">
           {body}
+          {notice}
           {footer}
         </CardBody>
       </Card>
@@ -360,6 +360,7 @@ function EquipmentForm({
       closeLabel={t('close')}
       onClose={close}
       busy={form.pending}
+      notice={notice}
       footer={footer}
     >
       {body}

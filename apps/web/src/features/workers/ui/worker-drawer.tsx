@@ -92,6 +92,7 @@ function WorkerForm({
       closeLabel={t('close')}
       onClose={close}
       busy={form.pending}
+      notice={form.error && <Alert tone={form.error === 'maybeSaved' ? 'signal' : 'danger'}>{form.error === 'maybeSaved' ? tCommon('maybeSaved') : t(`error.${form.error}`)}</Alert>}
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={close} disabled={form.pending}>
@@ -122,8 +123,6 @@ function WorkerForm({
         }}
         className="flex flex-col gap-stack"
       >
-        {form.error && <Alert tone={form.error === 'maybeSaved' ? 'signal' : 'danger'}>{form.error === 'maybeSaved' ? tCommon('maybeSaved') : t(`error.${form.error}`)}</Alert>}
-
         <Field
           label={t('name')}
           required

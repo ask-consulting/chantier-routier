@@ -117,7 +117,9 @@ describe('ClientDrawer, identity', () => {
     const { unmount } = renderWithProviders(<ClientDrawer open onClose={() => {}} />);
     fireEvent.change(screen.getByLabelText('Raison sociale'), { target: { value: 'STEG' } });
     fireEvent.click(save());
-    expect(await screen.findByText(/c’est peut-être déjà enregistré/)).toBeTruthy();
+    const said = await screen.findByText(/c’est peut-être déjà enregistré/);
+    // Beside the button that was pressed, not above a form longer than the screen.
+    expect(document.querySelector('form')!.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     unmount();
 
     renderWithProviders(<ClientDrawer open client={sousse} onClose={() => {}} />);

@@ -98,7 +98,9 @@ describe('SupplierListPage', () => {
     fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Ciments' } });
     const reads = mock.history.get.length;
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
-    expect(await screen.findByText(/c’est peut-être déjà enregistré/)).toBeTruthy();
+    const said = await screen.findByText(/c’est peut-être déjà enregistré/);
+    // Beside the button that was pressed, not above a form longer than the screen.
+    expect(document.querySelector('form')!.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.queryByText(/a déjà ce matricule fiscal/)).toBeNull();
     await waitFor(() => expect(mock.history.get.length).toBeGreaterThan(reads));

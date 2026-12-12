@@ -164,7 +164,9 @@ describe('WorkerDrawer, creating', () => {
     renderWithProviders(<WorkerDrawer open onClose={() => {}} />);
     fillCreate();
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
-    expect(await screen.findByText(/c’est peut-être déjà enregistré/)).toBeTruthy();
+    const said = await screen.findByText(/c’est peut-être déjà enregistré/);
+    // Beside the button that was pressed, not above a form longer than the screen.
+    expect(document.querySelector('form')!.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('stays open, filled in, when the save fails', async () => {
