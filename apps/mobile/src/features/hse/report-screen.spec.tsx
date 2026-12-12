@@ -134,7 +134,7 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     const view = await open();
     await describeIt('Coupure à la main.');
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
-    expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
+    expect(await screen.findByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy();
     await fireEvent.press(await screen.findByText('\u2068Sami Gharbi\u2069'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
     expect(await screen.findByText('Dites la gravité.')).toBeTruthy();
@@ -156,7 +156,7 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     await describeIt('Chute de plain-pied.');
     await fireEvent.press(screen.getByText('Soins sur place'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
-    expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
+    expect(await screen.findByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Presqu’accident'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
     await waitFor(() => expect(posted()).toEqual([expect.objectContaining({ kind: 'near_miss' })]));
@@ -172,7 +172,8 @@ describe('a safety report from the « + » (docs/36 §4)', () => {
     expect(await screen.findByText('L’heure s’écrit en heures et minutes, par exemple 08:30.')).toBeTruthy();
     expect(screen.queryByText(/Plus de 5 jours/)).toBeNull();
     await fireEvent.changeText(screen.getByLabelText('Heure (par exemple 08:30)'), '08:30');
-    await fireEvent.press(screen.getByText(new RegExp(String(Number(dayOf(new Date(), 6).slice(8))))));
+    // The chip by its whole label: a day's number alone (« 6 ») also matches other chips and years (« 2026 »), some days.
+    await fireEvent.press(screen.getByText(formatDay(dayOf(new Date(), 6), 'fr')));
     expect(await screen.findByText(/Plus de 5 jours/)).toBeTruthy();
     expect(posted()).toEqual([]);
     await view.unmount();
@@ -261,7 +262,7 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     await describeIt('Chute dans la fouille.');
     await fireEvent.press(screen.getByText('Soins sur place'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
-    expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
+    expect(await screen.findByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy();
     expect(posted()).toEqual([]);
     await fireEvent.press(screen.getByText('\u2068Nabil Trabelsi\u2069'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
@@ -297,7 +298,7 @@ describe('the team proposed: the chosen worksite’s, on the chosen day — read
     await describeIt('Chute dans la fouille.');
     await fireEvent.press(screen.getByText('Soins sur place'));
     await fireEvent.press(screen.getByText('Envoyer la déclaration'));
-    expect(await screen.findByText('Choisissez qui a été blessé : de 1 à 10.')).toBeTruthy();
+    expect(await screen.findByText('Choisissez qui a été touché : de 1 à 10 personnes.')).toBeTruthy();
     expect(posted()).toEqual([]);
     await view.unmount();
   });

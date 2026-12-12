@@ -1392,6 +1392,8 @@ export const ar = {
     reasonTooLong: 'طويل برشا.',
     invalid: 'فما خانة موش صحيحة في التصريح.',
     photoRemoved: 'تصويرة من التصريح ناقصة: اقراه، وبعد عاود.',
+    victimNotOnWorksite: 'واحد من اللي اخترتهم موش في الحضيرة هذي.',
+    tooOld: 'صار من أكثر من 7 أيام: قديم برشا للتطبيقة.',
     correctForm: {
       open: 'صلّح التصريح',
       reason: 'علاش تصلّحو',
@@ -1437,7 +1439,7 @@ export const ar = {
       discard: 'نحّيه من التليفون',
       descriptionRequired: 'اكتب شنوّة صار.',
       problem: {
-        victimsRequired: 'اختار شكون تجرح: من واحد لـ10.',
+        victimsRequired: 'اختار شكون تجرح: من واحد لـ{max}.',
         severityRequired: 'قول قدّاش خطير.',
         occurredInFuture: 'الوقت هذا مازال ما جاش.',
         occurredTooLongAgo: 'فات أكثر من 7 أيّام: قديم برشا للتطبيقة، عطيه للمسؤول.',

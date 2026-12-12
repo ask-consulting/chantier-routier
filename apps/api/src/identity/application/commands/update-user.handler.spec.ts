@@ -270,6 +270,14 @@ describe('UpdateUserHandler — acting on somebody else', () => {
     ).rejects.toBeInstanceOf(SelfTargetedActionException);
   });
 
+  it('refuses worker on the account as it stands under the lock, not as it was read — resending worker to one made a foreman meanwhile', async () => {
+    const moved = build(aUser({ id: 'other', role: UserRole.WORKER }), { underLock: aUser({ id: 'other', role: UserRole.FOREMAN }) });
+    await expect(moved.handler.execute(new UpdateUserCommand('other', { role: UserRole.WORKER }, 'admin'))).rejects.toBeInstanceOf(RoleWithoutProfileException);
+    // Still worker under the lock: resending it is no change, and passes.
+    const kept = build(aUser({ id: 'other', role: UserRole.WORKER }));
+    await expect(kept.handler.execute(new UpdateUserCommand('other', { role: UserRole.WORKER }, 'admin'))).resolves.toBeDefined();
+  });
+
   it('links an account to a worker of the company only', async () => {
     const { handler, users } = build(aUser({ id: 'other', role: UserRole.WORKER }));
 

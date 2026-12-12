@@ -1,6 +1,6 @@
 # 30 — Le relevé du jour des engins
 
-Note de conception, **sans code**. Brouillon du mobile, le 9 décembre 2026, à la demande du tech lead. **Relu par le back le 10 décembre 2026** : ses décisions sont intégrées. Il écrira le contrat shared et l'API, une fois la note fusionnée. Les points marqués **proposé** attendent sa relecture, ceux marqués **question PO** attendent le PO.
+Note de conception, **sans code**. Brouillon du mobile, le 9 décembre 2026, à la demande du tech lead. **Relu par le back le 10 décembre 2026** : ses décisions sont intégrées. Il écrira le contrat shared et l'API, une fois la note fusionnée. Les points marqués **proposé** attendent sa relecture, ceux marqués **question PO** attendent le PO. **Le §11 (coût du gasoil, option « tout compris ») est proposé par le back le 12 décembre 2026**, après les réponses du PO du 11 décembre, et attend la validation du tech lead avant tout code.
 
 ## 1. Le besoin
 
@@ -175,7 +175,101 @@ export const EQUIPMENT_LOG_ERRORS = {
 
 ## 10. Questions
 
-- **Question PO** : le relevé est-il fait par le chef de chantier seulement, ou aussi par le chauffeur de l'engin ? Si c'est le chauffeur, il lui faut un compte et `equipment:log` sur le chantier, sans le reste.
-- **Question PO** : un engin loué **avec chauffeur** et facturé à l'heure : son relevé est-il le même, ou faut-il distinguer les heures facturées ?
-- **Question PO** : le gasoil vient-il d'une cuve du chantier (à suivre plus tard comme une matière) ou d'une station ? Cette note ne suit que ce qui est délivré à l'engin.
+- ~~Question PO~~ **Réglé (PO, 11 décembre 2026)** : le carnet est rempli par le **chef de chantier**. Il n'y a pas de compte chauffeur, et `equipment:log` reste le droit du chef.
+- ~~Question PO~~ **Réglé (PO, 11 décembre 2026)** : un engin loué porte une option **« tout compris »**. Si elle est à oui, la location couvre tout (chauffeur, gasoil) et le carnet ne sert qu'au suivi des heures. Si elle est à non, le gasoil et les charges de l'engin s'ajoutent à son coût. Voir §11.
+- ~~Question PO~~ **Réglé (PO, 11 décembre 2026)** : le gasoil vient **des deux sources**, la cuve du chantier et la station, et **chaque plein note sa source**. Voir §11.
 - ~~Pour le back~~ **Réglé** : les horomètres voisins (`previousMeter`, `nextMeter`) « tous chantiers confondus » sont lus par le client de l'entreprise, hors de tout filtre par chantier, et seule la projection `{ reading, on }` en sort, pour chacun des deux.
+
+## 11. Le coût du gasoil et l'option « tout compris » (proposé par le back, le 12 décembre 2026, à valider par le tech lead avant tout code)
+
+### 11.1 La règle : le carnet répartit, il n'ajoute pas
+
+Le coût du chantier compte l'argent **une fois, quand il est payé** (docs/20) :
+
+- **le gasoil de la cuve** arrive par une **livraison** sur bon de commande, au prix de la ligne de commande (poste « Matières » de docs/20) ;
+- **le gasoil pris à la station** est payé par une **dépense** de type `fuel` (poste « Engins » de docs/20).
+
+Les litres du carnet ne sont donc **jamais un coût de plus**. Ils **répartissent** entre les engins un argent déjà compté. Le total du chantier est le même avec ou sans carnet. Un test le vérifie : la somme des postes, avec la répartition, égale la somme sans elle, à la millime près.
+
+Ce que le carnet change, c'est **la ligne** où ce gasoil apparaît. Le gasoil donné à un engin passe de la cuve (ou des dépenses) vers **cet engin**, sous `budget:read`, sur le web. Le téléphone ne voit toujours aucun prix (§2).
+
+### 11.2 Chaque plein note sa source
+
+Le relevé du jour porte **deux quantités** au lieu d'une, chacune facultative, en litres avec une décimale :
+
+- `tankLiters` : le gasoil pris **à la cuve du chantier** ;
+- `stationLiters` : le gasoil pris **à la station**.
+
+Chaque quantité suit la borne d'aujourd'hui (`fuelWithin` : de 0 à `fuelMax`, une décimale), et **leur somme aussi**. Un jour où l'engin a reçu les deux est un seul relevé, sans deuxième ligne.
+
+**Aucun relevé n'est encore en base** : l'API du carnet n'est pas écrite (le contrat shared et l'écran du téléphone le sont). Le contrat change donc **avant** l'API, et la table naît avec ses deux colonnes. `fuelLiters` disparaît du contrat.
+
+**Le téléphone** : deux champs, « cuve » et « station », dans l'ordre du terrain, à la place du champ gasoil (`apps/mobile/src/features/equipment-day`). Le changement du contrat passe par une zone commune, et le mobile est prévenu avant.
+
+**Un relevé encore dans la file d'un téléphone**, saisi avant le changement avec `fuelLiters` seul : l'API l'accepte. Elle écrit ses litres comme **gasoil de source non dite** (`unsourcedLiters`), sans choisir la cuve à la place du chef. Sur le web, ces litres se montrent comme un trou de saisie (docs/20, règle 4). C'est le seul cas d'écriture de `unsourcedLiters`, et il s'arrête avec la durée de vie de la file (7 jours après la mise à jour du téléphone).
+
+### 11.3 La valeur d'un litre de cuve : le prix moyen pondéré des livraisons du chantier
+
+**Proposé** : un litre pris à la cuve vaut le **prix moyen pondéré** de tout le gasoil **livré au chantier jusqu'à ce jour inclus** :
+
+```
+prix d'un litre de cuve le jour J =
+  Σ (litres reçus × prix unitaire de la ligne de commande), livraisons du chantier jusqu'à J
+  ÷ Σ litres reçus, mêmes livraisons
+```
+
+- **Une cuve par chantier** (proposé). C'est le cas courant, et on n'ajoute aucune table « cuve ».
+- **Le gasoil est la matière marquée comme carburant au catalogue.** Il faut un marqueur sur la matière, et une seule matière carburant par entreprise (proposé). Son unité doit être le litre, sinon le chantier ne peut pas être valorisé, et c'est dit.
+- **Pourquoi la moyenne pondérée, et pas le premier entré, premier sorti** : la cuve mélange les livraisons. On ne sait pas de quel camion vient le litre, et la moyenne est la règle comptable usuelle d'un stock mélangé. Elle se calcule à la lecture avec ce qui est déjà en base (livraisons × lignes de commande), sans table de coût (docs/20, règle 5).
+- **Aucun double compte**, puisque le coût de la cuve est déjà dans les matières :
+  - **engin** : ses litres de cuve × le prix du jour ;
+  - **ligne « gasoil de la cuve »** : ce qui a été livré, moins ce qui a été donné aux engins ; c'est le gasoil **encore en cuve, ou perdu**.
+  - **Total** : il ne bouge pas.
+- **Ce qui se montre, sans être caché** :
+  - un litre donné avant toute livraison (la cuve remplie hors application, ou une livraison pas encore saisie) n'a **pas de prix**. Il est compté en litres non valorisés, jamais à 0 DT ;
+  - plus de litres donnés que de litres livrés, c'est une alerte « la cuve a donné plus qu'elle n'a reçu » ;
+  - l'écart restant en cuve est montré en litres, pour comparer au jaugeage du chef.
+
+### 11.4 Le gasoil de la station
+
+- **L'argent** est celui de la dépense de type `fuel`.
+- **Proposé** : une dépense de type `fuel` (et `repair`) peut nommer **l'engin** qu'elle paie (`equipmentId`, facultatif, un engin affecté au chantier ce jour-là). Une dépense qui nomme un engin passe sur la ligne de cet engin. Celle qui n'en nomme pas reste au chantier, sous « gasoil non attribué ».
+- **Les litres** sont ceux du carnet (`stationLiters`). Ils servent à la consommation en litres par heure. Ils ne valorisent rien : la dépense dit déjà ce qu'elle a coûté.
+- Les litres de station sans dépense attribuée à l'engin, sur la période, se montrent comme un trou : du gasoil pris sans dépense saisie.
+
+### 11.5 L'option « tout compris »
+
+- **Où** : sur l'**affectation** de l'engin au chantier (`equipment_assignments.all_inclusive`), pas sur la fiche du parc. Le même engin loué peut l'être avec chauffeur et gasoil sur un chantier, et sans ailleurs.
+- **Quand** :
+  - elle est **obligatoire** pour un engin **loué** (location courte ou longue durée) ;
+  - elle est **sans objet** (null) pour un engin acheté ou en crédit-bail, dont le gasoil est toujours à l'entreprise ;
+  - les affectations d'avant restent à null et sont listées comme « option à régler ».
+- **Oui, tout compris** :
+  - le coût de l'engin est **sa location seule** ;
+  - le carnet sert au suivi des heures et des litres ;
+  - du gasoil de cuve, ou une dépense, donnés à un engin tout compris **ne s'ajoutent pas** à son coût. Ils restent dans leur poste (matières ou dépenses), avec une **alerte** : « gasoil donné à un engin dont la location couvre le gasoil ». C'est de l'argent de l'entreprise payé deux fois, et c'est à montrer, pas à cacher.
+- **Non** : le coût de l'engin est sa location, plus son gasoil de cuve (§11.3), plus les dépenses qui le nomment (§11.4, gasoil et réparations).
+- **Le droit** : l'option est réglée avec l'affectation, sous `equipment:manage`. Elle se lit sous `budget:read`, comme le tarif. Le téléphone ne la voit pas.
+
+### 11.6 Ce qui change dans le code, en PR séparées (après validation)
+
+1. **Contrat (shared)**, relu par le front et le mobile :
+   - `tankLiters` et `stationLiters`, et `unsourcedLiters` en lecture ;
+   - la borne de leur somme ;
+   - `allInclusive` sur l'affectation ;
+   - `equipmentId` sur une dépense `fuel` ou `repair` ;
+   - le marqueur « carburant » d'une matière ;
+   - le calcul du prix moyen pondéré et de la répartition, en fonctions pures, avec le test d'invariance du total.
+2. **API**, une migration à la fois :
+   - la table du carnet (§5) avec ses deux colonnes de gasoil, puis l'option de l'affectation ;
+   - la dépense qui nomme un engin ;
+   - la lecture du coût par engin sous `budget:read`.
+3. **Mobile** : les deux champs du relevé.
+4. **Web** : l'option à l'affectation, la ligne des engins, les alertes.
+
+### 11.7 Questions
+
+- **Pour le tech lead** :
+  - une cuve par chantier, et une matière carburant par entreprise : est-ce assez pour le MVP ?
+  - plusieurs cuves (une cuve centrale qui alimente plusieurs chantiers) demanderaient un transfert entre chantiers ; c'est hors de cette note.
+- **Question PO** : quand du gasoil de cuve est donné à un engin tout compris, est-ce une erreur à corriger, ou un arrangement à garder (le loueur rembourse) ? La note le montre en alerte, sans le compter dans le coût de l'engin.

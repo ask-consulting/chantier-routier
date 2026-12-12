@@ -1,11 +1,11 @@
 'use client';
 
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRequestId } from '@/shared/lib/request-id';
 import { HSE_LIMITS, HseEventKind, HseSeverity, siteToday, type IHseEvent } from '@chantia/shared';
-import { ApiError } from '@/shared/api/http-client';
 import { cn } from '@/shared/lib/cn';
+import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { Alert, Button, Checkbox, Field, Select, Skeleton } from '@/shared/ui';
 import { useCorrectHseEvent, useCreateHseEvent, useHseTeam } from '../api/hse.queries';
 import {
@@ -16,7 +16,7 @@ import {
   draftOf,
   hseBody,
   hseDraftProblems,
-  hseErrorKey,
+  hseRefusals,
   localInputValue,
   type HseDraft,
   type HseFormProblem,
@@ -84,6 +84,7 @@ export function HseReportForm({
   correcting?: IHseEvent;
 }) {
   const t = useTranslations('hse.form');
+  const locale = useLocale() as Locale;
   const kinds = useTranslations('hse.kind');
   const severities = useTranslations('hse.severity');
   // Kept after a cut or a 5xx — sent again, it is the same report; renewed after a refusal.
@@ -114,10 +115,7 @@ export function HseReportForm({
   const set = (patch: Partial<HseDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const local = tried ? problemsOf(draft) : [];
-  const fromApi: HseFormProblem[] =
-    sending.error instanceof ApiError
-      ? (sending.error.fields ?? []).map((field) => ({ field: (field.field ?? 'form') as HseFormProblem['field'], key: hseErrorKey(field.code) }))
-      : [];
+  const fromApi: HseFormProblem[] = hseRefusals(sending.error).map((one) => ({ field: (one.field ?? 'form') as HseFormProblem['field'], key: one.key }));
   const problems = local.length > 0 ? local : fromApi;
   const errorOf = (field: HseFormProblem['field']) => {
     const problem = problems.find((one) => one.field === field);
@@ -151,9 +149,12 @@ export function HseReportForm({
           </label>
         ))}
       </fieldset>
+      {/* The browser draws this field in its own language, not the app's: `lang` is honoured by some only, so the moment chosen is also written below in the app's. */}
       <Field
         label={t('occurredAt')}
         type="datetime-local"
+        lang={locale}
+        hint={momentSaid(draft.occurredAt, locale)}
         value={draft.occurredAt}
         max={latest}
         onChange={(event) => set({ occurredAt: event.target.value })}
@@ -220,4 +221,18 @@ export function HseReportForm({
       </div>
     </form>
   );
+}
+
+/**
+ * The moment typed in the field (`YYYY-MM-DDTHH:mm`, the device's clock),
+ * written in the app's language, Latin digits and 24 h: « 10 déc. 2026, 09:30 »,
+ * in Arabic too — never the browser's « 12/10/2026, 09:30 AM ». Nothing while
+ * the field is empty or half typed.
+ */
+export function momentSaid(value: string, locale: Locale): string | undefined {
+  const moment = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) ? new Date(value) : null;
+  if (!moment || Number.isNaN(moment.getTime())) {
+    return undefined;
+  }
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' }).format(moment);
 }

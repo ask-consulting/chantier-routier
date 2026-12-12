@@ -10,7 +10,7 @@ import { formatAmount } from '@/shared/lib/format';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { typed } from '@/shared/lib/typed';
 import type { Locale } from '@/shared/i18n/config';
-import { usePermission } from '@/features/auth';
+import { useAccessGrant, usePermission } from '@/features/auth';
 import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
 import { contractKeys } from '../api/contract.api';
 import { useContractItems, useContractSections, useDeleteContractItem, useSaveContractItem } from '../api/contract.queries';
@@ -42,9 +42,14 @@ export function ContractItems({ worksiteId }: { worksiteId: string }) {
   const remove = useDeleteContractItem(worksiteId);
   // budget:read taken away while open: the prices and amounts go from the screen at once, and the
   // schedule is read again, without them — never kept on screen nor in the cache under a right gone.
-  const seesBudget = usePermission(Permission.BUDGET_READ, worksiteId);
+  // The account's own rights, read: until then the role's base profile answers, which may hold
+  // budget:read where the administrator gave none — prices wait for the real answer, and so does
+  // the reading again (a guess is no reason to ask). Kept while read anew: no flicker on a focus back.
+  const grantRead = useAccessGrant() !== null;
+  const budgetHeld = usePermission(Permission.BUDGET_READ, worksiteId);
+  const seesBudget = grantRead && budgetHeld;
   const carriesPrices = items.data?.some((item) => item.unitPrice !== undefined) ?? false;
-  useRereadWhenDenied(worksiteId, seesBudget, carriesPrices);
+  useRereadWhenDenied(worksiteId, seesBudget || !grantRead, carriesPrices);
   const priced = seesBudget && carriesPrices;
   const why = refusal(remove.error, (key) => tForm.has(key));
 
@@ -211,7 +216,10 @@ function ItemDialog({ worksiteId, item, onClose }: { worksiteId: string; item: I
   const t = useTranslations('contract');
   const tForm = useTranslations('form.errors');
   const save = useSaveContractItem(worksiteId);
-  const seesPrices = usePermission(Permission.BUDGET_READ, worksiteId);
+  // As the table: the role's guess before the account's rights are read is never enough to ask for, nor send, a price.
+  const grantRead = useAccessGrant() !== null;
+  const budgetHeld = usePermission(Permission.BUDGET_READ, worksiteId);
+  const seesPrices = grantRead && budgetHeld;
   const [number, setNumber] = useState(item?.number ?? '');
   const [label, setLabel] = useState(item?.label ?? '');
   const [unit, setUnit] = useState(item?.unit ?? '');

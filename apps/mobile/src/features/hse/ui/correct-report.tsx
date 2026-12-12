@@ -78,7 +78,7 @@ export function CorrectReport({ event, accountId, worksiteId }: { event: IHseEve
       <AppText variant="small">{t('hse.correctForm.reasonHint')}</AppText>
       {problem && (
         <View accessibilityRole="alert">
-          <AppText style={{ color: colors.danger }}>{t(problem)}</AppText>
+          <AppText style={{ color: colors.danger }}>{t(problem, { max: HSE_LIMITS.victimsMax })}</AppText>
         </View>
       )}
       <Button variant="primary" onPress={() => (correct.isPending ? undefined : send())}>

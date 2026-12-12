@@ -3,10 +3,9 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import type { IHseEvent } from '@chantia/shared';
-import { ApiError } from '@/shared/api/http-client';
 import { Alert, Button } from '@/shared/ui';
 import { useCancelHseEvent } from '../api/hse.queries';
-import { cancelBody, hseErrorKey, reasonProblems, type HseFormProblem } from '../model/hse-form';
+import { cancelBody, hseRefusals, reasonProblems, type HseFormProblem } from '../model/hse-form';
 import { TextArea } from './hse-report-form';
 
 /**
@@ -23,8 +22,7 @@ export function HseCancelForm({ worksiteId, event, onDone }: { worksiteId: strin
   const [tried, setTried] = useState(false);
 
   const local = tried ? reasonProblems(reason) : [];
-  const fromApi: HseFormProblem[] =
-    cancel.error instanceof ApiError ? (cancel.error.fields ?? []).map((field) => ({ field: field.field === 'reason' ? 'reason' : 'form', key: hseErrorKey(field.code) })) : [];
+  const fromApi: HseFormProblem[] = hseRefusals(cancel.error).map((one) => ({ field: one.field === 'reason' ? 'reason' : 'form', key: one.key }));
   const problems = local.length > 0 ? local : fromApi;
   const onReason = problems.find((problem) => problem.field === 'reason');
   const elsewhere = problems.filter((problem) => problem.field !== 'reason');
