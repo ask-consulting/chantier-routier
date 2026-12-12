@@ -11,6 +11,7 @@ import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { refusalKey } from '../model/refusal';
 import { useCancelHseEvent, useHseEvents } from '../queries';
 import { CorrectReport, correctable } from './correct-report';
+import { EventPhoto } from './event-photo';
 import { useNotKnown } from '@/features/session/ui/not-known';
 
 const SEVERITIES: readonly string[] = Object.values(HseSeverity);
@@ -58,6 +59,7 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
               accountId={user?.id ?? ''}
               worksiteId={worksiteId}
               manages={allows(Permission.HSE_MANAGE, worksiteId)}
+              reads={allows(Permission.HSE_READ, worksiteId)}
             />
           ))
         )
@@ -73,7 +75,7 @@ export function EventsScreen({ worksiteId }: { worksiteId: string }) {
   );
 }
 
-function EventRow({ event, open, onToggle, accountId, worksiteId, manages }: { event: IHseEvent; open: boolean; onToggle(): void; accountId: string; worksiteId: string; manages: boolean }) {
+function EventRow({ event, open, onToggle, accountId, worksiteId, manages, reads }: { event: IHseEvent; open: boolean; onToggle(): void; accountId: string; worksiteId: string; manages: boolean; reads: boolean }) {
   const { t, locale } = useI18n();
   const kind = t(`pending.detail.hse.${event.kind}`);
   const state = t(event.cancelled ? 'hse.read.cancelled' : `hse.read.state.${event.state}`);
@@ -97,6 +99,8 @@ function EventRow({ event, open, onToggle, accountId, worksiteId, manages }: { e
           )}
           {event.immediateActions !== null && <AppText>{t('hse.read.immediateActions', { text: isolate(event.immediateActions) })}</AppText>}
           {event.photoCount > 0 && <AppText variant="muted">{t(event.photos === null ? 'hse.read.photosReserved' : 'hse.read.photos', { count: event.photoCount })}</AppText>}
+          {/* The right asked again here: a list read before it fell still holds the photos' ids. */}
+          {reads && event.photos?.map((photo, index) => <EventPhoto key={photo.id} worksiteId={worksiteId} eventId={event.id} fileId={photo.id} number={index + 1} />)}
           <AppText variant="muted">
             {event.reportedByLabel === null
               ? t('hse.read.reportedNoAuthor', { date: momentLabel(event.reportedAt, locale) })
