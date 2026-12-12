@@ -1,5 +1,5 @@
 import { AbsenceKind, AbsencePart, ApiError, type IDayAbsence } from '@chantia/shared';
-import { NetworkError } from '@/shared/api/http-client';
+import { NetworkError, SessionChangedError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
 import { isDue, settled } from '@/shared/offline/retry';
 import { attendanceError } from '../model/attendance';
@@ -122,10 +122,14 @@ export type Outcome = { kind: 'sent' } | { kind: 'retry' } | { kind: 'session' }
  * What a failed send means for the tap:
  * - no answer, a timeout, a server error, a limit: sent again later;
  * - 401: the session is over (the client has already tried renewing) — kept
- *   for the same account, who signs in again;
+ *   for the same account, who signs in again; the same when it was over
+ *   before the tap was sent;
  * - any other refusal: the API will not take it; said on the row.
  */
 export function outcomeOf(error: unknown): Outcome {
+  if (error instanceof SessionChangedError) {
+    return { kind: 'session' };
+  }
   if (error instanceof NetworkError) {
     return { kind: 'retry' };
   }

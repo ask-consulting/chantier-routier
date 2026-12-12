@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { apiClient } from '@/shared/api/http-client';
+import { apiClient, SessionChangedError } from '@/shared/api/http-client';
+import { startSession } from '@/shared/api/session';
 import { refusedOnPosition, validateAttendanceDay } from '../api';
 import { positionOf, readPosition } from './read-position';
 import { useRollCallPosition } from './use-roll-call-position';
@@ -140,6 +141,16 @@ describe('the validation with a position', () => {
     api.onPost(new RegExp(`${URL}$`)).reply(status, { message: 'no', ...(errors ? { errors } : {}) });
     await expect(validateAttendanceDay('ws-1', '2026-12-10', POSITION)).rejects.toBeInstanceOf(ApiError);
     expect(bodies()).toHaveLength(1);
+  });
+
+  it('the session changed between the two: the second never leaves', async () => {
+    await startSession({ accessToken: 'a-1', refreshToken: 'r-1', expiresIn: 300 });
+    api.onPost(new RegExp(`${URL}$`)).reply(async () => {
+      await startSession({ accessToken: 'a-2', refreshToken: 'r-2', expiresIn: 300 });
+      return [400, { message: 'x', errors: [{ field: 'position', code: 'x', message: 'x' }] }];
+    });
+    await expect(validateAttendanceDay('ws-1', '2026-12-10', POSITION)).rejects.toBeInstanceOf(SessionChangedError);
+    expect(bodies()).toEqual([{ position: POSITION }]);
   });
 
   it('the second refusal is said, not tried a third time', async () => {

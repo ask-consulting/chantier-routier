@@ -1,4 +1,4 @@
-import { create, isAxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
+import { create, isAxiosError, type AxiosInstance, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { ApiError, type FieldError } from '@chantia/shared';
@@ -53,6 +53,15 @@ interface RetriableConfig extends InternalAxiosRequestConfig {
   _holder?: number;
   /** It already went through one renew-and-retry. */
   _retried?: boolean;
+}
+
+/**
+ * For what takes several requests: taken once at the start and given to each,
+ * none goes once the session changed (`SessionChangedError`).
+ */
+export function underThisSession(): AxiosRequestConfig {
+  const config: Pick<RetriableConfig, '_holder'> = { _holder: sessionHolder() };
+  return config as AxiosRequestConfig;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { SessionChangedError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
 import type { Kept } from './device-store';
 import { forgetNotKept, told } from './not-kept';
@@ -91,7 +92,7 @@ export interface WriteQueue<T extends QueuedWrite> {
  *   network, in the order they were made, one at a time;
  * - no answer, a timeout, a server error: tried again later, and when the
  *   network or the app comes back;
- * - a 401 keeps them for the same account; another account never sees them;
+ * - a 401, or a session over before the send, keeps them for the same account; another account never sees them;
  * - a refusal stays on its row, and the next one goes;
  * - leaving the account stops the sends before the session changes.
  * Mounted under a key per account: a new account starts a new queue.
@@ -178,7 +179,8 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
             }
           }
         } catch (error) {
-          if (!stillOpen(ticket)) {
+          // Not sent, its session over: no try of its own — it waits for its account as it was.
+          if (!stillOpen(ticket) || error instanceof SessionChangedError) {
             break;
           }
           const failure = rules.current.failed(next, error);
