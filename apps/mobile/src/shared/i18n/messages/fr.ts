@@ -139,6 +139,11 @@ export const fr = {
     switchTo: 'Passer à {name}',
     switching: 'Passage…',
     failed: 'Le changement d’entreprise a échoué. Réessayez.',
+    waiting: 'Pas de réponse : on réessaie.',
+    waitingHint: 'Le changement d’entreprise est peut-être fait. Vous pourrez continuer dès que la réponse arrive.',
+    retry: 'Réessayer',
+    undone: 'Le changement d’entreprise n’a pas été fait : vous êtes toujours dans la même entreprise.',
+    understood: 'Compris',
   },
   invitation: {
     title: 'Invitation',

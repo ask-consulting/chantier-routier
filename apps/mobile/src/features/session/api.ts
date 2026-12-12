@@ -1,5 +1,5 @@
 import type { IAccountChoice, IUser } from '@chantia/shared';
-import { apiClient, sessionClient, toAppError, tokensOf } from '@/shared/api/http-client';
+import { apiClient, attemptHeader, sessionClient, toAppError, tokensOf } from '@/shared/api/http-client';
 import { replaceSession, startSession, type SessionTokens } from '@/shared/api/session';
 
 /** What the API answers when it opens a session. */
@@ -37,15 +37,17 @@ export async function fetchAccounts(): Promise<IAccountChoice[]> {
  * one and opens the other, and the new tokens replace these — the secure
  * store first. Sent by the session's own client, with the bearer given: the
  * switch holds the place of every renewal, so it must not wait on one itself.
+ * Sent again as it is until the API answers; `null`: it was not made, the
+ * account is the same.
  */
-export async function switchAccount(accountId: string): Promise<IUser> {
+export async function switchAccount(accountId: string): Promise<IUser | null> {
   let user: IUser | null = null;
-  await replaceSession(async (refreshToken, bearer) => {
+  const moved = await replaceSession(accountId, async (refreshToken, bearer, attempt) => {
     try {
       const { data } = await sessionClient.post<OpenedSession>(
         '/auth/switch',
         { refreshToken, accountId },
-        { headers: { Authorization: `Bearer ${bearer}` } },
+        { headers: { Authorization: `Bearer ${bearer}`, ...attemptHeader(attempt) } },
       );
       user = data.user;
       return tokensOf(data);
@@ -53,5 +55,5 @@ export async function switchAccount(accountId: string): Promise<IUser> {
       throw toAppError(error);
     }
   });
-  return user as unknown as IUser;
+  return moved ? user : null;
 }

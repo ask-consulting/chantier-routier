@@ -64,7 +64,7 @@ async function change(onLeaving: jest.Mock, onEnded: jest.Mock, onStayed?: jest.
 it('once changed, ends the session here as a sign-out: everything of the account leaves', async () => {
   api.onPost(`${BASE}/auth/change-password`).reply(204);
   // Every session is revoked at the API: whatever this phone asks next is refused.
-  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout/session`).reply(401, {});
   renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
   const calls: string[] = [];
   const onLeaving = jest.fn((what: string) => void calls.push(`leaving:${what}`));
@@ -96,7 +96,7 @@ it('a wrong current password leaves the session as it was', async () => {
 it('a 401 is the session, not the password: renewed and sent again, then — renewal refused — the session ends, nothing kept', async () => {
   api.onPost(`${BASE}/auth/change-password`).reply(401, {});
   renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
-  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout/session`).reply(401, {});
   const onStayed = jest.fn();
   const onEnded = jest.fn();
 
@@ -111,7 +111,7 @@ it('a 401 is the session, not the password: renewed and sent again, then — ren
 it('a 401 again after a renewal: the session is over at the API, ended here — the account never given back', async () => {
   api.onPost(`${BASE}/auth/change-password`).reply(401, {});
   renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, { accessToken: 'access-2', refreshToken: 'refresh-2', expiresIn: 300, user: ME });
-  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout/session`).reply(401, {});
   const onStayed = jest.fn();
   const onEnded = jest.fn();
 
@@ -124,7 +124,7 @@ it('a 401 again after a renewal: the session is over at the API, ended here — 
 it('a 401 on an access gone stale: renewed, the change sent again, and it goes through', async () => {
   api.onPost(`${BASE}/auth/change-password`).replyOnce(401, {}).onPost(`${BASE}/auth/change-password`).reply(204);
   renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, { accessToken: 'access-2', refreshToken: 'refresh-2', expiresIn: 300, user: ME });
-  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout/session`).reply(401, {});
   const onEnded = jest.fn();
 
   await change(jest.fn(), onEnded);
@@ -143,7 +143,7 @@ it('leaves first: a request refused while the answer is on its way ends it as a 
   });
   api.onGet(`${BASE}/auth/me`).reply(() => (revoked ? [401, {}] : [200, ME]));
   renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
-  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout/session`).reply(401, {});
   const calls: string[] = [];
   const onLeaving = jest.fn((what: string) => void calls.push(`leaving:${what}`));
   const onEnded = jest.fn((reason: string) => void calls.push(`ended:${reason}`));
@@ -163,7 +163,7 @@ it('leaves first: a request refused while the answer is on its way ends it as a 
 
 it('signs out all the same when the answer is lost: the change may have been made', async () => {
   api.onPost(`${BASE}/auth/change-password`).networkError();
-  renewals.onPost(`${BASE}/auth/logout`).networkError();
+  renewals.onPost(`${BASE}/auth/logout/session`).networkError();
   const onEnded = jest.fn();
 
   await change(jest.fn(), onEnded);
@@ -267,7 +267,7 @@ it('sends one change for two presses: a second request, refused, would give back
     .onPost(`${BASE}/auth/change-password`)
     .reply(401, {});
   renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
-  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout/session`).reply(401, {});
   const onEnded = jest.fn();
   const onStayed = jest.fn();
   await probe(undefined, onEnded, onStayed);
@@ -286,7 +286,7 @@ it('goes to no other company while the password is being changed: the change end
   api.onPost(`${BASE}/auth/change-password`).reply(() => new Promise((resolve) => (answer = resolve)));
   renewals.onPost(`${BASE}/auth/switch`).reply(200, { accessToken: 'access-b', refreshToken: 'refresh-b', expiresIn: 300, user: { ...ME, id: 'u1-b' } });
   renewals.onPost(`${BASE}/auth/refresh`).reply(401, {});
-  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout/session`).reply(401, {});
   const onEnded = jest.fn();
   const onStayed = jest.fn();
   await probe((session) => void session.switchAccount('acc-b').catch(() => undefined), onEnded, onStayed);
@@ -323,14 +323,14 @@ async function changeThenRead() {
 
 it('tells the sign-in screen the password changed — or, the answer lost, to try the new one first', async () => {
   api.onPost(`${BASE}/auth/change-password`).replyOnce(204);
-  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout/session`).reply(401, {});
   await changeThenRead();
   expect(await screen.findByText('Mot de passe changé. Connectez-vous avec le nouveau.')).toBeTruthy();
 });
 
 it('says « unsure » when the answer is lost', async () => {
   api.onPost(`${BASE}/auth/change-password`).networkError();
-  renewals.onPost(`${BASE}/auth/logout`).networkError();
+  renewals.onPost(`${BASE}/auth/logout/session`).networkError();
   await changeThenRead();
   expect(await screen.findByText('Le changement n’a pas pu être confirmé. Essayez d’abord le nouveau mot de passe, puis l’ancien.')).toBeTruthy();
 });
@@ -338,7 +338,7 @@ it('says « unsure » when the answer is lost', async () => {
 it('a switch refused while leaving says so: whoever asked stops waiting', async () => {
   let answer: (value: [number]) => void = () => undefined;
   api.onPost(`${BASE}/auth/change-password`).reply(() => new Promise((resolve) => (answer = resolve)));
-  renewals.onPost(`${BASE}/auth/logout`).reply(401, {});
+  renewals.onPost(`${BASE}/auth/logout/session`).reply(401, {});
   let switched: boolean | undefined;
   await probe((session) => void session.switchAccount('acc-b').then((done) => (switched = done)), jest.fn(), jest.fn());
   await fireEvent.press(screen.getByText('go'));
