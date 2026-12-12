@@ -2530,6 +2530,7 @@
     "form": {
       "kind": "Ce qui est arrivé",
       "occurredAt": "Quand",
+      "siteTime": "heure de Tunis",
       "description": "Ce qui s’est passé",
       "descriptionHint": "Les faits, pas un jugement.",
       "victims": "Qui a été touché",

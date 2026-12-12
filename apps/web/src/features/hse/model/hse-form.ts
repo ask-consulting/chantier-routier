@@ -22,7 +22,7 @@ export interface HseTeamMember {
 /** What the form holds, as typed. */
 export interface HseDraft {
   kind: HseEventKind;
-  /** `YYYY-MM-DDTHH:mm`, the browser's own time, as a `datetime-local` gives it. */
+  /** `YYYY-MM-DDTHH:mm`, the site's time, as a `datetime-local` gives it. */
   occurredAt: string;
   place: string;
   description: string;
@@ -45,7 +45,7 @@ const blank = (text: string) => (text.trim() === '' ? null : text.trim());
  * the form's own, kept while it is open: a resend after a cut is one report.
  */
 export function hseBody(draft: HseDraft, requestId: string): ICreateHseEvent {
-  const at = new Date(draft.occurredAt);
+  const at = instantOf(draft.occurredAt);
   const body: ICreateHseEvent = {
     requestId,
     kind: draft.kind,
@@ -124,11 +124,21 @@ export function hseDraftProblems(draft: HseDraft, now: Date): HseFormProblem[] {
   return problems;
 }
 
-/** `YYYY-MM-DDTHH:mm` in the browser's time, for a `datetime-local`: now, by default (docs/36 §2). */
-export function localInputValue(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+/** Tunisia is an hour ahead of UTC all year round. */
+const TUNIS_AHEAD_MIN = 60;
+
+/** `YYYY-MM-DDTHH:mm` on the site's clock, for a `datetime-local`: now, by default (docs/36 §2) — the time the list shows, wherever the device is set. */
+export function siteInputValue(date: Date): string {
+  return new Date(date.getTime() + TUNIS_AHEAD_MIN * 60_000).toISOString().slice(0, 16);
 }
+
+/** The instant typed in that field; an invalid date while it is empty or half typed. */
+export function instantOf(value: string): Date {
+  return new Date(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value) ? `${value}+01:00` : NaN);
+}
+
+/** Whether the device is on another time than the site's: the field then says whose it is. */
+export const awayFromSite = (): boolean => new Date().getTimezoneOffset() !== -TUNIS_AHEAD_MIN;
 
 /**
  * The limit a report's problem speaks of, as its own words say it: the hurt
@@ -155,7 +165,7 @@ export const correctable = (event: IHseEvent): boolean =>
 export function draftOf(event: IHseEvent): HseDraft {
   return {
     kind: event.kind,
-    occurredAt: localInputValue(new Date(event.occurredAt)),
+    occurredAt: siteInputValue(new Date(event.occurredAt)),
     place: event.place ?? '',
     description: event.description ?? '',
     victims: (event.victims ?? []).map((victim) => victim.workerId),

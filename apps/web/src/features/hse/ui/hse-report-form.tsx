@@ -18,7 +18,9 @@ import {
   hseBody,
   hseDraftProblems,
   hseRefusals,
-  localInputValue,
+  siteInputValue,
+  instantOf,
+  awayFromSite,
   type HseDraft,
   type HseFormProblem,
   type HseTeamMember,
@@ -102,7 +104,7 @@ export function HseReportForm({
   const [reason, setReason] = useState('');
   const [draft, setDraft] = useState<HseDraft>(() => correcting ? draftOf(correcting) : ({
     kind: HseEventKind.ACCIDENT,
-    occurredAt: localInputValue(new Date()),
+    occurredAt: siteInputValue(new Date()),
     place: '',
     description: '',
     victims: [],
@@ -115,7 +117,7 @@ export function HseReportForm({
   const sending = correcting ? correct : create;
   const problemsOf = (current: HseDraft) => (correcting ? correctionProblems(current, correcting, reason) : hseDraftProblems(current, new Date()));
   // A correction keeps the clock of the reporting: never after it (docs/36 §7).
-  const latest = localInputValue(correcting ? new Date(correcting.reportedAt) : new Date());
+  const latest = siteInputValue(correcting ? new Date(correcting.reportedAt) : new Date());
   const set = (patch: Partial<HseDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const local = tried ? problemsOf(draft) : [];
@@ -158,7 +160,7 @@ export function HseReportForm({
         label={t('occurredAt')}
         type="datetime-local"
         lang={locale}
-        hint={momentSaid(draft.occurredAt, locale)}
+        hint={[momentSaid(draft.occurredAt, locale), awayFromSite() ? t('siteTime') : null].filter(Boolean).join(' · ') || undefined}
         value={draft.occurredAt}
         max={latest}
         onChange={(event) => set({ occurredAt: event.target.value })}
@@ -230,15 +232,15 @@ export function HseReportForm({
 }
 
 /**
- * The moment typed in the field (`YYYY-MM-DDTHH:mm`, the device's clock),
+ * The moment typed in the field (`YYYY-MM-DDTHH:mm`, the site's clock),
  * written in the app's language, Latin digits and 24 h: « 10 déc. 2026, 09:30 »,
  * in Arabic too — never the browser's « 12/10/2026, 09:30 AM ». Nothing while
  * the field is empty or half typed.
  */
 export function momentSaid(value: string, locale: Locale): string | undefined {
-  const moment = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) ? new Date(value) : null;
-  if (!moment || Number.isNaN(moment.getTime())) {
+  const moment = instantOf(value);
+  if (Number.isNaN(moment.getTime())) {
     return undefined;
   }
-  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' }).format(moment);
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(moment);
 }

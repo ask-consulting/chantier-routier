@@ -281,6 +281,19 @@ describe('reporting from the web (docs/36 §2)', () => {
     await waitFor(() => expect(api.history.post).toHaveLength(0));
   });
 
+  it('says whose time the field is on a device set elsewhere — nothing more on one in Tunis', async () => {
+    const offset = vi.spyOn(Date.prototype, 'getTimezoneOffset');
+    for (const [minutes, said] of [[480, true], [-60, false]] as const) {
+      offset.mockReturnValue(minutes);
+      show();
+      fireEvent.click(await screen.findByRole('button', { name: 'Déclarer un accident' }));
+      await screen.findByLabelText('Quand');
+      expect(screen.queryByText(/\d{2}:\d{2} · heure de Tunis$/) !== null).toBe(said);
+      cleanup();
+    }
+    offset.mockRestore();
+  });
+
   it('sends the victims picked in the team, the severity, the instant — then reads the list again', async () => {
     api.onPost(URL).reply(201, event());
     show();
@@ -509,11 +522,7 @@ describe('correcting and cancelling a report (docs/36 §2.1), under hse:manage',
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Corriger la déclaration' }));
     // The picker stops at the reporting, not at now.
-    const reportedLocal = new Date('2026-11-25T09:00:00.000Z');
-    const pad = (value: number) => String(value).padStart(2, '0');
-    expect(screen.getByLabelText('Quand').getAttribute('max')).toBe(
-      `${reportedLocal.getFullYear()}-${pad(reportedLocal.getMonth() + 1)}-${pad(reportedLocal.getDate())}T${pad(reportedLocal.getHours())}:${pad(reportedLocal.getMinutes())}`,
-    );
+    expect(screen.getByLabelText('Quand').getAttribute('max')).toBe('2026-11-25T10:00');
     // The browser draws the field in its own language: the moment is also written below in the app's, and the field says its language.
     const field = screen.getByLabelText('Quand');
     expect(field.getAttribute('lang')).toBe('fr');
