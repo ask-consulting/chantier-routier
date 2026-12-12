@@ -154,6 +154,7 @@ model User {
 
   hseEventsReported HseEvent[] @relation("HseEventReportedBy")
   hseEventsCancelled HseEvent[] @relation("HseEventCancelledBy")
+  safetyTalksLed SafetyTalk[]
   hseEventVersions HseEventVersion[]
   subcontractsCreated Subcontract[] @relation("SubcontractCreatedBy")
   subcontractStatements SubcontractStatement[]
@@ -375,6 +376,7 @@ model Worksite {
   /// code. Prisma cannot express the predicate; it reads the index back as a
   /// plain unique one, which is why declaring it here causes no drift.
   hseEvents HseEvent[]
+  safetyTalks SafetyTalk[]
   subcontracts Subcontract[]
   @@unique([organizationId, code], map: "uq_worksites_organization_id_code")
   /// What a market sheet's key names: its worksite, of the same company.
@@ -426,6 +428,7 @@ model Worker {
   payrollValidations PayrollLineValidation[]
 
   hseVictimOf HseEventVictim[]
+  safetyTalksAttended SafetyTalkParticipant[]
   @@index([organizationId], map: "ix_workers_organization_id")
   @@map("workers")
   @@unique([id, organizationId], map: "uq_workers_id_organization_id")
@@ -1552,6 +1555,8 @@ model StoredFile {
   journalPhoto JournalEntryPhoto?
   controlPhoto ControlCheckPhoto?
   hsePhoto     HseEventPhoto?
+  /// The signed sheet of a safety talk (docs/36).
+  talkSheet    SafetyTalk?
   contractSources WorksiteContractSource[]
 
   @@unique([storageKey], map: "uq_files_storage_key")
@@ -2794,6 +2799,56 @@ model HseEventPhoto {
   @@unique([fileId, organizationId, worksiteId], map: "uq_hse_event_photos_file_id_organization_id_worksite_id")
   @@index([organizationId], map: "ix_hse_event_photos_organization_id")
   @@map("hse_event_photos")
+  @@schema("public")
+}
+
+/// A safety talk held on a worksite (docs/36 §3): frozen as made (trigger),
+/// who led it by id, its participants by worker.
+model SafetyTalk {
+  id             String   @id(map: "pk_safety_talks") @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  worksiteId     String   @map("worksite_id") @db.Uuid
+  /// Chosen by the phone, a namespace of its own beside the reports'.
+  requestId      String   @map("request_id") @db.Uuid
+  heldOn         DateTime @map("held_on") @db.Date
+  /// `SAFETY_TALK_TOPICS` in `@chantia/shared`, or `topicText`: exactly one when made.
+  topicCode      String?  @map("topic_code")
+  /// Null once anonymised at the end of its keeping, as `notes` and `photoFileId`.
+  topicText      String?  @map("topic_text")
+  notes          String?
+  photoFileId    String?  @map("photo_file_id") @db.Uuid
+  ledById        String?  @map("led_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  worksite     Worksite                @relation(fields: [worksiteId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_safety_talks_worksites")
+  photo        StoredFile?             @relation(fields: [photoFileId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Restrict, map: "fk_safety_talks_files")
+  ledBy        User?                   @relation(fields: [ledById], references: [id], onDelete: SetNull, map: "fk_safety_talks_led_by")
+  participants SafetyTalkParticipant[]
+
+  @@unique([organizationId, requestId], map: "uq_safety_talks_organization_id_request_id")
+  @@unique([id, organizationId, worksiteId], map: "uq_safety_talks_id_organization_id_worksite_id")
+  @@unique([photoFileId], map: "uq_safety_talks_photo_file_id")
+  /// The key a one-to-one on the composite needs.
+  @@unique([photoFileId, organizationId, worksiteId], map: "uq_safety_talks_photo_file_id_organization_id_worksite_id")
+  @@index([worksiteId, heldOn(sort: Desc), createdAt(sort: Desc), id(sort: Desc)], map: "ix_safety_talks_worksite_id_held_on_created_at_id")
+  @@index([ledById], map: "ix_safety_talks_led_by_id")
+  @@map("safety_talks")
+  @@schema("public")
+}
+
+/// Who attended a safety talk: written with it, never changed (trigger).
+model SafetyTalkParticipant {
+  talkId         String @map("talk_id") @db.Uuid
+  workerId       String @map("worker_id") @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  worksiteId     String @map("worksite_id") @db.Uuid
+
+  talk   SafetyTalk @relation(fields: [talkId, organizationId, worksiteId], references: [id, organizationId, worksiteId], onDelete: Cascade, map: "fk_safety_talk_participants_safety_talks")
+  worker Worker     @relation(fields: [workerId, organizationId], references: [id, organizationId], onDelete: Restrict, map: "fk_safety_talk_participants_workers")
+
+  @@id([talkId, workerId], map: "pk_safety_talk_participants")
+  @@index([workerId], map: "ix_safety_talk_participants_worker_id")
+  @@map("safety_talk_participants")
   @@schema("public")
 }
 
