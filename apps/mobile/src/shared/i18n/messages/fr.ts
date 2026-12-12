@@ -335,6 +335,8 @@ export const fr = {
       notAssigned: 'Refusé : l’engin n’est pas affecté à ce chantier ce jour-là.',
       alreadyLogged: 'Refusé : cet engin a déjà son relevé ce jour-là.',
       clientIdTaken: 'Refusé : ce relevé a déjà servi pour un autre. Saisissez-le à nouveau.',
+      reasonRequired: 'Refusé : ce relevé est ancien, dites pourquoi vous le changez.',
+      reasonTooLong: 'Refusé : le motif est trop long.',
       notYours: 'Refusé : ce chantier ou cet engin ne vous est pas ouvert.',
       invalid: 'Refusé : le relevé n’a pas été accepté.',
     },
