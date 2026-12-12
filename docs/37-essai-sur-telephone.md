@@ -11,7 +11,7 @@ Ce plan sert au premier build de test Android. Une personne seule le suit, avec 
 - Un compte de chef de chantier, dans une entreprise **de test** : le pointage validé et les dépenses saisies y restent.
 - Sur le chantier de test : au moins trois ouvriers affectés et une commande de matières en attente. Le bureau les prépare sur le web.
 - Le web ouvert sur un ordinateur, avec un compte du bureau, pour vérifier ce qui arrive.
-- Un papier quelconque, qui servira de bon de livraison et de reçu.
+- Un papier quelconque, qui servira de bon de livraison et de justificatif.
 
 ## 1. Connexion
 
@@ -43,13 +43,13 @@ Ne validez pas encore : la validation vient à l'étape 6.
 | Touchez « Voir le bon ». | La photo, lisible. |
 | « Une autre réception », tapez une quantité, puis revenez en arrière avec le bouton, et encore avec le geste du téléphone. | Une question à chaque fois. « Continuer la saisie » garde la quantité ; « Abandonner la saisie » quitte l'écran. |
 
-## 4. Dépense avec reçu
+## 4. Dépense avec justificatif
 
 | Faites | Vous devez voir |
 |---|---|
 | « Ajouter », puis « Dépense ». Tapez `12,5`. | « Montant reconnu : 12,500 DT ». |
-| Choisissez « Carburant » et « De ma poche », prenez la photo du reçu, puis « Enregistrer la dépense ». | « Dépense de 12,500 DT enregistrée : Carburant. » |
-| Regardez la dépense sur le web. | Le même montant, avec le reçu. |
+| Choisissez « Carburant » et « De ma poche », prenez la photo du justificatif, puis « Enregistrer la dépense ». | « Dépense de 12,500 DT enregistrée : Carburant. » |
+| Regardez la dépense sur le web. | Le même montant, avec le justificatif. |
 
 ## 5. Note avec plusieurs photos
 
@@ -66,7 +66,7 @@ Ne validez pas encore : la validation vient à l'étape 6.
 |---|---|
 | Ouvrez le pointage, puis mettez le téléphone en **mode avion**. | Les noms restent à l'écran, et « Hors réseau. » s'affiche. |
 | Pointez un autre ouvrier. | Son état change, et l'écran dit qu'un pointage est en attente d'envoi. |
-| Saisissez une dépense avec reçu, puis une note avec deux photos. | « …gardée sur le téléphone… Elle part dès que le réseau le permet. » |
+| Saisissez une dépense avec justificatif, puis une note avec deux photos. | « …gardée sur le téléphone… Elle part dès que le réseau le permet. » |
 | Fermez complètement l'application, puis rouvrez-la, toujours en mode avion. | Rien n'est perdu : « Menu » indique le nombre d'envois en attente. |
 | Ouvrez « Envois en attente ». | Le pointage, la dépense et la note, chacun « En attente du réseau ». |
 | Coupez le mode avion et attendez une minute. | La liste se vide. Sur le web, chaque saisie est là **une seule fois**, avec ses photos. |
@@ -127,7 +127,7 @@ Le rapport partagé (docs/38) est fermé dans ce build. Avant de l'ouvrir, dans 
 | Revenez dans Chantia. | L'écran, tout de suite. Rien ne reste par-dessus. |
 | Recommencez avec la feuille « Ajouter » ouverte, puis avec la correction d'un pointage ouverte. | Même chose : rien de lisible. |
 | Tapez la moitié d'une dépense, allez dans une autre application, revenez. | La saisie est intacte. |
-| Prenez une photo de reçu, en acceptant l'autorisation si elle est demandée. | L'appareil photo n'est jamais caché, et la photo arrive dans la dépense. |
+| Prenez une photo de justificatif, en acceptant l'autorisation si elle est demandée. | L'appareil photo n'est jamais caché, et la photo arrive dans la dépense. |
 | Faites une capture d'écran. | Elle marche. |
 | Sur iPhone, ouvrez le centre de contrôle, puis fermez-le. | L'écran revient seul. |
 | Sur iPhone, refaites la première étape pendant un chargement, puis en verrouillant le téléphone. | Aucun montant. S'il en apparaît un, il faudra un cache natif. |
@@ -149,6 +149,17 @@ La feuille de partage se vérifie avec le rapport du jour, quand il sera ouvert 
 | Recommencez, puis verrouillez le téléphone une minute pendant l'attente. À faire surtout sur **un iPhone**, verrouillé plus de 10 secondes. | Au déverrouillage, l'application reprend seule. Elle ne vous a pas déconnecté. |
 | Recommencez, verrouillez le téléphone, attendez que le système ferme l'application (ou fermez-la depuis les applications récentes), puis rouvrez-la. | La même entreprise, ou l'écran de connexion. Rien n'est perdu. |
 | Recommencez avec un pointage en attente, puis touchez « Se déconnecter ». | Une question avant d'effacer ce pointage. Ensuite, l'écran de connexion, même sans réseau. |
+
+## Session fermée depuis un autre appareil
+
+À faire avec le même compte ouvert sur le téléphone et sur le web. Sur le web, « Mes appareils » ferme la session du téléphone.
+
+| Faites | Vous devez voir |
+|---|---|
+| Sur le téléphone, commencez la correction d'un pointage validé et tapez le motif. Sur le web, fermez la session du téléphone. Sur le téléphone, envoyez. | L'écran de connexion. La correction n'est pas faite. |
+| Reconnectez-vous. Ouvrez une livraison, tapez une quantité, et fermez encore la session depuis le web. Enregistrez la livraison. | L'écran de connexion. Reconnecté avec le même compte, la réception part seule, et le web la montre **une seule fois**. |
+
+La même chose avec la raison d'une suite de sécurité, quand cette partie sera ouverte.
 
 ## Pour un développeur, à part
 

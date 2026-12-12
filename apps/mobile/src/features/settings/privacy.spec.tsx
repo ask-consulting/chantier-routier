@@ -5,6 +5,7 @@ import MockAdapter from 'axios-mock-adapter';
 import appJson from '../../../app.json';
 import arLocale from '../../../locales/ar.json';
 import frLocale from '../../../locales/fr.json';
+import { ROLL_CALL_POSITION_READY } from '@/features/attendance/position/ready';
 import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
@@ -117,9 +118,9 @@ describe('« Confidentialité »', () => {
     expect(android.blockedPermissions).toContain('android.permission.ACCESS_BACKGROUND_LOCATION');
   });
 
-  it('the camera is asked for in French and in tounsi on iOS, as the position is — the photos never are', () => {
+  it('the camera is asked for in French and in tounsi on iOS — the photos never are, nor the position while its flag is closed', () => {
     for (const locale of [frLocale, arLocale]) {
-      expect(Object.keys(locale.ios).sort()).toEqual(['NSCameraUsageDescription', 'NSLocationWhenInUseUsageDescription']);
+      expect(Object.keys(locale.ios).sort()).toEqual(['NSCameraUsageDescription', ...(ROLL_CALL_POSITION_READY ? ['NSLocationWhenInUseUsageDescription'] : [])]);
     }
   });
 });

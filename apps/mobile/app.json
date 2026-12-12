@@ -11,7 +11,11 @@
       "icon": "./assets/images/icon.png",
       "bundleIdentifier": "tn.chantia.app",
       "infoPlist": {
-        "RCTAsyncStorageExcludeFromBackup": true
+        "RCTAsyncStorageExcludeFromBackup": true,
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false,
+          "NSAllowsLocalNetworking": true
+        }
       }
     },
     "android": {
@@ -54,7 +58,7 @@
         "expo-image-picker",
         {
           "photosPermission": false,
-          "cameraPermission": "Chantia utilise l'appareil photo pour photographier le chantier et les reçus, seulement quand vous ajoutez une photo.",
+          "cameraPermission": "Chantia utilise l'appareil photo pour photographier le chantier et les justificatifs, seulement quand vous ajoutez une photo.",
           "microphonePermission": false
         }
       ],
@@ -77,7 +81,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Chantia lit la position du téléphone une seule fois, quand vous validez l'appel du jour, pour indiquer au bureau que le pointage est fait près du chantier. Un refus ne bloque rien.",
+          "locationWhenInUsePermission": false,
           "locationAlwaysAndWhenInUsePermission": false,
           "locationAlwaysPermission": false,
           "isIosBackgroundLocationEnabled": false,
