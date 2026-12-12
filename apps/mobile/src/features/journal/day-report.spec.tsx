@@ -7,6 +7,7 @@ import { Share, Text } from 'react-native';
 import DayReportRoute from '@/app/day-report';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
+import { holdAccount } from '@/shared/offline/device-store';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { resetMocks, router, searchParams } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
@@ -215,6 +216,20 @@ describe('the day’s report, shared from the phone (docs/38)', () => {
     await fireEvent.press(screen.getByText('Partager'));
     await waitFor(() => expect(rights()).toBe(before + 1));
     await view!.unmount();
+    await act(async () => answer());
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it('another account held by the time the rights answer: theirs open no sheet', async () => {
+    await open();
+    await screen.findByLabelText('Texte du rapport');
+    let answer: () => void = () => undefined;
+    api.onGet(`${BASE}/me/access`).reply(() => new Promise((resolve) => (answer = () => resolve([200, grant(ALL)]))));
+    const before = rights();
+    await fireEvent.press(screen.getByText('Partager'));
+    await waitFor(() => expect(rights()).toBe(before + 1));
+    // As the session does first on a switch, before any screen is drawn again.
+    holdAccount('u2');
     await act(async () => answer());
     expect(share).not.toHaveBeenCalled();
   });
