@@ -307,7 +307,7 @@ Une partie à part de la même page, par sa propre route, demandée **sous `budg
   - option « tout compris » à régler ;
   - **gasoil de cuve donné à un engin tout compris** : autorisé, avec l'alerte (décision provisoire). Le coût de l'engin reste sa location.
 
-Cette dernière alerte ne se montre **que sous `budget:read`**, puisque l'option elle-même ne se lit que là. L'écran 1 et le téléphone n'en disent rien.
+**Décision provisoire (tech lead, 12 décembre 2026)** : cette dernière alerte ne se montre **que sous `budget:read`**. L'option fait partie des conditions de location, et elle ne se lit que là. L'écran 1 et le téléphone n'en disent rien.
 
 ### 12.3 Écran 3 : l'option à l'affectation
 
@@ -346,4 +346,4 @@ Dans la saisie d'une dépense `fuel` ou `repair`, un choix facultatif « Engin �
 ### 12.7 Questions
 
 - **Au back** : la limite de 7 jours (`dayTooOld`) vaut-elle aussi pour un `PATCH` et un `DELETE` ? La correction sur le web en dépend.
-- **Au tech lead** : les relevés d'un engin **sur tous ses chantiers**, dans la fiche du parc, demanderaient une route de plus et une règle sur les chantiers hors de portée. Proposé : pas dans le MVP.
+- **Décision provisoire (tech lead, 12 décembre 2026)** : les relevés d'un engin **sur tous ses chantiers**, dans la fiche du parc, sont hors du MVP.
