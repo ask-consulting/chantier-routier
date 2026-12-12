@@ -10,7 +10,7 @@ import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { pendingWrites , resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { keepPhoto } from '@/shared/offline/photo-store';
 import { files } from '@/test/file-system';
-import { manipulator, picked, resetMocks, router } from '@/test/mocks';
+import { holdPreparation, manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { fillPhone } from '@/test/phone-full';
 import { dayOf } from '@/shared/lib/site-day';
@@ -565,6 +565,21 @@ describe('an expense, online', () => {
     expect(await keptOnPhone()).not.toMatch(/(?<!\d)(?:40000)(?!\d)/);
     // Its receipt left the phone with it.
     expect([...files.keys()]).toEqual([]);
+  });
+
+  it('left while its photo is made ready: no copy stays on the phone', async () => {
+    await open();
+    await screen.findByText('RN7 nord');
+    const finish = holdPreparation();
+    files.set('file:///camera/late.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///camera/late.jpg', name: 'late.jpg' }];
+    // Not awaited: the press ends with the photo, held until `finish`.
+    const pressed = fireEvent.press(screen.getByText('Prendre'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await screen.unmount();
+    finish();
+    await pressed;
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 
   it('deletes the camera’s original even when it could not be prepared', async () => {

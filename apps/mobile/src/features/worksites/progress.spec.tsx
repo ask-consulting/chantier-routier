@@ -7,7 +7,7 @@ import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { files } from '@/test/file-system';
-import { picked, resetMocks, router } from '@/test/mocks';
+import { holdPreparation, manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { stopWrites, resumeWrites } from '@/shared/offline/outbox';
 import { goOffline, goOnline } from '@/test/network';
 import { fillPhone } from '@/test/phone-full';
@@ -358,6 +358,19 @@ describe('a control, checked on the site', () => {
     expect((uploads()[0]!.data as FormData).get('kind')).toBe('control_photo');
     await waitFor(() => expect(plans()).toHaveLength(2));
     // Sent: its photo leaves the phone too.
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('left while its photo is made ready: no copy stays on the phone', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    const finish = holdPreparation();
+    files.set('file:///camera/late.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///camera/late.jpg', name: 'late.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre une photo'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await screen.unmount();
+    await act(async () => finish());
     await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 

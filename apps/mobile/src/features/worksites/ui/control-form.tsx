@@ -3,7 +3,8 @@ import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, TextInput, View } from 'react-native';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { discardFile } from '@/shared/offline/photo-store';
 import { radius, space, text } from '@/shared/theme/tokens';
@@ -24,6 +25,7 @@ export function ControlForm({ worksiteId, taskId, taskLabel, onSettled }: { work
   const { t, locale } = useI18n();
   const colors = useColors();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const [result, setResult] = useState<ControlResult | null>(null);
   const [comment, setComment] = useState('');
   const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
@@ -45,12 +47,9 @@ export function ControlForm({ worksiteId, taskId, taskLabel, onSettled }: { work
     if (!taken) {
       return;
     }
-    try {
-      const prepared = await preparePhoto(taken);
+    const prepared = await prepare(taken);
+    if (prepared) {
       setPhotos((current) => [...current, prepared]);
-    } finally {
-      // The camera's original carries its EXIF and GPS: gone, prepared or not.
-      discardFile(taken.uri);
     }
   }
 

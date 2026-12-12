@@ -10,7 +10,7 @@ import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { pendingWrites, resumeWrites } from '@/shared/offline/outbox';
 import { files } from '@/test/file-system';
-import { manipulator, picked, resetMocks } from '@/test/mocks';
+import { holdPreparation, manipulator, picked, resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { fillPhone } from '@/test/phone-full';
 import { JournalQueueProvider } from './offline/queue-provider';
@@ -204,6 +204,19 @@ describe('the site journal, a note', () => {
     await fireEvent.press(screen.getByText('Ajouter une photo'));
     expect(await screen.findByText('La photo n’a pas pu être préparée. Reprenez-la.')).toBeTruthy();
     expect(files.has('file:///camera/a.jpg')).toBe(false);
+  });
+
+  it('left while its photo is made ready: no copy stays on the phone', async () => {
+    await open();
+    await screen.findByText('Incident');
+    const finish = holdPreparation();
+    files.set('file:///camera/late.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///camera/late.jpg', name: 'late.jpg' }];
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await screen.unmount();
+    await act(async () => finish());
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
   });
 
   it('leaves no photo behind when the form is left without keeping the note', async () => {

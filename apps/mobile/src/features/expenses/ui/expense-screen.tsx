@@ -14,7 +14,8 @@ import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
 import { discardFile } from '@/shared/offline/photo-store';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { formatDay, siteTime } from '@/features/journal/model/day';
-import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
+import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
@@ -66,6 +67,7 @@ export function ExpenseScreen() {
   const allows = useAllows();
   const queue = useExpenseQueue();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const worksites = (useWorksites(accountId).data?.value ?? []).filter((worksite) => allows(Permission.EXPENSE_RECORD, worksite.id));
 
   const [amount, setAmount] = useState('');
@@ -255,14 +257,8 @@ export function ExpenseScreen() {
           <Button
             onPress={async () => {
               const [taken] = await takePhoto();
-              if (taken) {
-                let prepared: PreparedPhoto;
-                try {
-                  prepared = await preparePhoto(taken);
-                } finally {
-                  // The camera's original carries its EXIF: gone, prepared or not.
-                  discardFile(taken.uri);
-                }
+              const prepared = taken && (await prepare(taken));
+              if (prepared) {
                 if (photo) discardFile(photo.uri);
                 setPhoto(prepared);
               }
@@ -345,6 +341,7 @@ function Waiting() {
   const words = useKeptWords('expenses');
   const colors = useColors();
   const { takePhoto } = usePhotoPicker();
+  const prepare = usePreparePhoto();
   const { expenses, discard, restart, retakePhoto, sendWithoutPhoto } = useExpenseQueue();
   if (expenses.length === 0) {
     return null;
@@ -371,12 +368,9 @@ function Waiting() {
                 <Button
                   onPress={async () => {
                     const [taken] = await takePhoto();
-                    if (taken) {
-                      try {
-                        await retakePhoto(expense.key, (await preparePhoto(taken)).uri);
-                      } finally {
-                        discardFile(taken.uri);
-                      }
+                    const prepared = taken && (await prepare(taken));
+                    if (prepared) {
+                      await retakePhoto(expense.key, prepared.uri);
                     }
                   }}
                 >

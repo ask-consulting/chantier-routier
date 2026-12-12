@@ -631,6 +631,21 @@ describe('the photos of a report, from the screen (HSE-3)', () => {
     await view.unmount();
   });
 
+  it('the company’s space full: the cause said; tried again, or sent without', async () => {
+    api.onPost(FILES).reply(409, { statusCode: 409, message: 'x', errors: [{ field: 'file', code: 'form.errors.storageQuotaExceeded', message: 'x' }] });
+    const view = await ready(2);
+    await fireEvent.press(screen.getByText('Envoyer la déclaration'));
+    expect(await screen.findByText(fr.hse.refused.space)).toBeTruthy();
+    const uploads = () => api.history.post.filter((request) => request.url?.endsWith('/files')).length;
+    expect(uploads()).toBe(1);
+    await fireEvent.press(screen.getByText('Réessayer'));
+    await waitFor(() => expect(uploads()).toBe(2));
+    await fireEvent.press(await screen.findByText('Envoyer sans ces 2 photos'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).not.toHaveProperty('photoIds');
+    await view.unmount();
+  });
+
   it('a photo lost before it left: said on the report, sent without it when the person says so', async () => {
     goOffline();
     api.onPost(FILES).reply(201, { id: PHOTO_ID });

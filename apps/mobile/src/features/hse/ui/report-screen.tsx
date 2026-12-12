@@ -239,6 +239,12 @@ function MyReports() {
           <AppText variant="muted">{t(report.refused ?? (report.photoLost ? 'hse.form.photoLost' : 'hse.form.waiting'))}</AppText>
           {(report.refused || report.photoLost) && (
             <View style={styles.wrap}>
+              {report.refused === 'hse.refused.space' && (
+                <>
+                  <Button onPress={() => void restart(report.key)}>{t('hse.form.retry')}</Button>
+                  <Button onPress={() => void sendWithoutPhotos(report.key)}>{t('hse.form.sendWithoutUnsent', { count: (report.photos ?? []).filter((photo) => !photo.fileId).length })}</Button>
+                </>
+              )}
               {(report.refused === 'hse.refused.requestIdTaken' || report.refused === 'hse.refused.photos') && <Button onPress={() => void restart(report.key)}>{t('hse.form.restart')}</Button>}
               {(report.refused === 'hse.refused.photos' || (!report.refused && report.photoLost)) && (
                 <Button onPress={() => void sendWithoutPhotos(report.key)}>{t(report.refused ? 'journal.sendWithoutPhotos' : 'hse.form.sendWithoutLost')}</Button>

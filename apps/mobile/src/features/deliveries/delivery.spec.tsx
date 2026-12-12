@@ -22,7 +22,7 @@ import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { preparePhoto } from '@/shared/lib/prepare-photo';
 import { fillPhone } from '@/test/phone-full';
-import { manipulator, picked, resetMocks, router, searchParams } from '@/test/mocks';
+import { holdPreparation, manipulator, picked, resetMocks, router, searchParams } from '@/test/mocks';
 import { files , File as PhoneFile } from '@/test/file-system';
 import { goOffline, goOnline } from '@/test/network';
 import { forgetAccount, forgetExpired, reopen } from '@/shared/offline/device-store';
@@ -486,6 +486,47 @@ describe('DeliveryScreen, on the API', () => {
     );
     return { answer: () => answer() };
   }
+
+  it('left while its photo is made ready: no copy stays on the phone', async () => {
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    const finish = holdPreparation();
+    files.set('file:///camera/late.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///camera/late.jpg', name: 'late.jpg' }];
+    // Not awaited: the press ends with the photo, held until `finish`.
+    const pressed = fireEvent.press(screen.getByText('Prendre'));
+    await waitFor(() => expect(manipulator.manipulateAsync).toHaveBeenCalledTimes(1));
+    await screen.unmount();
+    finish();
+    await pressed;
+    await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('left with its photo ready, the reception not recorded: the photo goes too', async () => {
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    files.set('file:///note.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+    expect([...files.keys()]).toHaveLength(1);
+    await screen.unmount();
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('left right after « Enregistrer », its photo still being moved: the photo stays with the reception', async () => {
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    goOffline();
+    await fireEvent.changeText(screen.getByLabelText(GRAVEL_FIELD), '40');
+    files.set('file:///note.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
+    await screen.unmount();
+    await waitFor(() => expect(files.has(PHOTO_1)).toBe(true));
+  });
 
   it('records nothing of a reception given up while its photo was on its way', async () => {
     const upload = heldUpload();
