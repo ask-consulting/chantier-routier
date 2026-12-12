@@ -110,7 +110,10 @@ export function DoneBox({ line, worksiteId, mode, busy }: { line: IWorksiteTask;
         ? t('measured', { figures: doneOverPlanned(line.measure) })
         : t('measuredMixed')
       : line.doneAt
-        ? t('doneOn', { date: formatDate(siteToday(new Date(line.doneAt)), locale), name: name(line.doneByLabel ?? null) })
+        ? // No name sent: the reader is not told there is one. `null` is the takeover, said in words.
+          line.doneByLabel === undefined
+          ? t('doneOnUnnamed', { date: formatDate(siteToday(new Date(line.doneAt)), locale) })
+          : t('doneOn', { date: formatDate(siteToday(new Date(line.doneAt)), locale), name: name(line.doneByLabel) })
         : mode === 'requalify'
           ? t('requalify', { value: line.progress })
           : t('toDo');
@@ -228,7 +231,9 @@ function History({ taskId, name }: { taskId: string; name: (label: string | null
     <ol className="flex flex-col gap-1 border-s-2 border-border ps-3 text-xs">
       {events.data.map((event) => (
         <li key={event.id}>
-          {t(event.kind === 'done' ? 'eventDone' : 'eventReopened', { name: name(event.byLabel), date: siteDateTime(event.at, locale) })}
+          {event.byLabel === undefined
+            ? t(event.kind === 'done' ? 'eventDoneUnnamed' : 'eventReopenedUnnamed', { date: siteDateTime(event.at, locale) })
+            : t(event.kind === 'done' ? 'eventDone' : 'eventReopened', { name: name(event.byLabel), date: siteDateTime(event.at, locale) })}
           {event.reason && <span className="block text-fg-muted">{isolate(event.reason)}</span>}
         </li>
       ))}

@@ -1071,6 +1071,7 @@
       "confirmAction": "Confirmer",
       "cancel": "Annuler",
       "doneOn": "Faite le {date} par {name}",
+      "doneOnUnnamed": "Faite le {date}",
       "takeover": "Reprise",
       "toDo": "À faire",
       "requalify": "À requalifier : {value} % saisi avant. Il ne se change plus : marquez-la faite, ou rattachez-la à des quantités dans le planning.",
@@ -1089,6 +1090,8 @@
       "historyError": "Impossible de charger l’historique.",
       "eventDone": "Faite par {name}, le {date}",
       "eventReopened": "Rouverte par {name}, le {date}",
+      "eventDoneUnnamed": "Faite le {date}",
+      "eventReopenedUnnamed": "Rouverte le {date}",
       "errors": {
         "doneChangedDone": "{name} l’a déjà marquée faite entre-temps : rien n’a été écrit.",
         "doneChangedReopened": "{name} l’a rouverte entre-temps : rien n’a été écrit. Voici son état actuel.",

@@ -1071,6 +1071,7 @@
       "confirmAction": "تأكيد",
       "cancel": "إلغاء",
       "doneOn": "كمّلت نهار {date}، علّمها {name}",
+      "doneOnUnnamed": "كمّلت نهار {date}",
       "takeover": "استرجاع",
       "toDo": "باقية",
       "requalify": "لازمها تتعاود: {value} % تكتبت قبل وما تتبدّلش. علّمها كمّلت، ولا اربطها بكميات في البرنامج.",
@@ -1089,6 +1090,8 @@
       "historyError": "ما نجمناش نجيبو التاريخ.",
       "eventDone": "{name} علّمها كمّلت، نهار {date}",
       "eventReopened": "{name} عاود حلّها، نهار {date}",
+      "eventDoneUnnamed": "تعلّمت كمّلت، نهار {date}",
+      "eventReopenedUnnamed": "عاودت تحلّت، نهار {date}",
       "errors": {
         "doneChangedDone": "{name} علّمها كمّلت قبلك: ما تكتب شي.",
         "doneChangedReopened": "{name} عاود حلّها قبلك: ما تكتب شي. هاذي حالتها توّا.",
