@@ -9,7 +9,7 @@ import { BackIcon } from '@/shared/lib/icons';
 import { ApiError } from '@/shared/api/http-client';
 import { usePermission } from '@/features/auth';
 import { useProfile, useSaveProfile } from '../api/access.queries';
-import { CATALOG_BY_SCOPE, permissionKey, togglePermission } from '../model/access';
+import { CATALOG_BY_SCOPE, managesWithoutReading, permissionKey, togglePermission } from '../model/access';
 
 function Form({ profile, copy }: { profile: IAccessProfile | null; copy: boolean }) {
   const t = useTranslations('access');
@@ -23,6 +23,10 @@ function Form({ profile, copy }: { profile: IAccessProfile | null; copy: boolean
   const [chosen, setChosen] = useState<ReadonlySet<Permission>>(() => new Set(profile?.permissions ?? []));
 
   const nameTaken = save.error instanceof ApiError && save.error.status === 409;
+  // Saved before the two went together: said, never put right in silence — the administrator chooses.
+  const unread = !profile?.isAdmin && managesWithoutReading(chosen);
+  const refusedUnread =
+    unread && save.error instanceof ApiError && (save.error.fields ?? []).some((field) => field.code === 'access.errors.manageNeedsRead');
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (locked || name.trim() === '') {
@@ -77,18 +81,20 @@ function Form({ profile, copy }: { profile: IAccessProfile | null; copy: boolean
                   <Checkbox
                     key={permission}
                     label={t(`permission.${permissionKey(permission)}`)}
+                    hint={permission === Permission.HSE_MANAGE ? t('manageWithRead') : undefined}
                     checked={profile?.isAdmin && !copy ? true : chosen.has(permission)}
                     disabled={locked}
                     onChange={() => setChosen((current) => togglePermission(current, permission))}
                   />
                 ))}
+                {domain.key === 'hse' && unread && <Alert tone="signal">{t('errors.manageNeedsRead')}</Alert>}
               </fieldset>
             ))}
           </div>
         </section>
       ))}
 
-      {save.isError && !nameTaken && <Alert tone="danger">{t('saveError')}</Alert>}
+      {save.isError && !nameTaken && <Alert tone="danger">{t(refusedUnread ? 'errors.manageNeedsRead' : 'saveError')}</Alert>}
       {!locked && (
         <Card className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 p-3">
           <span className="text-sm text-fg-muted">

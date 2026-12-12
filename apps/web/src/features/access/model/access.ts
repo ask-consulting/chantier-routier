@@ -1,8 +1,8 @@
 import {
   EXTERNAL_PERMISSIONS,
   PERMISSION_CATALOG,
+  Permission,
   type IAccessProfile,
-  type Permission,
   type PermissionScope,
   externalPermissionsFor,
   type ExternalRole,
@@ -16,6 +16,15 @@ export const CATALOG_BY_SCOPE: readonly { scope: PermissionScope; domains: typeo
   ['worksite', 'company'] as const
 ).map((scope) => ({ scope, domains: PERMISSION_CATALOG.filter((domain) => domain.scope === scope) }));
 
+/**
+ * Correcting a report sends it back whole, so `hse:manage` means nothing
+ * without `hse:read` (docs/36 §2.3): the two are ticked together, and the
+ * editor says so — reading shows the names of the injured and the photos.
+ */
+export const managesWithoutReading = (chosen: ReadonlySet<Permission>): boolean =>
+  chosen.has(Permission.HSE_MANAGE) && !chosen.has(Permission.HSE_READ);
+
+/** Ticks or unticks; ticking `hse:manage` ticks `hse:read` too, unticking `hse:read` unticks `hse:manage`. */
 export function togglePermission(
   current: ReadonlySet<Permission>,
   permission: Permission,
@@ -23,6 +32,12 @@ export function togglePermission(
   const next = new Set(current);
   if (!next.delete(permission)) {
     next.add(permission);
+  }
+  if (permission === Permission.HSE_MANAGE && next.has(permission)) {
+    next.add(Permission.HSE_READ);
+  }
+  if (permission === Permission.HSE_READ && !next.has(permission)) {
+    next.delete(Permission.HSE_MANAGE);
   }
   return next;
 }
