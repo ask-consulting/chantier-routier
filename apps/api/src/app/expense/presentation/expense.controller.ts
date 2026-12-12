@@ -1,13 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { grantAllows, IAccessGrant, IExpense, IExpenseReceipt, IExpenseWorker, Permission } from '@chantia/shared';
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { grantAllows, IAccessGrant, IExpense, IExpenseEquipment, IExpenseReceipt, IExpenseWorker, Permission } from '@chantia/shared';
 import { CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
 import { UuidPipe } from '@shared/validation/uuid';
 import type { RecordedExpenseResult } from '../application/expense.handlers';
 import {
   CancelExpenseCommand,
+  GetExpenseEquipmentQuery,
   GetExpenseReceiptQuery,
   GetExpensesQuery,
   GetExpenseWorkersQuery,
@@ -53,6 +54,19 @@ export class ExpenseController {
     return this.queryBus.execute(new GetExpenseWorkersQuery(worksiteId));
   }
 
+  @Get('worksites/:worksiteId/expenses/equipment')
+  @RequirePermissions(Permission.EXPENSE_RECORD)
+  @ApiOperation({
+    summary: 'The machines a fuel or repair expense of that day may pay: those assigned to the worksite then',
+    description: 'No price, no supplier: who records an expense does not hold `equipment:read`.',
+  })
+  @ApiQuery({ name: 'on', example: '2026-12-06', description: 'The day of the expense' })
+  @ApiResponse({ status: 400, description: '`on` missing or not a day' })
+  @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope' })
+  equipment(@Param('worksiteId', UuidPipe) worksiteId: string, @Query('on') on: unknown): Promise<IExpenseEquipment[]> {
+    return this.queryBus.execute(new GetExpenseEquipmentQuery(worksiteId, on));
+  }
+
   @Get('expenses/:id/receipt')
   @WorksiteOf('expense')
   @RequirePermissions(Permission.WORKSITE_READ)
@@ -74,7 +88,7 @@ export class ExpenseController {
   @ApiOperation({ summary: 'Record an expense paid on the worksite' })
   @ApiResponse({ status: 201, description: 'Recorded' })
   @ApiResponse({ status: 200, description: 'Already recorded under this `clientId`, with the same content: that expense' })
-  @ApiResponse({ status: 400, description: 'A bad amount, day, kind, task or receipt; `expenseSubcontractMismatch`: a contract on another kind' })
+  @ApiResponse({ status: 400, description: 'A bad amount, day, kind, task, receipt or worker; a machine not assigned to this worksite that day, or on a kind that pays none (field `equipmentId`); `expenseSubcontractMismatch`: a contract on another kind' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, another tenant’s, or out of the caller’s scope; a contract unknown, of another worksite, or not read under `purchase:read`' })
   @ApiResponse({
     status: 409,

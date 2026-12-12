@@ -37,6 +37,14 @@ export class GetExpenseWorkersQuery {
   constructor(public readonly worksiteId: string) {}
 }
 
+/** The machines an expense of that day may pay on the worksite: those assigned to it then (`expense:record`). */
+export class GetExpenseEquipmentQuery {
+  constructor(
+    public readonly worksiteId: string,
+    public readonly on: unknown,
+  ) {}
+}
+
 /** A short-lived link to the receipt: for `expense:read` on its worksite, or whoever entered it. */
 export class GetExpenseReceiptQuery {
   constructor(
