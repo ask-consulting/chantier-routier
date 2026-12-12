@@ -160,6 +160,9 @@ describe('an advance and its worker (docs/21 §3)', () => {
     const team = [{ id: K(7), name: 'Ali', qualification: 'Maçon' }, { id: K(8), name: 'Ali', alike: true as const }, { id: K(9), name: 'Zied' }];
     await keepWorkers('u1', '00000000-0000-4000-8000-0000000007a7', team);
     expect((await readWorkers('u1', '00000000-0000-4000-8000-0000000007a7'))?.value).toEqual(team);
+    // A list an older version of the app kept: two of the same name, and nothing said of them.
+    await keepWorkers('u1', '00000000-0000-4000-8000-0000000007a7', [{ id: K(7), name: 'Ali' }, { id: K(8), name: 'ali ' }, { id: K(9), name: 'Zied' }]);
+    expect((await readWorkers('u1', '00000000-0000-4000-8000-0000000007a7'))?.value).toEqual([{ id: K(7), name: 'Ali', alike: true }, { id: K(8), name: 'ali ', alike: true }, { id: K(9), name: 'Zied' }]);
     const one = { id: K(7), name: 'Ali' };
     expect(isKeptWorker({ ...one, qualification: 'x'.repeat(100), alike: true })).toBe(true);
     for (const more of [{ qualification: 'x'.repeat(101) }, { qualification: '' }, { qualification: 7 }, { qualification: null }, { alike: false }, { alike: 'true' }]) {

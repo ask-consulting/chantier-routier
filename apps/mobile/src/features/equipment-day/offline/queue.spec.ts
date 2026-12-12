@@ -33,7 +33,7 @@ beforeEach(async () => {
 
 describe('a queued log (docs/30 §6)', () => {
   it('is sent as the contract’s body, its key as clientId — nothing of the queue’s own', () => {
-    expect(bodyOf(entry())).toEqual({
+    expect(bodyOf(entry({ fleetNumber: 'NIV-2' }))).toEqual({
       clientId: '00000000-0000-4000-8000-000000000001',
       worksiteId: '00000000-0000-4000-8000-0000000007a7',
       equipmentId: 'niv-1',

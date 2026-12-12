@@ -214,7 +214,7 @@ export const ar = {
   },
   sameName: {
     alike: '{who} (نفس الاسم)',
-    ask: 'فما خدّامة عندهم نفس الاسم، وما فما حتى حاجة تفرّق بيناتهم هنا: اسأل البيرو شكون تختار.',
+    ask: 'فما عمّال عندهم نفس الاسم، وما فما حتى حاجة تفرّق بيناتهم هنا: اسأل البيرو شكون تختار.',
   },
   storageFull: {
     note: 'ما تبعثش: البلاصة متاع الفيشيات في الشركة تعبّات. الإدخال قاعد في التليفون، بتصاورو. قول للمسؤول، وعاود جرّب.',
@@ -1785,8 +1785,8 @@ export const ar = {
     planActions: { added: 'سطر تزاد', renamed: 'سطر تبدّل اسمو', deleted: 'سطر تنحّى', moved: 'سطر تحرّك' },
     kinds: {
       timesheet_validated: 'الحضور متاع {date} تصادق: {present}، {absent}',
-      // « خدّام » provisional, the PO's word awaited (the web, #713).
-      timesheet_corrected: { named: 'الحضور متاع {subject} نهار {date} تصلّح', unnamed: 'الحضور متاع خدّام نهار {date} تصلّح' },
+      // A worker: « عامل », « عمّال », as the web — « خدّامة » is said of a worksite under way.
+      timesheet_corrected: { named: 'الحضور متاع {subject} نهار {date} تصلّح', unnamed: 'الحضور متاع عامل نهار {date} تصلّح' },
       task_done: '«{task}» تعلّمت كمّلت',
       task_reopened: '«{task}» تحلّت من جديد',
       quantity_recorded: '{quantity} {unit} من «{subject}» على «{task}»{pk}',

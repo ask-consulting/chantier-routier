@@ -1,12 +1,12 @@
 import { HSE_LIMITS, hseActionProblems, siteToday, type ICreateHseAction, type IHseEvent } from '@chantia/shared';
-import { randomUUID } from 'expo-crypto';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { dayLabel } from '@/features/activity/model/activity-text';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { underThisSession } from '@/shared/api/http-client';
 import { dayOf } from '@/shared/lib/site-day';
 import { useMounted } from '@/shared/lib/use-mounted';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useSayTyped, type SayTyped } from '@/shared/lib/use-ask-before-losing';
 import { radius, space, text as sizes } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
@@ -54,13 +54,12 @@ function ActionForm({ event, accountId, worksiteId, onTyped, onClose }: { event:
   const [dueOn, setDueOn] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [last, setLast] = useState<ActionTry | null>(null);
-  const [sending, setSending] = useState(false);
-  // Two taps in one frame: the state is not there yet, this is.
-  const busy = useRef(false);
+  const { busy: sending, once } = useOneEntry();
   const mounted = useMounted();
   useSayTyped(text.trim() !== '' || ownerId !== null || dueOn !== null, onTyped);
 
-  const send = async () => {
+  const send = async (newKey: () => string) => {
+    setProblem(null);
     const content: Omit<ICreateHseAction, 'requestId'> = { text: text.trim(), ownerId, dueOn };
     const wrong = hseActionProblems(content, siteToday(new Date()))[0];
     if (wrong) {
@@ -87,7 +86,7 @@ function ActionForm({ event, accountId, worksiteId, onTyped, onClose }: { event:
       attempt = null;
     }
     const again = attempt !== null;
-    attempt ??= { requestId: randomUUID(), content, known: event.actions.map((action) => action.id) };
+    attempt ??= { requestId: newKey(), content, known: event.actions.map((action) => action.id) };
     setLast(attempt);
     try {
       await add.mutateAsync({ action: { requestId: attempt.requestId, ...content }, session });
@@ -106,18 +105,6 @@ function ActionForm({ event, accountId, worksiteId, onTyped, onClose }: { event:
       setProblem(refused(error) ? refusalKey(error, 'actionForm') : 'hse.actionForm.noAnswer');
     }
   };
-  const press = async () => {
-    if (busy.current) {
-      return;
-    }
-    busy.current = true;
-    setSending(true);
-    setProblem(null);
-    await send();
-    busy.current = false;
-    setSending(false);
-  };
-
   return (
     <View style={{ gap: space.sm }}>
       <TextInput
@@ -157,7 +144,7 @@ function ActionForm({ event, accountId, worksiteId, onTyped, onClose }: { event:
           <AppText style={{ color: colors.danger }}>{t(problem, { max: HSE_LIMITS.actionsMax })}</AppText>
         </View>
       )}
-      <Button variant="primary" onPress={() => void press()} disabled={sending}>
+      <Button variant="primary" onPress={() => void once(send)} disabled={sending}>
         {t('hse.actionForm.send')}
       </Button>
       <Button onPress={onClose} disabled={sending}>
