@@ -71,7 +71,7 @@ export const RETRY_AFTER_LIMIT_MS = 5 * 60_000;
 export const RETRY_GAP_MS = 3_000;
 
 /** A little later each, at random: tabs that stopped together must not ask together. */
-const retryWait = (tries: number, limited: boolean): number =>
+export const retryWait = (tries: number, limited: boolean): number =>
   (limited ? RETRY_AFTER_LIMIT_MS : RETRY_AFTER_MS[Math.min(tries, RETRY_AFTER_MS.length) - 1]!) * (1 + Math.random() * 0.2);
 
 /** `slow`: no answer yet, still waited for. `failed`: none came; asked again later. `asking`: being asked again. */

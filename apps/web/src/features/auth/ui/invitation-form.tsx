@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { Alert, Button, Card, CardBody, Field, Skeleton } from '@/shared/ui';
+import { Alert, AnswerAlert, Button, Card, CardBody, Field, Skeleton } from '@/shared/ui';
 import { BrandIllustration, Logo } from '@/shared/brand';
 import { DEFAULT_MIN_PASSWORD_LENGTH } from '@chantia/shared';
 import { SlowAnswer } from './slow-answer';
@@ -86,7 +86,7 @@ export function InvitationForm({ token }: { token: string }) {
           )}
 
           {errors.length > 0 && <ErrorList errors={errors} />}
-          <SlowAnswer pending={pending || !preview} />
+          <SlowAnswer pending={!preview} />
 
           {/* The code sent to the invited address (#126): the link alone accepts nothing. */}
           <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
@@ -128,6 +128,7 @@ export function InvitationForm({ token }: { token: string }) {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
+              <SlowAnswer pending={pending} />
               <Button type="submit" variant="primary" disabled={pending || !preview || code.length !== 6}>
                 {pending ? t('joining') : t('join')}
               </Button>
@@ -173,6 +174,7 @@ export function InvitationForm({ token }: { token: string }) {
                 value={confirmation}
                 onChange={(event) => setConfirmation(event.target.value)}
               />
+              <SlowAnswer pending={pending} />
               <Button type="submit" variant="primary" disabled={pending || !preview || code.length !== 6}>
                 {pending ? t('activating') : t('activate')}
               </Button>
@@ -205,7 +207,7 @@ function ErrorList({ errors }: { errors: InvitationError[] }) {
   const tRules = useTranslations('form.errors.password');
 
   return (
-    <Alert tone="danger">
+    <AnswerAlert tone="danger" answer={errors}>
       <ul className="flex list-inside list-disc flex-col gap-0.5">
         {errors.map((error) => {
           const text =
@@ -215,6 +217,6 @@ function ErrorList({ errors }: { errors: InvitationError[] }) {
           return <li key={text}>{text}</li>;
         })}
       </ul>
-    </Alert>
+    </AnswerAlert>
   );
 }

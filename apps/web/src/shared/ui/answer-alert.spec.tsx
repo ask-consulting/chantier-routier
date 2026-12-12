@@ -4,14 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnswerAlert } from './answer-alert';
 
 // jsdom has no layout: where the page goes is told by the call alone.
-const shown = vi.fn();
+let shown: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
-  shown.mockReset();
-  Element.prototype.scrollIntoView = shown;
+  shown = vi.spyOn(Element.prototype, 'scrollIntoView');
 });
 afterEach(() => {
   cleanup();
-  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  shown.mockRestore();
 });
 
 function Form() {
