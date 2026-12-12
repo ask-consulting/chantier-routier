@@ -1,11 +1,13 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '@/shared/api/http-client';
 import { useSendOnce } from '@/shared/api/send-once';
 import type { ICreateSubcontract, ICreateSubcontractStatement, IUpdateSubcontract } from '@chantia/shared';
 import {
   createStatement,
   createSubcontract,
+  deleteSubcontract,
   fetchAmendments,
   fetchStatements,
   fetchSubcontracts,
@@ -51,3 +53,13 @@ export const useCreateStatement = (subcontractId: string) =>
 
 export const useUpdateSubcontract = (subcontractId: string) =>
   useSubcontractWrite((data: IUpdateSubcontract) => updateSubcontract(subcontractId, data));
+
+/** 404: gone already — what was asked for; the list read again takes it off. */
+export const useDeleteSubcontract = (subcontractId: string) =>
+  useSubcontractWrite<void>(() =>
+    deleteSubcontract(subcontractId).catch((error: unknown) => {
+      if (!(error instanceof ApiError && error.status === 404)) {
+        throw error;
+      }
+    }),
+  );

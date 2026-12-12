@@ -8,6 +8,7 @@ import {
   leafLines,
   planningProgress,
   progressGap,
+  readAmount,
   retentionBp,
   statementBody,
   statementProblems,
@@ -15,6 +16,7 @@ import {
   subcontractErrorKey,
   toCommit,
 } from './subcontract-form';
+import { formatAmount } from '@/shared/lib/format';
 import ar from '../../../../messages/ar.json';
 import fr from '../../../../messages/fr.json';
 
@@ -45,12 +47,36 @@ describe('the subcontract forms (docs/35, step 3)', () => {
 
   it('reads an amount in dinars as millimes, from 1 millime to the maximum', () => {
     expect(storedAmount('85000')).toBe(85_000_000);
-    expect(storedAmount('85 000')).toBeNull();
     expect(storedAmount('0,001')).toBe(1);
     expect(storedAmount('0')).toBeNull();
     expect(storedAmount('')).toBeNull();
     expect(storedAmount('1000000000')).toBe(1_000_000_000_000);
     expect(storedAmount('1000000000,001')).toBeNull();
+  });
+
+  it('reads an amount back as the app shows it, copied with its marks', () => {
+    expect(storedAmount('10 000')).toBe(10_000_000);
+    expect(storedAmount('1 234 567,89')).toBe(1_234_567_890);
+    expect(storedAmount('10 000.500')).toBe(10_000_500);
+    expect(storedAmount('12500.750')).toBe(12_500_750);
+    for (const locale of ['fr', 'ar'] as const) {
+      expect(storedAmount(formatAmount(10_000_500, locale).replace(/\u00a0.*$/, ''))).toBe(10_000_500);
+    }
+  });
+
+  it.each([
+    ['10.000', 'amountUnclear'],
+    ['850.500', 'amountUnclear'],
+    ['10 00', 'amountUnread'],
+    ['1 0000', 'amountUnread'],
+    ['1.234,5', 'amountUnread'],
+    ['dix', 'amountUnread'],
+    ['0', 'amountRange'],
+    ['1000000001', 'amountRange'],
+  ])('never guesses « %s »: %s', (said, key) => {
+    expect(readAmount(said)).toEqual({ key });
+    expect(storedAmount(said)).toBeNull();
+    expect(keys(amendmentProblems({ amount: said, reason: 'Plus' }, undefined))).toEqual([`amount:${key}`]);
   });
 
   it('reads a retention in percent as basis points — empty is none, never a rate proposed', () => {

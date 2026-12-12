@@ -12,6 +12,7 @@ import { useStatements, useSubcontracts } from '../api/subcontract.queries';
 import { leafLines, planningProgress, progressGap, toCommit, type LeafLine } from '../model/subcontract-form';
 import { AmendmentDialog } from './amendment-dialog';
 import { ContractDrawer } from './contract-drawer';
+import { DeleteContract } from './delete-contract';
 import { StatementDialog } from './statement-dialog';
 import { SubcontractDetail } from './subcontract-detail';
 
@@ -129,6 +130,8 @@ function SubcontractCard({ subcontract, leaves, canOrder }: { subcontract: ISubc
               {t('amend')}
             </Button>
           )}
+          {/* Nothing stated nor paid, as far as is shown; an amendment or a payment this account does not see is the API's to refuse. */}
+          {canOrder && last === null && !subcontract.paid && <DeleteContract subcontract={subcontract} />}
         </div>
 
         {acting === 'statement' && statements.isError && <Alert tone="danger">{t('loadError')}</Alert>}

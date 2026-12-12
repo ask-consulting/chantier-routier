@@ -37,6 +37,11 @@ export function updateSubcontract(id: string, data: IUpdateSubcontract): Promise
   return apiFetch<void>(one(id), { method: 'PATCH', data });
 }
 
+/** Only a contract with nothing on it: 409 `subcontractInUse` otherwise. 204. */
+export function deleteSubcontract(id: string): Promise<void> {
+  return apiFetch<void>(one(id), { method: 'DELETE' });
+}
+
 /** Newest first; each one's amount only with `budget:read`. */
 export function fetchStatements(id: string): Promise<ISubcontractStatement[]> {
   return apiFetch<ISubcontractStatement[]>(`${one(id)}/statements`);

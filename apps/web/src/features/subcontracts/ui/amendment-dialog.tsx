@@ -7,7 +7,7 @@ import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { Field } from '@/shared/ui';
 import { useUpdateSubcontract } from '../api/subcontract.queries';
-import { amendmentBody, isolate, amendmentProblems, type AmendmentDraft, type AmendmentField } from '../model/subcontract-form';
+import { amendmentBody, isolate, amendmentProblems, storedAmount, type AmendmentDraft, type AmendmentField } from '../model/subcontract-form';
 import { shownProblems } from './use-problems';
 import { SendDrawer, useHeldSend } from './send-drawer';
 import { TextArea } from './text-area';
@@ -30,6 +30,7 @@ export function AmendmentDialog({ subcontract, onClose }: { subcontract: ISubcon
   const [draft, setDraft] = useState<AmendmentDraft>({ amount: '', reason: '' });
   const set = (patch: Partial<AmendmentDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
+  const read = storedAmount(draft.amount);
   const local = amendmentProblems(draft, subcontract.certified);
   const problems = shownProblems(sending.held, tried, local, update.error, FIELDS, ALIASES);
   const errorOf = (field: AmendmentField) => {
@@ -46,7 +47,7 @@ export function AmendmentDialog({ subcontract, onClose }: { subcontract: ISubcon
   return (
     <SendDrawer id="amendment-form" title={t('amendmentTitle', { label: isolate(subcontract.label) })} submitLabel={t('amendmentSubmit')} sending={sending} general={general.map((problem) => t(`errors.${problem.key}`))} onSubmit={submit}>
       <p className="text-sm text-fg-muted">{t('currentAmount', { amount: formatAmount(subcontract.amount, locale) })}</p>
-      <Field label={t('newAmount')} required inputMode="decimal" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} error={errorOf('amount')} />
+      <Field label={t('newAmount')} required inputMode="decimal" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} hint={read === null ? undefined : t('amountRead', { amount: formatAmount(read, locale) })} error={errorOf('amount')} />
       <TextArea label={t('amendmentReason')} required value={draft.reason} onChange={(reason) => set({ reason })} error={errorOf('reason')} />
     </SendDrawer>
   );
