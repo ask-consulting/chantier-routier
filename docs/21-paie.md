@@ -395,14 +395,14 @@ Validée par le tech lead le 12 décembre 2026, sur une note du mobile vue avec 
 L'API décide dans cet ordre, sous le verrou de la ligne, dans la transaction qui écrit :
 1. La journée validée, le motif, puis le congé : les règles de l'étape B ne changent pas. Un congé changé exige toujours la version, et son refus est sur le champ `absence`.
 2. La ligne est déjà dans l'état demandé : 200, rien n'est écrit, la version ne change pas. Une demande renvoyée parce que sa réponse s'est perdue est donc sans effet. L'état se juge une fois la tâche et les heures déduites. Si seul le taux figé a changé, l'API l'écrit, sans refus.
-3. La version n'est pas celle de la ligne, ou elle est `null` alors qu'une ligne existe : 409 `form.errors.stale`, sur `expectedUpdatedAt`.
+3. La version n'est pas celle de la ligne, ou elle est `null` alors qu'une ligne existe, ou une version est envoyée alors qu'aucune ligne n'existe : 409 `form.errors.stale`, sur `expectedUpdatedAt`.
 4. La version est absente : acceptée, comme aujourd'hui, pour les anciennes applications. Voir « Fin de la tolérance ».
 
-La réponse du PUT porte en plus la version que l'API vient d'écrire, dans un champ optionnel de shared. La journée rendue avec elle est relue après l'écriture : elle peut déjà porter la correction de quelqu'un d'autre.
+La réponse du PUT porte en plus la version que l'API vient d'écrire, dans un champ optionnel de shared. Si l'état était déjà identique, c'est la version de la ligne, lue sous le même verrou : l'appui suivant en file en a besoin, et c'est sans danger puisque l'état est celui demandé. La journée rendue avec elle est relue après l'écriture : elle peut déjà porter la correction de quelqu'un d'autre.
 
 **Sur le téléphone**
 - La version part seulement si la lecture de la journée a donné `updatedAt`, `null` compris : une API d'avant refuse un champ inconnu (400). Le téléphone garde donc la différence entre `null` et un champ absent.
-- Après un envoi réussi, l'appui suivant en file sur le même ouvrier prend la version écrite par l'API. Rien ne reprend seul la version d'une lecture ou d'un refus.
+- Après un envoi réussi, l'appui suivant en file sur le même ouvrier prend la version rendue par l'API dans ce champ. Rien ne reprend seul la version d'une lecture ou d'un refus.
 - Un 409 ne touche que la ligne de cet ouvrier. Les autres appuis de la file continuent de partir.
 - L'écran montre les deux valeurs, celle de l'appui et celle enregistrée, et propose « Garder » (la valeur enregistrée) ou « Remplacer ». Le refus ne porte aujourd'hui ni la valeur ni la version : le téléphone relit la journée pour les montrer, et « Remplacer » renvoie l'appui avec la version de la ligne affichée. Hors réseau, le choix attend cette lecture.
 - L'auteur est montré si le contrat le dit. Aujourd'hui, il ne le dit que pour la correction d'une journée validée (`corrections`).
@@ -411,7 +411,7 @@ La réponse du PUT porte en plus la version que l'API vient d'écrire, dans un c
 
 **Fin de la tolérance** : une version absente est acceptée jusqu'au premier build distribué qui envoie la version. Elle est refusée ensuite, une fois que le web l'envoie aussi.
 
-**Tests exigés** : deux envois en même temps sur la même ligne avec la même version, un seul écrit et l'autre reçoit 409 ; le même envoi deux fois, 200 sans écriture ; un refus au milieu de la file, les suivants partent ; « Remplacer » après une nouvelle correction, encore 409.
+**Tests exigés** : deux envois en même temps sur la même ligne, avec la même version et **deux états différents**, un seul écrit et l'autre reçoit 409 (avec le même état, le second reçoit 200) ; le même envoi deux fois, 200 sans écriture ; un refus au milieu de la file, les suivants partent ; « Remplacer » après une nouvelle correction, encore 409.
 
 **Ordre** : shared et API avec l'étape B, puis le mobile, puis le web.
 
