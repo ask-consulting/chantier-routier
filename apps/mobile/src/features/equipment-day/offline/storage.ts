@@ -44,12 +44,13 @@ const isMeter = (value: unknown) => exactly(value, 'on,reading') && number(value
 
 function isKeptLog(value: unknown): value is DayLog {
   return (
-    exactly(value, 'breakdownHours,fuelLiters,id,meterReading,note,runningHours,updatedAt') &&
+    exactly(value, 'breakdownHours,id,meterReading,note,runningHours,stationLiters,tankLiters,updatedAt') &&
     text(value.id) &&
     orNull(value.meterReading, number) &&
     number(value.runningHours) &&
     number(value.breakdownHours) &&
-    orNull(value.fuelLiters, number) &&
+    orNull(value.tankLiters, number) &&
+    orNull(value.stationLiters, number) &&
     orNull(value.note, text) &&
     text(value.updatedAt)
   );

@@ -28,7 +28,8 @@ export interface DayLog {
   meterReading: number | null;
   runningHours: number;
   breakdownHours: number;
-  fuelLiters: number | null;
+  tankLiters: number | null;
+  stationLiters: number | null;
   note: string | null;
   updatedAt: string;
 }

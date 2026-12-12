@@ -18,7 +18,8 @@ export interface QueuedLog {
   meterReading: number | null;
   runningHours: number;
   breakdownHours: number;
-  fuelLiters: number | null;
+  tankLiters: number | null;
+  stationLiters: number | null;
   note: string | null;
   queuedAt: number;
   attempts: number;
@@ -29,7 +30,7 @@ export interface QueuedLog {
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const REQUIRED = 'attempts,breakdownHours,date,designation,equipmentId,fuelLiters,key,meterReading,nextTryAt,note,queuedAt,runningHours,worksiteId';
+const REQUIRED = 'attempts,breakdownHours,date,designation,equipmentId,key,meterReading,nextTryAt,note,queuedAt,runningHours,stationLiters,tankLiters,worksiteId';
 const id = (value: unknown) => typeof value === 'string' && ID.test(value);
 const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const orNull = (value: unknown, check: (value: unknown) => boolean) => value === null || check(value);
@@ -55,7 +56,8 @@ export function isQueuedLog(value: unknown): value is QueuedLog {
     orNull(entry.meterReading, count) &&
     count(entry.runningHours) &&
     count(entry.breakdownHours) &&
-    orNull(entry.fuelLiters, count) &&
+    orNull(entry.tankLiters, count) &&
+    orNull(entry.stationLiters, count) &&
     orNull(entry.note, (note) => typeof note === 'string' && note.length <= EQUIPMENT_LOG_LIMITS.noteMax) &&
     count(entry.queuedAt) &&
     count(entry.attempts) &&
@@ -84,7 +86,8 @@ export const bodyOf = (entry: QueuedLog): ICreateEquipmentLog => ({
   meterReading: entry.meterReading,
   runningHours: entry.runningHours,
   breakdownHours: entry.breakdownHours,
-  fuelLiters: entry.fuelLiters,
+  tankLiters: entry.tankLiters,
+  stationLiters: entry.stationLiters,
   note: entry.note,
 });
 
