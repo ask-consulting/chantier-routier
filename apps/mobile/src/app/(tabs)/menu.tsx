@@ -1,4 +1,4 @@
-import { BrickWall, ChevronRight, Handshake, Truck, Wallet } from 'lucide-react-native';
+import { BrickWall, ChartNoAxesCombined, ChevronRight, Handshake, Truck, Wallet } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { I18nManager, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
@@ -20,7 +20,7 @@ import { AppText, Avatar, Button, Card, Screen } from '@/shared/ui/kit';
  * A tile is there for whoever holds its right, and only for them, as the web's
  * menu. Inviting people is done on the web (tech lead, 2026-12-12).
  */
-const SECTIONS: { label: string; Icon: typeof Truck; href: '/site-equipment' | '/site-materials' | '/site-costs' | '/clients'; needs: Permission }[] = [
+const SECTIONS: { label: string; Icon: typeof Truck; href: '/site-equipment' | '/site-materials' | '/site-costs' | '/direction' | '/clients'; needs: Permission }[] = [
   // The company's clients and whom to call there, read only, online only — client:read.
   { label: 'menu.clients', Icon: Handshake, href: '/clients', needs: Permission.CLIENT_READ },
   // The machines on a worksite, read only — with the fleet's right (docs/02 §3.9).
@@ -29,6 +29,8 @@ const SECTIONS: { label: string; Icon: typeof Truck; href: '/site-equipment' | '
   { label: 'menu.materials', Icon: BrickWall, href: '/site-materials', needs: Permission.WORKSITE_READ },
   // What a worksite costs against its budget, online only — budget:read on the worksite chosen.
   { label: 'menu.costs', Icon: Wallet, href: '/site-costs', needs: Permission.BUDGET_READ },
+  // Every worksite in progress whose budget one reads, online only — the same right, wherever it is held.
+  { label: 'menu.direction', Icon: ChartNoAxesCombined, href: '/direction', needs: Permission.BUDGET_READ },
 ];
 
 export default function MenuScreen() {

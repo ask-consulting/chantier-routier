@@ -88,6 +88,13 @@ Sous `budget:read`, **chantier par chantier** : la vue ne liste que les chantier
 
 Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans le menu principal, hors chantier (`/direction`).
 
+**Sur le téléphone** (décision provisoire du tech lead, 12 décembre 2026) : la même vue, depuis le menu, sous le même droit et avec les mêmes règles de tri et de total.
+
+- En ligne seulement : aucun montant gardé sur le téléphone. Sans réseau, l'écran le dit et ne montre pas d'ancien montant.
+- Application quittée ou réseau perdu : les montants sortent de la mémoire. Au retour, les droits sont relus, puis les montants.
+- « Ouvrir le chantier » n'apparaît que si la personne a aussi `worksite:read` dessus.
+- Lecture seule, ni partage ni export. La capture d'écran n'est pas bloquée pour le MVP.
+
 ## Les droits : qui voit les coûts et les salaires
 
 - **Tout montant** (coût, budget, marge, prévision en argent, taux) est sous **`budget:read` sur le chantier**. C'est déjà la règle du bordereau (les prix) et du pointage (la paie n'est montrée qu'avec `budget:read`).
@@ -125,7 +132,7 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 7. **Seuils et notifications** : seuils fixes (90 %, 10 points) dans cette étape. Pas de notification : l'alerte est vue à l'écran. Seuils par entreprise et notification quotidienne à l'étape suivante.
 8. **Contrôle refusé** : aucun modèle ne le porte. Provisoirement, seule l'alerte « contrôle manquant ». Le refus suivra le modèle des contrôles (PV, réserves : `02` §3.15).
 9. **Performance de la vue direction** : calculée à la lecture, avec une requête agrégée par source pour tous les chantiers listés (pas une requête par chantier). Un cache viendra seulement si une mesure le justifie.
-10. **Le mobile** (décidé, sur la position du mobile) : **rien de financier sur le téléphone** dans cette étape. Le chef y voit des grandeurs physiques (retard, contrôle manquant, surconsommation en quantité), lues sur la route des grandeurs. Le conducteur est renvoyé au web pour les montants.
+10. **Le mobile** (décidé, sur la position du mobile) : **rien de financier sur le téléphone** dans cette étape. Le chef y voit des grandeurs physiques (retard, contrôle manquant, surconsommation en quantité), lues sur la route des grandeurs. Le conducteur est renvoyé au web pour les montants. **Révisé depuis** : les coûts d'un chantier et la vue direction se lisent sur le téléphone, en ligne seulement et sous `budget:read` (§4).
 
 ## Contrat de l'API
 
