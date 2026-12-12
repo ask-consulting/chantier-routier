@@ -3,12 +3,14 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { InvitationStatus, isInvitationActionable, type IInvitationListItem } from '@chantia/shared';
+import { useIsAdministrator } from '@/features/auth';
 import { Button, ConfirmDialog } from '@/shared/ui';
-import { DeleteIcon, RefreshIcon } from '@/shared/lib/icons';
-import { useCancelInvitation, useResendInvitation } from '../api/invitation.queries';
+import { DeleteIcon, RefreshIcon, UnlockIcon } from '@/shared/lib/icons';
+import { useCancelInvitation, useResendInvitation, useUnlockInvitationCode } from '../api/invitation.queries';
+import { unlockRefusal } from '../model/unlock-refusal';
 
 /**
- * The two things an admin can do to an invitation.
+ * What can be done to an invitation: send it again, unlock its code, cancel it.
  *
  * **Nothing is rendered for a row that cannot be acted on.** The API refuses a
  * resend or a cancellation on anything but a pending invitation (409), and the
@@ -18,7 +20,10 @@ import { useCancelInvitation, useResendInvitation } from '../api/invitation.quer
  *
  * **Cancelling asks first, resending does not.** One is destructive and silent
  * from the invitee's side; the other sends a mail, which is visible, harmless
- * and occasionally wanted twice.
+ * and occasionally wanted twice. Unlocking asks too: it works once a day.
+ *
+ * **Unlocking is an administrator's**, as the API has it: a colleague who
+ * manages invitations is not offered a button that answers 403.
  *
  * Failures are shown here, next to the button that caused them, rather than
  * raised to the page: a resend that fails on one row must not blank a table of
@@ -33,9 +38,11 @@ export function InvitationActions({
   compact?: boolean;
 }) {
   const t = useTranslations('invitations');
-  const [confirming, setConfirming] = useState(false);
+  const administrator = useIsAdministrator();
+  const [confirming, setConfirming] = useState<'cancel' | 'unlock' | null>(null);
   const resend = useResendInvitation();
   const cancel = useCancelInvitation();
+  const unlock = useUnlockInvitationCode();
 
   if (!isInvitationActionable(invitation.status as InvitationStatus)) {
     return null;
@@ -59,10 +66,23 @@ export function InvitationActions({
           {compact && <span>{t('resend')}</span>}
         </Button>
 
+        {administrator && (
+          <Button
+            variant="ghost"
+            size={compact ? 'sm' : 'icon'}
+            onClick={() => setConfirming('unlock')}
+            title={t('unlock')}
+            aria-label={compact ? undefined : t('unlockFor', { name })}
+          >
+            <UnlockIcon className="size-4 shrink-0" aria-hidden />
+            {compact && <span>{t('unlock')}</span>}
+          </Button>
+        )}
+
         <Button
           variant="ghost"
           size={compact ? 'sm' : 'icon'}
-          onClick={() => setConfirming(true)}
+          onClick={() => setConfirming('cancel')}
           title={t('cancel')}
           aria-label={compact ? undefined : t('cancelFor', { name })}
           className="text-danger"
@@ -78,6 +98,18 @@ export function InvitationActions({
         </p>
       )}
 
+      {unlock.isSuccess && (
+        <p role="status" className="text-2xs text-success-on-subtle">
+          {t('unlocked')}
+        </p>
+      )}
+
+      {unlock.isError && (
+        <p role="alert" className="text-2xs text-danger">
+          {t(`unlockRefused.${unlockRefusal(unlock.error)}`)}
+        </p>
+      )}
+
       {error && (
         <p role="alert" className="text-2xs text-danger">
           {error instanceof Error ? error.message : t('actionFailed')}
@@ -85,7 +117,18 @@ export function InvitationActions({
       )}
 
       <ConfirmDialog
-        open={confirming}
+        open={confirming === 'unlock'}
+        title={t('unlockTitle')}
+        description={t('unlockDescription', { name })}
+        confirmLabel={t('unlockConfirm')}
+        cancelLabel={t('cancelDismiss')}
+        pending={unlock.isPending}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => unlock.mutate(invitation.id, { onSettled: () => setConfirming(null) })}
+      />
+
+      <ConfirmDialog
+        open={confirming === 'cancel'}
         title={t('cancelTitle')}
         // What will happen, not "are you sure": the link dies, the account does
         // not, and the person can be invited again. All three are things an
@@ -95,12 +138,12 @@ export function InvitationActions({
         cancelLabel={t('cancelDismiss')}
         tone="danger"
         pending={cancel.isPending}
-        onCancel={() => setConfirming(false)}
+        onCancel={() => setConfirming(null)}
         onConfirm={() =>
           cancel.mutate(invitation.id, {
             // Closed on failure too: the error belongs next to the row, and a
             // dialog stuck open over it hides the very thing it is reporting.
-            onSettled: () => setConfirming(false),
+            onSettled: () => setConfirming(null),
           })
         }
       />
