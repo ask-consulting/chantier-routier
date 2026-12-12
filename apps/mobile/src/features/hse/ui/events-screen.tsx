@@ -88,6 +88,10 @@ function EventRow({ event, open, onToggle, accountId, worksiteId, manages, reads
   const kind = t(`pending.detail.hse.${event.kind}`);
   // Here, not in the form: closed or folded after a lost answer, then opened again, the same action still goes under the same key.
   const lastAction = useState<ActionTry | null>(null);
+  // The right gone, what was typed goes with it.
+  if (!manages && lastAction[0]) {
+    lastAction[1](null);
+  }
   // Only the actions that count: one withdrawn stays readable, and is expected no more.
   const counted = countedHseActions(event);
   const left = counted.filter((action) => action.doneAt === null).length;
