@@ -191,6 +191,21 @@ describe('the box « faite » (docs/27)', () => {
     expect(screen.getByText(new RegExp(`^Faite par ${isolated('Reprise')}, le`))).toBeTruthy();
   });
 
+  it('says the day alone when no name is sent, without a word of one — in the state and in the history', async () => {
+    const { doneByLabel: _name, ...unnamed } = DONE(null);
+    mock.onGet(PLAN_URL).reply(200, plan(unnamed));
+    mock.onGet('/worksite-tasks/s1/completions').reply(200, [
+      { id: 'ev-3', kind: 'reopened', at: '2026-01-08T15:05:00.000Z' },
+      { id: 'ev-2', kind: 'done', at: '2026-01-07T10:00:00.000Z' },
+    ]);
+    await open();
+    expect(screen.getByText(/^Faite le [^:]*2026$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Historique' }));
+    expect(await screen.findByText(/^Rouverte le .* 16:05$/)).toBeTruthy();
+    expect(screen.getByText(/^Faite le .* 11:00$/)).toBeTruthy();
+    expect(screen.queryByText(/Reprise| par /)).toBeNull();
+  });
+
   it('offers no percentage by hand any more: measured from its quantities, a requalified one read only, to be marked', async () => {
     mock.onGet(PLAN_URL).reply(200, plan());
     await open();

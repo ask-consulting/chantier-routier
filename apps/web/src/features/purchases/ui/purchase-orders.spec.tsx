@@ -357,6 +357,19 @@ describe('PurchaseOrders', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
+    it('sent again, its key held with other content: that, and not what to do about a silence', async () => {
+      mock
+        .onPost(DELIVERIES)
+        .networkErrorOnce()
+        .onPost(DELIVERIES)
+        .reply(409, { message: 'x', errors: [{ field: 'clientId', code: 'purchases.errors.clientIdTaken', message: 'x' }] });
+      await open();
+      await dialog().findByText(/a peut-être été enregistrée/);
+      press('Renvoyer');
+      expect(await dialog().findByText(/Cette réception a déjà été envoyée avec un autre contenu/)).toBeTruthy();
+      expect(dialog().queryByText(/Ce renvoi est refusé/)).toBeNull();
+    });
+
     it('a key the API holds with other content: said in words', async () => {
       mock.onPost(DELIVERIES).reply(409, { message: 'x', errors: [{ field: 'clientId', code: 'purchases.errors.clientIdTaken', message: 'x' }] });
       await open();

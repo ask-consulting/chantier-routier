@@ -64,7 +64,7 @@ export function useCreateClient() {
 /**
  * A client created to be picked at once: its id. Recorded with its answer
  * lost, it is found again by its name in the list — `null` when the name is
- * there twice, or not at all: the person picks it.
+ * there twice, not at all, or the list cannot be read: the person picks it.
  */
 export function useCreateClientToPick() {
   const queryClient = useQueryClient();
@@ -74,7 +74,9 @@ export function useCreateClientToPick() {
       if (created) {
         return created.id;
       }
-      const named = (await fetchClients({ paginated: false })).items.filter((client) => client.displayName === clientDisplayName(data));
+      // Created already: a list that cannot be read is no failure to create.
+      const listed = await fetchClients({ paginated: false }).catch(() => null);
+      const named = listed?.items.filter((client) => client.displayName === clientDisplayName(data)) ?? [];
       return named.length === 1 ? named[0]!.id : null;
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: clientKeys.all }),

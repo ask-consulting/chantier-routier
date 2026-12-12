@@ -264,6 +264,21 @@ describe('ClientSelect', () => {
       expect(screen.queryByText(/choisissez-le dans la liste/)).toBeNull();
     });
 
+    it('the list not read again: created all the same, the person picks it', async () => {
+      const onChange = vi.fn();
+      mock.reset();
+      mock.onGet(/\/clients/).replyOnce(200, listBody([sousse])).onGet(/\/clients/).reply(503);
+      mock.onPost('/clients').reply(...recorded);
+      renderWithProviders(<ClientSelect label="Client" value="" onChange={onChange} />);
+      fireEvent.click(await screen.findByRole('button', { name: '+ Nouveau client' }));
+      fireEvent.change(screen.getByLabelText('Raison sociale'), { target: { value: 'Commune de Nabeul' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Créer et choisir' }));
+
+      expect(await screen.findByText('Le client est créé : choisissez-le dans la liste.')).toBeTruthy();
+      expect(screen.queryByText(/n’a pas pu être créé|peut-être déjà enregistré/)).toBeNull();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
     it('not known to be there: said, the name kept', async () => {
       await create([sousse], [503]);
       expect(await screen.findByText(/c’est peut-être déjà enregistré/)).toBeTruthy();
