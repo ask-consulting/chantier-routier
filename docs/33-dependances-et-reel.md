@@ -271,6 +271,11 @@ entreprise : 404, comme une ligne inconnue.
   `forecastEnd` reste, égal à `expectedEnd`, pour les applications installées.
 - `FigureAlertKind` gagne `notStarted` et `pushed` ; `IFigureAlert` gagne
   `causeTaskId: string | null`.
+- **Ces champs arrivent avec la lecture des liens dans l'API, pas avant** : sans les liens,
+  `expectedEnd` serait faux. Le web et le mobile énumèrent toutes les sortes d'alerte : les deux
+  nouvelles se conviennent avec eux avant d'être poussées.
+- **Un intervenant extérieur ne reçoit pas `expectedStart` d'une ligne commencée** : c'est son
+  départ réel, qu'il ne reçoit pas (§3.3). Le champ est `null` pour lui, et un test le vérifie.
 
 ### 4.5 Fonctions pures de shared, testées dans shared
 
