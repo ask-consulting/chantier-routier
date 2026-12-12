@@ -3,6 +3,8 @@ import { SearchParams } from '../../domain/search.types';
 /**
  * Builds Prisma `where` / `orderBy` from generic SearchParams.
  * `searchableFields` lists the columns a free-text `search` filter matches against.
+ * `id` comes last in every order: two rows alike on the sorted field — the
+ * same name, the same day — keep their places from one page to the next.
  */
 export function buildPrismaSearchQuery(
   params: SearchParams,
@@ -10,11 +12,10 @@ export function buildPrismaSearchQuery(
   options: { searchableFields?: string[]; sortFieldMapping?: Record<string, string> } = {},
 ): {
   where: Record<string, unknown>;
-  orderBy: Record<string, unknown>;
+  orderBy: Record<string, unknown>[];
 } {
   const { searchableFields = ['name', 'code'], sortFieldMapping = {} } = options;
   const where: Record<string, unknown> = {};
-  const orderBy: Record<string, unknown> = {};
 
   if (params.filters) {
     for (const [key, value] of Object.entries(params.filters)) {
@@ -30,12 +31,9 @@ export function buildPrismaSearchQuery(
     }
   }
 
-  if (params.sort) {
-    const field = sortFieldMapping[params.sort.field] ?? params.sort.field;
-    orderBy[field] = params.sort.order;
-  } else {
-    orderBy[defaultSortField] = 'asc';
-  }
+  const sorted = params.sort
+    ? { [sortFieldMapping[params.sort.field] ?? params.sort.field]: params.sort.order }
+    : { [defaultSortField]: 'asc' };
 
-  return { where, orderBy };
+  return { where, orderBy: [sorted, { id: 'asc' }] };
 }
