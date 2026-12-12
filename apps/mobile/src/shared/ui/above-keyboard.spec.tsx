@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Keyboard, Platform, StyleSheet, View } from 'react-native';
 import { AppText, Screen } from './kit';
-import { tabBarHeight, tilesAcross } from './text-room';
+import { TILE_GAP, tabBarHeight, tileWidth } from './text-room';
 
 type Shown = { endCoordinates: { screenY: number } };
 type Measured = (x: number, y: number, width: number, height: number) => void;
@@ -112,6 +112,9 @@ describe('how many tiles stand side by side', () => {
     [320, 2, 1],
     [320, 3, 1],
   ])('a phone %s wide, text at %s: %s', (width, fontScale, tiles) => {
-    expect(tilesAcross(width, fontScale, 56)).toBe(tiles);
+    const room = width - 58;
+    const each = tileWidth(width, fontScale, 58);
+    expect(tiles * each + (tiles - 1) * TILE_GAP).toBeLessThanOrEqual(room);
+    expect((tiles + 1) * each + tiles * TILE_GAP).toBeGreaterThan(room);
   });
 });

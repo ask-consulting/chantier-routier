@@ -17,6 +17,7 @@ import { largeTextProblems } from '@/test/large-text';
 import { fillPhone } from '@/test/phone-full';
 import { dayOf } from '@/shared/lib/site-day';
 import { LOCAL_ERROR_TRIES } from './offline/queue';
+import { space } from '@/shared/theme/tokens';
 import { ExpenseQueueProvider } from './offline/queue-provider';
 import type { QueuedExpense } from './offline/queue';
 import { keepQueue, readQueue } from './offline/storage';
@@ -844,15 +845,26 @@ describe('the expense on a small phone, with a larger text', () => {
   afterEach(() => act(async () => Dimensions.set({ window: sizes })));
 
   it.each([
-    [360, 1, '31.5%'],
-    [360, 1.3, '48%'],
-    [320, 2, '100%'],
-  ])('%s wide, text at %s: tiles %s wide, so no word is cut; what does not fit beside the receipt goes under it', async (width, fontScale, tile) => {
+    [320, 1, 3],
+    [360, 1, 3],
+    [360, 1.3, 2],
+    [320, 2, 1],
+  ])('%s wide, text at %s: %s tiles on a line, so no word is cut; what does not fit beside the receipt goes under it', async (width, fontScale, tiles) => {
     await act(async () => Dimensions.set({ window: { ...sizes, width, fontScale } }));
     const view = await open();
     await screen.findByText('RN7 nord');
     const styleOf = (node: { props: Record<string, unknown> } | null) => StyleSheet.flatten(node!.props.style as never) as object;
-    expect(styleOf(screen.getByText('Carburant').parent)).toMatchObject({ width: tile });
+    // Added up as drawn: the tiles, the spaces between them, and what the card and the screen take on both sides.
+    const tile = screen.getByText('Carburant').parent!;
+    const { width: each } = styleOf(tile) as { width: number };
+    const { gap } = styleOf(tile.parent) as { gap: number };
+    const card = styleOf(tile.parent!.parent) as { padding: number; borderWidth: number };
+    const room = width - 2 * (space.md + card.padding + card.borderWidth);
+    const line = (count: number) => count * each + (count - 1) * gap;
+    expect(line(tiles)).toBeLessThanOrEqual(room);
+    expect(line(tiles + 1)).toBeGreaterThan(room);
+    // Nothing left empty but what rounding takes.
+    expect(room - line(tiles)).toBeLessThan(tiles + 1);
     const receipt = screen.getByText('Photo du reçu').parent;
     expect(styleOf(receipt)).toMatchObject({ flexBasis: 80 * fontScale });
     expect(styleOf(receipt!.parent)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });

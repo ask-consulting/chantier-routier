@@ -18,7 +18,6 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button, Card, ProgressBar, Screen } from '@/shared/ui/kit';
-import { Said } from '@/shared/ui/said';
 import { recordTaskProgress, worksiteKeys } from '../api';
 import { useCompletions } from '../queries';
 import { progressError, progressLines, stepped, type ProgressLine } from '../model/progress';
@@ -60,6 +59,13 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
   /** What became of the last gesture, said on the line it was made on. */
   const [said, setSaid] = useState<{ line: string; key: string } | null>(null);
   const words = useKeptWords('controls');
+  const saidWords = said && t(said.key === 'controls.kept' ? words(said.key) : said.key);
+  // Read aloud from here, once for each gesture: the line is drawn anew when the plan read since has its new progress.
+  useEffect(() => {
+    if (saidWords) {
+      AccessibilityInfo.announceForAccessibility(saidWords);
+    }
+  }, [said, saidWords]);
 
   if (access.state !== 'known') {
     return (
@@ -96,7 +102,6 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
       </Screen>
     );
   }
-  const saidWords = (key: string) => t(key === 'controls.kept' ? words(key) : key);
   const lines = progressLines(plan.data.value.lines);
   const keptAt = plan.data.keptAt;
   const readAgain = async () => (await refetch()).data?.keptAt === null;
@@ -110,14 +115,14 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
   return (
     <Screen edges={['bottom']}>
       {/* Its line gone from the plan read since: still said. */}
-      {said && !lines.some((line) => line.id === said.line) && <Said>{saidWords(said.key)}</Said>}
+      {said && !lines.some((line) => line.id === said.line) && <AppText>{saidWords}</AppText>}
       {keptAt !== null && <AppText variant="muted">{t('progress.keptAt', { day: formatDay(siteToday(new Date(keptAt)), locale), time: siteTime(new Date(keptAt).toISOString(), locale) })}</AppText>}
       {!online && <AppText variant="muted">{t('progress.offlineChecks')}</AppText>}
       <WaitingChecks worksiteId={worksiteId} />
       {lines.length === 0 ? <AppText variant="muted">{t('progress.noPlan')}</AppText> : null}
       {lines.map((line) => (
         // Keyed by what was read: read again, the line starts from it.
-        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}-${line.completionId ?? ''}`} worksiteId={worksiteId} line={line} online={online} said={said?.line === line.id ? saidWords(said.key) : null} reopen={{ fresh: keptAt === null, readAgain, onSettled: (key) => settled(line.id, key) }} onSettled={(key) => settled(line.id, key)} onSaid={(key) => setSaid(key === null ? null : { line: line.id, key })} />
+        <Line key={`${line.id}-${line.progress}-${line.lastCheck?.checkedAt ?? ''}-${line.completionId ?? ''}`} worksiteId={worksiteId} line={line} online={online} said={said?.line === line.id ? saidWords : null} reopen={{ fresh: keptAt === null, readAgain, onSettled: (key) => settled(line.id, key) }} onSettled={(key) => settled(line.id, key)} onSaid={(key) => setSaid(key === null ? null : { line: line.id, key })} />
       ))}
     </Screen>
   );
@@ -247,7 +252,7 @@ function Line({
           </Button>
         </View>
       )}
-      {said && <Said>{said}</Said>}
+      {said && <AppText>{said}</AppText>}
     </Card>
   );
 }

@@ -98,6 +98,7 @@ const patches = () => api.history.patch.map((call) => ({ url: call.url?.startsWi
 describe('the progress of a worksite’s tasks', () => {
   it('enters a lowest line’s progress, sends the value shown, and reads the plan again', async () => {
     api.onGet(PLAN_URL).replyOnce(200, PLAN).onGet(PLAN_URL).reply(200, { tasks: [{ ...PLAN.tasks[0]!, children: [task('base', 'Couche de base', { progress: 60 }), ...PLAN.tasks[0]!.children.slice(1)] }] });
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
     api.onPatch(progressOf('base')).reply(204);
     await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
 
@@ -114,6 +115,10 @@ describe('the progress of a worksite’s tasks', () => {
     expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 60, previousProgress: 40 } }]);
     await waitFor(() => expect(plans()).toHaveLength(2));
     expect(screen.queryByText(/^Enregistrer/)).toBeNull();
+    // Read aloud once, the line drawn anew from the plan read since or not.
+    expect(await screen.findByText('60 %')).toBeTruthy();
+    expect(announce.mock.calls).toEqual([['Avancement enregistré.']]);
+    announce.mockRestore();
   });
 
   it('marks a task done, and can go back on a change before it is sent', async () => {
@@ -191,12 +196,15 @@ describe('the progress of a worksite’s tasks', () => {
 
   it('a line gone from the plan read since: what became of it is still said', async () => {
     api.onGet(PLAN_URL).replyOnce(200, PLAN).onGet(PLAN_URL).reply(200, { tasks: [{ ...PLAN.tasks[0]!, children: PLAN.tasks[0]!.children.slice(1) }] });
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
     api.onPatch(progressOf('base')).reply(204);
     await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await fireEvent.press((await screen.findAllByText('+10 %'))[0]!);
     await fireEvent.press(screen.getByText('Enregistrer 50 %'));
     await waitFor(() => expect(screen.queryByText('Chaussée › Couche de base')).toBeNull());
     expect(screen.getByText('Avancement enregistré.')).toBeTruthy();
+    expect(announce.mock.calls).toEqual([['Avancement enregistré.']]);
+    announce.mockRestore();
   });
 
   it('writes nothing over a value changed elsewhere since it was read — says so, and shows the value now', async () => {

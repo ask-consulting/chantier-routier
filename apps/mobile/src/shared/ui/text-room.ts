@@ -1,4 +1,5 @@
 import { useWindowDimensions } from 'react-native';
+import { space } from '@/shared/theme/tokens';
 
 /**
  * The width a text needs beside something else, grown with the phone's text
@@ -13,10 +14,18 @@ export function useTextRoom(): (points: number) => { flexGrow: 1; flexShrink: 1;
 /** The tab bar, grown by what a larger text adds to the one line of its labels, and by the system's bar under it. */
 export const tabBarHeight = (fontScale: number, bottom: number): number => 64 + 14 * Math.max(0, fontScale - 1) + bottom;
 
-/** How many tiles stand side by side: three, or fewer when a larger text needs the width. `around`: what the screen takes on both sides. */
-export function tilesAcross(width: number, fontScale: number, around: number): 1 | 2 | 3 {
+/**
+ * How wide a tile is so that three stand side by side, or fewer when a larger
+ * text needs the width — the spaces between them counted, in whole points, so
+ * that the last one never falls to the next line. `around`: what the screen and
+ * the card take on both sides, borders included.
+ */
+export function tileWidth(width: number, fontScale: number, around: number): number {
   const TILE = 82;
-  const GAP = 8;
-  const fit = Math.floor((width - around + GAP) / (TILE * fontScale + GAP));
-  return fit >= 3 ? 3 : fit === 2 ? 2 : 1;
+  const room = width - around;
+  const across = Math.min(3, Math.max(1, Math.floor((room + TILE_GAP) / (TILE * fontScale + TILE_GAP))));
+  return Math.floor((room - TILE_GAP * (across - 1)) / across);
 }
+
+/** The space between two tiles. */
+export const TILE_GAP = space.sm;

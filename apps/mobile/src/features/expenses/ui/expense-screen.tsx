@@ -22,7 +22,7 @@ import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { TakenPhoto } from '@/shared/ui/taken-photo';
-import { tilesAcross, useTextRoom } from '@/shared/ui/text-room';
+import { TILE_GAP, tileWidth, useTextRoom } from '@/shared/ui/text-room';
 import { expenseKeys, fetchExpenseWorkers, fetchMyExpenses } from '../api';
 import { keepWorkers, readWorkers } from '../offline/storage';
 import { dayOf } from '@/shared/lib/site-day';
@@ -69,8 +69,8 @@ export function ExpenseScreen() {
   const notKept = useNotKept('expenses');
   const room = useTextRoom();
   const { width, fontScale } = useWindowDimensions();
-  // The screen's margins and the card's, on both sides.
-  const across = tilesAcross(width, fontScale, 2 * (space.md + space.lg));
+  // The screen's margin, the card's and its border, on both sides.
+  const tile = tileWidth(width, fontScale, 2 * (space.md + space.lg + StyleSheet.hairlineWidth));
   const { t, locale, formatAmount } = useI18n();
   const { user } = useSession();
   const accountId = user?.id ?? '';
@@ -226,7 +226,7 @@ export function ExpenseScreen() {
                 }}
                 style={[
                   styles.tile,
-                  { width: TILE_WIDTH[across] },
+                  { width: tile },
                   on
                     ? { borderWidth: 2, borderColor: colors.primary, backgroundColor: colors.primarySubtle }
                     : { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.surfaceRaised },
@@ -464,11 +464,9 @@ function MyExpenses({ accountId, worksiteId }: { accountId: string; worksiteId: 
   );
 }
 
-const TILE_WIDTH = { 1: '100%', 2: '48%', 3: '31.5%' } as const;
-
 const styles = StyleSheet.create({
   amount: { minWidth: 80, flexShrink: 1, fontSize: 40, fontWeight: '800', textAlign: 'center' },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: TILE_GAP },
   tile: { minHeight: 84, borderRadius: radius.surface, alignItems: 'center', justifyContent: 'center', gap: 6, padding: 4 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   field: { borderWidth: 1, borderRadius: radius.control, paddingHorizontal: space.md, paddingVertical: space.sm, fontSize: text.md, minHeight: 44 },
