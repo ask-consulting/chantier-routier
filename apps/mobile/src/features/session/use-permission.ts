@@ -1,5 +1,5 @@
 import { grantAllows, type IAccessGrant, type Permission } from '@chantia/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { apiClient, NetworkError } from '@/shared/api/http-client';
 import { heldAccount, keep, read } from '@/shared/offline/device-store';
@@ -14,6 +14,18 @@ const kept = (grant: IAccessGrant): KeptGrant => ({
   accesses: grant.accesses.map(({ permissions, allWorksites, worksiteIds }) => ({ permissions, allWorksites, worksiteIds }) as IAccessGrant['accesses'][number]),
 });
 
+/** The rights as the API has them now — never the phone's own copy. */
+async function readMyAccess(accountId: string): Promise<IAccessGrant> {
+  const grant = (await apiClient.get<IAccessGrant>('/me/access')).data;
+  // Another account by the time it answers: nothing kept, nothing purged under this one's name.
+  if (heldAccount() !== accountId) {
+    return grant;
+  }
+  await keep(accountId, 'access', kept(grant));
+  await purgeByRights(accountId, grant);
+  return grant;
+}
+
 /**
  * What the account may do, and where. Offline, the last grant read — so the
  * roll call can still be taken on a worksite without network; the API checks
@@ -21,14 +33,7 @@ const kept = (grant: IAccessGrant): KeptGrant => ({
  */
 export async function fetchMyAccess(accountId: string): Promise<IAccessGrant> {
   try {
-    const grant = (await apiClient.get<IAccessGrant>('/me/access')).data;
-    // Another account by the time it answers: nothing kept, nothing purged under this one's name.
-    if (heldAccount() !== accountId) {
-      return grant;
-    }
-    await keep(accountId, 'access', kept(grant));
-    await purgeByRights(accountId, grant);
-    return grant;
+    return await readMyAccess(accountId);
   } catch (error) {
     const stored = error instanceof NetworkError ? await read<KeptGrant>(accountId, 'access') : null;
     if (stored) {
@@ -83,6 +88,32 @@ export function useAccessSettled(): boolean {
   const { user } = useSession();
   const grant = useGrant();
   return user !== null && grant.data !== undefined && !grant.isFetching;
+}
+
+/**
+ * The same check on rights read again from the API, for a gesture nothing
+ * checks after it — a text handed to another app. It fails when they cannot be
+ * read, and is « no » when the account is no longer the one who asked. What is
+ * read takes the place of what the screens knew.
+ */
+export function useAllowedNow(): (permissions: readonly Permission[], worksiteId: string) => Promise<boolean> {
+  const { user } = useSession();
+  const queryClient = useQueryClient();
+  const accountId = user?.id ?? null;
+  return useCallback(
+    async (permissions, worksiteId) => {
+      if (accountId === null) {
+        return false;
+      }
+      const grant = await readMyAccess(accountId);
+      if (heldAccount() !== accountId) {
+        return false;
+      }
+      queryClient.setQueryData([...MY_ACCESS_KEY, accountId], grant);
+      return permissions.every((permission) => grantAllows(grant, permission, worksiteId));
+    },
+    [accountId, queryClient],
+  );
 }
 
 /** The same check, for several worksites at once (a list to choose from). */
