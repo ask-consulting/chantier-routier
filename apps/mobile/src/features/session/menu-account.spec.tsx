@@ -19,7 +19,7 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
-const TILES = ['Clients', 'Parc matériel', 'Matières', 'Coûts et paie'];
+const TILES = ['Clients', 'Parc matériel', 'Matières', 'Coûts et paie', 'Vue direction'];
 const me = (id: string) => ({ id, firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
 const grant = (permissions: Permission[]) => ({ accesses: [{ profileId: 'p1', profileName: 'Profil', permissions, allWorksites: true, worksiteIds: [] }] });
 const tokens = (n: number) => ({ accessToken: `access-${n}`, refreshToken: `refresh-${n}`, expiresIn: 300 });
