@@ -38,6 +38,17 @@ describe('taking a note', () => {
     }
   });
 
+  it('gives back the note another request just wrote with the same photo, under the same key', async () => {
+    const date = tunisDay(new Date());
+    const data = { kind: JournalEntryKind.NOTE, text: 'x', notedAt: new Date().toISOString(), clientId: 'k', photoFileIds: ['p'] };
+    const digest = requestDigest({ date, kind: data.kind, text: 'x', taskId: null, photoFileIds: ['p'], correctsEntryId: null, notedAt: data.notedAt });
+    journal.findByClientId.mockResolvedValueOnce(null).mockResolvedValueOnce({ entry: row, worksiteId: WS, authorId: USER, requestDigest: digest });
+    journal.photoFiles.mockResolvedValue([{ id: 'p', taken: true }]);
+
+    await expect(handler.execute(new RecordJournalEntryCommand(ORG, WS, USER, date, data))).resolves.toMatchObject({ replayed: true, entry: { id: 'e' } });
+    expect(journal.createEntry).not.toHaveBeenCalled();
+  });
+
   it('refuses a photo another note holds before writing anything', async () => {
     journal.findByClientId.mockResolvedValue(null);
     journal.photoFiles.mockResolvedValue([{ id: 'p', taken: true }]);

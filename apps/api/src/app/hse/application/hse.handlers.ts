@@ -25,7 +25,7 @@ import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
 import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port';
 import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { HseEventRefusedException, HseReasonRefusedException, HseRequestIdTakenException, HseTeamDateRefusedException } from '../domain/hse.exceptions';
+import { HseEventRefusedException, HsePhotosRefusedException, HseReasonRefusedException, HseRequestIdTakenException, HseTeamDateRefusedException } from '../domain/hse.exceptions';
 import { contentOf, sameContent, text } from '../domain/report-content';
 import { HSE_PORT, HsePort, HseEventRow } from '../domain/hse.port';
 
@@ -154,8 +154,9 @@ export class ReportHseEventHandler implements ICommandHandler<ReportHseEventComm
       const [view] = await hseEventViews(this.names, [row], reachOf(caller, worksiteId));
       return { ...view!, replayed: false };
     } catch (error) {
-      // Sent twice at once: the other request took the key first — the same report, given back.
-      if (error instanceof HseRequestIdTakenException) {
+      // Sent twice at once: the other request took the key first, or its photos
+      // under lock before the key is asked — the same report, given back.
+      if (error instanceof HseRequestIdTakenException || error instanceof HsePhotosRefusedException) {
         const raced = await this.replayOf(data, caller, worksiteId);
         if (raced) {
           return raced;
@@ -175,7 +176,7 @@ export class ReportHseEventHandler implements ICommandHandler<ReportHseEventComm
     }
     // Against what it said when made, a correction since or not — never « kept » said of words that were not.
     const reported = found.version === 1 ? { ...found, victims: found.victims.map((victim) => victim.workerId) } : await this.hse.asReported(found.id);
-    if (!sameContent(contentOf(data, found.reportedAt), reported)) {
+    if (!reported || !sameContent(contentOf(data, found.reportedAt), reported)) {
       throw new HseRequestIdTakenException();
     }
     const [view] = await hseEventViews(this.names, [found], reachOf(caller, worksiteId));
