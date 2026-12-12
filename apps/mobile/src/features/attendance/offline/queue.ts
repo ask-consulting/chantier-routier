@@ -1,8 +1,14 @@
-import { AbsenceKind, AbsencePart, ApiError, type IDayAbsence } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, ApiError, leaveChangeNeedsVersion, type IAttendanceDay, type IDayAbsence } from '@chantia/shared';
 import { NetworkError, SessionChangedError } from '@/shared/api/http-client';
 import { withinAge } from '@/shared/offline/device-store';
 import { isDue, settled } from '@/shared/offline/retry';
 import { attendanceError } from '../model/attendance';
+
+/** A worker's day as the API gave it: its reason for absence, and its version. */
+export interface ReadRow {
+  absence: IDayAbsence | null;
+  updatedAt: string;
+}
 
 /**
  * A tap of the roll call, kept on the phone until the API has it. Only what
@@ -25,12 +31,12 @@ export interface QueuedTap {
    */
   absence?: IDayAbsence | null;
   /**
-   * The day's `updatedAt` as read when the tap was made — only when it
-   * changes a leave (`leaveChangeNeedsVersion`), « present » on a whole day
-   * of it included: a leave set at the office since then is never
-   * overwritten (409 on `absence`, refused for good, said on the row).
+   * What the row said when the person tapped (docs/21): the API asks for that
+   * version before a leave is changed (`versionOf`), and refuses the tap — 409,
+   * said on the row — once the office has changed the day since. Left out: the
+   * day read gave no version.
    */
-  expectedUpdatedAt?: string;
+  read?: ReadRow;
   queuedAt: number;
   attempts: number;
   /** Not sent before this moment: the wait after a failure. */
@@ -50,11 +56,30 @@ export const sameTap = (a: Pick<QueuedTap, 'worksiteId' | 'date' | 'workerId'>, 
  * The last state per worker and day is what is sent: five taps on the same
  * person offline are one request. A new tap starts afresh — no wait, no
  * refusal — in the place of the old one.
+ *
+ * Over a tap still waiting, it keeps what that one was made on: the row showed
+ * the tap, not what a reading since may have found under it.
  */
 export function merged(queue: readonly QueuedTap[], tap: Omit<QueuedTap, 'attempts' | 'nextTryAt' | 'refused'>): QueuedTap[] {
-  const fresh: QueuedTap = { ...tap, attempts: 0, nextTryAt: tap.queuedAt };
   const index = queue.findIndex((queued) => sameTap(queued, tap));
+  const old = queue[index];
+  const { read: shown, ...said } = tap;
+  const read = old && old.refused === undefined ? old.read : shown;
+  const fresh: QueuedTap = { ...said, ...(read ? { read } : {}), attempts: 0, nextTryAt: tap.queuedAt };
   return index === -1 ? [...queue, fresh] : queue.map((queued, at) => (at === index ? fresh : queued));
+}
+
+/** The version sent with a tap: only when it changes the leave it was made on, the day judged as it was read then. */
+export const versionOf = (tap: QueuedTap) => (tap.read && leaveChangeNeedsVersion(tap.read.absence, tap) ? { expectedUpdatedAt: tap.read.updatedAt } : {});
+
+/**
+ * `tap`, made while `sent` was on its way for the same worker, now taken: it
+ * goes on from the version that one wrote. Not given by the API — the row keeps
+ * an absence nobody here has seen — it keeps its own, and is told.
+ */
+export function after(tap: QueuedTap, { entries, recordedUpdatedAt }: IAttendanceDay): QueuedTap {
+  const absence = entries.find((entry) => entry.workerId === tap.workerId)?.absence ?? null;
+  return recordedUpdatedAt === undefined ? tap : { ...tap, read: { absence, updatedAt: recordedUpdatedAt } };
 }
 
 /** Shared with the receptions' queue. */
@@ -82,6 +107,11 @@ const absence = (value: unknown) =>
     KINDS.includes((value as Record<string, unknown>).kind) &&
     PARTS.includes((value as Record<string, unknown>).part));
 
+const row = (value: unknown) => {
+  const read = value as Record<string, unknown> | null | undefined;
+  return read === undefined || (typeof read === 'object' && read !== null && read.absence !== undefined && absence(read.absence) && text(read.updatedAt, 40));
+};
+
 /**
  * Whether a value read from the phone is a tap as this app writes it:
  * anything else — another version, a value written by hand — is left out,
@@ -102,8 +132,7 @@ export function isQueuedTap(value: unknown): value is QueuedTap {
     absence(tap.absence) &&
     // An absence goes with an absent day only: the mobile sets it under « Absent ».
     (tap.present === false || tap.absence === undefined) &&
-    // A version goes with any tap: « present » on a whole day of leave asks it too.
-    (tap.expectedUpdatedAt === undefined || text(tap.expectedUpdatedAt, 40)) &&
+    row(tap.read) &&
     count(tap.queuedAt) &&
     count(tap.attempts) &&
     count(tap.nextTryAt) &&

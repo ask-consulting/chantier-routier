@@ -10,11 +10,12 @@ import { onWritesResumed, resumeWrites, setPendingWrites, stillOpen, writeTicket
 import { setPendingRows, type PendingRow } from '@/shared/offline/pending-rows';
 import { MAX_RETRY_DELAY_MS } from '@/shared/offline/retry';
 import { recordAttendance } from '../api';
-import { useShowDay } from '../queries';
-import { merged, nextDue, outcomeOf, retryDelay, sameTap, type QueuedTap } from './queue';
+import { isStale } from '../model/attendance';
+import { useRereadDay, useShowDay } from '../queries';
+import { after, merged, nextDue, outcomeOf, retryDelay, sameTap, versionOf, type QueuedTap } from './queue';
 import { acknowledgeDropped as forgetDropped, keepQueue, readDay, readQueue } from './storage';
 
-type NewTap = Pick<QueuedTap, 'worksiteId' | 'date' | 'workerId' | 'present'> & Partial<Pick<QueuedTap, 'taskId' | 'absence' | 'expectedUpdatedAt'>>;
+type NewTap = Pick<QueuedTap, 'worksiteId' | 'date' | 'workerId' | 'present'> & Partial<Pick<QueuedTap, 'taskId' | 'absence' | 'read'>>;
 
 interface QueueValue {
   /** The account's taps not yet taken by the API — waiting, or refused. */
@@ -39,7 +40,7 @@ const bodyOf = (tap: QueuedTap): IRecordAttendance => ({
   present: tap.present,
   ...(tap.taskId === undefined ? {} : { taskId: tap.taskId }),
   ...(tap.absence === undefined ? {} : { absence: tap.absence }),
-  ...(tap.expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt: tap.expectedUpdatedAt }),
+  ...versionOf(tap),
 });
 
 /**
@@ -53,7 +54,8 @@ const bodyOf = (tap: QueuedTap): IRecordAttendance => ({
  * - A 401: the session is over. The taps stay for the same account, seven
  *   days at most, and leave once it signs in again; another account never
  *   sees them, nor sends them.
- * - Any other refusal stays on the row, said in words, and is not sent again.
+ * - Any other refusal stays on the row, said in words, and is not sent again;
+ *   the day changed since it was read, it is read again and shown as it is.
  * - Leaving the account stops the sends before the session changes
  *   (`stopWrites`): the one on its way is cancelled, none follows. They
  *   resume with the queue of the account signed in next, or when the account
@@ -74,6 +76,7 @@ export function AttendanceQueueProvider({ children }: { children: ReactNode }) {
 function AccountQueue({ accountId, children }: { accountId: string | null; children: ReactNode }) {
   const online = useOnline();
   const show = useShowDay(accountId ?? '');
+  const reread = useRereadDay();
   const [taps, setTaps] = useState<QueuedTap[]>([]);
   // Keyed on the account above: another account's count starts afresh at 0.
   const [dropped, setDropped] = useState(0);
@@ -119,15 +122,16 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
         }
         try {
           const day = await recordAttendance(next.worksiteId, next.date, next.workerId, bodyOf(next), ticket.signal);
-          // A newer tap on the same person, made while this one was on its
-          // way, stays: it is sent next.
-          await commit(
-            owner,
-            current.current.taps.filter((queued) => queued !== next),
-          );
+          // Shown before the tap leaves the queue: the row never goes back to what it said before.
           if (current.current.accountId === owner) {
             show(day);
           }
+          // A newer tap on the same person, made while this one was on its
+          // way, stays: it is sent next, from what this one wrote.
+          await commit(
+            owner,
+            current.current.taps.filter((queued) => queued !== next).map((queued) => (sameTap(queued, next) ? after(queued, day) : queued)),
+          );
         } catch (error) {
           // Stopped on the way: nothing is known of it, it stays as it was.
           if (!stillOpen(ticket)) {
@@ -145,6 +149,9 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
             owner,
             current.current.taps.map((queued) => (queued === next ? changed : queued)),
           );
+          if (isStale(error) && current.current.accountId === owner) {
+            reread(next.worksiteId, next.date);
+          }
           if (outcome.kind === 'retry') {
             break;
           }
@@ -158,7 +165,7 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
         void flush();
       }
     }
-  }, [commit, show]);
+  }, [commit, show, reread]);
 
   // The account's queue, read from the phone; nothing counted until then.
   useEffect(() => {

@@ -482,9 +482,10 @@ describe('a queued tap read from the phone', () => {
     expect(isQueuedTap(tap)).toBe(true);
     expect(isQueuedTap({ ...tap, absence: null })).toBe(true);
     expect(isQueuedTap({ ...tap, absence: { kind: 'paid_leave', part: 'half' } })).toBe(true);
-    expect(isQueuedTap({ ...tap, absence: null, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' })).toBe(true);
+    const read = { absence: null, updatedAt: '2026-12-11T08:00:00.000Z' };
+    expect(isQueuedTap({ ...tap, absence: null, read })).toBe(true);
     // « Present » over a whole day of leave carries the version too.
-    expect(isQueuedTap({ ...tap, present: true, expectedUpdatedAt: '2026-12-11T08:00:00.000Z' })).toBe(true);
+    expect(isQueuedTap({ ...tap, present: true, read: { ...read, absence: { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL } } })).toBe(true);
   });
   it('an absence the app does not write: left out, never sent', () => {
     expect(isQueuedTap({ ...tap, absence: { kind: 'holiday', part: 'full' } })).toBe(false);
@@ -492,9 +493,12 @@ describe('a queued tap read from the phone', () => {
     expect(isQueuedTap({ ...tap, absence: { kind: 'paid_leave', part: 'full', amount: 30 } })).toBe(false);
     expect(isQueuedTap({ ...tap, absence: 'paid_leave' })).toBe(false);
     // A version is a date as the API writes it, never blank nor a long text.
-    expect(isQueuedTap({ ...tap, expectedUpdatedAt: '' })).toBe(false);
-    expect(isQueuedTap({ ...tap, expectedUpdatedAt: 'x'.repeat(41) })).toBe(false);
-    expect(isQueuedTap({ ...tap, expectedUpdatedAt: 42 })).toBe(false);
+    for (const updatedAt of ['', 'x'.repeat(41), 42, undefined]) {
+      expect(isQueuedTap({ ...tap, read: { absence: null, updatedAt } })).toBe(false);
+    }
+    for (const read of [null, 'row', { updatedAt: '2026-12-11T08:00:00.000Z' }, { absence: { kind: 'sick', part: 'full' }, updatedAt: '2026-12-11T08:00:00.000Z' }]) {
+      expect(isQueuedTap({ ...tap, read })).toBe(false);
+    }
     // Under « Absent » only.
     expect(isQueuedTap({ ...tap, present: true, absence: { kind: 'paid_leave', part: 'full' } })).toBe(false);
   });

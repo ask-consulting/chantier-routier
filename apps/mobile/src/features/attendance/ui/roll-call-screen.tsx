@@ -1,5 +1,5 @@
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { leaveChangeNeedsVersion, AbsenceKind, AbsencePart, Permission, type IDayAbsence, type IRecordAttendance } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, Permission, type IDayAbsence, type IRecordAttendance } from '@chantia/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, CircleCheck, CloudOff, Lock } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -190,7 +190,8 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const [confirming, setConfirming] = useState(false);
   // Whose leave is about to be taken off: asked on the row — a window of the system would outlive the screen, and the session, with the name on it.
   // `to`: what the tap would make of it — present, no reason, or another one.
-  const [asking, setAsking] = useState<{ workerId: string; to: 'present' | IDayAbsence | null } | null>(null);
+  // `version`: the day it was asked on.
+  const [asking, setAsking] = useState<{ workerId: string; version: string | null | undefined; to: 'present' | IDayAbsence | null } | null>(null);
   // The leaves set here since this screen was opened: whoever set one changes it without being asked. Left, they are like any other.
   const [setHere, setSetHere] = useState<Readonly<Record<string, IDayAbsence | null>>>({});
   const focused = useIsFocused();
@@ -247,7 +248,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   /** Whether that gesture takes off, or changes, a leave someone else may have set: asked first. */
   const asksFirst = (entry: Entry, to: 'present' | IDayAbsence | null) =>
     !ownLeave(entry) && (to === 'present' ? onLeave(entry) : shown(entry) === false && isLeave(absenceOf(entry)) && !sameAbsence(to, absenceOf(entry)));
-  const asked = asking === null || unread || locked || !canRecord ? undefined : roll.entries.find((entry) => entry.workerId === asking.workerId && asksFirst(entry, asking.to));
+  const asked = asking === null || unread || locked || !canRecord ? undefined : roll.entries.find((entry) => entry.workerId === asking.workerId && entry.updatedAt === asking.version && asksFirst(entry, asking.to));
   if (asking !== null && !asked) {
     setAsking(null);
   }
@@ -258,18 +259,14 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const present = roll.entries.filter((entry) => shown(entry) === true).length;
   const untapped = roll.entries.filter((entry) => shown(entry) === null).length;
 
-  // A leave the API holds, changed in any way — another reason or part, taken
-  // off, or by « present » on a whole day of it: with the day's version as
-  // read, so that a leave set at the office since is never overwritten (409,
-  // said on the row). Judged on the day as the API sent it, whatever the
-  // phone shows: the API asks it even while the reasons are not shown.
-  const versionFor = (entry: Entry, sent: { present: boolean; absence?: IDayAbsence | null }) =>
-    leaveChangeNeedsVersion(entry.absence ?? null, sent) && entry.updatedAt ? { expectedUpdatedAt: entry.updatedAt } : {};
+  // What the row said when tapped goes with every tap: a leave set at the office since is never overwritten
+  // (409, said on the row). The queue sends its version only where the API asks it (`versionOf`).
+  const asRead = ({ absence = null, updatedAt }: Entry) => (updatedAt ? { read: { absence, updatedAt } } : {});
 
   const record = (entry: Entry, present: boolean, taskId?: string) => {
     setAsking(null);
     setSetHere((own) => ({ ...own, [entry.workerId]: null }));
-    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present, ...(taskId === undefined ? {} : { taskId }), ...versionFor(entry, { present }) });
+    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present, ...(taskId === undefined ? {} : { taskId }), ...asRead(entry) });
   };
 
   const tap = (entry: Entry, taskId?: string) => {
@@ -282,7 +279,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
     const next = taskId === undefined ? shown(entry) !== true : true;
     // A whole day of leave would go: asked on the row first, and nothing changes without the answer.
     if (asksFirst(entry, 'present')) {
-      setAsking({ workerId: entry.workerId, to: 'present' });
+      setAsking({ workerId: entry.workerId, version: entry.updatedAt, to: 'present' });
       return;
     }
     record(entry, next, taskId);
@@ -291,12 +288,12 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   // Under « Absent »: the same reason again takes it off; a part keeps the reason.
   const setAbsence = (entry: Entry, absence: IDayAbsence | null) => {
     setSetHere((own) => ({ ...own, [entry.workerId]: absence }));
-    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: false, absence, ...versionFor(entry, { present: false, absence }) });
+    queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: false, absence, ...asRead(entry) });
   };
 
   const choose = (entry: Entry, absence: IDayAbsence | null) => {
     if (asksFirst(entry, absence)) {
-      setAsking({ workerId: entry.workerId, to: absence });
+      setAsking({ workerId: entry.workerId, version: entry.updatedAt, to: absence });
       return;
     }
     setAbsence(entry, absence);
@@ -308,7 +305,7 @@ function RollCall({ accountId, worksite, date }: { accountId: string; worksite: 
   const everybody = () => {
     setAskedAll(true);
     for (const entry of toMark) {
-      queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: true, ...versionFor(entry, { present: true }) });
+      queue.tap({ worksiteId: worksite.id, date, workerId: entry.workerId, present: true, ...asRead(entry) });
     }
   };
 

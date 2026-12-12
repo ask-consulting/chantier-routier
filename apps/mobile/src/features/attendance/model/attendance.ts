@@ -63,6 +63,10 @@ const BY_CODE: Record<string, string> = {
   'form.errors.stale': 'attendance.errors.changedAtOffice',
 };
 
+/** Refused because the row changed since it was read — on `absence` when a leave is what would go. */
+export const isStale = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 409 && (error.fields?.some((field) => field.code === 'form.errors.stale') ?? false);
+
 /**
  * What a refused or failed roll-call request is, as a message key — never a
  * sentence, so that a refusal kept in the queue is said in the language of
