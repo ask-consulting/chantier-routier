@@ -6,6 +6,8 @@ export class RecordExpenseCommand {
     public readonly worksiteId: string,
     public readonly userId: string,
     public readonly data: ICreateExpense,
+    /** `purchase:read` on the worksite: a contract is read under it (docs/35 §4) — without it, one named is unknown. */
+    public readonly readsContracts = false,
   ) {}
 }
 
@@ -33,6 +35,14 @@ export class GetMyExpensesQuery {
 /** Who an advance may be given to on the worksite: its active team, `{ id, name }` only (`expense:record`). */
 export class GetExpenseWorkersQuery {
   constructor(public readonly worksiteId: string) {}
+}
+
+/** The machines an expense of that day may pay on the worksite: those assigned to it then (`expense:record`). */
+export class GetExpenseEquipmentQuery {
+  constructor(
+    public readonly worksiteId: string,
+    public readonly on: unknown,
+  ) {}
 }
 
 /** A short-lived link to the receipt: for `expense:read` on its worksite, or whoever entered it. */

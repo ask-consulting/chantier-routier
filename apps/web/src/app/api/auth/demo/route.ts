@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { refuseCrossSite } from '@/shared/api/same-origin';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale } from '@/shared/i18n/config';
-import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
-import { readRefreshToken, setRefreshToken } from '@/shared/api/session-cookie';
+import { ApiCallError, callApi, type AuthSession } from '@/shared/api/api-server';
+import { putInPlace } from '@/shared/api/open-session';
+import { readRefreshToken } from '@/shared/api/session-cookie';
+import { WORKSITE_COOKIE } from '@/features/my-worksites';
 
 /**
  * « Essayer la démo »: opens a session on the public demonstration's account,
@@ -15,6 +17,7 @@ import { readRefreshToken, setRefreshToken } from '@/shared/api/session-cookie';
  * session for the demonstration's.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  const startedAt = Date.now();
   const refused = refuseCrossSite(request);
   if (refused) {
     return refused;
@@ -26,13 +29,18 @@ export async function POST(request: Request): Promise<NextResponse> {
     // An empty JSON body, not none: `callApi` sends a JSON content type, and the
     // API refuses that header on an empty request.
     const session = await callApi<AuthSession>('/auth/demo', { method: 'POST', body: '{}' });
-    await setRefreshToken(session.refreshToken, REFRESH_MAX_AGE);
+    const tooLate = await putInPlace(request, startedAt, session);
+    if (tooLate) {
+      return tooLate;
+    }
     const response = NextResponse.json({
       accessToken: session.accessToken,
       expiresIn: session.expiresIn,
       user: session.user,
       currency: session.currency,
     });
+    // The last worksite may be another company's: the new session starts without one.
+    response.cookies.delete(WORKSITE_COOKIE);
     if (isLocale(session.user.locale)) {
       response.cookies.set(LOCALE_COOKIE, session.user.locale, { maxAge: LOCALE_COOKIE_MAX_AGE, path: '/', sameSite: 'lax' });
     }

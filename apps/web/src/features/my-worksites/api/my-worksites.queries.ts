@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type { IAssignTaskWorker, IAttachWorksiteWorker, ITaskOwnMeasure, IUpdateTaskOwnMeasure, IUpdateWorksiteMembers } from '@chantia/shared';
 import {
   assignTaskWorker,
@@ -155,19 +156,19 @@ export function useTaskTeamChanges(worksiteId: string) {
   const onSuccess = () =>
     queryClient.invalidateQueries({ queryKey: [...ROOT, worksiteId, 'task-team'] });
   return {
-    assignWorker: useMutation({
+    assignWorker: useSendOnce({
       mutationFn: ({ taskId, data }: { taskId: string; data: IAssignTaskWorker }) =>
         assignTaskWorker(taskId, data),
       onSuccess,
     }),
     removeWorker: useMutation({ mutationFn: removeTaskWorker, onSuccess }),
-    linkEquipment: useMutation({
+    linkEquipment: useSendOnce({
       mutationFn: ({ taskId, bookingId }: { taskId: string; bookingId: string }) =>
         linkTaskEquipment(taskId, bookingId),
       onSuccess,
     }),
     unlinkEquipment: useMutation({ mutationFn: unlinkTaskEquipment, onSuccess }),
-    attachWorker: useMutation({
+    attachWorker: useSendOnce({
       mutationFn: (data: IAttachWorksiteWorker) => attachWorksiteWorker(worksiteId, data),
       onSuccess,
     }),

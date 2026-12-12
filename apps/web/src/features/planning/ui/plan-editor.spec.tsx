@@ -121,6 +121,21 @@ describe('editing the planning (docs/22)', () => {
     expect(posted()[1]).toEqual({ label: 'Purge', parentId: 'task-1' });
   });
 
+  it('with no answer, says the line may be there, reads the planning again and keeps what was typed', async () => {
+    mock.onGet(PLAN_URL).reply(200, { tasks: [terrassement] });
+    mock.onPost(ADD_URL).networkError();
+    renderWithProviders(<WorksitePlanning worksiteId="ws-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier le planning' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une tâche sous Terrassement' }));
+    const field = screen.getByLabelText(/Nouvelle tâche sous/) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'Remblai' } });
+    const reads = mock.history.get.length;
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ajouter' })[0]!);
+    expect(await screen.findByText(/la ligne a peut-être été ajoutée/)).toBeTruthy();
+    await waitFor(() => expect(mock.history.get.length).toBeGreaterThan(reads));
+    expect(field.value).toBe('Remblai');
+  });
+
   it('says a line already used takes nothing under it, and to add one beside it', async () => {
     mock.onGet(PLAN_URL).reply(200, { tasks: [terrassement] });
     mock.onPost(ADD_URL).reply(...refusal(409, 'parentId', 'form.errors.taskInUse'));

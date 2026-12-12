@@ -18,17 +18,24 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8080';
 
 /** Set by the session provider. Module-level so every call sees it without prop drilling. */
 let accessToken: string | null = null;
-/** Lets the client refresh once and retry, instead of bouncing the user to the login page. */
+/**
+ * Lets the client refresh once and retry, instead of bouncing the user to the login page.
+ * `null`: no session; throws `SessionUnreachableError` when nobody could tell.
+ */
 let refreshSession: (() => Promise<string | null>) | null = null;
 
 /** When the access token runs out; null when unknown or none. */
 let accessTokenExpiresAt: number | null = null;
 
+/** Whose token it is; null when unknown or none. */
+let accessTokenAccount: string | null = null;
+
 /** Renewed before a call once it has less than this left — back from a laptop's sleep, typically. */
 export const RENEW_BEFORE_MS = 60_000;
 
-export function setAccessToken(token: string | null, expiresIn?: number): void {
+export function setAccessToken(token: string | null, expiresIn?: number, account?: string): void {
   accessToken = token;
+  accessTokenAccount = token === null ? null : (account ?? null);
   accessTokenExpiresAt = token && expiresIn !== undefined ? Date.now() + expiresIn * 1000 : null;
 }
 
@@ -42,10 +49,35 @@ export function setSessionRefresher(refresher: (() => Promise<string | null>) | 
 }
 
 // One definition for the web and the mobile app (packages/shared).
-import { ApiError, type FieldError } from '@chantia/shared';
+import { ApiError, SEND_ERRORS, SEND_ID_HEADER, type FieldError } from '@chantia/shared';
 
 export { ApiError };
 export type { FieldError };
+
+/**
+ * The account in place is no longer the one the call was made under: it was
+ * not sent. Answered as a 401 — nothing was saved, and the session it belonged
+ * to is not here any more.
+ */
+export class AccountChangedError extends ApiError {
+  constructor() {
+    super(401, 'The account changed before this call was sent');
+    this.name = 'AccountChangedError';
+  }
+}
+
+/**
+ * The access token ran out and could not be renewed: no answer, or one that
+ * says nothing of the session. The session is kept and nothing was saved — the
+ * call was not sent, or was refused for its token alone. A 503, never a 401,
+ * which reads « the session is over ».
+ */
+export class SessionUnreachableError extends ApiError {
+  constructor() {
+    super(503, 'The session could not be renewed for now');
+    this.name = 'SessionUnreachableError';
+  }
+}
 
 /**
  * Where a 401 is the answer itself — a dead invitation, a wrong password —
@@ -63,9 +95,11 @@ const NEVER_RENEW = /^\/auth\/(login|demo|change-password|accept-invitation|invi
 // Anchored at both ends where a route is whole: a later `/auth/login-…` is not public by chance.
 const NO_BEARER = /^\/auth\/(?:(?:login|demo|register)$|accept-invitation(?:\/existing-account)?$|invitation\/)/;
 
-/** Marks a request that already went through one refresh-and-retry cycle. */
 interface RetriableConfig extends InternalAxiosRequestConfig {
+  /** Marks a request that already went through one refresh-and-retry cycle. */
   _retried?: boolean;
+  /** The account it was first made under, kept through the retry: it never goes under another one. */
+  _account?: string | null;
 }
 
 /**
@@ -80,7 +114,7 @@ interface RetriableConfig extends InternalAxiosRequestConfig {
  */
 export const apiClient = axios.create({ baseURL: API_URL });
 
-apiClient.interceptors.request.use(async (config) => {
+apiClient.interceptors.request.use(async (config: RetriableConfig) => {
   // Axios defaults every POST/PUT/PATCH to `application/x-www-form-urlencoded`
   // when nothing else claims the header first — data or not. Fastify rejects
   // exactly that combination when there is no body, so a request with no
@@ -96,10 +130,17 @@ apiClient.interceptors.request.use(async (config) => {
   if (NO_BEARER.test(config.url ?? '')) {
     return config;
   }
+  // Read before any renewal, which may find another account in the browser's cookie.
+  if (config._account === undefined) {
+    config._account = accessTokenAccount;
+  }
   if (accessTokenStale() && refreshSession && !(await refreshSession())) {
-    // Not renewed: the session is over. The call does not go with a dead
-    // token — it is answered as the API would, a 401.
+    // Not renewed: the session is over. The call does not go with a dead token — it is answered as
+    // the API would, a 401. Out of reach for now, the renewal itself throws (SessionUnreachableError).
     throw new ApiError(401, 'Session expired');
+  }
+  if (config._account !== accessTokenAccount) {
+    throw new AccountChangedError();
   }
   if (accessToken) {
     config.headers.set('Authorization', `Bearer ${accessToken}`);
@@ -131,6 +172,7 @@ apiClient.interceptors.response.use(
     if (!renewed) {
       return Promise.reject(toApiError(error));
     }
+    // Sent again, it goes through the request's own check: under the account it was made under, or not at all.
 
     original._retried = true;
     return apiClient(original);
@@ -155,16 +197,47 @@ export interface ApiRequestConfig {
   signal?: AbortSignal;
 }
 
+let writes = 0;
+/** Something is being sent: a page that goes now takes the answer with it. */
+export const writesUnderWay = (): boolean => writes > 0;
+
 /** A call to the Nest API, carrying the access token. */
 export async function apiFetch<T>(path: string, config: ApiRequestConfig = {}): Promise<T> {
-  const response = await apiClient.request<T>({
-    url: path,
-    method: config.method ?? 'GET',
-    data: config.data,
-    headers: config.headers,
-    signal: config.signal,
-  });
-  return response.data;
+  const method = config.method ?? 'GET';
+  const write = method === 'GET' ? 0 : 1;
+  writes += write;
+  try {
+    const response = await apiClient.request<T>({
+      url: path,
+      method,
+      data: config.data,
+      headers: config.headers,
+      signal: config.signal,
+    });
+    return response.data;
+  } finally {
+    writes -= write;
+  }
+}
+
+/**
+ * A creation the API keeps no key of, sent so that it runs once: a browser
+ * whose connection is cut sends a POST again on its own, under this same id —
+ * kept too when the call goes again after a 401. Only on the API's routes
+ * marked for it (docs/06 §8 quater).
+ *
+ * `null`: recorded, but the answer was lost on the way. A success, with
+ * nothing to show of it: the caller reads its list again.
+ */
+export async function createOnce<T>(path: string, data: unknown): Promise<T | null> {
+  try {
+    return await apiFetch<T>(path, { method: 'POST', data, headers: { [SEND_ID_HEADER]: crypto.randomUUID() } });
+  } catch (error) {
+    if (error instanceof ApiError && error.fields?.[0]?.code === SEND_ERRORS.alreadyRecorded) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 /**

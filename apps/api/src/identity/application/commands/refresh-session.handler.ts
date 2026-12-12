@@ -10,22 +10,23 @@ import {
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
 import { InvalidRefreshTokenException } from '../../domain/exceptions/identity.exceptions';
+import { answerAgain, AnswerAgainDeps, orAnswerAgain } from '../services/answer-again';
+import { endReplayedSession } from '../services/end-replayed-session';
 import { revokeAllSessionsOfPerson } from '../services/revoke-person-sessions';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
-import { RefreshToken } from '../../domain/entities/refresh-token.entity';
+import { MAX_GRACE_LINKS, RefreshToken } from '../../domain/entities/refresh-token.entity';
 import { RefreshSessionCommand } from './refresh-session.command';
-
-/** The most links followed from a token presented within the grace to the one still standing. */
-export const MAX_GRACE_LINKS = 3;
 
 /**
  * Rotating refresh: every refresh mints a new token and kills the old one, so a
  * stolen token is usable at most once.
  *
- * Presenting an *already rotated* token is the tell-tale of a theft — the
- * legitimate client would have moved on to the replacement. Since we cannot know
- * which of the two parties is the thief, the whole family is revoked and both
- * are forced to log in again.
+ * Presenting an *already rotated* token, once its replacement was presented
+ * too, is the tell-tale of a theft — the legitimate client would have moved on.
+ * Since we cannot know which of the two parties is the thief, every session of
+ * the person is revoked and both are forced to log in again. The replacement
+ * never presented, its answer may simply be lost: that session alone ends
+ * (`endReplayedSession`).
  *
  * Only a token *rotated* (it has a successor) is that mark, and only past
  * `ROTATION_GRACE_MS` — two tabs renewing together are not a theft. A token
@@ -35,8 +36,9 @@ export const MAX_GRACE_LINKS = 3;
  * Within the grace, a token whose successors were never served is renewed
  * again — from the one still standing, which is revoked in its place: renewals
  * whose answers never reached the client (pages reloaded mid-way) do not end
- * the session. See `renewWithinGrace` for what it takes. Every refusal is the
- * same 401.
+ * the session. See `renewWithinGrace` for what it takes. A client that sent an
+ * attempt is given the same answer again instead (`answerAgain`). Every refusal
+ * is the same 401.
  */
 @CommandHandler(RefreshSessionCommand)
 export class RefreshSessionHandler implements ICommandHandler<RefreshSessionCommand> {
@@ -60,8 +62,14 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
       throw new InvalidRefreshTokenException();
     }
 
+    const { attempt } = command;
+    const asked = attempt === null ? null : { kind: 'refresh' as const, presented: command.refreshToken, userId: stored.userId, attempt };
+    if (asked && stored.replacedBy !== null) {
+      return answerAgain(stored, asked, this.answering());
+    }
+
     // Revoked: over. Revoked because it was rotated, and presented again past
-    // the grace: a theft — every session of the person ends.
+    // the grace: its session ends, or every one of the person's.
     const now = new Date();
     if (stored.isRevoked() && !stored.isReplayed(now)) {
       if (stored.replacedBy !== null && !stored.isExpired(now)) {
@@ -70,11 +78,7 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
       throw new InvalidRefreshTokenException();
     }
     if (stored.isRevoked()) {
-      this.logger.warn(
-        `Reuse of a revoked refresh token for user ${stored.userId} — revoking every session of the person`,
-      );
-      // The person's, in every company: the token may have been switched away.
-      await revokeAllSessionsOfPerson(stored.userId, this.users, this.refreshTokens);
+      await endReplayedSession(stored, this.users, this.refreshTokens);
       throw new InvalidRefreshTokenException();
     }
 
@@ -89,10 +93,8 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
       throw new InvalidRefreshTokenException();
     }
 
-    return this.sessionIssuer.issueFor(user, {
-      userAgent: command.userAgent,
-      rotating: stored,
-    });
+    const attempted = asked ?? undefined;
+    return orAnswerAgain(this.sessionIssuer.issueFor(user, { userAgent: command.userAgent, rotating: stored, attempted }), asked, this.answering());
   }
 
   /**
@@ -107,7 +109,7 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
    * 401.
    *
    * A link served by the client itself (replaced, not within the grace):
-   * every session of the person ends, as past the grace. A link of another
+   * every session of the person ends, past the grace or not. A link of another
    * account or session, ended without a successor, missing, or past the
    * limit: the same 401, nothing else ends.
    */
@@ -158,5 +160,9 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
     // Said, by ids only: how often a renewal's answer is lost is worth knowing.
     this.logger.warn(`Refresh token renewed again within the grace: account ${link.userId}, session ${link.sessionId}, from ${link.id}, after ${walked} link(s)`);
     return session;
+  }
+
+  private answering(): AnswerAgainDeps {
+    return { users: this.users, refreshTokens: this.refreshTokens, tokenIssuer: this.tokenIssuer, sessionIssuer: this.sessionIssuer };
   }
 }

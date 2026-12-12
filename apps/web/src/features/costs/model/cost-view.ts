@@ -1,9 +1,4 @@
-import { FigureAlertKind, FinanceAlertKind, type IFigureAlert, type IFinanceAlert, type IMaterialFigure, type IWorksiteFinanceSummary } from '@chantia/shared';
-
-/** The part of a budget spent, in whole percent; none without a budget. */
-export function spentShare(actual: number, budget: number | null): number | null {
-  return budget === null || budget <= 0 ? null : Math.round((actual / budget) * 100);
-}
+import { FigureAlertKind, FinanceAlertKind, type IFigureAlert, type IFinanceAlert, type IMaterialFigure } from '@chantia/shared';
 
 const FINANCE_RANK: Record<FinanceAlertKind, number> = { [FinanceAlertKind.OVERRUN]: 0, [FinanceAlertKind.DRIFT]: 1, [FinanceAlertKind.OVERRUN_WARNING]: 2 };
 /** The whole before a post before a task. */
@@ -35,24 +30,4 @@ export const FINANCE_GAP_LINKS = {
 /** A material's name: the organization's own label, or the catalog's in the reader's language — never blank. */
 export function materialName(material: Pick<IMaterialFigure, 'label' | 'labels'>, locale: string): string {
   return material.label ?? material.labels[locale] ?? material.labels.fr ?? Object.values(material.labels)[0] ?? '';
-}
-
-const RISK_RANK = { [FinanceAlertKind.OVERRUN]: 0, [FinanceAlertKind.DRIFT]: 1, [FigureAlertKind.LATE]: 2 } as const;
-
-/**
- * A column's total over the worksites listed — never a missing value counted
- * as 0: a worksite without a budget would lower the total budget, one without
- * a schedule of items would read as a margin of 0. `counted` says how many it
- * holds, so the screen says « on N worksites of M » when it is not all of them;
- * `sum` is null when none has one.
- */
-export function partialTotal(values: readonly (number | null)[]): { sum: number | null; counted: number; of: number } {
-  const known = values.filter((value): value is number => value !== null);
-  return { sum: known.length === 0 ? null : known.reduce((sum, value) => sum + value, 0), counted: known.length, of: values.length };
-}
-
-/** The most at risk first (docs/20): an overrun, then a drift, then a delay, then the rest — the most alerts first among equals, then by name. */
-export function byRisk(rows: readonly IWorksiteFinanceSummary[]): IWorksiteFinanceSummary[] {
-  const rank = (row: IWorksiteFinanceSummary) => (row.risk === null ? 3 : RISK_RANK[row.risk]);
-  return [...rows].sort((a, b) => rank(a) - rank(b) || b.alertCount - a.alertCount || a.name.localeCompare(b.name));
 }

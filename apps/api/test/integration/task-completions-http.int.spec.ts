@@ -7,7 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ICompletionEvent, Permission, PLAN_EDIT_ERRORS, PROGRESS_ERRORS, UserRole } from '@chantia/shared';
+import { ExternalRole, ICompletionEvent, Permission, PLAN_EDIT_ERRORS, PROGRESS_ERRORS, UserRole } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import { WorksitePlanRepository } from '../../src/app/planning/infrastructure/repositories/worksite-plan.repository';
 import { WorksiteTeamRepository } from '../../src/app/planning/infrastructure/repositories/worksite-team.repository';
@@ -24,6 +24,7 @@ import { ACCOUNT_DIRECTORY } from '../../src/app/shared/accounts/account-directo
 import { DomainExceptionFilter } from '../../src/app/shared/presentation/domain-exception.filter';
 import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
+import { User } from '../../src/identity/domain/entities/user.entity';
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
@@ -346,6 +347,35 @@ describe('the box « done », through HTTP', () => {
     }
     expect((await done(c.reader.token, c.box.id, null)).statusCode).toBe(403);
     expect(await h.base.taskCompletion.count({ where: { taskId: { in: [c.elsewhere.id, stranger.box.id, c.box.id] } } })).toBe(0);
+  });
+
+  it('tells an outside party what happened and when, not who nor why — whatever its role — and nothing of another worksite', async () => {
+    const c = await aCompany();
+    const mark = (await done(c.marker.token, c.box.id, null)).json() as ICompletionEvent;
+    const reopened = (await call(c.manager.token, 'POST', `/worksite-tasks/${c.box.id}/reopen`, { reason: 'Oubli du marquage', basedOn: mark.id })).json() as ICompletionEvent;
+    for (const externalRole of Object.values(ExternalRole)) {
+      const outside = await h.as(c.organizationId, () =>
+        h.users.save(
+          User.create({ id: randomUUID(), organizationId: c.organizationId, email: `${randomUUID().slice(0, 8)}@ext.int.test`, passwordHash: 'scrypt$test', firstName: 'Nadia', lastName: 'Gharbi', role: UserRole.WORKER, active: true, joinedAt: new Date(), externalRole }),
+        ),
+      );
+      const profile = await h.base.accessProfile.create({ data: { organizationId: c.organizationId, name: `p-${randomUUID().slice(0, 8)}`, permissions: [Permission.WORKSITE_READ, Permission.PROGRESS_REOPEN] } });
+      await h.base.userAccess.create({
+        data: { organizationId: c.organizationId, userId: outside.id, profileId: profile.id, allWorksites: false, worksites: { create: [{ organizationId: c.organizationId, worksiteId: c.first.id }] } },
+      });
+      h.access.changed();
+      const token = await jwt.signAsync({ sub: outside.id, org: c.organizationId, role: UserRole.WORKER, email: outside.email }, { secret: SECRET, issuer: ISSUER, expiresIn: 300 });
+      const read = await call(token, 'GET', `/worksite-tasks/${c.box.id}/completions`);
+      expect(read.statusCode, externalRole).toBe(200);
+      expect(read.json()).toEqual([
+        { id: reopened.id, kind: 'reopened', at: reopened.at },
+        { id: mark.id, kind: 'done', at: mark.at },
+      ]);
+      expect((await call(token, 'GET', `/worksite-tasks/${c.elsewhere.id}/completions`)).statusCode, externalRole).toBe(404);
+    }
+    // The company's own reader, with nothing but the worksite, reads both.
+    expect((await call(c.reader.token, 'GET', `/worksite-tasks/${c.box.id}/completions`)).json()).toEqual([reopened, mark]);
+    expect([reopened.reason, mark.byLabel]).toEqual(['Oubli du marquage', 'Test 1']);
   });
 
   it('wants basedOn said — a uuid or null — and a key', async () => {

@@ -18,7 +18,9 @@ import {
   hseBody,
   hseDraftProblems,
   hseRefusals,
-  localInputValue,
+  siteInputValue,
+  instantOf,
+  awayFromSite,
   type HseDraft,
   type HseFormProblem,
   type HseTeamMember,
@@ -102,7 +104,7 @@ export function HseReportForm({
   const [reason, setReason] = useState('');
   const [draft, setDraft] = useState<HseDraft>(() => correcting ? draftOf(correcting) : ({
     kind: HseEventKind.ACCIDENT,
-    occurredAt: localInputValue(new Date()),
+    occurredAt: siteInputValue(new Date()),
     place: '',
     description: '',
     victims: [],
@@ -115,7 +117,7 @@ export function HseReportForm({
   const sending = correcting ? correct : create;
   const problemsOf = (current: HseDraft) => (correcting ? correctionProblems(current, correcting, reason) : hseDraftProblems(current, new Date()));
   // A correction keeps the clock of the reporting: never after it (docs/36 §7).
-  const latest = localInputValue(correcting ? new Date(correcting.reportedAt) : new Date());
+  const latest = siteInputValue(correcting ? new Date(correcting.reportedAt) : new Date());
   const set = (patch: Partial<HseDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const local = tried ? problemsOf(draft) : [];
@@ -126,6 +128,9 @@ export function HseReportForm({
     return problem ? t(`errors.${problem.key}`, problemLimit(problem.key)) : undefined;
   };
   const accident = draft.kind === HseEventKind.ACCIDENT;
+  // A correction whose team cannot be read and which names nobody: « choose who was hurt » cannot be done here.
+  const nobodyToPick = correcting !== undefined && teamRead === null && !correcting.victims?.length;
+  const victimsError = nobodyToPick ? undefined : errorOf('victims');
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -158,7 +163,7 @@ export function HseReportForm({
         label={t('occurredAt')}
         type="datetime-local"
         lang={locale}
-        hint={momentSaid(draft.occurredAt, locale)}
+        hint={[momentSaid(draft.occurredAt, locale), awayFromSite() ? t('siteTime') : null].filter(Boolean).join(' · ') || undefined}
         value={draft.occurredAt}
         max={latest}
         onChange={(event) => set({ occurredAt: event.target.value })}
@@ -167,7 +172,7 @@ export function HseReportForm({
       <TextArea label={t('description')} hint={t('descriptionHint')} value={draft.description} onChange={(description) => set({ description })} error={errorOf('description')} rows={4} />
       {accident && (
         <>
-          <fieldset className="flex flex-col gap-2" aria-describedby={errorOf('victims') ? 'hse-victims-error' : undefined}>
+          <fieldset className="flex flex-col gap-2" aria-describedby={victimsError ? 'hse-victims-error' : nobodyToPick ? 'hse-victims-nobody' : undefined}>
             <legend className="mb-1.5 text-sm font-medium">{t('victims')}</legend>
             {team === undefined ? (
               <Skeleton className="h-10" />
@@ -188,10 +193,14 @@ export function HseReportForm({
               ))
             )}
             {/* The team unread, or not this account's to read: the report's own stay, nobody else can be picked. */}
-            {correcting && teamRead === null && <p className="text-xs text-fg-muted">{t('teamOnlyNamed')}</p>}
-            {errorOf('victims') && (
+            {correcting && teamRead === null && (
+              <p id={nobodyToPick ? 'hse-victims-nobody' : undefined} className={cn('text-xs', nobodyToPick && errorOf('victims') ? 'text-danger' : 'text-fg-muted')}>
+                {t(nobodyToPick ? 'teamNobody' : 'teamOnlyNamed')}
+              </p>
+            )}
+            {victimsError && (
               <p id="hse-victims-error" className="text-xs text-danger">
-                {errorOf('victims')}
+                {victimsError}
               </p>
             )}
           </fieldset>
@@ -230,15 +239,15 @@ export function HseReportForm({
 }
 
 /**
- * The moment typed in the field (`YYYY-MM-DDTHH:mm`, the device's clock),
+ * The moment typed in the field (`YYYY-MM-DDTHH:mm`, the site's clock),
  * written in the app's language, Latin digits and 24 h: « 10 déc. 2026, 09:30 »,
  * in Arabic too — never the browser's « 12/10/2026, 09:30 AM ». Nothing while
  * the field is empty or half typed.
  */
 export function momentSaid(value: string, locale: Locale): string | undefined {
-  const moment = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) ? new Date(value) : null;
-  if (!moment || Number.isNaN(moment.getTime())) {
+  const moment = instantOf(value);
+  if (Number.isNaN(moment.getTime())) {
     return undefined;
   }
-  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' }).format(moment);
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(moment);
 }

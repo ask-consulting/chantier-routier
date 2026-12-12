@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, type ReactNode, type RefObject }
 import { cn } from '@/shared/lib/cn';
 import { Button } from './button';
 import { CloseIcon } from '@/shared/lib/icons';
+import { dropLateClicks } from './late-click';
 
 export interface DialogProps {
   open: boolean;
@@ -28,6 +29,11 @@ export interface DialogProps {
    * the thumb already is, and the page above it stays in view.
    */
   placement?: 'center' | 'start' | 'end' | 'bottom';
+  /**
+   * What the send came to, said just above the footer's buttons: at the top of
+   * a long form, it is out of sight of who pressed at the bottom.
+   */
+  notice?: ReactNode;
   /** Accessible name of the close button — `shared/ui` holds no wording. */
   closeLabel: string;
   /**
@@ -56,6 +62,7 @@ export function Dialog({
   title,
   children,
   footer,
+  notice,
   onClose,
   busy = false,
   size = 'sm',
@@ -79,6 +86,9 @@ export function Dialog({
       element.close();
     }
   }, [open, initialFocus]);
+
+  // Closed, or taken off the page while open.
+  useEffect(() => (open ? dropLateClicks : undefined), [open]);
 
   const close = useCallback(() => {
     if (!busy) {
@@ -146,7 +156,12 @@ export function Dialog({
           * the bottom of a phone screen. */}
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
 
-        {footer && <div className="border-t border-border px-5 py-4">{footer}</div>}
+        {footer && (
+          <div className="flex flex-col gap-3 border-t border-border px-5 py-4">
+            {notice}
+            {footer}
+          </div>
+        )}
       </div>
     </dialog>
   );

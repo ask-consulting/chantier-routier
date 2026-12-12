@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type {
   ICreateOwnMaterial,
   IPlanTaskMaterial,
@@ -53,7 +54,7 @@ export function useOwnMaterialChanges() {
       queryClient.invalidateQueries({ queryKey: materialKeys.needs() }),
     ]);
   return {
-    create: useMutation({
+    create: useSendOnce({
       mutationFn: (data: ICreateOwnMaterial) => createOwnMaterial(data),
       onSuccess,
     }),
@@ -82,7 +83,7 @@ export function useTaskMaterialChanges(worksiteId: string) {
   const onSuccess = () =>
     queryClient.invalidateQueries({ queryKey: materialKeys.needs(worksiteId) });
   return {
-    plan: useMutation({
+    plan: useSendOnce({
       mutationFn: ({ taskId, data }: { taskId: string; data: IPlanTaskMaterial }) =>
         planTaskMaterial(taskId, data),
       onSuccess,

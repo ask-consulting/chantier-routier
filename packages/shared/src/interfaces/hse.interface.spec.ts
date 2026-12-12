@@ -6,7 +6,7 @@ import { HseEventKind, HseSeverity, isSafetyTalkTopic, SAFETY_TALK_TOPICS } from
 import { Permission } from '../enums/permission.enums';
 import { UserRole } from '../enums/user.enums';
 import { fileKindAccepts, isFreeFileKind, isUploadableFileKind, uploadPermissionsOf } from '../files/file-kinds';
-import { HSE_ERRORS, HSE_LIMITS, hseEventIsLate, hseEventProblems, hseOccurredAt, reportDateInRange, talkDateInRange, type ICreateHseEvent, type IHseTeamMember } from './hse.interface';
+import { countedHseActions, HSE_ERRORS, HSE_LIMITS, hseActionProblems, hseEventIsLate, hseEventProblems, hseEventState, hseOccurredAt, reportDateInRange, talkDateInRange, type ICreateHseEvent, type IHseTeamMember } from './hse.interface';
 
 const HSE = [Permission.HSE_REPORT, Permission.HSE_READ, Permission.HSE_MANAGE];
 const NOW = new Date('2026-12-11T10:00:00.000Z');
@@ -192,5 +192,74 @@ describe('a safety talk’s day (docs/36 §3)', () => {
 
   it('names its refusal under hse.errors', () => {
     expect(HSE_ERRORS.talkDateOutOfRange).toBe('hse.errors.talkDateOutOfRange');
+  });
+});
+
+describe('an action being added (docs/36 §2.3)', () => {
+  const TODAY = '2026-12-12';
+
+  it('says something, within its length, counted as the API counts it', () => {
+    expect(hseActionProblems({ text: 'Baliser la tranchée' }, TODAY)).toEqual([]);
+    for (const text of ['', '   ', '\u200b', '…']) {
+      expect(hseActionProblems({ text }, TODAY)).toEqual([{ field: 'text', code: HSE_ERRORS.actionTextRequired }]);
+    }
+    const max = HSE_LIMITS.actionTextMax;
+    expect(hseActionProblems({ text: 'a'.repeat(max) }, TODAY)).toEqual([]);
+    expect(hseActionProblems({ text: 'a'.repeat(max + 1) }, TODAY)).toEqual([{ field: 'text', code: HSE_ERRORS.invalid }]);
+    // A pair is one character: 500 of them, 1 000 units.
+    expect(hseActionProblems({ text: `a${'\u{1F6A7}'.repeat(max - 1)}` }, TODAY)).toEqual([]);
+  });
+
+  it('is due today or later, on a real day, or on none', () => {
+    for (const dueOn of [undefined, null, TODAY, '2026-12-13', '2027-01-01']) {
+      expect(hseActionProblems({ text: 'Baliser', dueOn }, TODAY)).toEqual([]);
+    }
+    expect(hseActionProblems({ text: 'Baliser', dueOn: '2026-12-11' }, TODAY)).toEqual([{ field: 'dueOn', code: HSE_ERRORS.dueInPast }]);
+    for (const dueOn of ['', '2027-02-30', '13/12/2026', '2026-12-13T00:00:00Z']) {
+      expect(hseActionProblems({ text: 'Baliser', dueOn }, TODAY)).toEqual([{ field: 'dueOn', code: HSE_ERRORS.invalid }]);
+    }
+  });
+
+  it('names both fields at once', () => {
+    expect(hseActionProblems({ text: ' ', dueOn: '2026-12-01' }, TODAY).map((problem) => problem.field)).toEqual(['text', 'dueOn']);
+  });
+});
+
+describe('the state of a report (docs/36 §2.3)', () => {
+  const change = { at: NOW.toISOString(), byLabel: 'Sami', reason: null };
+  const todo = { doneAt: null };
+  const done = { doneAt: NOW.toISOString() };
+  const withdrawn = { doneAt: null, withdrawn: change };
+  const state = (over: Partial<Parameters<typeof hseEventState>[0]> = {}) => hseEventState({ kind: HseEventKind.ACCIDENT, cancelled: null, closing: null, actions: [], ...over });
+
+  it('an accident with no action waits for its closing; a near miss waits for nothing', () => {
+    expect(state()).toBe('open');
+    expect(state({ closing: change })).toBe('closed');
+    expect(state({ kind: HseEventKind.NEAR_MISS })).toBe('closed');
+  });
+
+  it('is open while an action is not done, whatever the kind, and even if it was closed before', () => {
+    expect(state({ actions: [done, todo] })).toBe('open');
+    expect(state({ kind: HseEventKind.NEAR_MISS, actions: [todo] })).toBe('open');
+    expect(state({ closing: change, actions: [todo] })).toBe('open');
+    expect(state({ actions: [done, done] })).toBe('closed');
+  });
+
+  it('leaves the withdrawn actions out: all withdrawn is none at all', () => {
+    expect(state({ actions: [done, withdrawn] })).toBe('closed');
+    expect(state({ actions: [todo, withdrawn] })).toBe('open');
+    expect(state({ actions: [withdrawn] })).toBe('open');
+    expect(state({ closing: change, actions: [withdrawn] })).toBe('closed');
+    expect(state({ kind: HseEventKind.NEAR_MISS, actions: [withdrawn] })).toBe('closed');
+  });
+
+  it('a cancelled report waits for nothing', () => {
+    expect(state({ cancelled: change })).toBe('closed');
+    expect(state({ cancelled: change, actions: [todo] })).toBe('closed');
+  });
+
+  it('counts the actions that are not withdrawn — absent or null, the same', () => {
+    const actions = [{ id: 'a' }, { id: 'b', withdrawn: null }, { id: 'c', withdrawn: change }];
+    expect(countedHseActions({ actions }).map((action) => action.id)).toEqual(['a', 'b']);
   });
 });

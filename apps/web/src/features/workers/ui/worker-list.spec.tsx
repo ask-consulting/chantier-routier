@@ -3,6 +3,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/shared/api/http-client';
+import { manyOf, replyByPage } from '@/test/pages';
 import { renderWithProviders } from '@/test/render';
 import { WorkerListPage } from './worker-list-page';
 import { WorkerList } from './worker-table';
@@ -256,5 +257,27 @@ describe('WorkerListPage', () => {
 
     expect(await screen.findByText('Modifier l’ouvrier')).toBeTruthy();
     expect((screen.getByLabelText('Nom') as HTMLInputElement).value).toBe('Karim Benali');
+  });
+});
+
+describe('past the first twenty', () => {
+  it('shows the twenty-first, with the search kept', async () => {
+    const rows = manyOf(21, (n) => ({ ...karim, id: `w-${n}`, name: `Ouvrier ${n}` }));
+    mock.reset();
+    mock.onGet('/payroll/rates').reply(200, []);
+    replyByPage(mock, '/workers', () => rows);
+    renderWithProviders(<WorkerListPage />);
+
+    expect(await screen.findByText('20 sur 21')).toBeTruthy();
+    expect(screen.queryAllByText('Ouvrier 21')).toHaveLength(0);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'a' } });
+    await waitFor(() => expect(mock.history.get.at(-1)?.url).toBe('/workers?search=a'));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Voir plus' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Voir plus' }));
+
+    expect((await screen.findAllByText('Ouvrier 21')).length).toBeGreaterThan(0);
+    expect(mock.history.get.filter((request) => request.url?.startsWith('/workers?')).at(-1)?.url).toContain('search=a');
+    expect(mock.history.get.filter((request) => request.url?.includes('page=2'))).toHaveLength(1);
+    expect(screen.getByText('21 sur 21')).toBeTruthy();
   });
 });

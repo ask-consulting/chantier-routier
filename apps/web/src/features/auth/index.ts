@@ -8,6 +8,7 @@
 
 export { SessionProvider, useSession } from './model/session-provider';
 export { useSaveLocale } from './model/use-save-locale';
+export { useOutsideParty } from './model/use-outside-party';
 export {
   MY_ACCESS_KEY,
   useAccessGrant,
@@ -22,6 +23,7 @@ export {
 } from './model/use-permissions';
 
 export { Can } from './ui/can';
+export { OtherAccountNotice } from './ui/other-account-notice';
 export { RequireSession } from './ui/require-session';
 export { UserMenu } from './ui/user-menu';
 export { LoginForm } from './ui/login-form';

@@ -1,5 +1,5 @@
 import { ApiError, type IAttendanceDay, type IAttendancePosition, type IMyWorksite, type IRecordAttendance } from '@chantia/shared';
-import { apiClient } from '@/shared/api/http-client';
+import { apiClient, underThisSession } from '@/shared/api/http-client';
 
 export const attendanceKeys = {
   worksites: ['my-worksites'] as const,
@@ -40,19 +40,21 @@ export function refusedOnPosition(error: unknown): boolean {
  * The day validated: whoever was not tapped is recorded absent, then the day
  * is locked. `position` left out (the switch off), the request is as before.
  * With one — or `null` — and refused for the position alone, it is sent once
- * more without it: the position never stops a validation (docs/31 §3).
+ * more without it: the position never stops a validation (docs/31 §3) — under
+ * the same session, or not at all.
  */
 export async function validateAttendanceDay(worksiteId: string, date: string, position?: IAttendancePosition | null): Promise<IAttendanceDay> {
   const path = `${dayPath(worksiteId, date)}/validate`;
   if (position === undefined) {
     return (await apiClient.post<IAttendanceDay>(path)).data;
   }
+  const session = underThisSession();
   try {
-    return (await apiClient.post<IAttendanceDay>(path, { position })).data;
+    return (await apiClient.post<IAttendanceDay>(path, { position }, session)).data;
   } catch (error) {
     if (!refusedOnPosition(error)) {
       throw error;
     }
-    return (await apiClient.post<IAttendanceDay>(path)).data;
+    return (await apiClient.post<IAttendanceDay>(path, undefined, session)).data;
   }
 }

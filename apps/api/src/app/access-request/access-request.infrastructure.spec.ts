@@ -23,6 +23,7 @@ describe('AccessRequestRepository', () => {
   const accessRequest = {
     create: vi.fn(async ({ data }) => ({ ...data, createdAt: CREATED_AT })),
     count: vi.fn(async (..._args: unknown[]) => 7),
+    deleteMany: vi.fn(async (..._args: unknown[]) => ({ count: 2 })),
   };
   const repository = new AccessRequestRepository({ accessRequest } as unknown as PrismaService);
 
@@ -44,6 +45,20 @@ describe('AccessRequestRepository', () => {
     expect(accessRequest.count).toHaveBeenCalledWith({
       where: { createdAt: { gte: CREATED_AT } },
     });
+  });
+
+  it.each([
+    ['2027-12-12T02:00:00.000Z', '2026-12-12T02:00:00.000Z'],
+    // The 29th of February has no day a year before: the next one.
+    ['2028-02-29T02:00:00.000Z', '2027-03-01T02:00:00.000Z'],
+  ])('drops, on %s, what came before %s', async (now, before) => {
+    vi.useFakeTimers({ now: new Date(now), toFake: ['Date'] });
+    try {
+      await expect(repository.deleteExpired()).resolves.toBe(2);
+      expect(accessRequest.deleteMany).toHaveBeenLastCalledWith({ where: { createdAt: { lt: new Date(before) } } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

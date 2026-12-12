@@ -220,7 +220,7 @@ describe('the machines on the worksite (docs/02 §3.9), read only', () => {
     await fireEvent.press(screen.getByLabelText('Parc matériel'));
     expect(router.push).toHaveBeenLastCalledWith('/site-equipment');
     await view.unmount();
-    api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ]));
+    api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.WORKSITE_READ, Permission.MATERIAL_READ]));
     const without = await open(<MenuScreen />);
     expect(await screen.findByLabelText('Matières')).toBeTruthy();
     expect(screen.queryByText('Parc matériel')).toBeNull();

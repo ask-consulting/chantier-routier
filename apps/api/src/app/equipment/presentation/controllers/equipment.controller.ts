@@ -15,6 +15,7 @@ import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AcquisitionMethod, grantAllowsCompanyWide, IAccessGrant, Permission, siteToday } from '@chantia/shared';
 import { CurrentUser, RequirePermissions } from '@shared/auth';
+import { RunOnce } from '@shared/resend';
 import { SearchResult } from '@shared/domain/search.types';
 import { CreateEquipmentCommand } from '../../application/commands/create-equipment.command';
 import { DeleteEquipmentCommand } from '../../application/commands/delete-equipment.command';
@@ -135,6 +136,7 @@ export class EquipmentController {
   }
 
   @Post()
+  @RunOnce()
   @RequirePermissions(Permission.EQUIPMENT_MANAGE)
   @ApiOperation({
     summary: 'Add a machine to the fleet',

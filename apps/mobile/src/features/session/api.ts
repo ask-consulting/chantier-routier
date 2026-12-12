@@ -1,5 +1,5 @@
 import type { IAccountChoice, IUser } from '@chantia/shared';
-import { apiClient, sessionClient, toAppError } from '@/shared/api/http-client';
+import { apiClient, attemptHeader, sessionClient, toAppError, tokensOf } from '@/shared/api/http-client';
 import { replaceSession, startSession, type SessionTokens } from '@/shared/api/session';
 
 /** What the API answers when it opens a session. */
@@ -10,7 +10,7 @@ interface OpenedSession extends SessionTokens {
 /** Opens a session: the refresh token goes to the secure store before the person is signed in. */
 async function opened(path: string, body?: object): Promise<IUser> {
   const { data } = await apiClient.post<OpenedSession>(path, body);
-  await startSession({ accessToken: data.accessToken, refreshToken: data.refreshToken, expiresIn: data.expiresIn });
+  await startSession(tokensOf(data));
   return data.user;
 }
 
@@ -37,21 +37,23 @@ export async function fetchAccounts(): Promise<IAccountChoice[]> {
  * one and opens the other, and the new tokens replace these — the secure
  * store first. Sent by the session's own client, with the bearer given: the
  * switch holds the place of every renewal, so it must not wait on one itself.
+ * Sent again as it is until the API answers; `null`: it was not made, the
+ * account is the same.
  */
-export async function switchAccount(accountId: string): Promise<IUser> {
+export async function switchAccount(accountId: string): Promise<IUser | null> {
   let user: IUser | null = null;
-  await replaceSession(async (refreshToken, bearer) => {
+  const moved = await replaceSession(accountId, async (refreshToken, bearer, attempt, signal) => {
     try {
       const { data } = await sessionClient.post<OpenedSession>(
         '/auth/switch',
         { refreshToken, accountId },
-        { headers: { Authorization: `Bearer ${bearer}` } },
+        { headers: { Authorization: `Bearer ${bearer}`, ...attemptHeader(attempt) }, signal },
       );
       user = data.user;
-      return { accessToken: data.accessToken, refreshToken: data.refreshToken, expiresIn: data.expiresIn };
+      return tokensOf(data);
     } catch (error) {
       throw toAppError(error);
     }
   });
-  return user as unknown as IUser;
+  return moved ? user : null;
 }

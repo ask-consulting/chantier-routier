@@ -1,6 +1,5 @@
 import { Permission, type IMaterialConsumption } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
-import { randomUUID } from 'expo-crypto';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
@@ -9,6 +8,7 @@ import { formatDay, siteTime } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { RightsPending } from '@/features/session/rights-pending';
 import { useAccessKnown, usePermission } from '@/features/session/use-permission';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -85,7 +85,7 @@ export function ConsumptionScreen({ worksiteId, taskId, taskLabel }: { worksiteI
   }
   const { value: list, keptAt } = choices.data;
   return (
-    <Screen>
+    <Screen edges={['bottom']}>
       <AppText variant="title">{taskLabel}</AppText>
       {keptAt !== null && <KeptOn at={keptAt} />}
       <Waiting taskId={taskId} />
@@ -134,7 +134,7 @@ function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: E
   const [materialId, setMaterialId] = useState<string | null>(correcting?.materialId ?? (choices.length === 1 ? choices[0]!.materialId : null));
   const [typed, setTyped] = useState(correcting ? formatQuantity(correcting.quantity) : '');
   const [said, setSaid] = useState<{ key: string; error: boolean; entry?: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, once } = useOneEntry();
   // « Kept on the phone » says the entry waits: once it has left the queue — sent, or refused and said in
   // the list below — it no longer does, and the words go.
   const shown = said?.entry !== undefined && !queue.entries.some((entry) => entry.key === said.entry && entry.refused === undefined) ? null : said;
@@ -157,10 +157,9 @@ function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: E
       setSaid({ key: 'consumptions.problems.day', error: true });
       return;
     }
-    setBusy(true);
-    try {
+    await once(async (newKey) => {
       // Its key made now, once: however many times it leaves, the API records it once.
-      const key = randomUUID();
+      const key = newKey();
       await queue.record({
         key,
         worksiteId,
@@ -178,9 +177,7 @@ function Entry({ worksiteId, taskId, taskLabel, choices, correcting, onDone }: E
       if (correcting) {
         onDone();
       }
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (
@@ -295,6 +292,7 @@ function Lines({ worksiteId, taskId, taskLabel, onCorrect }: { worksiteId: strin
     gcTime: 0,
   });
   const [asking, setAsking] = useState<string | null>(null);
+  const { busy, once } = useOneEntry();
   const changing = new Set(queue.entries.flatMap((entry) => [entry.cancels, entry.replaces]).filter(Boolean));
   if (lines.isError) {
     return <AppText variant="muted">{t('consumptions.linesFailed')}</AppText>;
@@ -322,10 +320,13 @@ function Lines({ worksiteId, taskId, taskLabel, onCorrect }: { worksiteId: strin
                   <Button
                     variant="primary"
                     accessibilityLabel={t('consumptions.cancelNamed', { line: named })}
-                    onPress={() => {
-                      setAsking(null);
-                      void queue.record({ key: randomUUID(), worksiteId, taskId, taskLabel, materialId: line.materialId, materialName: materialName(line, locale), unit: line.unit, quantity: line.quantity, usedOn: line.usedOn, cancels: line.id });
-                    }}
+                    disabled={busy}
+                    onPress={() =>
+                      void once(async (newKey) => {
+                        setAsking(null);
+                        await queue.record({ key: newKey(), worksiteId, taskId, taskLabel, materialId: line.materialId, materialName: materialName(line, locale), unit: line.unit, quantity: line.quantity, usedOn: line.usedOn, cancels: line.id });
+                      })
+                    }
                   >
                     {t('consumptions.cancel')}
                   </Button>

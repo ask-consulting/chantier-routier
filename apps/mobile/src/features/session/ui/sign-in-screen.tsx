@@ -1,11 +1,12 @@
 import { ApiError } from '@chantia/shared';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { NetworkError } from '@/shared/api/http-client';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { AppText, Button, Card, Screen } from '@/shared/ui/kit';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { keepsUnsent } from '@/shared/offline/device-store';
 import { useSession } from '../session-provider';
 
 /** What went wrong, as a message key — never the API's own message, never what was typed. */
@@ -41,6 +42,16 @@ export function SignInScreen() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<'sign-in' | 'demo' | null>(null);
 
+  // Entries of a session that ended wait on the phone for their account: said, so that they are not typed again.
+  const [unsent, setUnsent] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void keepsUnsent().then((kept) => live && setUnsent(kept));
+    return () => {
+      live = false;
+    };
+  }, [session.status]);
+
   const run = async (what: 'sign-in' | 'demo', work: () => Promise<void>) => {
     setError(null);
     setPending(what);
@@ -70,6 +81,11 @@ export function SignInScreen() {
       {session.ended === 'expired' && (
         <View accessibilityRole="alert">
           <AppText variant="small">{t('signIn.sessionEnded')}</AppText>
+        </View>
+      )}
+      {unsent && (
+        <View accessibilityLiveRegion="polite">
+          <AppText variant="small">{t('signIn.unsentKept')}</AppText>
         </View>
       )}
       <Card style={{ padding: space.lg, gap: space.md }}>

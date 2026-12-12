@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { COST_ERRORS, CostPost, Permission, type CostPost as Post, type ITaskFinance } from '@chantia/shared';
+import { COST_ERRORS, CostPost, Permission, spentShare, type CostPost as Post, type ITaskFinance } from '@chantia/shared';
 import { Alert, Badge, Button, ConfirmDialog, Dialog, Field, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { usePermission } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
@@ -10,7 +10,6 @@ import { formatAmount } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
 import { useSetTaskBudget, useTaskFinances } from '../api/cost.queries';
 import { budgetField, COST_POSTS_IN_ORDER, depthOf, isLowest, parseBudgetAmount, readBudgetAmount } from '../model/budget-entry';
-import { spentShare } from '../model/cost-view';
 
 /**
  * Budget against actual, line by line of the plan (docs/20, screen 2): for one

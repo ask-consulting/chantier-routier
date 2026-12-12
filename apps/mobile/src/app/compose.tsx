@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { NotebookPen, Receipt, ShieldCheck, TriangleAlert, Truck, UserCheck } from 'lucide-react-native';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HSE_READY } from '@/features/hse/hse-ready';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -31,7 +31,8 @@ export default function AddSheet() {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   return (
-    <View style={[styles.sheet, { backgroundColor: colors.surfaceRaised, paddingBottom: space.xl + insets.bottom }]}>
+    // The sheet keeps its height: on a small phone, or with a larger text, its rows scroll.
+    <ScrollView nestedScrollEnabled style={{ flex: 1, backgroundColor: colors.surfaceRaised }} contentContainerStyle={[styles.sheet, { paddingBottom: space.xl + insets.bottom }]}>
       <AppText variant="heading" style={{ marginBottom: space.sm }}>
         {t('compose.title')}
       </AppText>
@@ -64,12 +65,12 @@ export default function AddSheet() {
           </Pressable>
         );
       })}
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, padding: space.xl, gap: space.xs },
+  sheet: { padding: space.xl, gap: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, minHeight: 56 },
   disc: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
 });

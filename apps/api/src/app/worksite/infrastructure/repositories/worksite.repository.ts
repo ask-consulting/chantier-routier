@@ -1,6 +1,7 @@
 import { EquipmentCostInput, isPriced, PayMode } from '@chantia/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { COUNTED_EXPENSES, subcontractCosts } from '@shared/infrastructure/subcontract-costs/subcontract-costs';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { SearchParams, SearchResult } from '@shared/domain/search.types';
 import { getPrismaPagination } from '@shared/infrastructure/repositories/search-params';
@@ -44,7 +45,7 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
       ];
     }
     const order =
-      params.sort?.field === 'client' ? { client: { displayName: params.sort.order } } : orderBy;
+      params.sort?.field === 'client' ? [{ client: { displayName: params.sort.order } }, { id: 'asc' as const }] : orderBy;
     // Not optional: a soft-deleted worksite exists only to keep its hours and
     // receipts, and must never surface in a listing.
     const notDeleted = {
@@ -118,7 +119,7 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
   }
 
   async findCostInputs(worksiteId: string): Promise<WorksiteCostInputs> {
-    const [timesheetRows, expenseRows, assignmentRows, deliveryRows] = await Promise.all([
+    const [timesheetRows, expenseRows, assignmentRows, deliveryRows, subcontracts] = await Promise.all([
       // The rate frozen on each day when it was recorded — never the worker's
       // rate of today, which would revalue every past hour after a raise.
       this.prisma.timesheet.findMany({
@@ -127,7 +128,7 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
       }),
       // A cancelled expense stays, with its reason, but costs nothing.
       this.prisma.expense.findMany({
-        where: { worksiteId, cancelledAt: null },
+        where: { worksiteId, ...COUNTED_EXPENSES },
         select: { amount: true },
       }),
       // Tenant-scoped by the assignments' own organization. Each carries the
@@ -143,6 +144,7 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
         where: { delivery: { worksiteId } },
         select: { quantity: true, orderLine: { select: { unitPrice: true } } },
       }),
+      subcontractCosts(this.prisma, [worksiteId]),
     ]);
 
     return {
@@ -153,6 +155,7 @@ export class WorksiteRepository implements WorksiteRepositoryPort {
         rate: t.rate === null ? null : Number(t.rate),
       })),
       expenses: expenseRows.map((e) => ({ amount: Number(e.amount) })),
+      subcontracts: subcontracts.map(({ certified }) => ({ certified })),
       equipment: assignmentRows.map((a) => ({
         cost: Number(a.cost),
         priced: isPriced(a.pricing as unknown as EquipmentCostInput),

@@ -1,9 +1,20 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ApiError } from '@/shared/api/http-client';
+import { savedNothing } from '@/shared/lib/request-id';
 import { Skeleton } from '@/shared/ui';
-import { useSession } from '../model/session-provider';
+import { retryWait, useSession } from '../model/session-provider';
+import { SlowAnswer } from './slow-answer';
+import { ServerSilent, SilentNotice } from './server-silent';
+
+/** Tries left without an answer, whether the last met the API's limit, and whether one is under way again. */
+interface Unanswered {
+  tries: number;
+  limited: boolean;
+  asking: boolean;
+}
 
 /**
  * `/demo`, the showcase's « Essayer la démo »: once the session of this
@@ -12,24 +23,77 @@ import { useSession } from '../model/session-provider';
  * deployment has no demonstration.
  *
  * Asked only once the page's own session check has answered: the two never
- * cross.
+ * cross. A server that does not answer says nothing of the demonstration: the
+ * page stays, says so, and asks again — the session first, which another tab
+ * may have opened meanwhile.
  */
 export function DemoEntry() {
-  const { user, loading, enterDemo } = useSession();
+  const { user, loading, silence, enterDemo, retrySession } = useSession();
   const router = useRouter();
-  const asked = useRef(false);
+  /** The tries asked for, and the last one made. */
+  const [round, setRound] = useState(1);
+  const asked = useRef(0);
+  const [unanswered, setUnanswered] = useState<Unanswered | null>(null);
 
   useEffect(() => {
-    if (loading || asked.current) {
+    // No answer yet: someone may be signed in here, and their session must not be crossed.
+    if (loading || silence !== null || asked.current === round) {
       return;
     }
-    asked.current = true;
+    asked.current = round;
     if (user) {
       router.replace('/');
       return;
     }
-    enterDemo().catch(() => router.replace('/login'));
-  }, [loading, user, enterDemo, router]);
+    enterDemo().catch((error: unknown) => {
+      const limited = error instanceof ApiError && error.status === 429;
+      if (savedNothing(error) && !limited) {
+        router.replace('/login');
+        return;
+      }
+      setUnanswered((was) => ({ tries: (was?.tries ?? 0) + 1, limited, asking: false }));
+    });
+  }, [loading, silence, user, enterDemo, router, round]);
 
-  return <Skeleton className="m-8 h-40" aria-busy />;
+  const again = useCallback(async () => {
+    setUnanswered((was) => was && { ...was, asking: true });
+    await retrySession();
+    setRound((times) => times + 1);
+  }, [retrySession]);
+
+  useEffect(() => {
+    if (!unanswered || unanswered.asking) {
+      return;
+    }
+    const retry = () => void again();
+    const timer = setTimeout(retry, retryWait(unanswered.tries, unanswered.limited));
+    window.addEventListener('online', retry);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', retry);
+    };
+  }, [unanswered, again]);
+
+  if (!loading && silence !== null) {
+    return (
+      <div className="p-8">
+        <ServerSilent />
+      </div>
+    );
+  }
+
+  if (unanswered && user === null) {
+    return (
+      <div className="p-8">
+        <SilentNotice now={unanswered.asking ? 'asking' : 'failed'} onRetry={() => void again()} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4 p-8">
+      <SlowAnswer pending={!loading && user === null} />
+      <Skeleton className="h-40" aria-busy />
+    </div>
+  );
 }

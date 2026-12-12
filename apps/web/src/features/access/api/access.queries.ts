@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type { ICreateUser, ISaveAccessProfile, IUserAccess } from '@chantia/shared';
 import {
   createProfile,
@@ -36,7 +37,7 @@ export const useWorksiteOptions = (enabled: boolean) =>
 
 export function useSaveProfile(id: string | null) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (data: ISaveAccessProfile) => (id ? updateProfile(id, data) : createProfile(data)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: PROFILES }),
   });
@@ -74,7 +75,7 @@ export function useSetUserActive() {
 
 export function useInviteExternal() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (payload: ICreateUser) => inviteExternal(payload),
     onSuccess: () =>
       Promise.all([

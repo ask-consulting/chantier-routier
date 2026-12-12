@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { ControlResult, ILastControlCheck, IWorksiteTask, PlanNodeLevel, WorksiteStatus } from '@chantia/shared';
+import { ControlResult, ILastControlCheck, IWorksiteTask, PlanNodeLevel, siteToday, WorksiteStatus } from '@chantia/shared';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { NewTask, treeOf } from '../../domain/plan-tree';
+import { firstFactDays } from './actual-dates';
 import { BOX_READ, boxOf, doneByShare, NEW_BOX } from './task-box';
 import {
   AddedLine,
@@ -23,9 +24,10 @@ const LEVEL_UNDER: Record<string, PlanNodeLevel | null> = {
 /**
  * What makes a lowest line used: anything on it a line under it would not
  * take — its progress, a control's checks, people, machines, materials,
- * budget, contract items, days, expenses, notes, rates, a lump sum paid.
+ * budget, contract items, days, expenses, notes, rates, a lump sum paid, a
+ * subcontract. `task-relations.sentinel.spec` holds it to every relation.
  */
-const USES = {
+export const USES = {
   workers: true,
   equipment: true,
   materials: true,
@@ -40,6 +42,8 @@ const USES = {
   consumptions: true,
   // A safety report on it (docs/36): a record, kept, cancelled or not.
   hseEvents: true,
+  // A subcontract covers lowest lines only (docs/35 §6): none is ever added under one it covers.
+  subcontractTasks: true,
 } as const;
 
 const day = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
@@ -95,10 +99,11 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
         },
       },
     });
-    const done = await doneByShare(
-      this.prisma,
-      rows.flatMap((row) => row.contractItems.map((share) => share.id)),
-    );
+    const taskOfShare = new Map(rows.flatMap((row) => row.contractItems.map((share) => [share.id, row.id] as const)));
+    const [done, firstFacts] = await Promise.all([
+      doneByShare(this.prisma, [...taskOfShare.keys()]),
+      rows.length === 0 ? new Map<string, string>() : firstFactDays(this.prisma, worksiteIds, new Map(rows.map((row) => [row.id, row.worksiteId])), taskOfShare),
+    ]);
     const byWorksite = new Map<string, typeof rows>();
     for (const row of rows) {
       const lines = byWorksite.get(row.worksiteId) ?? [];
@@ -112,19 +117,26 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           lines,
           (row) => row.id,
           (row) => row.parentId,
-          (row, children) => ({
-            id: row.id,
-            level: row.level as PlanNodeLevel,
-            label: row.label,
-            isControl: row.isControl,
-            plannedStart: day(row.plannedStart),
-            plannedEnd: day(row.plannedEnd),
-            progress: row.progress,
-            progressFromQuantities: row._count.contractItems > 0,
-            ...(row.isControl ? { lastCheck: lastCheckOf(row.controlChecks[0]) } : {}),
-            ...boxOf(row, done),
-            children,
-          }),
+          (row, children) => {
+            const actualEnd = row.completedAt && siteToday(row.completedAt);
+            const started = firstFacts.get(row.id) ?? null;
+            return {
+              id: row.id,
+              level: row.level as PlanNodeLevel,
+              label: row.label,
+              isControl: row.isControl,
+              plannedStart: day(row.plannedStart),
+              plannedEnd: day(row.plannedEnd),
+              progress: row.progress,
+              progressFromQuantities: row._count.contractItems > 0,
+              ...(row.isControl ? { lastCheck: lastCheckOf(row.controlChecks[0]) } : {}),
+              ...boxOf(row, done),
+              // Worked on again after its 100 %: it started no later than it ended.
+              actualStart: started && actualEnd && actualEnd < started ? actualEnd : started,
+              actualEnd,
+              children,
+            };
+          },
         ),
       ]),
     );
@@ -201,8 +213,8 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           return 'paid';
         }
         // A day's history names one of its lines, before or after a move (docs/22);
-        // what a task used of the materials holds it too (docs/25).
-        if (constraint.includes('fk_timesheet_corrections_') || constraint.includes('fk_material_consumptions_')) {
+        // what a task used of the materials (docs/25), and a subcontract covering it (docs/35), hold it too.
+        if (['fk_timesheet_corrections_', 'fk_material_consumptions_', 'fk_subcontract_tasks_'].some((key) => constraint.includes(key))) {
           return 'records';
         }
         // A key none of the above knows: a record holds the planning all the same — never a 500, and said by its name.
@@ -311,6 +323,8 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           progress: 0,
           progressFromQuantities: false,
           ...NEW_BOX,
+          actualStart: null,
+          actualEnd: null,
           children: [],
         },
       };
@@ -363,6 +377,8 @@ export class WorksitePlanRepository implements WorksitePlanRepositoryPort {
           tx.quantityEntry.count({ where: { share: { taskId: ids } } }),
           tx.materialConsumption.count({ where: { taskId: ids } }),
           tx.hseEvent.count({ where: { taskId: ids } }),
+          // A line a contract covers holds an engagement to a third party (docs/35 §6).
+          tx.subcontractTask.count({ where: { taskId: ids } }),
           // A day's history names its line, before and after a move, with no key to keep it: counted, never left naming nothing.
           tx.timesheetCorrection.count({ where: { OR: [{ taskId: ids }, { previousTaskId: ids }] } }),
         ]);

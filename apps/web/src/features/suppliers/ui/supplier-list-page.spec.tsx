@@ -3,6 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Permission, type ISupplier } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
+import { manyOf, replyByPage } from '@/test/pages';
 import { renderWithProviders } from '@/test/render';
 import { SupplierListPage } from './supplier-list-page';
 
@@ -88,6 +89,24 @@ describe('SupplierListPage', () => {
     });
   });
 
+  it.each([
+    ['perhaps recorded', 409, { message: 'x', errors: [{ field: 'request', code: 'request.errors.maybeRecorded', message: 'x' }] }],
+    ['no answer', 503, undefined],
+  ])('a new supplier, %s: said — neither a failure nor a tax id taken — and the list read again', async (_, status, body) => {
+    mock.onPost('/suppliers').reply(status, body);
+    renderWithProviders(<SupplierListPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Nouveau fournisseur' }));
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Ciments' } });
+    const reads = mock.history.get.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    const said = await screen.findByText(/c’est peut-être déjà enregistré/);
+    // Beside the button that was pressed, not above a form longer than the screen.
+    expect(document.querySelector('form')!.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.queryByText(/a déjà ce matricule fiscal/)).toBeNull();
+    await waitFor(() => expect(mock.history.get.length).toBeGreaterThan(reads));
+  });
+
   it('shows a tax id already taken under its field', async () => {
     mock.onPatch('/suppliers/s-1').reply(409, {
       message: 'taken',
@@ -99,5 +118,26 @@ describe('SupplierListPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
 
     expect(await screen.findByText('Un autre fournisseur a déjà ce matricule fiscal.')).toBeTruthy();
+  });
+});
+
+describe('past the first twenty', () => {
+  it('shows the twenty-first, with the search kept', async () => {
+    const rows = manyOf(21, (n) => ({ ...quarry, id: `s-${n}`, name: `Fournisseur ${n}` }));
+    mock.reset();
+    replyByPage(mock, '/suppliers', () => rows);
+    renderWithProviders(<SupplierListPage />);
+
+    expect(await screen.findByText('20 sur 21')).toBeTruthy();
+    expect(screen.queryAllByText('Fournisseur 21')).toHaveLength(0);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'a' } });
+    await waitFor(() => expect(mock.history.get.at(-1)?.url).toBe('/suppliers?search=a'));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Voir plus' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Voir plus' }));
+
+    expect((await screen.findAllByText('Fournisseur 21')).length).toBeGreaterThan(0);
+    expect(mock.history.get.filter((request) => request.url?.startsWith('/suppliers?')).at(-1)?.url).toContain('search=a');
+    expect(mock.history.get.filter((request) => request.url?.includes('page=2'))).toHaveLength(1);
+    expect(screen.getByText('21 sur 21')).toBeTruthy();
   });
 });

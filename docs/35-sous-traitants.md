@@ -68,6 +68,8 @@ simple.
 - **Un paiement reste une dépense** `subcontracting`, saisie comme aujourd'hui, avec un nouveau
   champ facultatif : le contrat qu'elle paie (`subcontract_id`). Rien ne change pour le mobile ni
   pour la saisie d'une dépense.
+- **Un chantier clos accepte encore une dépense liée à un contrat** : un solde ou une retenue de
+  garantie se paie souvent après la fin (décision provisoire).
 - Pour un contrat :
   - **constaté** : le montant du dernier constat ;
   - **payé** : la somme des dépenses liées **non annulées** (`cancelled_at IS NULL`) ;
@@ -88,6 +90,9 @@ Le poste **sous-traitance** change de source, sans double compte :
 - **la prévision de fin** du poste est le montant du contrat (avenants compris), et non une
   extrapolation au rythme actuel : le prix est fixé.
 
+**En attendant cette PR**, une dépense liée à un contrat compte au coût comme avant, au payé, et le
+constaté n'y entre pas encore. `SUBCONTRACTS_READY` ne s'ouvre qu'avec elle.
+
 C'est une PR à part, après l'API, dans `shared/costs` (`postOfExpense` et le calcul du poste).
 **Le changement est vérifié sur le tableau de bord avec un chantier sans contrat : rien ne doit
 bouger.** Un test de non-régression le prouve : sur le même chantier, avec ses dépenses
@@ -99,6 +104,77 @@ Deux autres cas du même test :
   C'est voulu : rien n'est encore constaté ;
 - **lier après coup une dépense déjà saisie** fait passer son montant du payé au constaté. Le
   coût du poste baisse de ce montant, jusqu'au prochain constat.
+
+#### Conception du calcul
+
+Aucune migration, aucune route nouvelle, aucun champ nouveau dans une réponse.
+
+**Ce que le calcul reçoit** (`WorksiteFinanceInputs`) :
+- les dépenses, **sans celles liées à un contrat** : l'API ne les lit pas pour le coût ;
+- `subcontracts`, la liste des contrats du chantier : montant, dernier constaté, lignes couvertes ;
+- `completed` : le chantier est terminé.
+
+Les deux routes du coût lisent les contrats par la même fonction (`subcontractCosts`).
+
+**Pour un contrat** :
+
+| Valeur | Calcul |
+|---|---|
+| coût à date | le dernier constaté, retenue de garantie comprise ; 0 sans constat |
+| engagé | prévision − constaté, jamais négatif |
+| prévision | le montant du contrat, avenants compris, ou le constaté s'il est plus grand |
+
+Une dépense liée ne compte nulle part au coût.
+
+**La prévision de fin du chantier** n'extrapole que le reste :
+- avec un avancement : (coût à date − constatés) × 100 / avancement, plus les montants des contrats ;
+- à 0 % d'avancement : le budget, comme aujourd'hui, mais jamais moins que le coût hors contrats plus
+  les montants des contrats. Sans budget, toujours aucune prévision ;
+- sans contrat, la formule redonne exactement celle d'aujourd'hui.
+
+**Un contrat arrêté avant la fin.** Un contrat n'a pas d'état « arrêté ». Un tel état viendra après le
+MVP (décision provisoire du tech lead, 2026-12-12). D'ici là, l'utilisateur fait ceci :
+- **du travail a été fait** : établir le dernier constat, puis un **avenant au montant constaté**, avec
+  son motif. Le contrat n'engage plus rien et sa prévision est son constaté. L'API refuse un montant
+  sous le constaté (`amountBelowCertified`) ;
+- **rien n'a été écrit sur le contrat** (ni constat, ni avenant, ni paiement) : le supprimer. Il ne
+  compte plus nulle part ;
+- **rien n'a été fait, mais le contrat a été payé ou modifié** : il ne peut plus être supprimé. Un
+  avenant le ramène à 0,001 DT, le montant minimum. **C'est un trou connu** : il reste dans la liste et
+  engage un millime.
+
+**Un chantier terminé** n'engage plus rien chez ses sous-traitants, et la prévision d'un contrat y est
+son constaté : un avenant n'y est plus accepté, le reste ne serait donc jamais corrigé. Un chantier à
+100 % mais pas encore terminé garde le reste à constater dans sa prévision, au-dessus du coût à date :
+le travail est fait, le constat n'est pas encore établi.
+
+**Par ligne du planning** : un contrat qui couvre **une seule** ligne compte sur elle, avec la même
+prévision. Un contrat qui en couvre plusieurs va sur la ligne « non affecté », comme un engin affecté à
+plusieurs tâches : rien ne dit comment le partager. Les lignes redonnent toujours le total du chantier.
+
+**Deux calculs à changer ensemble.** `GET /worksites/:id/finances` (tableau de bord) et
+`GET /worksites/:id/costs` (fiche du chantier, web et mobile) lisent chacun les dépenses. Un seul des
+deux changé, un paiement lié compterait d'un côté et pas de l'autre. Dans le second, le constaté entre
+dans `expensesCost` à la place des paiements liés : les postes affichés redonnent encore le total, et ni
+le web ni le mobile n'ont à changer.
+
+**« Dépenses » ne redonne plus la somme des dépenses affichées.** Dans `GET /worksites/:id/costs`,
+`expensesCost` compte les dépenses sans contrat et le constaté des contrats. Le libellé doit le dire sur
+le web et le mobile avant l'ouverture : « Dépenses et sous-traitance », avec l'aide « Les contrats
+comptent au travail constaté, pas aux paiements ». Les mots en tounsi sont à convenir.
+
+**Droits** : les deux routes demandent `worksite:read` et `budget:read` sur le chantier. Un intervenant
+extérieur ne peut pas tenir `budget:read`, quel que soit son profil : il n'y lit rien. Un compte de
+l'entreprise avec `budget:read` mais sans `purchase:read` lit le total du poste, comme pour les
+commandes. S'il n'y a qu'un contrat, ce total est le sien : c'est le sens de `budget:read`.
+
+**Le compte des dépenses sans tâche** (`unassignedExpenses`) laisse de côté les dépenses liées : elles
+ne manquent à aucune ligne.
+
+**Tests** : le chantier sans contrat, identique avant et après sur les deux routes ; un paiement lié
+sans constat ; une dépense liée après coup ; un avenant ; une ligne, puis plusieurs ; la vue de
+direction, qui lit plusieurs chantiers à la fois ; un contrat d'un autre chantier ou d'une autre
+entreprise, jamais compté.
 
 ### 3.6 Alertes (calculées, jamais stockées)
 
@@ -218,6 +294,17 @@ Le PATCH n'accepte pas `null` sur `amount` ni sur `taskIds`.
 entreprise ou d'un chantier hors de portée reçoit **la même réponse**, comme `/worksite-tasks/:id`.
 Tests : inconnu, A/B et X/Y, dont un PATCH avec des `taskIds` d'un autre chantier.
 
+**Une création rejouée** (contrat ou constat) suit cet ordre, comme une déclaration HSE :
+1. le droit, par le garde ; un rejeu sans le droit reçoit la même réponse qu'un premier envoi
+   sans le droit ;
+2. `request_id` : le même auteur, sur le même chantier (et pour un constat, le même contrat),
+   avec **le même contenu**, reçoit 200 et la ligne gardée, `replayed: true` ; sinon 409
+   `requestIdTaken`, sans id. Un montant corrigé puis renvoyé sous la même clé est donc refusé,
+   jamais annoncé comme enregistré. Un contrat change ensuite (avenant, intitulé, lignes) :
+   c'est l'empreinte de la demande (`request_digest`) qui est comparée, pas le contrat. Un
+   constat ne change jamais : il est comparé à lui-même (pourcentage, jour, motif) ;
+3. les règles du métier.
+
 **Les courses, sous le verrou du contrat.** Un constat (`basedOn`), un avenant (`version`,
 `amountBelowCertified`) et la suppression d'un contrat sans rien commencent par
 `SELECT … FROM subcontracts … FOR UPDATE`, puis vérifient leurs conditions **dans la
@@ -265,7 +352,8 @@ CREATE TABLE subcontracts (
   amount             bigint NOT NULL,
   retention_rate_bp  integer NOT NULL DEFAULT 0,
   version            integer NOT NULL DEFAULT 1,
-  client_id          uuid NULL,
+  request_id         uuid NOT NULL,
+  request_digest     text NOT NULL, -- l'empreinte de la demande, jamais modifiée ensuite
   created_by_id      uuid NULL,
   created_at         TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at         TIMESTAMP(3) NOT NULL,
@@ -277,10 +365,11 @@ CREATE TABLE subcontracts (
     REFERENCES identity.app_users (id) ON DELETE SET NULL,
   CONSTRAINT ck_subcontracts_amount CHECK (amount BETWEEN 1 AND 1000000000000),
   CONSTRAINT ck_subcontracts_retention CHECK (retention_rate_bp BETWEEN 0 AND 10000),
-  CONSTRAINT ck_subcontracts_label CHECK (char_length(btrim(label)) BETWEEN 1 AND 200)
+  CONSTRAINT ck_subcontracts_label CHECK (char_length(btrim(label)) BETWEEN 1 AND 200),
+  CONSTRAINT ck_subcontracts_request_digest CHECK (request_digest ~ '^[0-9a-f]{64}$')
 );
 CREATE UNIQUE INDEX uq_subcontracts_id_organization_id_worksite_id ON subcontracts (id, organization_id, worksite_id);
-CREATE UNIQUE INDEX uq_subcontracts_organization_id_client_id ON subcontracts (organization_id, client_id);
+CREATE UNIQUE INDEX uq_subcontracts_organization_id_request_id ON subcontracts (organization_id, request_id);
 
 CREATE TABLE subcontract_tasks (
   subcontract_id   uuid NOT NULL,
@@ -304,7 +393,7 @@ CREATE TABLE subcontract_statements (
   stated_on         date NOT NULL,
   reason            text NULL,
   by_id             uuid NULL,
-  client_id         uuid NULL,
+  request_id        uuid NOT NULL,
   received_at       TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_subcontract_statements PRIMARY KEY (id),
   CONSTRAINT fk_subcontract_statements_subcontracts FOREIGN KEY (subcontract_id, organization_id, worksite_id)
@@ -316,7 +405,7 @@ CREATE TABLE subcontract_statements (
   CONSTRAINT ck_subcontract_statements_reason CHECK (reason IS NULL OR char_length(btrim(reason)) BETWEEN 1 AND 500)
 );
 CREATE INDEX ix_subcontract_statements_subcontract_id_received_at ON subcontract_statements (subcontract_id, received_at);
-CREATE UNIQUE INDEX uq_subcontract_statements_organization_id_client_id ON subcontract_statements (organization_id, client_id);
+CREATE UNIQUE INDEX uq_subcontract_statements_organization_id_request_id ON subcontract_statements (organization_id, request_id);
 
 CREATE TABLE subcontract_amendments (
   id                uuid NOT NULL,
@@ -327,7 +416,9 @@ CREATE TABLE subcontract_amendments (
   amount            bigint NOT NULL,
   reason            text NOT NULL,
   by_id             uuid NULL,
-  client_id         uuid NULL,
+  -- Nullable tant que la création d'un avenant n'a pas de requestId dans shared.
+  -- Elle passe en NOT NULL dans la migration qui l'y introduit (tech lead).
+  request_id        uuid NULL,
   at                TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_subcontract_amendments PRIMARY KEY (id),
   CONSTRAINT fk_subcontract_amendments_subcontracts FOREIGN KEY (subcontract_id, organization_id, worksite_id)
@@ -338,7 +429,7 @@ CREATE TABLE subcontract_amendments (
   CONSTRAINT ck_subcontract_amendments_reason CHECK (char_length(btrim(reason)) BETWEEN 1 AND 500)
 );
 CREATE INDEX ix_subcontract_amendments_subcontract_id_at ON subcontract_amendments (subcontract_id, at);
-CREATE UNIQUE INDEX uq_subcontract_amendments_organization_id_client_id ON subcontract_amendments (organization_id, client_id);
+CREATE UNIQUE INDEX uq_subcontract_amendments_organization_id_request_id ON subcontract_amendments (organization_id, request_id);
 
 ALTER TABLE expenses ADD COLUMN subcontract_id uuid NULL;
 ALTER TABLE expenses ADD CONSTRAINT fk_expenses_subcontracts FOREIGN KEY (subcontract_id, organization_id, worksite_id)

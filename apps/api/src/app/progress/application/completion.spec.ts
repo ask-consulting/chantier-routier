@@ -112,7 +112,7 @@ describe('the box « done », its handlers', () => {
 
   it('lists the history as the port reads it', async () => {
     port.list.mockResolvedValue([EVENT]);
-    expect(await new ListCompletionsHandler(port as unknown as CompletionPort).execute(new ListCompletionsQuery('t'))).toEqual([EVENT]);
+    expect(await new ListCompletionsHandler(port as unknown as CompletionPort).execute(new ListCompletionsQuery('t', false))).toEqual([EVENT]);
     expect(port.list).toHaveBeenCalledWith('t');
   });
 });

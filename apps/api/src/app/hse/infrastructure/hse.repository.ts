@@ -5,7 +5,9 @@ import { HSE_ERRORS } from '@chantia/shared';
 import { ActivityLog } from '@shared/activity/activity-log';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { HsePhotosRefusedException, HseRequestIdTakenException, HseStaleException, VictimNotOnWorksiteException } from '../domain/hse.exceptions';
+import type { HseReportContent } from '../domain/report-content';
 import { HseCancelling, HseCorrection, HseEventRow, HsePort, NewHseEvent } from '../domain/hse.port';
+import { assignedWorkers, holdOnWorksite, holdPhotos } from './hse-locks';
 import type { TenantTransaction } from '@shared/prisma/tenant-prisma.client';
 
 const WITH_VICTIMS = {
@@ -23,66 +25,6 @@ const toRow = ({ victims, versions, photos, organizationId: _organizationId, ...
   severity: row.severity as HseSeverity | null,
   victims: victims.map((victim) => ({ workerId: victim.workerId, name: victim.worker.name })).sort((a, b) => a.name.localeCompare(b.name) || a.workerId.localeCompare(b.workerId)),
 });
-
-/**
- * The workers assigned to the worksite as it is read — not deleted — the one
- * source of whom a report may name: the team route lists it, the writing
- * checks against it. `only`: those of these ids. `hold`: the assignments
- * read under `FOR KEY SHARE`, until the transaction ends — a team change waits
- * for the report, never races it. Raw SQL escapes the tenant filter: the
- * company is named.
- */
-async function assignedWorkers(
-  client: TenantTransaction | TenantPrismaClient,
-  organizationId: string,
-  worksiteId: string,
-  only: readonly string[] | null,
-  hold: boolean,
-): Promise<{ worker_id: string; name: string }[]> {
-  return client.$queryRaw<{ worker_id: string; name: string }[]>`
-    SELECT ww."worker_id", w."name" FROM "public"."worksite_workers" ww
-    JOIN "public"."workers" w ON w."id" = ww."worker_id" AND w."organization_id" = ww."organization_id" AND w."deleted_at" IS NULL
-    WHERE ww."organization_id" = ${organizationId}::uuid AND ww."worksite_id" = ${worksiteId}::uuid
-      ${only === null ? Prisma.empty : Prisma.sql`AND ww."worker_id" = ANY(${[...only]}::uuid[])`}
-    ${hold ? Prisma.sql`FOR KEY SHARE OF ww` : Prisma.empty}`;
-}
-
-/** Every victim assigned to the worksite, held (see `assignedWorkers`); one missing: `VictimNotOnWorksiteException`. */
-async function holdVictims(tx: TenantTransaction, organizationId: string, worksiteId: string, victims: readonly string[]): Promise<void> {
-  if (victims.length === 0) {
-    return;
-  }
-  const held = await assignedWorkers(tx, organizationId, worksiteId, victims, true);
-  if (new Set(held.map((row) => row.worker_id)).size !== victims.length) {
-    throw new VictimNotOnWorksiteException();
-  }
-}
-
-/**
- * The photos to attach, their files locked until the transaction ends: each a
- * `hse_photo` of this company and worksite, sent by `uploadedById`. Then, in a
- * statement of its own — it sees an attachment committed while it waited for
- * the lock — none attached anywhere. Otherwise `HsePhotosRefusedException`.
- */
-async function holdPhotos(tx: TenantTransaction, organizationId: string, worksiteId: string, uploadedById: string, photoIds: readonly string[]): Promise<void> {
-  if (photoIds.length === 0) {
-    return;
-  }
-  const held = await tx.$queryRaw<{ id: string }[]>`
-    SELECT f."id" FROM "public"."files" f
-    WHERE f."organization_id" = ${organizationId}::uuid AND f."worksite_id" = ${worksiteId}::uuid
-      AND f."kind" = 'hse_photo' AND f."uploaded_by_id" = ${uploadedById}::uuid
-      AND f."id" = ANY(${[...photoIds]}::uuid[])
-    FOR UPDATE OF f`;
-  if (new Set(held.map((row) => row.id)).size !== photoIds.length) {
-    throw new HsePhotosRefusedException();
-  }
-  const attached = await tx.$queryRaw<{ n: number }[]>`
-    SELECT count(*)::int AS n FROM "public"."hse_event_photos" WHERE "file_id" = ANY(${[...photoIds]}::uuid[])`;
-  if (attached[0]!.n > 0) {
-    throw new HsePhotosRefusedException();
-  }
-}
 
 /** The report locked for a change, with what a version keeps of it; null: none of this company and worksite. */
 async function lockEvent(tx: TenantTransaction, organizationId: string, worksiteId: string, eventId: string) {
@@ -106,6 +48,18 @@ export class HseRepository implements HsePort {
   async byRequestId(requestId: string): Promise<HseEventRow | null> {
     const row = await this.prisma.hseEvent.findFirst({ where: { requestId }, include: WITH_VICTIMS });
     return row ? toRow(row) : null;
+  }
+
+  async asReported(eventId: string): Promise<HseReportContent | null> {
+    const found = await this.prisma.hseEventVersion.findFirst({
+      where: { eventId, version: 1 },
+      select: { kind: true, severity: true, occurredAt: true, taskId: true, place: true, description: true, immediateActions: true, victimIds: true, photoIds: true },
+    });
+    if (!found) {
+      return null;
+    }
+    const { victimIds, ...first } = found;
+    return { ...first, kind: first.kind as HseEventKind, severity: first.severity as HseSeverity | null, victims: victimIds };
   }
 
   async event(worksiteId: string, eventId: string): Promise<HseEventRow | null> {
@@ -139,8 +93,12 @@ export class HseRepository implements HsePort {
     const { victims, photoIds, ...data } = event;
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await holdVictims(tx, event.organizationId, event.worksiteId, victims);
-        await holdPhotos(tx, event.organizationId, event.worksiteId, event.reportedById, photoIds);
+        if (!(await holdOnWorksite(tx, event.organizationId, event.worksiteId, victims))) {
+          throw new VictimNotOnWorksiteException();
+        }
+        if (!(await holdPhotos(tx, event.organizationId, event.worksiteId, event.reportedById, photoIds))) {
+          throw new HsePhotosRefusedException();
+        }
         const created = await tx.hseEvent.create({
           data: {
             ...data,
@@ -179,14 +137,21 @@ export class HseRepository implements HsePort {
       if (before.cancelledAt !== null || before.updatedAt.getTime() !== correction.readAt.getTime()) {
         throw new HseStaleException();
       }
-      await holdVictims(tx, correction.organizationId, correction.worksiteId, correction.victims);
+      // Those it names already stay, gone from the worksite or deleted since: only the added ones must be there.
+      const named = new Set(before.victims.map((victim) => victim.workerId));
+      const addedVictims = correction.victims.filter((workerId) => !named.has(workerId));
+      if (!(await holdOnWorksite(tx, correction.organizationId, correction.worksiteId, addedVictims))) {
+        throw new VictimNotOnWorksiteException();
+      }
       // Every photo it has, in any order — none left out — and those added, after them.
       const had = before.photos.map((photo) => photo.fileId);
       if (had.some((fileId) => !correction.photoIds.includes(fileId))) {
         throw new HsePhotosRefusedException(HSE_ERRORS.photoRemoved);
       }
       const addedPhotos = correction.photoIds.filter((fileId) => !had.includes(fileId));
-      await holdPhotos(tx, correction.organizationId, correction.worksiteId, correction.byId, addedPhotos);
+      if (!(await holdPhotos(tx, correction.organizationId, correction.worksiteId, correction.byId, addedPhotos))) {
+        throw new HsePhotosRefusedException();
+      }
       // What it said, kept first: the trigger takes no change without it.
       await tx.hseEventVersion.create({
         data: {
@@ -220,13 +185,10 @@ export class HseRepository implements HsePort {
           immediateActions: correction.immediateActions,
         },
       });
-      const kept = new Set(before.victims.map((victim) => victim.workerId));
-      const wanted = new Set(correction.victims);
-      await tx.hseEventVictim.deleteMany({ where: { eventId: before.id, workerId: { notIn: [...wanted] } } });
-      const added = [...wanted].filter((workerId) => !kept.has(workerId));
-      if (added.length > 0) {
+      await tx.hseEventVictim.deleteMany({ where: { eventId: before.id, workerId: { notIn: [...correction.victims] } } });
+      if (addedVictims.length > 0) {
         await tx.hseEventVictim.createMany({
-          data: added.map((workerId) => ({ eventId: before.id, workerId, organizationId: before.organizationId, worksiteId: before.worksiteId })),
+          data: addedVictims.map((workerId) => ({ eventId: before.id, workerId, organizationId: before.organizationId, worksiteId: before.worksiteId })),
         });
       }
       if (addedPhotos.length > 0) {

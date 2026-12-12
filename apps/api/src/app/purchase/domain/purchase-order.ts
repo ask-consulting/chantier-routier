@@ -1,5 +1,24 @@
-import { MaterialUnit, purchaseLineTotal } from '@chantia/shared';
+import { ICreatePurchaseOrder, IPurchaseOrder, MaterialUnit, purchaseLineTotal } from '@chantia/shared';
 import { InvalidPurchaseOrderException } from './purchase-order.exceptions';
+
+/**
+ * Whether a request under a key already used asks for the order issued then.
+ * Compared with the order itself: what was ordered is frozen, only its end
+ * (cancelled, closed) is written later.
+ */
+export function sameOrder(issued: IPurchaseOrder, asked: ICreatePurchaseOrder): boolean {
+  return (
+    issued.supplierId === asked.supplierId &&
+    issued.orderedOn === asked.orderedOn &&
+    issued.expectedOn === (asked.expectedOn ?? null) &&
+    issued.notes === (asked.notes?.trim() || null) &&
+    issued.lines.length === asked.lines.length &&
+    issued.lines.every((line, index) => {
+      const other = asked.lines[index]!;
+      return line.materialId === other.materialId && line.quantity === other.quantity && line.unitPrice === other.unitPrice;
+    })
+  );
+}
 
 /** A catalog material, or one of the company's own — exactly one of the two. */
 export type MaterialRef = { catalogMaterialId: string } | { materialId: string };

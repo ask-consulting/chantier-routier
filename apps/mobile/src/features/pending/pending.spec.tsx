@@ -269,7 +269,7 @@ describe('« Envois en attente » (docs/23)', () => {
     });
 
     it('takes its rows away when the account signs out, the providers still mounted', async () => {
-      renewals.onPost(`${BASE}/auth/logout`).reply(204);
+      renewals.onPost(`${BASE}/auth/logout/session`).reply(204);
       await keepDay('u1', day);
       await keepTaps('u1', [tap({ refused: 'Ce pointage n’est pas modifiable depuis votre compte.' })]);
       await open();

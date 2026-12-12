@@ -7,7 +7,7 @@ Ce plan sert au premier build de test Android. Une personne seule le suit, avec 
 ## Avant de commencer
 
 - Un téléphone Android, si possible celui d'un chef de chantier plutôt qu'un modèle récent. Notez le modèle et la version d'Android.
-- L'application installée depuis le lien de test.
+- L'application installée depuis le lien de test. Son icône est le logo Chantia (provisoire, à confirmer par le PO).
 - Un compte de chef de chantier, dans une entreprise **de test** : le pointage validé et les dépenses saisies y restent.
 - Sur le chantier de test : au moins trois ouvriers affectés et une commande de matières en attente. Le bureau les prépare sur le web.
 - Le web ouvert sur un ordinateur, avec un compte du bureau, pour vérifier ce qui arrive.
@@ -41,6 +41,7 @@ Ne validez pas encore : la validation vient à l'étape 6.
 | Acceptez, puis photographiez le papier. | « Bon photographié », avec la photo droite, pas couchée. |
 | « Enregistrer la livraison ». | La réception est confirmée, puis apparaît dans « Dernières réceptions ». |
 | Touchez « Voir le bon ». | La photo, lisible. |
+| « Une autre réception », tapez une quantité, puis revenez en arrière avec le bouton, et encore avec le geste du téléphone. | Une question à chaque fois. « Continuer la saisie » garde la quantité ; « Abandonner la saisie » quitte l'écran. |
 
 ## 4. Dépense avec reçu
 
@@ -97,14 +98,65 @@ Notez chaque mot qui sonne faux : c'est le bon moment pour le corriger. Remettez
 - **Téléphone plein** : remplissez la mémoire avec des vidéos, puis saisissez une dépense en mode avion. L'application ne doit jamais dire « gardée » si elle n'a pas pu la garder : elle demande de libérer de la place.
 - **En plein soleil, avec des gants** : les boutons du pointage se touchent-ils bien ?
 
+- **Clavier ouvert** : dans une dépense, tapez le montant, puis touchez « Carburant » sans fermer le clavier. Un seul appui suffit. Faites défiler : « Enregistrer la dépense » reste accessible.
+
 ## Ce que l'essai ne montre pas encore
 
-Ces parties sont fermées dans ce build, c'est normal de ne pas les voir : la sécurité (accidents et causeries), le relevé des engins, les motifs d'absence, les dépendances du planning et la position au pointage.
+Ces parties sont fermées dans ce build, c'est normal de ne pas les voir : la sécurité (accidents et causeries), le relevé des engins, les motifs d'absence, les dépendances du planning, la position au pointage et le rapport du jour partagé.
+
+## Avant d'ouvrir le rapport du jour
+
+Le rapport partagé (docs/38) est fermé dans ce build. Avant de l'ouvrir, dans un build où il est visible, refaites ceci sur **un vrai Android et un vrai iPhone** :
+
+| Faites | Vous devez voir |
+|---|---|
+| Sur la page du jour, « Préparer un rapport ». Cochez une note, changez un mot, puis « Partager ». | La feuille de partage du téléphone, avec WhatsApp. |
+| Envoyez le texte à un téléphone de test. | Le même texte, en entier, retours à la ligne compris. |
+| Recommencez avec deux très longues notes. | Le texte reçu est entier, comme à l'écran. |
+| Recommencez avec un rapport en tounsi. | Les lignes se lisent de droite à gauche, les chiffres au bon endroit. |
+| Ouvrez la feuille, puis fermez-la sans envoyer. | L'écran est inchangé, et ne dit jamais « envoyé ». |
+
+## Avant le premier build distribué : les applications récentes
+
+À faire sur **un Android 13 ou plus récent**, et sur **un iPhone** dès qu'un build iOS existe (docs/20 §4) :
+
+| Faites | Vous devez voir |
+|---|---|
+| Ouvrez « Coûts et paie » sur un chantier, puis la liste des applications récentes. | Chantia y est, sans aucun montant ni texte lisible. |
+| Allez sur l'accueil, ouvrez une autre application, puis la liste des applications récentes. | Même chose. **C'est cette étape qui juge** : ouverte depuis Chantia, la liste peut montrer l'écran encore vivant sur certains Android, sans que ce soit un échec. |
+| Revenez dans Chantia. | L'écran, tout de suite. Rien ne reste par-dessus. |
+| Recommencez avec la feuille « Ajouter » ouverte, puis avec la correction d'un pointage ouverte. | Même chose : rien de lisible. |
+| Tapez la moitié d'une dépense, allez dans une autre application, revenez. | La saisie est intacte. |
+| Prenez une photo de reçu, en acceptant l'autorisation si elle est demandée. | L'appareil photo n'est jamais caché, et la photo arrive dans la dépense. |
+| Faites une capture d'écran. | Elle marche. |
+| Sur iPhone, ouvrez le centre de contrôle, puis fermez-le. | L'écran revient seul. |
+| Sur iPhone, refaites la première étape pendant un chargement, puis en verrouillant le téléphone. | Aucun montant. S'il en apparaît un, il faudra un cache natif. |
+
+La feuille de partage se vérifie avec le rapport du jour, quand il sera ouvert : elle ne doit pas être cachée non plus.
+
+## Changer d'entreprise avec un mauvais réseau
+
+À faire avec un compte qui a deux entreprises de test, sur **un vrai téléphone** :
+
+| Faites | Vous devez voir |
+|---|---|
+| Coupez le réseau, puis touchez l'autre entreprise. | « Pas de réseau : le changement d'entreprise se fait en ligne ». Vous restez dans la même entreprise. |
+| Remettez le réseau, changez d'entreprise et coupez le réseau aussitôt. | « Pas de réponse : on réessaie ». Si l'autre entreprise s'ouvre avant, recommencez plus vite. |
+| Remettez le réseau et attendez. | Vous êtes dans l'autre entreprise, ou dans la même avec un bandeau qui le dit. |
+| Recommencez, puis touchez « Continuer sans réseau » et pointez un ouvrier. | La même entreprise, et le pointage en attente. |
+| Remettez le réseau. Faites-le deux fois : en coupant avant que le changement parte, puis juste après. | Le pointage part. Ou l'écran de connexion s'ouvre : reconnectez-vous dans la même entreprise, le pointage est toujours là. |
+| Recommencez, puis fermez l'application pendant l'attente et rouvrez-la. | La même entreprise, ou l'écran de connexion : les deux sont normaux. Rien n'est perdu. |
+| Recommencez, puis verrouillez le téléphone une minute pendant l'attente. À faire surtout sur **un iPhone**, verrouillé plus de 10 secondes. | Au déverrouillage, l'application reprend seule. Elle ne vous a pas déconnecté. |
+| Recommencez, verrouillez le téléphone, attendez que le système ferme l'application (ou fermez-la depuis les applications récentes), puis rouvrez-la. | La même entreprise, ou l'écran de connexion. Rien n'est perdu. |
+| Recommencez avec un pointage en attente, puis touchez « Se déconnecter ». | Une question avant d'effacer ce pointage. Ensuite, l'écran de connexion, même sans réseau. |
 
 ## Pour un développeur, à part
 
+- **Chaque correctif demande un nouvel APK** : les mises à jour à distance sont coupées. Le canal `preview` d'eas.json ne sert pas encore.
+- **Le profil `production` n'a pas d'adresse d'API, exprès** : il n'existe pas d'API de production. Un build de ce profil s'arrête au démarrage, plutôt que de parler à l'API de dev.
 - **Photos affichées** : une vérification sur le téléphone, dont le tech lead a le détail.
 - **Adresse des photos prises** : noter si l'appareil photo rend `file:` ou `content:`. Si `content:` n'arrive jamais, le retirer de `TakenPhoto`.
 - **Minuit** : à 00 h 30 à Tunis, pointer, saisir une dépense et écrire une note. Les trois portent la date du nouveau jour. Les tests le vérifient déjà (`after-midnight.spec.tsx`).
 - **Android 7 à 9** : la prise de photo marche sans l'autorisation de lire le stockage (docs/31).
-- **Autorisations** : sur Android 13 ou plus récent, la fiche de l'application dans les réglages ne propose pas « Photos et vidéos ».
+- **Avant le Play Store** : retirer les deux services de position qu'expo-location laisse dans l'application (docs/31). Pas nécessaire pour l'APK de test.
+- **Autorisations** : sur Android 13 ou plus récent, la fiche de l'application dans les réglages ne propose ni « Photos et vidéos », ni « Position ».

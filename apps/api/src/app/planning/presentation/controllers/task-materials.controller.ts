@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { grantAllows, IAccessGrant, ITaskMaterial, Permission } from '@chantia/shared';
@@ -29,10 +29,16 @@ export class TaskMaterialsController {
     description: 'Prices are money: withheld from a caller without `budget:read`.',
   })
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
+  @ApiResponse({ status: 403, description: 'An outside party: what the company plans to use is its own' })
   async find(
     @CurrentUser('grant') grant: IAccessGrant,
+    @CurrentUser('external') external: boolean,
     @Param('worksiteId', UuidPipe) worksiteId: string,
   ): Promise<ITaskMaterial[]> {
+    // As what was used of them (docs/25): the company's accounts only, for now.
+    if (external) {
+      throw new ForbiddenException('The materials of the tasks are not shown to an outside party');
+    }
     return this.queryBus.execute<GetTaskMaterialsQuery, ITaskMaterial[]>(
       new GetTaskMaterialsQuery(worksiteId, grantAllows(grant, Permission.BUDGET_READ, worksiteId)),
     );

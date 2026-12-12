@@ -210,7 +210,14 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       const who = owner();
       if (who) {
         const now = Date.now();
-        void update(who, key, ({ equipmentId: _gone, refused: _refused, ...expense }) => ({ ...expense, attempts: 0, nextTryAt: now })).then(() => flush());
+        void update(who, key, (expense) => {
+          // Only one refused for its machine, as it stands when changed: one on its way, or refused for anything else, stays as it is.
+          if (expense.refused !== 'expense.errors.equipmentId') {
+            return expense;
+          }
+          const { equipmentId: _gone, refused: _refused, ...rest } = expense;
+          return { ...rest, attempts: 0, nextTryAt: now };
+        }).then(() => flush());
       }
     },
     [owner, flush, update],

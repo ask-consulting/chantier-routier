@@ -24,17 +24,30 @@ import { entryError, latestExpenseDay, RESTART_AFTER, siteDay } from '../model/e
 import { machineName, paysMachine } from '../model/expense-equipment';
 import { EXPENSE_EQUIPMENT_READY } from '../model/ready';
 
+/** A select, greyed when it is closed, as the fields are. */
+const SELECT =
+  'rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-fg-muted';
+
 /**
  * One try at recording an expense: its key, the worksite it is for, and the
  * receipt once sent. Fixed at the first send — a retry after an answer lost
- * goes under the same key, to the same worksite, with the same receipt.
+ * goes under the same key, to the same worksite, with the same receipt. The
+ * tasks offered then are kept too: the one chosen still reads by its name.
  */
 interface Attempt {
   clientId: string;
   worksiteId: string;
   worksiteName: string;
   receiptFileId: string | null;
+  tasks: readonly TaskOption[];
 }
+
+/**
+ * Whether the worksite given takes an expense now. `waiting`: still being read,
+ * nothing leaves meanwhile. `closed`: gone, unreadable, or no right to record
+ * there; the caller says why, and the form keeps what was typed out of sight.
+ */
+export type ExpenseFormState = 'open' | 'waiting' | 'closed';
 
 /**
  * Entering an expense of a worksite, on the API. The amount is read as written
@@ -42,16 +55,23 @@ interface Attempt {
  * sent. From the first send, the entry is held to its key and its worksite:
  * sent again, the API gives back the expense recorded, never a second one.
  * « Another expense » starts a new entry.
+ *
+ * What is typed lives here: the caller keeps the form mounted through a change
+ * of worksite, and says where it stands (`state`). An entry already sent stays
+ * shown and can be sent again whatever the new worksite is — lost with the
+ * form, it would be typed a second time and recorded twice.
  */
 export function ExpenseForm({
   worksiteId,
   worksiteName,
   tasks = [],
+  state = 'open',
 }: {
   worksiteId: string;
   worksiteName: string;
   /** The worksite's tasks to book it on; none chosen, the worksite's general costs. */
   tasks?: readonly TaskOption[];
+  state?: ExpenseFormState;
 }) {
   const t = useTranslations('expenseEntry');
   const locale = useLocale() as Locale;
@@ -68,6 +88,8 @@ export function ExpenseForm({
   const [workerId, setWorkerId] = useState('');
   // The machine a fuel or repair expense pays, if one (docs/30 §12.4): of that day, so another day or kind empties it.
   const [equipmentId, setEquipmentId] = useState('');
+  /** The worksite those three were chosen on. */
+  const [chosenOn, setChosenOn] = useState(worksiteId);
   const [receipt, setReceipt] = useState<File | null>(null);
   // Changed to empty the file field: a file input cannot be cleared through its value.
   const [fileField, setFileField] = useState(0);
@@ -80,7 +102,11 @@ export function ExpenseForm({
 
   const millimes = parseExpenseAmount(amount);
   const advance = type === ExpenseType.ADVANCE;
-  const team = useExpenseWorkers(worksiteId, advance);
+  // What was sent stays on its worksite, its worker and its machine shown from there.
+  const site = attempt?.worksiteId ?? worksiteId;
+  const asks = attempt !== null || state !== 'closed';
+  const team = useExpenseWorkers(site, asks && advance);
+  const taskList = attempt?.tasks ?? tasks;
   const workerField = useId();
   const machineField = useId();
   // The worker's own refusal is said under its field too, where a screen reader looks.
@@ -90,16 +116,31 @@ export function ExpenseForm({
   // expense's key, and « start again » would record a second one. Only
   // « start again » and « another expense » free it.
   const held = attempt !== null;
+  // Another worksite with nothing sent, or freed since: its tasks, its people
+  // and its machines are not those chosen. The rest of the entry stays.
+  if (!held && chosenOn !== worksiteId) {
+    setChosenOn(worksiteId);
+    setTaskId('');
+    setWorkerId('');
+    setEquipmentId('');
+  }
   const latest = latestExpenseDay(new Date());
   // A day being typed (« 0002-12-06 ») asks nothing.
   const asksMachine = EXPENSE_EQUIPMENT_READY && paysMachine(type);
-  const machines = useExpenseEquipment(worksiteId, spentOn, asksMachine && spentOn >= '2000' && spentOn <= latest);
+  const machines = useExpenseEquipment(site, spentOn, asks && asksMachine && spentOn >= '2000' && spentOn <= latest);
+  // Only one still there that day as last read; once sent, the one sent: the same key carries the same content.
+  const machineId = asksMachine && (held || machines.data?.some((machine) => machine.id === equipmentId)) ? equipmentId : '';
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (sending.current) {
+    // The switcher already shows the next worksite while it is read: nothing leaves for the one before.
+    if (sending.current || state === 'waiting' || (state === 'closed' && !attempt)) {
       return;
     }
+    // Refused for its machine, nothing was recorded: sent again without it, as
+    // the button says, under the same key. All else goes as it was.
+    const machine = failure === 'equipmentId' ? '' : machineId;
+    setEquipmentId(machine);
     setFailure(null);
     if (!type) {
       setFailure('type');
@@ -118,7 +159,7 @@ export function ExpenseForm({
       setFailure('worker');
       return;
     }
-    const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), worksiteId, worksiteName, receiptFileId: null };
+    const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), worksiteId, worksiteName, receiptFileId: null, tasks };
     setAttempt(current);
     sending.current = true;
     setPending(true);
@@ -146,7 +187,7 @@ export function ExpenseForm({
         receiptFileId,
         // On an advance only: on any other kind, the API refuses it.
         ...(advance ? { workerId } : {}),
-        ...(asksMachine && equipmentId ? { equipmentId } : {}),
+        ...(machine ? { equipmentId: machine } : {}),
       }, signal);
       setRecorded(expense);
       await queryClient.invalidateQueries({ queryKey: expenseKeys.ofWorksite(current.worksiteId) });
@@ -219,7 +260,8 @@ export function ExpenseForm({
   }
 
   return (
-    <Card>
+    // Out of sight, never unmounted: the photo picked stays in its field.
+    <Card hidden={state === 'closed' && !held}>
       <CardBody>
         <form method="post" onSubmit={submit} className="flex flex-col gap-4">
           {/* Held to the worksite of the first send: the same key never goes to another. */}
@@ -245,7 +287,7 @@ export function ExpenseForm({
               }}
               required
               disabled={held}
-              className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+              className={SELECT}
             >
               <option value="" disabled>
                 {t('chooseType')}
@@ -277,7 +319,7 @@ export function ExpenseForm({
                   .filter(Boolean)
                   .join(' ')}
                 disabled={held || team.isPending}
-                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+                className={SELECT}
               >
                 <option value="" disabled>
                   {t('chooseWorker')}
@@ -340,12 +382,12 @@ export function ExpenseForm({
               <label htmlFor={machineField}>{t('machine')}</label>
               <select
                 id={machineField}
-                value={equipmentId}
+                value={machineId}
                 onChange={(event) => setEquipmentId(event.target.value)}
                 aria-invalid={failure === 'equipmentId' ? true : undefined}
                 aria-describedby={`${machineField}-said`}
                 disabled={held || !machines.data?.length}
-                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+                className={SELECT}
               >
                 <option value="">{t('noMachine')}</option>
                 {machines.data?.map((machine) => (
@@ -370,17 +412,17 @@ export function ExpenseForm({
           <Field label={t('label')} disabled={held} maxLength={EXPENSE_LABEL_MAX} value={label} onChange={(event) => setLabel(event.target.value)} />
           <Field label={t('supplier')} disabled={held} maxLength={EXPENSE_SUPPLIER_MAX} value={supplier} onChange={(event) => setSupplier(event.target.value)} />
 
-          {tasks.length > 0 && (
+          {taskList.length > 0 && (
             <label className="flex flex-col gap-1.5 text-sm font-medium">
               {t('task')}
               <select
                 value={taskId}
                 disabled={held}
                 onChange={(event) => setTaskId(event.target.value)}
-                className="rounded-control border border-border-strong bg-surface-raised px-3 py-2 font-normal"
+                className={SELECT}
               >
                 <option value="">{t('generalCosts')}</option>
-                {tasks.map((task) => (
+                {taskList.map((task) => (
                   <option key={task.id} value={task.id}>
                     {task.label}
                   </option>
@@ -412,8 +454,8 @@ export function ExpenseForm({
             />
           </label>
 
-          <Button type="submit" variant="primary" loading={pending}>
-            {t(attempt ? 'retry' : 'submit')}
+          <Button type="submit" variant="primary" loading={pending || state === 'waiting'}>
+            {t(failure === 'equipmentId' ? 'sendWithoutMachine' : attempt ? 'retry' : 'submit')}
           </Button>
         </form>
       </CardBody>

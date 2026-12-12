@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { isKnownName } from './shelf-names';
+import { isKnownName, QUEUES } from './shelf-names';
 
 /**
  * What the phone keeps for an account so that it works without network.
@@ -161,6 +161,31 @@ export async function forgetAccount(accountId: string): Promise<void> {
     await AsyncStorage.multiRemove(keys);
   } catch {
     // Nothing to do.
+  }
+}
+
+/**
+ * Whether entries not sent yet are kept on the phone, whoever's: asked signed
+ * out, when no queue is open — after a restart too. Those of an account just
+ * left are on their way out: not counted. Nothing of them is read out.
+ */
+export async function keepsUnsent(now: number = Date.now()): Promise<boolean> {
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter((key) => {
+      const rest = key.startsWith(ROOT) ? key.slice(ROOT.length) : '';
+      const dot = rest.indexOf('.');
+      return dot > 0 && QUEUES.includes(rest.slice(dot + 1)) && !closed.has(rest.slice(0, dot));
+    });
+    return (await AsyncStorage.multiGet(keys)).some(([, raw]) => {
+      try {
+        const stored = raw ? (JSON.parse(raw) as Partial<Stored<unknown>>) : null;
+        return withinAge(stored?.savedAt, now) && Array.isArray(stored?.value) && stored.value.length > 0;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
   }
 }
 

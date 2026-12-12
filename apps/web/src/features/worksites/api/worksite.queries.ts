@@ -1,6 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useListPages } from '@/shared/api/list-pages';
+import { useSendOnce } from '@/shared/api/send-once';
 import type { IUpdateWorksite } from '@chantia/shared';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import {
@@ -26,16 +28,12 @@ import { worksiteKeys } from './worksite.keys';
  * All three writes invalidate `worksiteKeys.all` — lists *and* details, by
  * prefix: an edit changes the row and the detail alike, a delete removes both.
  *
- * `placeholderData` keeps the previous page on screen while a filter is
+ * `useListPages` keeps the previous rows on screen while a filter is
  * applied, so typing does not blink the table away between keystrokes.
  */
 
 export function useWorksites(params?: WorksiteListParams) {
-  return useQuery({
-    queryKey: worksiteKeys.list(params),
-    queryFn: () => fetchWorksites(params),
-    placeholderData: (previous) => previous,
-  });
+  return useListPages(worksiteKeys.list(params), (page) => fetchWorksites({ ...params, page }));
 }
 
 export function useWorksite(id: string) {
@@ -48,7 +46,7 @@ export function useWorksite(id: string) {
 
 export function useCreateWorksite() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: createWorksite,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: worksiteKeys.all }),
   });
@@ -87,5 +85,5 @@ export function useWorksiteCosts(id: string, enabled: boolean) {
 
 /** Every worksite, for a picker. */
 export function useWorksiteOptions() {
-  return useWorksites({ paginated: false });
+  return useQuery({ queryKey: worksiteKeys.list({ paginated: false }), queryFn: () => fetchWorksites({ paginated: false }) });
 }

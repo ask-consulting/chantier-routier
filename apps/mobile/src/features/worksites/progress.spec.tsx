@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
 import MockAdapter from 'axios-mock-adapter';
 import { ControlResult, Permission, PlanNodeLevel, type IMyWorksite, type IWorksitePlan, type IWorksiteTask } from '@chantia/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -8,9 +9,11 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { files, File, holdMoves } from '@/test/file-system';
 import { holdPreparation, manipulator, picked, resetMocks, router } from '@/test/mocks';
-import { stopWrites, resumeWrites } from '@/shared/offline/outbox';
+import { pendingWrites, stopWrites, resumeWrites } from '@/shared/offline/outbox';
 import { goOffline, goOnline } from '@/test/network';
+import { largeTextProblems } from '@/test/large-text';
 import { fillPhone } from '@/test/phone-full';
+import { pressTwice } from '@/test/press-twice';
 import { progressLines, stepped } from './model/progress';
 import { isQueuedCheck, type QueuedCheck } from './offline/control-queue';
 import { ControlQueueProvider } from './offline/control-queue-provider';
@@ -96,6 +99,7 @@ const patches = () => api.history.patch.map((call) => ({ url: call.url?.startsWi
 describe('the progress of a worksite’s tasks', () => {
   it('enters a lowest line’s progress, sends the value shown, and reads the plan again', async () => {
     api.onGet(PLAN_URL).replyOnce(200, PLAN).onGet(PLAN_URL).reply(200, { tasks: [{ ...PLAN.tasks[0]!, children: [task('base', 'Couche de base', { progress: 60 }), ...PLAN.tasks[0]!.children.slice(1)] }] });
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
     api.onPatch(progressOf('base')).reply(204);
     await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
 
@@ -112,6 +116,10 @@ describe('the progress of a worksite’s tasks', () => {
     expect(patches()).toEqual([{ url: progressOf('base'), body: { progress: 60, previousProgress: 40 } }]);
     await waitFor(() => expect(plans()).toHaveLength(2));
     expect(screen.queryByText(/^Enregistrer/)).toBeNull();
+    // Read aloud once, the line drawn anew from the plan read since or not.
+    expect(await screen.findByText('60 %')).toBeTruthy();
+    expect(announce.mock.calls).toEqual([['Avancement enregistré.']]);
+    announce.mockRestore();
   });
 
   it('marks a task done, and can go back on a change before it is sent', async () => {
@@ -165,12 +173,39 @@ describe('the progress of a worksite’s tasks', () => {
 
   it('says a percentage no longer entered by hand (410 manualRemoved) as final — never « no answer », which would have one try again', async () => {
     api.onGet(PLAN_URL).reply(200, PLAN);
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
     api.onPatch(progressOf('base')).reply(410, { message: 'x', errors: [{ field: 'progress', code: 'progress.errors.manualRemoved', message: 'x' }] });
     await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
     await fireEvent.press((await screen.findAllByText('−10 %'))[0]!);
     await fireEvent.press(screen.getByText('Enregistrer 30 %'));
     expect(await screen.findByText(/ne se baisse plus à la main, rien n’a été changé/)).toBeTruthy();
+    // On the line it was made on, under its buttons — never only at the top of a long list — and read aloud.
+    const line = (name: string) => within(screen.getByText(name).parent!.parent!);
+    expect(line('Chaussée › Couche de base').getByText(/ne se baisse plus à la main/)).toBeTruthy();
+    expect(screen.getAllByText(/ne se baisse plus à la main/)).toHaveLength(1);
+    expect(announce).toHaveBeenCalledWith(expect.stringMatching(/ne se baisse plus à la main/));
+    expect(largeTextProblems()).toEqual([]);
+
+    // The same again: said again.
+    announce.mockClear();
+    await fireEvent.press(screen.getAllByText('−10 %')[0]!);
+    await fireEvent.press(screen.getByText(/^Enregistrer/));
+    await waitFor(() => expect(announce).toHaveBeenCalledWith(expect.stringMatching(/ne se baisse plus à la main/)));
+    announce.mockRestore();
     expect(screen.queryByText(/Pas de réponse/)).toBeNull();
+  });
+
+  it('a line gone from the plan read since: what became of it is still said', async () => {
+    api.onGet(PLAN_URL).replyOnce(200, PLAN).onGet(PLAN_URL).reply(200, { tasks: [{ ...PLAN.tasks[0]!, children: PLAN.tasks[0]!.children.slice(1) }] });
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    api.onPatch(progressOf('base')).reply(204);
+    await open(<ProgressScreen worksiteId="00000000-0000-4000-8000-0000000007a7" />);
+    await fireEvent.press((await screen.findAllByText('+10 %'))[0]!);
+    await fireEvent.press(screen.getByText('Enregistrer 50 %'));
+    await waitFor(() => expect(screen.queryByText('Chaussée › Couche de base')).toBeNull());
+    expect(screen.getByText('Avancement enregistré.')).toBeTruthy();
+    expect(announce.mock.calls).toEqual([['Avancement enregistré.']]);
+    announce.mockRestore();
   });
 
   it('writes nothing over a value changed elsewhere since it was read — says so, and shows the value now', async () => {
@@ -443,6 +478,19 @@ describe('a control, checked on the site', () => {
     await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
     await waitFor(() => expect(checks()).toHaveLength(1));
     expect(checks()[0]).toMatchObject({ result: 'refused', comment: 'Joint fissuré.' });
+  });
+
+  it('pressed twice in the same instant: one check', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    await pressTwice(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText('1 contrôle pas encore envoyé')).toBeTruthy();
+    expect(pendingWrites()).toBe(1);
+    // The photo moved once: no second check without its proof.
+    expect(screen.queryByText(/n’a pas pu/)).toBeNull();
   });
 
   it('keeps a check made offline, says it waits, and sends it once online', async () => {

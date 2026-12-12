@@ -52,13 +52,22 @@ export class GetWorksitePlanHandler implements IQueryHandler<GetWorksitePlanQuer
     private readonly repository: WorksitePlanRepositoryPort,
   ) {}
 
-  async execute({ worksiteId }: GetWorksitePlanQuery): Promise<IWorksitePlan> {
+  async execute({ worksiteId, external }: GetWorksitePlanQuery): Promise<IWorksitePlan> {
     if (!(await this.repository.findPeriod(worksiteId))) {
       throw new ResourceNotFoundException('Worksite', worksiteId);
     }
-    return { tasks: rollUpProgress(rollUpSchedule(await this.repository.findTree(worksiteId))) };
+    const tasks = rollUpProgress(rollUpSchedule(await this.repository.findTree(worksiteId)));
+    return { tasks: external ? asAnOutsideParty(tasks) : tasks };
   }
 }
+
+/**
+ * What an outside party reads: not when each line really started and ended
+ * (docs/33 §3.3), nor who marked it done (docs/27) — the company's to show,
+ * for now. A control keeps who made it: a check is a proof.
+ */
+const asAnOutsideParty = (lines: readonly IWorksiteTask[]): IWorksiteTask[] =>
+  lines.map(({ doneByLabel: _doneByLabel, ...line }) => ({ ...line, actualStart: null, actualEnd: null, children: asAnOutsideParty(line.children) }));
 
 function flatten(
   nodes: readonly SourceNode[],

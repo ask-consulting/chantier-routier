@@ -3,6 +3,7 @@
 import { useAccessSettled } from '@/features/auth';
 import { useForgetWhenDenied } from '@/shared/lib/use-forget-when-denied';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type {
   IPutWorksiteContract,
   IPutWorksiteContractAmounts,
@@ -93,7 +94,7 @@ export function useTaskQuantities(worksiteId: string, taskId: string | null) {
 
 export function useSaveContractItem(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: ({ id, data }: { id: string | null; data: ICreateContractItem | IUpdateContractItem }) =>
       id === null ? createContractItem(worksiteId, data as ICreateContractItem) : updateContractItem(id, data),
     onSuccess: () => refresh(queryClient, worksiteId),
@@ -118,10 +119,16 @@ export function useSetTaskShares(worksiteId: string, taskId: string) {
 
 export function useRecordQuantity(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: ({ shareId, data }: { shareId: string; data: IRecordQuantity }) => recordQuantity(shareId, data),
     onSuccess: () => refresh(queryClient, worksiteId),
   });
+}
+
+/** Reads the quantities again, when one may have been recorded without our knowing. */
+export function useRefreshContract(worksiteId: string): () => void {
+  const queryClient = useQueryClient();
+  return () => void refresh(queryClient, worksiteId);
 }
 
 export function useCorrectQuantity(worksiteId: string) {
@@ -158,7 +165,7 @@ export function usePreviewContractImport(worksiteId: string) {
 
 export function useImportContractItems(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: ({ file, options }: ImportRequest) => importContractItems(worksiteId, file, options),
     onSuccess: () => refresh(queryClient, worksiteId),
   });

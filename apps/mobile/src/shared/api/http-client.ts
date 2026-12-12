@@ -1,9 +1,9 @@
-import { create, isAxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
+import { create, isAxiosError, type AxiosInstance, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { ApiError, type FieldError } from '@chantia/shared';
+import { ApiError, SESSION_ATTEMPT_HEADER, type FieldError } from '@chantia/shared';
 import { REQUEST_TIMEOUT_MS, resolveApiUrl } from './config';
-import { configureSession, freshAccessToken, renewSession, type SessionTokens } from './session';
+import { configureSession, freshAccessToken, hasStoredSession, isRefusal, renewSession, sessionHolder, type SessionTokens } from './session';
 
 /**
  * No answer from the API — offline, or past the timeout. Not an `ApiError`:
@@ -11,9 +11,29 @@ import { configureSession, freshAccessToken, renewSession, type SessionTokens } 
  * keeps nothing of the request.
  */
 export class NetworkError extends Error {
-  constructor(readonly timedOut: boolean) {
+  /** `sent`: false only where the request is known never to have left. */
+  constructor(readonly timedOut: boolean, readonly sent = true) {
     super(timedOut ? 'The API did not answer in time' : 'No connection to the API');
     this.name = 'NetworkError';
+  }
+}
+
+/**
+ * Whether a write that failed may have been done all the same: sent, and no
+ * answer to it, or a server that broke on the way. « Nothing is recorded » is
+ * said of a refusal, or of a request that never left — never of these.
+ */
+export const perhapsDone = (error: unknown): boolean =>
+  error instanceof NetworkError ? error.sent : error instanceof ApiError && (error.status >= 500 || error.status === 408);
+
+/**
+ * The request was not sent: the session it was made under gave way to another
+ * since, or ended. What one account asked never goes under the next one.
+ */
+export class SessionChangedError extends Error {
+  constructor() {
+    super('The session changed before the request was sent');
+    this.name = 'SessionChangedError';
   }
 }
 
@@ -36,9 +56,21 @@ function isApiPath(url: string | undefined): boolean {
   return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//');
 }
 
-/** Marks a request that already went through one renew-and-retry. */
+/** What a request carries from its first sending to its retry. */
 interface RetriableConfig extends InternalAxiosRequestConfig {
+  /** Whose session it was made under (`sessionHolder`). */
+  _holder?: number;
+  /** It already went through one renew-and-retry. */
   _retried?: boolean;
+}
+
+/**
+ * For what takes several requests: taken once at the start and given to each,
+ * none goes once the session changed (`SessionChangedError`).
+ */
+export function underThisSession(): AxiosRequestConfig {
+  const config: Pick<RetriableConfig, '_holder'> = { _holder: sessionHolder() };
+  return config as AxiosRequestConfig;
 }
 
 /**
@@ -47,7 +79,7 @@ interface RetriableConfig extends InternalAxiosRequestConfig {
  * body with a password or a code — is dropped here, so that no error logged
  * or reported carries it.
  */
-export function toAppError(error: unknown): ApiError | NetworkError | Error {
+export function toAppError(error: unknown): ApiError | NetworkError | SessionChangedError | Error {
   if (isAxiosError(error)) {
     if (error.response) {
       const body = error.response.data as { message?: unknown; errors?: FieldError[] } | undefined;
@@ -56,13 +88,19 @@ export function toAppError(error: unknown): ApiError | NetworkError | Error {
     }
     return new NetworkError(error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT');
   }
+  if (error instanceof SessionChangedError || error instanceof NetworkError) {
+    return error;
+  }
   return error instanceof Error ? new Error(error.message) : new Error('Erreur inattendue');
 }
 
-/** The API's session answer, reduced to the tokens. */
-function tokensOf(data: unknown): SessionTokens {
-  const { accessToken, refreshToken, expiresIn } = data as SessionTokens;
-  return { accessToken, refreshToken, expiresIn };
+/** The attempt a renewal or a switch is sent with — on those two requests, nowhere else. */
+export const attemptHeader = (attempt: string | null): Record<string, string> => (attempt ? { [SESSION_ATTEMPT_HEADER]: attempt } : {});
+
+/** The API's session answer, reduced to the tokens and whose they are. */
+export function tokensOf(data: unknown): SessionTokens {
+  const { accessToken, refreshToken, expiresIn, user } = data as SessionTokens & { user?: { id?: string } };
+  return { accessToken, refreshToken, expiresIn, accountId: user?.id };
 }
 
 /**
@@ -85,29 +123,31 @@ export function createApiClients(baseURL: string): { client: AxiosInstance; sess
   // The session's own calls: no token, no retry — they are the retry.
   const bare = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false, headers });
   configureSession({
-    async refresh(refreshToken) {
+    async refresh(refreshToken, attempt) {
       try {
-        return tokensOf((await bare.post('/auth/refresh', { refreshToken })).data);
+        return tokensOf((await bare.post('/auth/refresh', { refreshToken }, { headers: attemptHeader(attempt) })).data);
       } catch (error) {
         // Any refusal of the API is the end of the session; only no answer is
-        // not — nor a timeout (408) or a limit (429): the refresh is limited
-        // by address, and a whole site behind one operator's NAT must not be
-        // signed out by a busy minute.
-        const status = isAxiosError(error) ? error.response?.status : undefined;
-        if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+        // not — nor a timeout or a limit: the refresh is limited by address,
+        // and a whole site behind one operator's NAT must not be signed out by
+        // a busy minute.
+        const failure = toAppError(error);
+        if (isRefusal(failure)) {
           return 'refused';
         }
-        throw toAppError(error);
+        throw failure;
       }
     },
-    async logout(refreshToken, accessToken) {
-      await bare.post('/auth/logout', { refreshToken }, { headers: { Authorization: `Bearer ${accessToken}` } });
+    async logout(refreshToken) {
+      await bare.post('/auth/logout/session', { refreshToken });
     },
   });
 
   const client = create({ baseURL, timeout: REQUEST_TIMEOUT_MS, allowAbsoluteUrls: false, headers });
 
-  client.interceptors.request.use(async (config) => {
+  client.interceptors.request.use(async (config: RetriableConfig) => {
+    // Before any wait for a token — and kept for the retry, which comes back through here.
+    const holder = (config._holder ??= sessionHolder());
     // As on the web: Fastify refuses a request that announces JSON and
     // carries nothing.
     if (config.data === undefined && !config.headers.has('Content-Type')) {
@@ -117,9 +157,18 @@ export function createApiClients(baseURL: string): { client: AxiosInstance; sess
       // A path of the API only: the bearer never leaves for another host.
       throw new Error('Only paths of the API are requested');
     }
-    const token = NO_BEARER.test(config.url ?? '') ? null : await freshAccessToken();
+    if (NO_BEARER.test(config.url ?? '')) {
+      return config;
+    }
+    const token = await freshAccessToken();
+    if (holder !== sessionHolder()) {
+      throw new SessionChangedError();
+    }
     if (token) {
       config.headers.set('Authorization', `Bearer ${token}`);
+    } else if (await hasStoredSession()) {
+      // The renewal got no answer: nothing leaves without a bearer, no more than without network.
+      throw new NetworkError(false, false);
     }
     return config;
   });

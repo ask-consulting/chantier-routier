@@ -1,6 +1,9 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useListPages } from '@/shared/api/list-pages';
+import { useSendOnce } from '@/shared/api/send-once';
+import { savedNothing } from '@/shared/lib/request-id';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import type { IUpdateEquipment, IUpdateEquipmentAssignment } from '@chantia/shared';
 import {
@@ -31,18 +34,20 @@ import { equipmentKeys } from './equipment.keys';
 const WORKSITES_KEY = ['worksites'] as const;
 
 export function useEquipmentList(params?: EquipmentListParams) {
-  return useQuery({
-    queryKey: equipmentKeys.list(params),
-    queryFn: () => fetchEquipmentList(params),
-    placeholderData: (previous) => previous,
-  });
+  return useListPages(equipmentKeys.list(params), (page) => fetchEquipmentList({ ...params, page }));
 }
 
 export function useCreateEquipment() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: createEquipment,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: equipmentKeys.all }),
+    // It may be there: the list says so before anyone enters it again.
+    onError: (error) => {
+      if (!savedNothing(error)) {
+        void queryClient.invalidateQueries({ queryKey: equipmentKeys.all });
+      }
+    },
   });
 }
 
@@ -108,7 +113,7 @@ function useAssignmentInvalidation() {
 
 export function useCreateAssignment() {
   const invalidate = useAssignmentInvalidation();
-  return useMutation({ mutationFn: createAssignment, onSuccess: invalidate });
+  return useSendOnce({ mutationFn: createAssignment, onSuccess: invalidate });
 }
 
 export function useUpdateAssignment() {

@@ -49,7 +49,10 @@ export class EnterTaskPercentageCommand {
 }
 
 export class ListCompletionsQuery {
-  constructor(readonly taskId: string) {}
+  constructor(
+    readonly taskId: string,
+    readonly external: boolean,
+  ) {}
 }
 
 function refused(refusal: TaskRefusal, taskId: string): never {
@@ -108,7 +111,7 @@ export class MarkTaskDoneHandler implements ICommandHandler<MarkTaskDoneCommand>
       return refused(outcome, taskId);
     }
     if (outcome.kind === 'changed') {
-      throw new DoneChangedException({ byLabel: outcome.latest.byLabel, kind: outcome.latest.kind });
+      throw new DoneChangedException({ byLabel: outcome.latest.byLabel ?? null, kind: outcome.latest.kind });
     }
     return { event: outcome.event, replayed: outcome.kind === 'already' };
   }
@@ -133,7 +136,7 @@ export class ReopenTaskHandler implements ICommandHandler<ReopenTaskCommand> {
       return refused(outcome, taskId);
     }
     if (outcome.kind === 'changed') {
-      throw new DoneChangedException({ byLabel: outcome.latest.byLabel, kind: outcome.latest.kind });
+      throw new DoneChangedException({ byLabel: outcome.latest.byLabel ?? null, kind: outcome.latest.kind });
     }
     if (outcome.kind === 'notDone') {
       throw new NotDoneException();
@@ -155,13 +158,18 @@ export class EnterTaskPercentageHandler implements ICommandHandler<EnterTaskPerc
   }
 }
 
-/** A task's history of the box, the most recent first: for whoever sees the task. */
+/**
+ * A task's history of the box, the most recent first: for whoever sees the
+ * task. An outside party reads what happened and when; who, and why it was
+ * reopened, are the company's to say (docs/27).
+ */
 @QueryHandler(ListCompletionsQuery)
 export class ListCompletionsHandler implements IQueryHandler<ListCompletionsQuery> {
   constructor(@Inject(COMPLETION_PORT) private readonly port: CompletionPort) {}
 
-  execute({ taskId }: ListCompletionsQuery): Promise<ICompletionEvent[]> {
-    return this.port.list(taskId);
+  async execute({ taskId, external }: ListCompletionsQuery): Promise<ICompletionEvent[]> {
+    const events = await this.port.list(taskId);
+    return external ? events.map(({ id, kind, at }) => ({ id, kind, at })) : events;
   }
 }
 

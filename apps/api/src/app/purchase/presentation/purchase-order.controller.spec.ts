@@ -1,5 +1,6 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Reflector } from '@nestjs/core';
+import type { FastifyReply } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { IAccessGrant, IPurchaseOrder, MaterialUnit, Permission, PurchaseOrderStatus } from '@chantia/shared';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
@@ -61,6 +62,7 @@ const port: PurchaseOrderPort = {
   resolveMaterial: vi.fn(async () => ({ ref: { catalogMaterialId: 'gravel' }, unit: MaterialUnit.TONNE })),
   issue: vi.fn(async () => order()),
   findById: vi.fn(async () => order()),
+  findIssued: vi.fn(async () => null),
   listForWorksite: vi.fn(async () => [order()]),
   end: vi.fn(async () => order(PurchaseOrderStatus.CANCELLED)),
 };
@@ -84,10 +86,12 @@ const manager = grant([Permission.PURCHASE_READ, Permission.PURCHASE_ORDER, Perm
 
 const issue = { supplierId: 's-1', orderedOn: '2026-12-04', lines: [{ materialId: 'gravel', quantity: 12.5, unitPrice: 18333 }] };
 
+const reply = { status: vi.fn() } as unknown as FastifyReply;
+
 const routes = {
   list: (g: IAccessGrant) => controller().list(g, 'ws-1').then((orders) => orders[0]),
   findOne: (g: IAccessGrant) => controller().findOne(g, 'po-1'),
-  issue: (g: IAccessGrant) => controller().issue('org-1', 'u-1', g, 'ws-1', issue),
+  issue: (g: IAccessGrant) => controller().issue('org-1', 'u-1', g, 'ws-1', issue, reply),
   cancel: (g: IAccessGrant) => controller().cancel('u-1', g, 'po-1', { reason: 'Doublon' }),
 };
 

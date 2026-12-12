@@ -120,7 +120,7 @@ describe('the safety screens in tounsi: every button and field named (docs/36, a
 
   it('the reports read — each row says what, when and where it stands', async () => {
     const view = await open(<EventsScreen worksiteId={WS} />);
-    expect(await screen.findByLabelText(/^حادث، .*، مازال فما حاجات تتعمل$/)).toBeTruthy();
+    expect(await screen.findByLabelText(/^حادث، .*، مازال موش مسكّر$/)).toBeTruthy();
     namedInArabic({ fieldsExpected: false });
     await view.unmount();
   });

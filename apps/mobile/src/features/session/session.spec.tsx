@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { heldAccount } from '@/shared/offline/device-store';
+import * as SecureStore from 'expo-secure-store';
 import MockAdapter from 'axios-mock-adapter';
 import { AppState, Text } from 'react-native';
 import { apiClient, sessionClient , NetworkError } from '@/shared/api/http-client';
@@ -12,6 +13,7 @@ import { useSplashUntilKnown } from './use-splash-until-known';
 import { signInError , SignInScreen } from './ui/sign-in-screen';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { ApiError } from '@chantia/shared';
+import { goOffline, goOnline } from '@/test/network';
 
 jest.mock('expo-splash-screen', () => ({ hideAsync: jest.fn(async () => undefined), preventAutoHideAsync: jest.fn(async () => true) }));
 
@@ -48,6 +50,13 @@ function Probe() {
 }
 
 const probe = () => screen.getByTestId('probe').props.children as string;
+
+/** Tells whoever listens from here on that the app is back in the foreground. */
+function backInForeground(): () => void {
+  const listening = jest.mocked(AppState.addEventListener).mock.calls;
+  const before = listening.length;
+  return () => listening.slice(before).forEach(([, listener]) => listener('active'));
+}
 
 describe('the session on this phone', () => {
   it('starts signed out when nothing is stored, and asks the API nothing', async () => {
@@ -144,13 +153,42 @@ describe('a phone that starts offline (#173)', () => {
     );
     await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
     // Nothing of the session was dropped.
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-0');
+    expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toMatchObject({ refreshToken: 'refresh-0' });
 
     // Back online, back in the foreground: renewed, and asked again.
     renewals.onPost(`${BASE}/auth/refresh`).reply(200, opened(1));
     api.onGet(`${BASE}/auth/me`).reply(200, { ...ME, firstName: 'Amal' });
     onChange?.('active');
     await waitFor(() => expect(probe()).toBe('signed-in|Amal|'));
+  });
+
+  it('the session found unreadable by the last reading of the start: signed out, and it stays so', async () => {
+    mockStore.set('chantia.session.refresh', JSON.stringify({ refreshToken: 'refresh-0', accountId: 'u1' }));
+    mockStore.set('chantia.session.me', JSON.stringify(ME));
+    renewals.onPost(`${BASE}/auth/refresh`).networkError();
+    const read = jest.mocked(SecureStore.getItemAsync);
+    const stored = read.getMockImplementation()!;
+    // Readable until the renewal got no answer and the session was found kept.
+    let readings = 0;
+    read.mockImplementation(async (key) => {
+      if (key === 'chantia.session.refresh' && ++readings > 3) {
+        throw new Error('Keystore invalidated');
+      }
+      return stored(key);
+    });
+    try {
+      await render(
+        <SessionProvider>
+          <Probe />
+        </SessionProvider>,
+      );
+      await waitFor(() => expect(readings).toBe(5));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(probe()).toBe('signed-out||expired');
+      expect(heldAccount()).toBeNull();
+    } finally {
+      read.mockImplementation(stored);
+    }
   });
 
   it('keeps the person signed in when who-am-I gets no answer after a renewal that worked', async () => {
@@ -164,6 +202,48 @@ describe('a phone that starts offline (#173)', () => {
       </SessionProvider>,
     );
     await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+  });
+});
+
+describe('whose session the phone keeps', () => {
+  const SFAX = { ...ME, id: 'u2', firstName: 'Amel (Sfax)' };
+  const start = () =>
+    render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+
+  it('killed in the middle of a switch, started again offline: nothing of the account before is opened', async () => {
+    mockStore.set('chantia.session.refresh', JSON.stringify({ refreshToken: 'refresh-5', accountId: 'u2' }));
+    mockStore.set('chantia.session.me', JSON.stringify(ME));
+    renewals.onPost(`${BASE}/auth/refresh`).networkError();
+    await start();
+    await waitFor(() => expect(probe()).toBe('signed-in||'));
+    expect(heldAccount()).toBeNull();
+  });
+
+  it('the same, online: never the account before, even while who-am-I is out — then the next one', async () => {
+    mockStore.set('chantia.session.refresh', JSON.stringify({ refreshToken: 'refresh-5', accountId: 'u2' }));
+    mockStore.set('chantia.session.me', JSON.stringify(ME));
+    renewals.onPost(`${BASE}/auth/refresh`, { refreshToken: 'refresh-5' }).reply(200, { ...opened(6), user: SFAX });
+    let answer: () => void = () => undefined;
+    api.onGet(`${BASE}/auth/me`).reply(() => new Promise((resolve) => (answer = () => resolve([200, SFAX]))));
+    await start();
+    await waitFor(() => expect(probe()).toBe('signed-in||'));
+    expect(heldAccount()).toBeNull();
+    await act(async () => answer());
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel (Sfax)|'));
+    expect(heldAccount()).toBe('u2');
+  });
+
+  it('its own name kept: shown offline, as before', async () => {
+    mockStore.set('chantia.session.refresh', JSON.stringify({ refreshToken: 'refresh-5', accountId: 'u1' }));
+    mockStore.set('chantia.session.me', JSON.stringify(ME));
+    renewals.onPost(`${BASE}/auth/refresh`).networkError();
+    await start();
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+    expect(heldAccount()).toBe('u1');
   });
 });
 
@@ -217,7 +297,7 @@ describe('signing in', () => {
 
     await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
     expect(currentAccessToken()).toBe('access-1');
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+    expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toEqual({ refreshToken: 'refresh-1', accountId: 'u1' });
     // No token sent with the sign-in itself.
     expect(api.history.post[0]?.headers?.Authorization).toBeUndefined();
   });
@@ -309,7 +389,7 @@ describe('my companies and the switch (PR3)', () => {
     await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
 
     await waitFor(() => expect(probe()).toBe('signed-in|Amel (Sfax)|'));
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-5');
+    expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toEqual({ refreshToken: 'refresh-5', accountId: 'u1' });
     expect(currentAccessToken()).toBe('access-5');
     // Nothing of the first company is left in the cache.
     expect(queries.getQueryData(['worksites'])).toBeUndefined();
@@ -325,6 +405,60 @@ describe('my companies and the switch (PR3)', () => {
     expect(heldAccount()).toBeNull();
     await act(async () => answer([200, { ...opened(5), user: { ...ME, id: 'u2', firstName: 'Amel (Sfax)' } }]));
     await waitFor(() => expect(heldAccount()).toBe('u2'));
+  });
+
+  const NEXT = { ...ME, id: 'u2', firstName: 'Amel (Sfax)' };
+
+  it('the next company on screen at once, the old name still being erased — which never takes the new one away', async () => {
+    const store = jest.requireMock('expo-secure-store') as { deleteItemAsync: jest.Mock; setItemAsync: jest.Mock };
+    await signedInWith(new QueryClient());
+    await waitFor(() => expect(mockStore.get('chantia.session.me')).toContain('Ben Salah'));
+    renewals.onPost(`${BASE}/auth/switch`).reply(200, { ...opened(5), user: NEXT });
+    let erase: () => void = () => undefined;
+    store.deleteItemAsync.mockImplementationOnce(
+      (key: string) =>
+        new Promise<void>((resolve) => {
+          erase = () => {
+            mockStore.delete(key);
+            resolve();
+          };
+        }),
+    );
+
+    await fireEvent.press(await screen.findByLabelText('Passer à Sfax Travaux'));
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel (Sfax)|'));
+    await act(async () => erase());
+    await waitFor(() => expect(mockStore.get('chantia.session.me')).toContain('u2'));
+  });
+
+  it.each(['answered after it', 'answered while it is out'])('who-am-I asked before the switch, %s: the account left never comes back', async (when) => {
+    const foreground = backInForeground();
+    await signedInWith(new QueryClient());
+    await screen.findByLabelText('Passer à Sfax Travaux');
+    let answer: () => void = () => undefined;
+    api.onGet(`${BASE}/auth/me`).reply(() => new Promise((resolve) => (answer = () => resolve([200, ME]))));
+    const asked = api.history.get.filter((call) => call.url === '/auth/me').length;
+    await act(async () => foreground());
+    await waitFor(() => expect(api.history.get.filter((call) => call.url === '/auth/me')).toHaveLength(asked + 1));
+    let move: () => void = () => undefined;
+    renewals.onPost(`${BASE}/auth/switch`).reply(() => new Promise((resolve) => (move = () => resolve([200, { ...opened(5), user: NEXT }]))));
+    await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
+    await waitFor(() => expect(renewals.history.post.some((call) => call.url === '/auth/switch')).toBe(true));
+    const late = () =>
+      act(async () => {
+        answer();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    if (when === 'answered while it is out') {
+      await late();
+      expect(heldAccount()).toBeNull();
+    }
+    await act(async () => move());
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel (Sfax)|'));
+    await late();
+    expect(probe()).toBe('signed-in|Amel (Sfax)|');
+    expect(heldAccount()).toBe('u2');
+    expect(mockStore.get('chantia.session.me')).toContain('u2');
   });
 
   it('shows nothing to choose for a person with one company', async () => {
@@ -360,21 +494,35 @@ describe('my companies and the switch (PR3)', () => {
 
     await waitFor(() => expect(screen.getByLabelText('Passer à Sfax Travaux').props.accessibilityState.busy).toBe(false));
     expect(renewals.history.post.filter((call) => call.url?.endsWith('/auth/switch'))).toHaveLength(0);
-    renewals.onPost(`${BASE}/auth/logout`).reply(204);
+    renewals.onPost(`${BASE}/auth/logout/session`).reply(204);
     answer();
+  });
+
+  it('known to be offline: says the switch needs the network — nothing asked, nothing written, the sends go on', async () => {
+    const events: string[] = [];
+    await signedInLeaving(events);
+    const before = mockStore.get('chantia.session.refresh');
+    const target = await screen.findByLabelText('Passer à Sfax Travaux');
+    await act(async () => goOffline());
+    await fireEvent.press(target);
+    expect(await screen.findByText('Pas de réseau : le changement d’entreprise se fait en ligne.')).toBeTruthy();
+    expect([events, mockStore.get('chantia.session.refresh')]).toEqual([[], before]);
+    expect(renewals.history.post.filter((call) => call.url === '/auth/switch')).toHaveLength(0);
+    await act(async () => goOnline());
+    expect(screen.queryByText(/^Pas de réseau/)).toBeNull();
   });
 
   it('says a failed switch, and keeps the session as it was', async () => {
     const queries = new QueryClient();
     await signedInWith(queries);
     await screen.findByLabelText('Passer à Sfax Travaux');
-    renewals.onPost(`${BASE}/auth/switch`).networkError();
+    renewals.onPost(`${BASE}/auth/switch`).reply(404, {});
 
     await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
 
     expect(await screen.findByText('Le changement d’entreprise a échoué. Réessayez.')).toBeTruthy();
     expect(currentAccessToken()).toBe('access-1');
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+    expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toEqual({ refreshToken: 'refresh-1', accountId: 'u1' });
   });
 
   it('switches with a token about to run out — renewed first, never waiting on itself (real clients)', async () => {
@@ -410,17 +558,15 @@ describe('my companies and the switch (PR3)', () => {
     jest.useRealTimers();
   });
 
-  it('leaves nothing waiting when the switch gets a 401 (real clients)', async () => {
+  it('a switch refused with a 401: its token was replaced already, the session is over (real clients)', async () => {
     const queries = new QueryClient();
     await signedInWith(queries);
     await screen.findByLabelText('Passer à Sfax Travaux');
     renewals.onPost(`${BASE}/auth/switch`).reply(401, {});
-    api.onGet(`${BASE}/worksites`).reply((config) => [200, { auth: config.headers?.Authorization }]);
-
     await fireEvent.press(screen.getByLabelText('Passer à Sfax Travaux'));
 
-    expect(await screen.findByText('Le changement d’entreprise a échoué. Réessayez.')).toBeTruthy();
-    await expect(apiClient.get('/worksites')).resolves.toMatchObject({ data: { auth: 'Bearer access-1' } });
+    await waitFor(() => expect(probe()).toBe('signed-out||expired'));
+    expect(mockStore.size).toBe(0);
     expect(renewals.history.post.filter((call) => call.url === '/auth/refresh')).toHaveLength(1);
   });
 
@@ -489,13 +635,81 @@ describe('my companies and the switch (PR3)', () => {
     await signedInLeaving(events);
     renewals.onPost(`${BASE}/auth/switch`).reply(() => {
       events.push('POST /auth/switch');
-      return [503, {}];
+      return [404, {}];
     });
 
     await fireEvent.press(await screen.findByLabelText('Passer à Sfax Travaux'));
 
     expect(await screen.findByText('Le changement d’entreprise a échoué. Réessayez.')).toBeTruthy();
     expect(events).toEqual(['leaving:switch', 'POST /auth/switch', 'stayed']);
+  });
+
+  it('signing out of a switch without an answer: the account left is held for no one, its sends stay stopped', async () => {
+    const onStayed = jest.fn();
+    function Leaver() {
+      const { signOut, switchAccount, switchWaiting } = useSession();
+      return (
+        <>
+          <Text testID="waiting">{String(switchWaiting)}</Text>
+          <Text onPress={() => void switchAccount('a2').catch(() => undefined)}>Changer</Text>
+          <Text onPress={() => void signOut()}>Sortir</Text>
+        </>
+      );
+    }
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).reply(200, ME);
+    renewals.onPost(`${BASE}/auth/switch`).networkError();
+    let answer: () => void = () => undefined;
+    renewals.onPost(`${BASE}/auth/logout/session`).reply(() => new Promise((resolve) => (answer = () => resolve([204]))));
+    await render(
+      <SessionProvider onStayed={onStayed}>
+        <Probe />
+        <Leaver />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+    await fireEvent.press(screen.getByText('Changer'));
+    await waitFor(() => expect(screen.getByTestId('waiting').props.children).toBe('true'));
+    await fireEvent.press(screen.getByText('Sortir'));
+    await waitFor(() => expect(renewals.history.post.some((call) => call.url === '/auth/logout/session')).toBe(true));
+    expect([heldAccount(), onStayed.mock.calls.length]).toEqual([null, 0]);
+    await act(async () => answer());
+    await waitFor(() => expect(probe()).toBe('signed-out||'));
+  });
+
+  it('who-am-I answered while signing out: the account left is held for no one', async () => {
+    const foreground = backInForeground();
+    function SignOut() {
+      const { signOut } = useSession();
+      return <Text onPress={() => void signOut()}>Sortir</Text>;
+    }
+    mockStore.set('chantia.session.refresh', 'refresh-0');
+    renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
+    api.onGet(`${BASE}/auth/me`).replyOnce(200, ME);
+    let out: () => void = () => undefined;
+    renewals.onPost(`${BASE}/auth/logout/session`).reply(() => new Promise((resolve) => (out = () => resolve([204]))));
+    await render(
+      <SessionProvider>
+        <Probe />
+        <SignOut />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(probe()).toBe('signed-in|Amel|'));
+    let answer: () => void = () => undefined;
+    api.onGet(`${BASE}/auth/me`).reply(() => new Promise((resolve) => (answer = () => resolve([200, ME]))));
+    await act(async () => foreground());
+    await waitFor(() => expect(api.history.get).toHaveLength(2));
+    await fireEvent.press(screen.getByText('Sortir'));
+    await waitFor(() => expect(renewals.history.post.some((call) => call.url === '/auth/logout/session')).toBe(true));
+    await act(async () => {
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(heldAccount()).toBeNull();
+    await act(async () => out());
+    await waitFor(() => expect(probe()).toBe('signed-out||'));
+    expect(mockStore.has('chantia.session.me')).toBe(false);
   });
 
   it('says the account is being left before signing out', async () => {
@@ -507,8 +721,8 @@ describe('my companies and the switch (PR3)', () => {
     mockStore.set('chantia.session.refresh', 'refresh-0');
     renewals.onPost(`${BASE}/auth/refresh`).replyOnce(200, opened(1));
     api.onGet(`${BASE}/auth/me`).reply(200, ME);
-    renewals.onPost(`${BASE}/auth/logout`).reply(() => {
-      events.push('POST /auth/logout');
+    renewals.onPost(`${BASE}/auth/logout/session`).reply(() => {
+      events.push('POST /auth/logout/session');
       return [204];
     });
     await render(
@@ -524,7 +738,7 @@ describe('my companies and the switch (PR3)', () => {
     await fireEvent.press(screen.getByText('Sortir'));
 
     await waitFor(() => expect(probe()).toBe('signed-out||'));
-    expect(events).toEqual(['leaving:sign-out', 'POST /auth/logout']);
+    expect(events).toEqual(['leaving:sign-out', 'POST /auth/logout/session']);
   });
 
   it('empties the cache when the session ends', async () => {

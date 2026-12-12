@@ -37,6 +37,7 @@ import { GetUserByIdQuery } from '../../application/queries/get-user-by-id.query
 import { IssuedSession } from '../../application/services/session-issuer.service';
 import { User } from '../../domain/entities/user.entity';
 import { FreshAccountGuard } from '../guards/fresh-account.guard';
+import { isSessionAttempt, SESSION_ATTEMPT_HEADER } from '@chantia/shared';
 import type { IAccountChoice, IInvitationPreview, ISessionDevice } from '@chantia/shared';
 import { AcceptInvitationDto, AcceptInvitationWithExistingAccountDto } from '../dto/accept-invitation.dto';
 import { AuthSessionResponseDto } from '../dto/auth-session-response.dto';
@@ -142,9 +143,10 @@ export class AuthController {
   async refresh(
     @Body() dto: RefreshSessionDto,
     @Headers('user-agent') userAgent?: string,
+    @Headers(SESSION_ATTEMPT_HEADER) attempt?: string,
   ): Promise<AuthSessionResponseDto> {
     const session = await this.commandBus.execute<RefreshSessionCommand, IssuedSession>(
-      new RefreshSessionCommand(dto.refreshToken, userAgent ?? null),
+      new RefreshSessionCommand(dto.refreshToken, userAgent ?? null, isSessionAttempt(attempt) ? attempt : null),
     );
     return AuthSessionResponseDto.fromIssuedSession(session);
   }
@@ -301,8 +303,8 @@ export class AuthController {
   @Post('switch')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  // This account read fresh — active, not since deactivated — before it is left.
-  @UseGuards(FreshAccountGuard)
+  // No `FreshAccountGuard`: the handler reads this account fresh itself, after the token —
+  // a 403 or a 404 here always means that the token still stands.
   @ApiOperation({
     summary: 'Move this session to another of your accounts — one company at a time on a device',
     description:
@@ -311,14 +313,16 @@ export class AuthController {
   })
   @ApiResponse({ status: 200, type: AuthSessionResponseDto })
   @ApiResponse({ status: 401, description: 'Not this session’s refresh token, or already used' })
-  @ApiResponse({ status: 404, description: 'Not one of your usable accounts' })
+  @ApiResponse({ status: 403, description: 'This account is deactivated; its token was not replaced' })
+  @ApiResponse({ status: 404, description: 'Not one of your usable accounts; the token was not replaced' })
   async switchAccount(
     @CurrentUser('id') accountId: string,
     @Body() dto: SwitchAccountDto,
     @Headers('user-agent') userAgent?: string,
+    @Headers(SESSION_ATTEMPT_HEADER) attempt?: string,
   ): Promise<AuthSessionResponseDto> {
     const session = await this.commandBus.execute<SwitchAccountCommand, IssuedSession>(
-      new SwitchAccountCommand(accountId, dto.accountId, dto.refreshToken, userAgent ?? null),
+      new SwitchAccountCommand(accountId, dto.accountId, dto.refreshToken, userAgent ?? null, isSessionAttempt(attempt) ? attempt : null),
     );
     return AuthSessionResponseDto.fromIssuedSession(session);
   }

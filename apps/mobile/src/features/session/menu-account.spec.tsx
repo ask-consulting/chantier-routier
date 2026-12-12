@@ -19,7 +19,7 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 const BASE = 'https://api.test';
-const TILES = ['Clients', 'Parc matériel', 'Matières', 'Coûts et paie'];
+const TILES = ['Clients', 'Parc matériel', 'Matières', 'Coûts et paie', 'Vue direction'];
 const me = (id: string) => ({ id, firstName: 'Amel', lastName: 'Ben Salah', email: 'amel@b.tn', locale: null });
 const grant = (permissions: Permission[]) => ({ accesses: [{ profileId: 'p1', profileName: 'Profil', permissions, allWorksites: true, worksiteIds: [] }] });
 const tokens = (n: number) => ({ accessToken: `access-${n}`, refreshToken: `refresh-${n}`, expiresIn: 300 });
@@ -41,7 +41,7 @@ beforeEach(async () => {
     { accountId: 'a1', organizationName: 'Société 1', current: true },
     { accountId: 'a2', organizationName: 'Société 2', current: false },
   ]);
-  api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.CLIENT_READ, Permission.EQUIPMENT_READ, Permission.WORKSITE_READ, Permission.BUDGET_READ]));
+  api.onGet(`${BASE}/me/access`).reply(200, grant([Permission.CLIENT_READ, Permission.EQUIPMENT_READ, Permission.WORKSITE_READ, Permission.MATERIAL_READ, Permission.BUDGET_READ]));
 });
 let queries: QueryClient | undefined;
 let view: Awaited<ReturnType<typeof render>> | undefined;
@@ -70,7 +70,7 @@ it('the account changes with the menu open: no tile of the one before stays, not
   await waitFor(() => expect(tiles()).toEqual(TILES));
 
   let answer: () => void = () => undefined;
-  api.onGet(`${BASE}/me/access`).reply(() => new Promise((resolve) => (answer = () => resolve([200, grant([Permission.WORKSITE_READ])]))));
+  api.onGet(`${BASE}/me/access`).reply(() => new Promise((resolve) => (answer = () => resolve([200, grant([Permission.WORKSITE_READ, Permission.MATERIAL_READ])]))));
   renewals.onPost(`${BASE}/auth/switch`).reply(200, { ...tokens(2), user: me('a2') });
   const before = api.history.get.filter((call) => call.url === '/me/access').length;
   await fireEvent.press(await screen.findByLabelText('Passer à Société 2'));

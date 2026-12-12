@@ -1,6 +1,9 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useListPages } from '@/shared/api/list-pages';
+import { useSendOnce } from '@/shared/api/send-once';
+import { savedNothing } from '@/shared/lib/request-id';
 import type { IUpdateWorker } from '@chantia/shared';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import { payrollRatesKey } from '@/shared/api/payroll-rates';
@@ -21,16 +24,12 @@ import { workerKeys } from './worker.keys';
  * can rename or deactivate one, a delete removes one from view — so all three
  * invalidate `workerKeys.all`.
  *
- * `placeholderData` keeps the previous page on screen while a filter is
+ * `useListPages` keeps the previous rows on screen while a filter is
  * applied, so typing a name does not blink the table away between keystrokes.
  */
 
 export function useWorkers(params?: WorkerListParams) {
-  return useQuery({
-    queryKey: workerKeys.list(params),
-    queryFn: () => fetchWorkers(params),
-    placeholderData: (previous) => previous,
-  });
+  return useListPages(workerKeys.list(params), (page) => fetchWorkers({ ...params, page }));
 }
 
 /**
@@ -46,9 +45,15 @@ const readAgain = (queryClient: ReturnType<typeof useQueryClient>) =>
 
 export function useCreateWorker() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: createWorker,
     onSuccess: () => readAgain(queryClient),
+    // It may be there: the list says so before anyone enters it again.
+    onError: (error) => {
+      if (!savedNothing(error)) {
+        void readAgain(queryClient);
+      }
+    },
   });
 }
 

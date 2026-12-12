@@ -1,6 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
+import { savedNothing } from '@/shared/lib/request-id';
 import type { IAddWorksiteTask, ICreateTaskLink, IInitializeWorksitePlan, IPlanProposalInput, IUpdateWorksiteTask } from '@chantia/shared';
 import {
   addWorksiteTask,
@@ -30,10 +32,11 @@ export const planKey = (worksiteId: string) => ['planning', 'worksite', worksite
  */
 const MY_WORKSITES = ['my-worksites'] as const;
 
-export function useWorksitePlan(worksiteId: string) {
+export function useWorksitePlan(worksiteId: string, enabled = true) {
   return useQuery({
     queryKey: planKey(worksiteId),
     queryFn: () => fetchWorksitePlan(worksiteId),
+    enabled,
   });
 }
 
@@ -53,7 +56,7 @@ export function usePlanSources(enabled: boolean) {
 
 export function useInitializeWorksitePlan(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (payload: IInitializeWorksitePlan) => initializeWorksitePlan(worksiteId, payload),
     onSuccess: () =>
       Promise.all([
@@ -91,13 +94,19 @@ export function useUpdateWorksiteTask(worksiteId: string) {
 /** A line added by hand: the plan and « Mes chantiers » read again, as for any change. */
 export function useAddWorksiteTask(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (payload: IAddWorksiteTask) => addWorksiteTask(worksiteId, payload),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
         queryClient.invalidateQueries({ queryKey: MY_WORKSITES }),
       ]),
+    // It may be there: the list says so before anyone enters it again.
+    onError: (error) => {
+      if (!savedNothing(error)) {
+        void queryClient.invalidateQueries({ queryKey: planKey(worksiteId) });
+      }
+    },
   });
 }
 
@@ -124,7 +133,7 @@ export function usePlanProposal(worksiteId: string) {
 /** The proposal created: the planning and « Mes chantiers » read again; the proposal is not kept. */
 export function useCreatePlanFromProposal(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (input: IPlanProposalInput) => createPlanFromProposal(worksiteId, input),
     onSuccess: () =>
       Promise.all([
@@ -137,7 +146,7 @@ export function useCreatePlanFromProposal(worksiteId: string) {
 /** A link added (docs/33): the plan read again, its arrows and expected dates with it. */
 export function useCreateTaskLink(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (payload: ICreateTaskLink) => createTaskLink(worksiteId, payload),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
   });

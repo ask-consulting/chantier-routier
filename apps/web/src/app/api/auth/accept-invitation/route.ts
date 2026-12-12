@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { refuseCrossSite } from '@/shared/api/same-origin';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale } from '@/shared/i18n/config';
-import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
-import { setRefreshToken } from '@/shared/api/session-cookie';
+import { ApiCallError, callApi, type AuthSession } from '@/shared/api/api-server';
+import { putInPlace } from '@/shared/api/open-session';
+import { WORKSITE_COOKIE } from '@/features/my-worksites';
 
 /**
  * Sets a password from an invitation link and opens the session.
@@ -12,6 +13,7 @@ import { setRefreshToken } from '@/shared/api/session-cookie';
  * again.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  const startedAt = Date.now();
   // Another site's form must not sign this browser in to an account of its choosing.
   const refused = refuseCrossSite(request);
   if (refused) {
@@ -25,7 +27,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       body: JSON.stringify(payload),
     });
 
-    await setRefreshToken(session.refreshToken, REFRESH_MAX_AGE);
+    const tooLate = await putInPlace(request, startedAt, session);
+    if (tooLate) {
+      return tooLate;
+    }
 
     const response = NextResponse.json({
       accessToken: session.accessToken,
@@ -33,6 +38,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       user: session.user,
       currency: session.currency,
     });
+    // The last worksite may be another company's: the new session starts without one.
+    response.cookies.delete(WORKSITE_COOKIE);
 
     // The invitation carried a language chosen by whoever sent it; honour it
     // from the first screen the invitee sees.

@@ -1,4 +1,3 @@
-import { Permission } from '@chantia/shared';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { amountOf } from '@/features/deliveries/model/delivery';
@@ -7,13 +6,12 @@ import { leavesOf } from '@/features/planning/model/planning';
 import { usePlanning } from '@/features/planning/queries';
 import { useSession } from '@/features/session/session-provider';
 import { useNotKnown } from '@/features/session/ui/not-known';
-import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Button, Card, Chip, Notice, Screen } from '@/shared/ui/kit';
 import { byTask, nameOf } from '../model';
-import { useSeesSiteMaterials, useSiteMaterials } from '../queries';
+import { useAllowsSiteMaterials, useSeesSiteMaterials, useSiteMaterials } from '../queries';
 
 /** A name from the API, isolated: it never turns the sentence around it. */
 const isolate = (text: string) => `\u2068${text}\u2069`;
@@ -74,9 +72,9 @@ export function SiteMaterialsScreen({ worksiteId }: { worksiteId: string }) {
 export function SiteMaterialsPicker() {
   const { t } = useI18n();
   const { user } = useSession();
-  const allows = useAllows();
+  const sees = useAllowsSiteMaterials();
   const list = useWorksites(user?.id ?? '');
-  const worksites = (list.data?.value ?? []).filter((worksite) => allows(Permission.WORKSITE_READ, worksite.id));
+  const worksites = (list.data?.value ?? []).filter((worksite) => sees(worksite.id));
   const [chosen, setChosen] = useState<string | null>(null);
   const notKnown = useNotKnown(list);
   if (notKnown) {

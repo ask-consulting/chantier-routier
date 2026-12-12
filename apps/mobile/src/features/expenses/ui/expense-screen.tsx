@@ -4,10 +4,11 @@ import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { BrickWall, Camera, CircleCheck, Ellipsis, Forklift, Fuel, Handshake, HardHat, Truck, UserRound, Wrench } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords, useNotKept } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { fromApiOrPhone, type Read } from '@/shared/offline/from-api-or-phone';
@@ -22,6 +23,7 @@ import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { TakenPhoto } from '@/shared/ui/taken-photo';
+import { TILE_GAP, tileWidth, useTextRoom } from '@/shared/ui/text-room';
 import { expenseKeys, fetchExpenseWorkers, fetchMyExpenses } from '../api';
 import { keepWorkers, readWorkers } from '../offline/storage';
 import { dayOf } from '@/shared/lib/site-day';
@@ -66,6 +68,10 @@ const PAID_FROM = [ExpensePaidFrom.WORKSITE_CASH, ExpensePaidFrom.COMPANY, Expen
 export function ExpenseScreen() {
   const colors = useColors();
   const notKept = useNotKept('expenses');
+  const room = useTextRoom();
+  const { width, fontScale } = useWindowDimensions();
+  // The screen's margin, the card's and its border, on both sides.
+  const tile = tileWidth(width, fontScale, 2 * (space.md + space.lg + StyleSheet.hairlineWidth));
   const { t, locale, formatAmount } = useI18n();
   const { user } = useSession();
   const accountId = user?.id ?? '';
@@ -90,6 +96,7 @@ export function ExpenseScreen() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ key: string; amount: number; type: ExpenseType; worksiteId: string } | null>(null);
   const [clientId, setClientId] = useState(() => randomUUID());
+  const { busy, once } = useOneEntry();
   const handOver = useFormPhotos(photo ? [photo] : []);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
@@ -122,15 +129,17 @@ export function ExpenseScreen() {
       return;
     }
     const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: day, label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}), ...(equipmentId ? { equipmentId } : {}) };
-    try {
-      await handOver(() => queue.record(entry, photo?.uri ?? null));
-    } catch {
-      // The phone could not move the receipt: nothing is queued, all typed is still there.
-      setError('expense.errors.failed');
-      return;
-    }
-    setPhoto(null);
-    setSaved({ key: entry.key, amount: entry.amount, type: entry.type, worksiteId: entry.worksiteId });
+    await once(async () => {
+      try {
+        await handOver(() => queue.record(entry, photo?.uri ?? null));
+      } catch {
+        // The phone could not move the receipt: nothing is queued, all typed is still there.
+        setError('expense.errors.failed');
+        return;
+      }
+      setPhoto(null);
+      setSaved({ key: entry.key, amount: entry.amount, type: entry.type, worksiteId: entry.worksiteId });
+    });
   };
 
   const chooseDay = (back: 0 | 1) => {
@@ -221,6 +230,7 @@ export function ExpenseScreen() {
                 }}
                 style={[
                   styles.tile,
+                  { width: tile },
                   on
                     ? { borderWidth: 2, borderColor: colors.primary, backgroundColor: colors.primarySubtle }
                     : { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.surfaceRaised },
@@ -287,7 +297,7 @@ export function ExpenseScreen() {
           <View style={[styles.preview, { backgroundColor: colors.surfaceMuted }]}>
             {photo ? <TakenPhoto photo={photo} style={StyleSheet.absoluteFill} label={t('expense.receipt')} /> : <Camera size={24} color={colors.fgMuted} />}
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={room(80)}>
             <AppText style={{ fontWeight: '600' }}>{t('expense.receipt')}</AppText>
             <AppText variant="muted">{photo ? t('expense.receiptTaken') : t('expense.receiptHint')}</AppText>
           </View>
@@ -311,7 +321,7 @@ export function ExpenseScreen() {
           <AppText style={{ color: colors.dangerOnSubtle }}>{t(error)}</AppText>
         </View>
       )}
-      <Button variant="primary" style={{ minHeight: 52 }} onPress={() => void submit()}>
+      <Button variant="primary" style={{ minHeight: 52 }} onPress={() => void submit()} disabled={busy}>
         {t('expense.submit')}
       </Button>
       {worksiteId && <MyExpenses accountId={accountId} worksiteId={worksiteId} />}
@@ -374,6 +384,7 @@ function TeamPicker({ team, chosen, onChoose }: { team: ReturnType<typeof useExp
 
 /** The expenses on the phone not yet taken by the API: waiting for the network, or refused — given up by the person. */
 function Waiting() {
+  const room = useTextRoom();
   const { t, locale, formatAmount } = useI18n();
   const words = useKeptWords('expenses');
   const colors = useColors();
@@ -389,7 +400,7 @@ function Waiting() {
       {expenses.map((expense) => (
         <View key={expense.key} style={{ gap: 4 }}>
           <View style={styles.line}>
-            <AppText style={{ flex: 1 }}>
+            <AppText style={room(100)}>
               {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.worksiteName}
             </AppText>
             <AppText style={{ fontWeight: '600' }}>{formatAmount(expense.amount)}</AppText>
@@ -428,6 +439,7 @@ function Waiting() {
 
 /** The person's own last expenses there: online only, held in memory a minute, never on the phone. */
 function MyExpenses({ accountId, worksiteId }: { accountId: string; worksiteId: string }) {
+  const room = useTextRoom();
   const { t, locale, formatAmount } = useI18n();
   const colors = useColors();
   const mine = useQuery({ queryKey: expenseKeys.mine(accountId, worksiteId), queryFn: () => fetchMyExpenses(worksiteId), networkMode: 'online', gcTime: 60_000 });
@@ -440,7 +452,7 @@ function MyExpenses({ accountId, worksiteId }: { accountId: string; worksiteId: 
       <AppText variant="title">{t('expense.mine')}</AppText>
       {recent.map((expense) => (
         <View key={expense.id} style={styles.line}>
-          <View style={{ flex: 1 }}>
+          <View style={room(100)}>
             <AppText style={{ textDecorationLine: expense.cancelledAt ? 'line-through' : 'none' }}>
               {EXPENSE_TYPE_LABELS[expense.type][locale]} · {expense.spentOn}
             </AppText>
@@ -458,12 +470,12 @@ function MyExpenses({ accountId, worksiteId }: { accountId: string; worksiteId: 
 
 const styles = StyleSheet.create({
   amount: { minWidth: 80, flexShrink: 1, fontSize: 40, fontWeight: '800', textAlign: 'center' },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  tile: { width: '31.5%', minHeight: 84, borderRadius: radius.surface, alignItems: 'center', justifyContent: 'center', gap: 6, padding: 4 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: TILE_GAP },
+  tile: { minHeight: 84, borderRadius: radius.surface, alignItems: 'center', justifyContent: 'center', gap: 6, padding: 4 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   field: { borderWidth: 1, borderRadius: radius.control, paddingHorizontal: space.md, paddingVertical: space.sm, fontSize: text.md, minHeight: 44 },
-  receipt: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
+  receipt: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
   preview: { width: 60, height: 60, borderRadius: radius.control, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  line: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
   box: { padding: space.md, borderRadius: radius.control },
 });

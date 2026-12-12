@@ -1,12 +1,12 @@
 import { saysSomething, taskOptions, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_PHOTOS_MAX, JOURNAL_TEXT_MAX, JournalEntryKind, Permission } from '@chantia/shared';
 import { useQuery } from '@tanstack/react-query';
-import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
 import { useAllows } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
@@ -18,6 +18,7 @@ import { discardFile } from '@/shared/offline/photo-store';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
+import { Said } from '@/shared/ui/said';
 import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { fetchPlan } from '../api';
 import { held, heldPhoto } from '../offline/queue';
@@ -48,7 +49,7 @@ export function JournalScreen() {
   const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
   const [said, setSaid] = useState<string | null>(null);
   const keptWords = useKeptWords('journal');
-  const [busy, setBusy] = useState(false);
+  const { busy, once } = useOneEntry();
   const handOver = useFormPhotos(photos);
 
   const worksiteId = chosen ?? worksites[0]?.id ?? null;
@@ -97,26 +98,27 @@ export function JournalScreen() {
     if (!worksiteId || !kind) {
       return;
     }
-    setBusy(true);
-    try {
-      const now = new Date();
-      await handOver(() =>
-        queue.record(
-          { key: randomUUID(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId, notedAt: now.toISOString() },
-          photos.map((photo) => photo.uri),
-        ),
-      );
-      setPhotos([]);
-      setWords('');
-      setKind(null);
-      setTask(null);
-      setSaid('journal.kept');
-    } catch (error) {
-      // Refused as written, or the phone could not write it: not the same thing to tell.
-      setSaid(error instanceof InvalidNote ? 'journal.errors.invalid' : 'journal.notKept');
-    } finally {
-      setBusy(false);
-    }
+    setSaid(null);
+    Keyboard.dismiss();
+    await once(async (newKey) => {
+      try {
+        const now = new Date();
+        await handOver(() =>
+          queue.record(
+            { key: newKey(), worksiteId, date: dayOf(now, 0), kind, text: words.trim(), taskId, notedAt: now.toISOString() },
+            photos.map((photo) => photo.uri),
+          ),
+        );
+        setPhotos([]);
+        setWords('');
+        setKind(null);
+        setTask(null);
+        setSaid('journal.kept');
+      } catch (error) {
+        // Refused as written, or the phone could not write it: not the same thing to tell.
+        setSaid(error instanceof InvalidNote ? 'journal.errors.invalid' : 'journal.notKept');
+      }
+    });
   }
 
   if (worksites.length === 0) {
@@ -127,10 +129,9 @@ export function JournalScreen() {
     );
   }
   return (
-    <Screen>
+    <Screen edges={['bottom']}>
       <Waiting />
       <TasksDropped />
-      {said && <AppText>{t(said === 'journal.kept' ? keptWords(said) : said)}</AppText>}
       <View style={styles.wrap}>
         {worksites.length > 1 && worksites.map((worksite) => <Chip key={worksite.id} on={worksite.id === worksiteId} label={worksite.name} onPress={() => setChosen(worksite.id)} />)}
       </View>
@@ -173,6 +174,8 @@ export function JournalScreen() {
         ))}
       </View>
       {photos.length < JOURNAL_PHOTOS_MAX && <Button onPress={() => void addPhoto()}>{t('journal.addPhoto')}</Button>}
+      {/* Beside the button pressed: at the top of the screen, it would be out of sight. */}
+      {said && <Said>{t(said === 'journal.kept' ? keptWords(said) : said)}</Said>}
       <Button variant="primary" onPress={() => void keep()} disabled={!ready}>
         {t('journal.submit')}
       </Button>

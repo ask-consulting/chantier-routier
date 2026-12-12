@@ -40,6 +40,12 @@ describe('formatAmount', () => {
     expect(formatAmount(Number.NaN, 'fr')).toBe('—');
   });
 
+  it('writes the biggest amount the API takes, and says one past it — no dash, no crash', () => {
+    expect(formatAmount(Number.MAX_SAFE_INTEGER, 'fr')).toMatch(/740,991/);
+    expect(formatAmount(Number.MAX_SAFE_INTEGER + 1, 'fr')).toBe('montant trop grand');
+    expect(formatAmount(-Number.MAX_SAFE_INTEGER - 1, 'ar')).toBe('مبلغ كبير برشا');
+  });
+
   it('keeps Latin digits in Arabic', () => {
     const formatted = formatAmount(12500000, 'ar');
 

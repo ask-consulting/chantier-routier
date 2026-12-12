@@ -5,6 +5,7 @@ import { IPlanProposal, IWorksitePlan, IWorksiteTask, Permission } from '@chanti
 import { CreatePlanFromProposalCommand, GetPlanProposalQuery } from '../../application/plan-proposal.handlers';
 import { PlanProposalInputDto } from '../dto/plan-proposal.dto';
 import { AuthenticatedUser, CurrentUser, RequirePermissions, WorksiteOf } from '@shared/auth';
+import { RunOnce } from '@shared/resend';
 import {
   AddWorksiteTaskCommand,
   DeleteWorksitePlanCommand,
@@ -36,9 +37,9 @@ export class WorksitePlanController {
   @RequirePermissions(Permission.WORKSITE_READ)
   @ApiOperation({ summary: 'The planning of a worksite, empty until it is started' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, or another tenant’s' })
-  async find(@Param('worksiteId', UuidPipe) worksiteId: string): Promise<IWorksitePlan> {
+  async find(@CurrentUser('external') external: boolean, @Param('worksiteId', UuidPipe) worksiteId: string): Promise<IWorksitePlan> {
     return this.queryBus.execute<GetWorksitePlanQuery, IWorksitePlan>(
-      new GetWorksitePlanQuery(worksiteId),
+      new GetWorksitePlanQuery(worksiteId, external),
     );
   }
 
@@ -94,6 +95,7 @@ export class WorksitePlanController {
   }
 
   @Post('tasks')
+  @RunOnce()
   @RequirePermissions(Permission.WORKSITE_MANAGE)
   @ApiOperation({
     summary: 'Add a line by hand: a phase, a task under it, a subtask under that',
@@ -150,7 +152,7 @@ export class WorksiteTaskController {
     summary: 'Delete a line and all under it, with their people, machines, materials, budget and contract items with no quantity',
   })
   @ApiResponse({ status: 404, description: 'Unknown line, deleted meanwhile, or another tenant’s' })
-  @ApiResponse({ status: 409, description: '`taskHasRecords`: days, quantities, expenses, controls, notes, rates or a lump sum paid on it; `worksiteCompleted`' })
+  @ApiResponse({ status: 409, description: '`taskHasRecords`: days, quantities, expenses, controls, notes, rates, a lump sum paid on it or a subcontract covering it; `worksiteCompleted`' })
   async remove(@Param('id', UuidPipe) id: string, @CurrentUser() caller: AuthenticatedUser): Promise<void> {
     await this.commandBus.execute(new DeleteWorksiteTaskCommand(id, caller.id));
   }

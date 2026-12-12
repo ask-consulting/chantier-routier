@@ -24,7 +24,7 @@ describe('the box « done », its controller', () => {
     const controller = new CompletionController(commandBus as never, queryBus as never);
     expect(await controller.reopen('t', { reason: 'Oubli', basedOn: 'e1' }, { id: 'u', organizationId: 'o' } as never)).toBe(EVENT);
     expect(commandBus.execute).toHaveBeenCalledWith(new ReopenTaskCommand('o', 't', 'u', 'Oubli', 'e1'));
-    expect(await controller.list('t')).toEqual([EVENT]);
-    expect(queryBus.execute).toHaveBeenCalledWith(new ListCompletionsQuery('t'));
+    expect(await controller.list(true, 't')).toEqual([EVENT]);
+    expect(queryBus.execute).toHaveBeenCalledWith(new ListCompletionsQuery('t', true));
   });
 });

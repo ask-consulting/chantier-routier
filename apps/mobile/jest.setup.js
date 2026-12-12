@@ -1,7 +1,7 @@
 // Navigation and the camera are replaced in every test: see src/test/mocks.ts.
 jest.mock('expo-router', () => {
-  const { router, searchParams } = require('./src/test/mocks');
-  return { router, Link: 'Link', useLocalSearchParams: () => searchParams };
+  const { router, searchParams, useIsFocused, usePreventRemove } = require('./src/test/mocks');
+  return { router, useIsFocused, usePreventRemove, Link: 'Link', Redirect: () => null, useLocalSearchParams: () => searchParams };
 });
 
 jest.mock('./src/shared/lib/use-photo-picker', () => {

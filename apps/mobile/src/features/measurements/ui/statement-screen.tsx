@@ -6,7 +6,6 @@ import { formatQuantity } from '@/features/deliveries/model/delivery';
 import { formatDay } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { usePermission } from '@/features/session/use-permission';
-import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space, text } from '@/shared/theme/tokens';
@@ -23,25 +22,31 @@ export function StatementScreen({ id }: { id: string }) {
   return user ? <StatementOf accountId={user.id} id={id} /> : null;
 }
 
-/** Why a signature or a refusal did not go, in a key — the statement read again where it changed. */
-function failureOf(error: unknown): string {
-  if (error instanceof NetworkError) {
-    return 'measurements.sendOffline';
+/**
+ * What a signature or a refusal that failed leaves behind. `noAnswer`: it may
+ * have been done. `changed`: the statement is no longer the one read — a
+ * refusal sent twice answers 404, the draft being out of the engineer's
+ * sight. Both are read again before anything else is said; any other answer
+ * is a refusal, in a key.
+ */
+function failureOf(error: unknown): 'noAnswer' | 'changed' | 'measurements.notYours' | 'measurements.sendFailed' {
+  if (!(error instanceof ApiError) || error.status >= 500 || error.status === 408) {
+    return 'noAnswer';
   }
-  if (error instanceof ApiError && error.status === 409) {
-    return 'measurements.changed';
+  if (error.status === 409 || error.status === 404) {
+    return 'changed';
   }
-  if (error instanceof ApiError && error.status === 403) {
-    return 'measurements.notYours';
-  }
-  return 'measurements.sendFailed';
+  return error.status === 403 ? 'measurements.notYours' : 'measurements.sendFailed';
 }
+
+const notFound = (error: unknown): boolean => error instanceof ApiError && error.status === 404;
 
 /**
  * One statement as the client's engineer reads it: its period, what it keeps
  * item by item — quantities, never a price — then « Viser » or « Refuser »
  * with a reason, while it waits for them. Online only: a signature is never
- * queued, it is given while the statement is the one read.
+ * queued, it is given while the statement is the one read. With no answer, it
+ * may have been done: nothing is decided again until the statement is read.
  */
 function StatementOf({ accountId, id }: { accountId: string; id: string }) {
   const { t, locale } = useI18n();
@@ -59,6 +64,8 @@ function StatementOf({ accountId, id }: { accountId: string; id: string }) {
   const [sending, setSending] = useState(false);
   const lock = useRef(false);
   const [failed, setFailed] = useState<string | null>(null);
+  // A sending whose end is not known: the version it was sent on, and when the statement shown then had been read.
+  const [doubt, setDoubt] = useState<{ why: 'noAnswer' | 'changed'; version: number; readAt: number | undefined } | null>(null);
 
   if (!data) {
     const key = !online ? 'measurements.online' : statement.isError ? 'measurements.oneFailed' : 'measurements.loading';
@@ -69,7 +76,21 @@ function StatementOf({ accountId, id }: { accountId: string; id: string }) {
       </Screen>
     );
   }
-  const send = async (write: () => Promise<IMeasurementStatement>) => {
+  const waiting = data.status === MeasurementStatus.SUBMITTED && isEngineer && signs;
+  // Taken back, or refused — by this very phone, its answer lost: whose it was is not said.
+  if (waiting && notFound(statement.error)) {
+    return (
+      <Screen>
+        <AppText variant="title">{t('measurements.number', { number: data.number })}</AppText>
+        <Notice>{t('measurements.gone')}</Notice>
+      </Screen>
+    );
+  }
+  const readAgain = async () => {
+    await statement.refetch();
+    void queryClient.invalidateQueries({ queryKey: measurementKeys.list(accountId, data.worksiteId) });
+  };
+  const send = async (version: number, write: () => Promise<IMeasurementStatement>) => {
     // A ref, not the state: two taps in one frame both see the state unchanged.
     if (lock.current) {
       return;
@@ -77,6 +98,7 @@ function StatementOf({ accountId, id }: { accountId: string; id: string }) {
     lock.current = true;
     setSending(true);
     setFailed(null);
+    setDoubt(null);
     try {
       const done = await write();
       queryClient.setQueryData(measurementKeys.one(accountId, id), done);
@@ -84,22 +106,37 @@ function StatementOf({ accountId, id }: { accountId: string; id: string }) {
       setStep({ kind: 'idle' });
       setReason('');
     } catch (error) {
-      const key = failureOf(error);
-      setFailed(key);
-      if (key === 'measurements.changed') {
-        // Changed meanwhile: what stands now is read, and the person decides again.
+      const failure = failureOf(error);
+      if (failure === 'noAnswer' || failure === 'changed') {
+        // What stands now is read, and the person decides again.
+        const queryKey = measurementKeys.one(accountId, id);
+        setDoubt({ why: failure, version, readAt: queryClient.getQueryState(queryKey)?.dataUpdatedAt });
         setStep({ kind: 'idle' });
-        void statement.refetch();
+        // Left and opened again, the screen reads it too, however recent the copy in memory.
+        void queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
+        void readAgain();
+      } else {
+        setFailed(failure);
       }
     } finally {
       lock.current = false;
       setSending(false);
     }
   };
-  const waiting = data.status === MeasurementStatus.SUBMITTED && isEngineer && signs;
   const problem = reasonProblem(reason);
   // Read again while deciding — back to the foreground, say — and changed: the step closes, and the person decides again on what stands now.
   const shown = step.kind !== 'idle' && step.version === data.version ? step : null;
+  const unread = doubt !== null && doubt.readAt === statement.dataUpdatedAt;
+  // Never decided on a statement whose state is not known: not read since, or opened on an old copy being read.
+  const lost = waiting && statement.isError;
+  const closed = unread || lost || (shown === null && statement.isFetching && statement.isStale);
+  const said = unread
+    ? `measurements.${doubt.why === 'noAnswer' ? 'noAnswer' : 'mustRead'}`
+    : lost
+      ? 'measurements.mustRead'
+      : doubt && data.status === MeasurementStatus.SUBMITTED
+        ? `measurements.${data.version === doubt.version ? 'notRecorded' : 'changed'}`
+        : failed;
   const on = (iso: string | null) => (iso ? formatDay(siteToday(new Date(iso)), locale) : '');
   return (
     <Screen>
@@ -122,9 +159,14 @@ function StatementOf({ accountId, id }: { accountId: string; id: string }) {
           {line.note ? <AppText variant="small">{`\u2068${line.note}\u2069`}</AppText> : null}
         </Card>
       ))}
-      {failed ? <AppText style={{ color: colors.danger }}>{t(failed)}</AppText> : null}
+      {said ? <AppText style={{ color: colors.danger }}>{t(said)}</AppText> : null}
+      {online && (unread || lost) ? (
+        <Button disabled={statement.isFetching} onPress={() => void readAgain()}>
+          {t('measurements.readAgain')}
+        </Button>
+      ) : null}
       {waiting && !online ? <AppText variant="muted">{t('measurements.signOnline')}</AppText> : null}
-      {waiting && online && shown === null ? (
+      {waiting && online && !closed && shown === null ? (
         <View style={styles.actions}>
           <Button variant="primary" onPress={() => setStep({ kind: 'confirm', version: data.version })}>
             {t('measurements.sign')}
@@ -132,10 +174,10 @@ function StatementOf({ accountId, id }: { accountId: string; id: string }) {
           <Button onPress={() => setStep({ kind: 'refuse', version: data.version })}>{t('measurements.refuse')}</Button>
         </View>
       ) : null}
-      {waiting && online && shown?.kind === 'confirm' ? (
+      {waiting && online && !closed && shown?.kind === 'confirm' ? (
         <Card style={styles.card}>
           <AppText>{t('measurements.signConfirm', { number: data.number })}</AppText>
-          <Button variant="primary" disabled={sending} onPress={() => void send(() => sign(id, shown.version))}>
+          <Button variant="primary" disabled={sending} onPress={() => void send(shown.version, () => sign(id, shown.version))}>
             {t('measurements.signNow')}
           </Button>
           <Button variant="ghost" onPress={() => setStep({ kind: 'idle' })}>
@@ -143,7 +185,7 @@ function StatementOf({ accountId, id }: { accountId: string; id: string }) {
           </Button>
         </Card>
       ) : null}
-      {waiting && online && shown?.kind === 'refuse' ? (
+      {waiting && online && !closed && shown?.kind === 'refuse' ? (
         <Card style={styles.card}>
           <TextInput
             value={reason}
@@ -155,7 +197,7 @@ function StatementOf({ accountId, id }: { accountId: string; id: string }) {
             style={[styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }]}
           />
           {problem === 'hidden' || problem === 'tooLong' ? <AppText style={{ color: colors.danger }}>{t(`measurements.reasonProblem.${problem}`, { max: MEASUREMENT_REASON_MAX })}</AppText> : null}
-          <Button variant="primary" disabled={sending || problem !== null} onPress={() => void send(() => refuse(id, shown.version, reason.trim()))}>
+          <Button variant="primary" disabled={sending || problem !== null} onPress={() => void send(shown.version, () => refuse(id, shown.version, reason.trim()))}>
             {t('measurements.refuseNow')}
           </Button>
           <Button variant="ghost" onPress={() => setStep({ kind: 'idle' })}>
@@ -169,6 +211,6 @@ function StatementOf({ accountId, id }: { accountId: string; id: string }) {
 
 const styles = StyleSheet.create({
   card: { padding: space.lg, gap: space.sm },
-  actions: { flexDirection: 'row', gap: space.sm },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   field: { borderWidth: 1, borderRadius: radius.control, padding: space.md, minHeight: 96, fontSize: text.md, textAlignVertical: 'top' },
 });

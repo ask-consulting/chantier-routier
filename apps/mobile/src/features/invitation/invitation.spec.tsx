@@ -109,7 +109,7 @@ describe('accepting an invitation on the phone (PR4)', () => {
 
     await waitFor(() => expect(screen.getByTestId('probe').props.children).toBe('signed-in|Mohamed Amine'));
     expect(currentAccessToken()).toBe('access-1');
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+    expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toEqual({ refreshToken: 'refresh-1', accountId: 'u1' });
   });
 
   it('catches two different passwords before asking the API', async () => {
@@ -157,6 +157,60 @@ describe('accepting an invitation on the phone (PR4)', () => {
     expect(screen.getByLabelText('Choisissez un mot de passe').props.value).toBe('');
     // A 401 here is the answer, not a session to renew.
     expect(renewals.history.post).toHaveLength(0);
+  });
+
+  describe('an acceptance with no answer: the link may be used, and the account ready', () => {
+    const fill = async () => {
+      await fireEvent.changeText(screen.getByLabelText('Choisissez un mot de passe'), 'Mot-De-Passe-42!');
+      await fireEvent.changeText(screen.getByLabelText('Confirmez le mot de passe'), 'Mot-De-Passe-42!');
+      await fireEvent.press(screen.getByText('Activer mon compte'));
+    };
+    const invited = async () => {
+      api.onPost(`${BASE}/auth/invitation/preview`).reply(200, PREVIEW);
+      await open();
+      await screen.findByText('Rejoindre Sfax Travaux');
+      await fireEvent.changeText(screen.getByLabelText('Code reçu par e-mail'), '123456');
+    };
+    const NO_ANSWER = 'Pas de réponse : c’est peut-être fait. Réessayez, ou essayez de vous connecter.';
+
+    it.each([408, 502, 'no network'] as const)('%s, then the link refused: try to sign in — never « ask for a new one »', async (first) => {
+      const accept = api.onPost(`${BASE}/auth/accept-invitation`);
+      (first === 'no network' ? accept.networkErrorOnce() : accept.replyOnce(first)).onPost(`${BASE}/auth/accept-invitation`).reply(401, {});
+      await invited();
+      await fill();
+      expect(await screen.findByText(NO_ANSWER)).toBeTruthy();
+      await fill();
+      expect(await screen.findByText('Votre compte est peut-être déjà prêt : essayez de vous connecter.')).toBeTruthy();
+      expect(screen.queryByText(/Demandez-en une nouvelle/)).toBeNull();
+    });
+
+    it('with the account one already has: the wrong password is still said', async () => {
+      api.onPost(`${BASE}/auth/accept-invitation/existing-account`).networkErrorOnce().onPost(`${BASE}/auth/accept-invitation/existing-account`).reply(401, {});
+      await invited();
+      await fireEvent.press(screen.getByText(/déjà un compte/));
+      for (const said of [NO_ANSWER, 'Mot de passe incorrect, ou votre compte est peut-être déjà prêt : essayez de vous connecter.']) {
+        await fireEvent.changeText(screen.getByLabelText('Votre mot de passe'), 'Mot-De-Passe-42!');
+        await fireEvent.press(screen.getByText('Rejoindre'));
+        expect(await screen.findByText(said)).toBeTruthy();
+      }
+    });
+
+    it('refused with no sending lost before: the link as the API says it', async () => {
+      api.onPost(`${BASE}/auth/accept-invitation`).reply(401, {});
+      await invited();
+      await fill();
+      expect(await screen.findByText('Cette invitation n’est plus valable. Demandez-en une nouvelle.')).toBeTruthy();
+    });
+
+    it('only the code asked for with no answer: nothing is said of an account', async () => {
+      api.onPost(`${BASE}/auth/invitation/code`).networkError();
+      api.onPost(`${BASE}/auth/accept-invitation`).reply(401, {});
+      await invited();
+      await fireEvent.press(screen.getByText('Recevoir le code'));
+      expect(await screen.findByText('Pas de connexion. Vérifiez le réseau.')).toBeTruthy();
+      await fill();
+      expect(await screen.findByText(/Demandez-en une nouvelle/)).toBeTruthy();
+    });
   });
 
   it('wipes the token from the navigation once read — kept in the screen’s memory only', async () => {

@@ -3,6 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClientType, Permission, type IClient } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
+import { manyOf, replyByPage } from '@/test/pages';
 import { renderWithProviders } from '@/test/render';
 import { ClientListPage } from './client-list-page';
 import { ClientSelect } from './client-select';
@@ -223,10 +224,73 @@ describe('ClientSelect', () => {
     expect(screen.queryByLabelText('Raison sociale')).toBeNull();
   });
 
+  it('a person goes with both names, as the API asks', async () => {
+    renderWithProviders(<ClientSelect label="Client" value="" onChange={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Nouveau client' }));
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: ClientType.INDIVIDUAL } });
+    const button = screen.getByRole('button', { name: 'Créer et choisir' }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText('Nom'), { target: { value: 'Trabelsi' } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Prénom'), { target: { value: 'Sami' } });
+    expect(button.disabled).toBe(false);
+  });
+
+  describe('created, its answer lost', () => {
+    const create = async (items: unknown[], reply: [number, unknown?]) => {
+      const onChange = vi.fn();
+      mock.reset();
+      mock.onGet(/\/clients/).replyOnce(200, listBody([sousse])).onGet(/\/clients/).reply(200, { ...listBody([sousse]), items });
+      mock.onPost('/clients').reply(...reply);
+      renderWithProviders(<ClientSelect label="Client" value="" onChange={onChange} />);
+      fireEvent.click(await screen.findByRole('button', { name: '+ Nouveau client' }));
+      fireEvent.change(screen.getByLabelText('Raison sociale'), { target: { value: 'Commune de Nabeul' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Créer et choisir' }));
+      return onChange;
+    };
+    const nabeul = { ...sousse, id: 'client-new', displayName: 'Commune de Nabeul' };
+    const recorded: [number, unknown] = [409, { message: 'x', errors: [{ field: 'request', code: 'request.errors.alreadyRecorded', message: 'x' }] }];
+
+    it('is picked by its name, read again', async () => {
+      const onChange = await create([sousse, nabeul], recorded);
+      await waitFor(() => expect(onChange).toHaveBeenCalledWith('client-new'));
+      expect(screen.queryByText(/choisissez-le dans la liste/)).toBeNull();
+    });
+
+    it('two of that name: never picked for the person, who is told to', async () => {
+      const onChange = await create([sousse, nabeul, { ...nabeul, id: 'another' }], recorded);
+      expect(await screen.findByText('Le client est créé : choisissez-le dans la liste.')).toBeTruthy();
+      expect(screen.queryByLabelText('Raison sociale')).toBeNull();
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.change(await screen.findByLabelText('Client'), { target: { value: sousse.id } });
+      expect(screen.queryByText(/choisissez-le dans la liste/)).toBeNull();
+    });
+
+    it('the list not read again: created all the same, the person picks it', async () => {
+      const onChange = vi.fn();
+      mock.reset();
+      mock.onGet(/\/clients/).replyOnce(200, listBody([sousse])).onGet(/\/clients/).reply(503);
+      mock.onPost('/clients').reply(...recorded);
+      renderWithProviders(<ClientSelect label="Client" value="" onChange={onChange} />);
+      fireEvent.click(await screen.findByRole('button', { name: '+ Nouveau client' }));
+      fireEvent.change(screen.getByLabelText('Raison sociale'), { target: { value: 'Commune de Nabeul' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Créer et choisir' }));
+
+      expect(await screen.findByText('Le client est créé : choisissez-le dans la liste.')).toBeTruthy();
+      expect(screen.queryByText(/n’a pas pu être créé|peut-être déjà enregistré/)).toBeNull();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('not known to be there: said, the name kept', async () => {
+      await create([sousse], [503]);
+      expect(await screen.findByText(/c’est peut-être déjà enregistré/)).toBeTruthy();
+      expect((screen.getByLabelText('Raison sociale') as HTMLInputElement).value).toBe('Commune de Nabeul');
+    });
+  });
+
   it('never stops the worksite’s form for a client left empty, and forgets a refusal once the name is typed again', async () => {
     mock.reset();
     mock.onGet(/\/clients/).reply(200, listBody([sousse]));
-    mock.onPost('/clients').reply(500);
+    mock.onPost('/clients').reply(400);
     renderWithProviders(
       <form>
         <ClientSelect label="Client" value="" onChange={() => {}} />
@@ -282,5 +346,26 @@ describe('ClientSelect', () => {
     fireEvent.change(screen.getByLabelText('Client'), { target: { value: 'client-2' } });
 
     expect(onChange).toHaveBeenCalledWith('client-2');
+  });
+});
+
+describe('past the first twenty', () => {
+  it('shows the twenty-first, with the search kept', async () => {
+    const rows = manyOf(21, (n) => ({ ...sousse, id: `c-${n}`, displayName: `Client ${n}` }));
+    mock.reset();
+    replyByPage(mock, '/clients', () => rows);
+    renderWithProviders(<ClientListPage />);
+
+    expect(await screen.findByText('20 sur 21')).toBeTruthy();
+    expect(screen.queryAllByText('Client 21')).toHaveLength(0);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'a' } });
+    await waitFor(() => expect(mock.history.get.at(-1)?.url).toBe('/clients?search=a'));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Voir plus' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Voir plus' }));
+
+    expect((await screen.findAllByText('Client 21')).length).toBeGreaterThan(0);
+    expect(mock.history.get.filter((request) => request.url?.startsWith('/clients?')).at(-1)?.url).toContain('search=a');
+    expect(mock.history.get.filter((request) => request.url?.includes('page=2'))).toHaveLength(1);
+    expect(screen.getByText('21 sur 21')).toBeTruthy();
   });
 });

@@ -1,15 +1,16 @@
-import { Permission, type IDelivery, type IMyWorksite } from '@chantia/shared';
+import { ApiError, Permission, type IDelivery, type IMyWorksite } from '@chantia/shared';
 import { randomUUID } from 'expo-crypto';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
-import { useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, StyleSheet, TextInput, View } from 'react-native';
 import { siteDay } from '@/features/attendance/model/attendance';
 import { keptSaid } from '@/features/journal/model/day';
 import { useSession } from '@/features/session/session-provider';
 import { RightsPending } from '@/features/session/rights-pending';
 import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { useWorksites } from '@/features/worksites/queries';
+import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -21,6 +22,7 @@ import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
 import { useColors } from '@/shared/theme/use-colors';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Badge, Button, Card, Chip, Notice, Screen } from '@/shared/ui/kit';
+import { useTextRoom } from '@/shared/ui/text-room';
 import { TakenPhoto } from '@/shared/ui/taken-photo';
 import { RemotePhoto } from '@/shared/ui/remote-photo';
 import {
@@ -48,15 +50,50 @@ export function DeliveryScreen() {
   return user ? <DeliveryOf accountId={user.id} /> : null;
 }
 
+/**
+ * Where a reception's form stands: nothing typed; something, which leaving
+ * would lose; or given to the queue, its confirmation shown.
+ */
+type Stage = 'empty' | 'typed' | 'recorded';
+
+/** Asks before what is typed is lost; runs `then` at once when nothing is. */
+function useAskBeforeLosing(typed: boolean): (then: () => void) => void {
+  const { t } = useI18n();
+  return (then) => {
+    if (!typed) {
+      then();
+      return;
+    }
+    Alert.alert(t('deliveries.leave.title'), t('deliveries.leave.said'), [
+      { text: t('deliveries.leave.stay'), style: 'cancel' },
+      { text: t('deliveries.leave.go'), style: 'destructive', onPress: then },
+    ]);
+  };
+}
+
 function DeliveryOf({ accountId }: { accountId: string }) {
   const { t } = useI18n();
   const worksites = useWorksites(accountId);
   const last = useLastWorksite(accountId);
   const { worksite: asked } = useLocalSearchParams<{ worksite?: string }>();
   const [chosen, setChosen] = useState<string | null>(null);
+  const [typed, setTyped] = useState(false);
+  const askBeforeLosing = useAskBeforeLosing(typed);
+  // « Back », by the button or the gesture: the same question. The session's end is no « back »: it goes at once.
+  usePreventRemove(typed, ({ repeat }) => askBeforeLosing(repeat));
   const list = worksites.data?.value ?? [];
   const known = (id: string | null | undefined) => (id && list.some((worksite) => worksite.id === id) ? id : null);
   const worksiteId = known(chosen) ?? known(asked) ?? known(last.data) ?? null;
+  const onStage = useCallback(
+    (stage: Stage) => {
+      setTyped(stage === 'typed');
+      // The worksite of an entry, or of its confirmation, is settled: the last one worked on may change meanwhile.
+      if (stage !== 'empty') {
+        setChosen(worksiteId);
+      }
+    },
+    [worksiteId],
+  );
 
   return (
     <Screen edges={['bottom']}>
@@ -65,13 +102,13 @@ function DeliveryOf({ accountId }: { accountId: string }) {
         <AppText variant="muted">{t('deliveries.worksite')}</AppText>
         <View style={styles.wrap}>
           {list.map((worksite) => (
-            <WorksiteChoice key={worksite.id} worksite={worksite} on={worksiteId === worksite.id} onPress={() => setChosen(worksite.id)} />
+            <WorksiteChoice key={worksite.id} worksite={worksite} on={worksiteId === worksite.id} onPress={() => worksite.id !== worksiteId && askBeforeLosing(() => setChosen(worksite.id))} />
           ))}
         </View>
         {worksites.isSuccess && list.length === 0 && <AppText variant="muted">{t('deliveries.noWorksite')}</AppText>}
         {worksiteId === null && list.length > 0 && <AppText variant="muted">{t('deliveries.chooseWorksite')}</AppText>}
       </Card>
-      {worksiteId !== null && <Reception key={worksiteId} accountId={accountId} worksiteId={worksiteId} />}
+      {worksiteId !== null && <Reception key={worksiteId} accountId={accountId} worksiteId={worksiteId} askBeforeLosing={askBeforeLosing} onStage={onStage} />}
     </Screen>
   );
 }
@@ -82,7 +119,17 @@ function WorksiteChoice({ worksite, on, onPress }: { worksite: IMyWorksite; on: 
   return receives ? <Chip on={on} label={worksite.name} onPress={onPress} /> : null;
 }
 
-function Reception({ accountId, worksiteId }: { accountId: string; worksiteId: string }) {
+function Reception({
+  accountId,
+  worksiteId,
+  askBeforeLosing,
+  onStage,
+}: {
+  accountId: string;
+  worksiteId: string;
+  askBeforeLosing: (then: () => void) => void;
+  onStage: (stage: Stage) => void;
+}) {
   const { t, locale } = useI18n();
   const access = useAccessKnown();
   const receives = usePermission(Permission.DELIVERY_RECORD, worksiteId);
@@ -90,6 +137,15 @@ function Reception({ accountId, worksiteId }: { accountId: string; worksiteId: s
   const orders = useReceivableOrders(accountId, worksiteId, receives && reads);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [round, setRound] = useState(0);
+  // The order something was typed on, or just received: the form stays on it, whatever the list read again says.
+  const [held, setHeld] = useState<ReceivableOrder | null>(null);
+  const onOrderStage = useCallback(
+    (stage: Stage, on: ReceivableOrder) => {
+      setHeld(stage === 'empty' ? null : on);
+      onStage(stage);
+    },
+    [onStage],
+  );
 
   if (access.state !== 'known') {
     return <RightsPending access={access} loading="deliveries.loading" failed="deliveries.failed" />;
@@ -100,7 +156,9 @@ function Reception({ accountId, worksiteId }: { accountId: string; worksiteId: s
   if (orders.isPending) {
     return <AppText variant="muted">{t('deliveries.loading')}</AppText>;
   }
-  if (orders.isError) {
+  // Failed once they were read: the last ones stay, and what is typed with them — unless the answer is no.
+  const refused = orders.error instanceof ApiError && (orders.error.status === 403 || orders.error.status === 404);
+  if (!orders.data || refused) {
     return (
       <Card style={{ padding: space.lg, gap: space.md }}>
         <AppText variant="muted">{orders.error instanceof NetworkError ? t('deliveries.offline') : t('deliveries.failed')}</AppText>
@@ -110,9 +168,16 @@ function Reception({ accountId, worksiteId }: { accountId: string; worksiteId: s
   }
 
   const list = orders.data.value;
-  const order = list.find((candidate) => candidate.id === orderId) ?? list[0] ?? null;
+  const inList = (id: string | null | undefined) => list.find((candidate) => candidate.id === id);
+  const order = inList(held?.id) ?? held ?? inList(orderId) ?? list[0] ?? null;
   return (
     <>
+      {orders.isError && (
+        <Card style={{ padding: space.lg, gap: space.md }}>
+          <AppText variant="muted">{t('deliveries.notReadAgain')}</AppText>
+          <Button onPress={() => void orders.refetch()}>{t('deliveries.retry')}</Button>
+        </Card>
+      )}
       {orders.data.keptAt !== null && <Notice>{keptSaid(t, 'deliveries', orders.data.keptAt, locale)}</Notice>}
       <Card style={{ padding: space.lg, gap: space.md }}>
         <AppText variant="title">{t('deliveries.whichOrder')}</AppText>
@@ -123,7 +188,13 @@ function Reception({ accountId, worksiteId }: { accountId: string; worksiteId: s
               key={candidate.id}
               on={order?.id === candidate.id}
               label={`${candidate.reference} · ${candidate.supplierName}`}
-              onPress={() => setOrderId(candidate.id)}
+              onPress={() =>
+                candidate.id !== order?.id &&
+                askBeforeLosing(() => {
+                  setHeld(null);
+                  setOrderId(candidate.id);
+                })
+              }
             />
           ))}
         </View>
@@ -136,6 +207,8 @@ function Reception({ accountId, worksiteId }: { accountId: string; worksiteId: s
           key={`${order.id}-${round}`}
           worksiteId={worksiteId}
           order={order}
+          gone={!inList(order.id)}
+          onStage={onOrderStage}
           onAnother={() => setRound((current) => current + 1)}
         />
       )}
@@ -147,19 +220,25 @@ function Reception({ accountId, worksiteId }: { accountId: string; worksiteId: s
 function OrderForm({
   worksiteId,
   order,
+  gone,
+  onStage,
   onAnother,
 }: {
   worksiteId: string;
   order: ReceivableOrder;
+  /** No longer among the orders expected, as last read. */
+  gone: boolean;
+  onStage: (stage: Stage, order: ReceivableOrder) => void;
   onAnother: () => void;
 }) {
+  const room = useTextRoom();
   const colors = useColors();
   const words = useKeptWords('deliveries');
   const { t, locale } = useI18n();
   const { takePhoto } = usePhotoPicker();
   const prepare = usePreparePhoto();
   const queue = useDeliveryQueue();
-  const [keeping, setKeeping] = useState(false);
+  const { busy: keeping, once } = useOneEntry();
   const [notKept, setNotKept] = useState(false);
   const [received, setReceived] = useState(false);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -169,6 +248,13 @@ function OrderForm({
   const [error, setError] = useState<DeliveryError | null>(null);
   // This reception's key: every try of it carries the same one.
   const [clientId] = useState(() => randomUUID());
+  const typed = photo !== null || noteNumber.trim() !== '' || Object.values(quantities).some((value) => value.trim() !== '');
+  // On its way to the queue: nothing more to lose, unless the phone cannot take it.
+  const stage: Stage = received || keeping ? 'recorded' : typed ? 'typed' : 'empty';
+  useEffect(() => {
+    onStage(stage, order);
+    return () => onStage('empty', order);
+  }, [onStage, stage, order]);
 
   const unit = (value: string) => t(`units.${value}`);
   const submit = () => {
@@ -182,28 +268,28 @@ function OrderForm({
       return { ...line, name: lineName(of, locale), unit: of.unit };
     });
     const number = noteNumber.trim();
-    setKeeping(true);
     setNotKept(false);
-    handOver(() =>
-      queue.receive(
-        {
-          key: clientId,
-          worksiteId,
-          orderId: order.id,
-          orderReference: order.reference,
-          supplierName: order.supplierName,
-          deliveredOn: siteDay(),
-          lines,
-          ...(number ? { noteNumber: number } : {}),
-        },
-        photo?.uri ?? null,
-      ),
-    )
-      .then(
-        () => setReceived(true),
-        () => setNotKept(true),
+    void once(() =>
+      handOver(() =>
+        queue.receive(
+          {
+            key: clientId,
+            worksiteId,
+            orderId: order.id,
+            orderReference: order.reference,
+            supplierName: order.supplierName,
+            deliveredOn: siteDay(),
+            lines,
+            ...(number ? { noteNumber: number } : {}),
+          },
+          photo?.uri ?? null,
+        ),
       )
-      .finally(() => setKeeping(false));
+        .then(
+          () => setReceived(true),
+          () => setNotKept(true),
+        ),
+    );
   };
 
   if (received) {
@@ -232,6 +318,7 @@ function OrderForm({
   return (
     <>
       <Card style={{ padding: space.lg, gap: space.md }}>
+        {gone && <AppText style={{ color: colors.signalOnSubtle }}>{t('deliveries.noLonger')}</AppText>}
         <AppText variant="title">{t('deliveries.unloaded')}</AppText>
         <AppText variant="muted">{t('deliveries.emptyLine')}</AppText>
         <Button
@@ -248,7 +335,7 @@ function OrderForm({
           const name = lineName(line, locale);
           return (
             <View key={line.id} style={[styles.line, { borderTopColor: colors.border }]}>
-              <View style={{ flex: 1, gap: 2 }}>
+              <View style={[room(100), { gap: 2 }]}>
                 <AppText style={{ fontWeight: '600' }}>{name}</AppText>
                 <AppText variant="muted">
                   {t('deliveries.orderedSoFar', {
@@ -301,7 +388,7 @@ function OrderForm({
               <Camera size={24} color={colors.fgMuted} />
             )}
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={room(80)}>
             <AppText style={{ fontWeight: '600' }}>{t('deliveries.notePhoto')}</AppText>
             <AppText variant="muted">{photo ? t('deliveries.notePhotoTaken') : t('deliveries.notePhotoHint')}</AppText>
           </View>
@@ -452,7 +539,7 @@ function NotePhoto({ accountId, delivery }: { accountId: string; delivery: IDeli
 
 const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  line: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
+  line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
   quantity: {
     minWidth: 72,
     borderWidth: StyleSheet.hairlineWidth,
@@ -463,7 +550,7 @@ const styles = StyleSheet.create({
     textAlign: 'auto',
   },
   field: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.control, padding: space.sm, fontSize: 16, textAlign: 'auto' },
-  note: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
+  note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
   preview: { width: 60, height: 60, borderRadius: radius.control, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   notePhoto: { width: '100%', aspectRatio: 3 / 4, borderRadius: radius.control },
   box: { padding: space.md, borderRadius: radius.control },

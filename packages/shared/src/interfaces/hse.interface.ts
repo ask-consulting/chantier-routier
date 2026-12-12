@@ -1,4 +1,6 @@
 import { HseEventKind, HseSeverity, type HseEventState, type SafetyTalkTopic } from '../enums/hse.enums';
+import { plainTextLength } from '../text/plain-text-length';
+import { saysSomething } from '../text/says-something';
 
 /**
  * Safety on the worksite (docs/36): the contract of the API, the web and the
@@ -24,6 +26,8 @@ export const HSE_LIMITS = {
   clockSkewMs: 10 * 60_000,
   reasonMax: 500,
   actionTextMax: 500,
+  /** Actions a report holds at most, the withdrawn ones included. */
+  actionsMax: 50,
   talkTopicTextMax: 120,
   talkParticipantsMax: 200,
   talkNotesMax: 1_000,
@@ -63,7 +67,11 @@ export interface ICreateHseEvent {
 }
 
 /**
- * `PUT …/hse-events/:eventId`, under `hse:manage`: the whole report again, with why — what it said before stays readable under `hse:read`.
+ * `PUT …/hse-events/:eventId`, under `hse:manage` and `hse:read`: the whole report again, with why — what it said before stays readable.
+ *
+ * The two rights go together everywhere below (docs/36 §2.3): a route asks both
+ * on the report's worksite, 403 otherwise, and a profile with the first alone is
+ * refused (`HSE_MANAGE_NEEDS_READ`).
  *
  * `photoIds`: a correction never takes a photo off. It sends every photo
  * already attached and any new ones, in any order, within `photosMax`; the
@@ -80,7 +88,7 @@ export interface ICorrectHseEvent extends Omit<ICreateHseEvent, 'requestId'> {
   updatedAt: string;
 }
 
-/** `POST …/hse-events/:eventId/cancel`, under `hse:manage`: a report is never deleted — cancelled, with why, and kept. */
+/** `POST …/hse-events/:eventId/cancel`, under `hse:manage` and `hse:read`: a report is never deleted — cancelled, with why, and kept. */
 export interface ICancelHseEvent {
   reason: string;
 }
@@ -105,17 +113,19 @@ export interface IHseChange {
 
 export interface IHseAction {
   id: string;
-  /** Null once the report is anonymised (docs/36 §7.1). */
+  /** Null without `hse:read` — it may name a person or a care — and once the report is anonymised (docs/36 §7.1). */
   text: string | null;
   dueOn: string | null;
   /** Who takes care of it, as the directory names them; null: nobody, or an account deleted. */
   ownerLabel: string | null;
   doneAt: string | null;
   doneByLabel: string | null;
+  /** Decided by mistake and taken back (`IWithdrawHseAction`): kept and readable, never counted (`countedHseActions`). Absent or null: not withdrawn. */
+  withdrawn?: IHseChange | null;
 }
 
 /**
- * An action decided after a report (docs/36 §2.2), under `hse:manage`:
+ * An action decided after a report (docs/36 §2.2), under `hse:manage` and `hse:read`:
  * `POST /worksites/:worksiteId/hse-events/:eventId/actions` — 201, the whole
  * report read again as `IHseEventCreated` (`replayed: false`), `actions` and
  * `state` worked out anew. `ownerId` —
@@ -128,15 +138,22 @@ export interface IHseAction {
  * as kept, `replayed: true`, never a second action, even if the report was
  * closed since. Sent by anyone else, or on another report: 409
  * `requestIdTaken`, field `requestId`, with no id. Looked up after
- * authentication and the route's permission (`hse:manage` on this worksite,
+ * authentication and the route's permissions (both, on this worksite,
  * event of this worksite — else 404), and before every business rule (event
  * state, owner, dates). The report given back goes through the reader's
  * filter, as `IHseEventCreated` says. `request_id` is unique per organization
  * in `hse_actions`, a namespace apart from `hse_events`.
  *
+ * `text` and `dueOn`: `hseActionProblems`, read at the creation only — a
+ * resend after midnight stays a 200. Past `actionsMax`: 409 `tooManyActions`.
+ *
  * Done: `POST …/hse-events/:eventId/actions/:actionId/done`, no body, under
- * `hse:manage` — 200, the `IHseEvent`; already done: 409 `actionAlreadyDone`;
- * an action of another report: 404.
+ * both rights — 200, the `IHseEvent`. Sent again by the same person: 200,
+ * nothing written; done by someone else: 409 `actionAlreadyDone`; withdrawn:
+ * 409 `actionWithdrawn`; an action of another report: 404.
+ *
+ * On a cancelled report, adding, done, withdrawing and closing: 409 `stale`.
+ * None of them changes the report's `updatedAt`.
  */
 export interface ICreateHseAction {
   requestId: string;
@@ -146,10 +163,23 @@ export interface ICreateHseAction {
 }
 
 /**
+ * Take back an action decided by mistake, with why (docs/36 §2.3), under
+ * `hse:manage` and `hse:read`: `POST …/hse-events/:eventId/actions/:actionId/withdraw` — 200,
+ * the `IHseEvent`. Never marked done instead: the report would say a measure
+ * was taken. Only an action not done: else 409 `actionAlreadyDone`. Sent
+ * again by the same person with the same reason: 200, nothing written; any
+ * other case: 409 `actionWithdrawn`. `reason` as a closing's.
+ */
+export interface IWithdrawHseAction {
+  reason: string;
+}
+
+/**
  * Close an accident with no action, with why (docs/36 §2.2), under
- * `hse:manage`: `POST /worksites/:worksiteId/hse-events/:eventId/close`.
- * Only an accident without any action, not closed yet: else 409
- * `notClosable`, field `eventId`. `reason` is plain text, required
+ * `hse:manage` and `hse:read`: `POST /worksites/:worksiteId/hse-events/:eventId/close`.
+ * Only an accident without any action that counts (`countedHseActions`), not
+ * closed yet: else 409 `notClosable`, field `eventId` — except sent again by
+ * the same person with the same reason: 200, nothing written. `reason` is plain text, required
  * (`reasonRequired`), `actionTextMax` at most (`reasonTooLong`, `params.max`).
  * The state stays worked out: such an accident counts as `closed`, until an
  * action added later opens it again.
@@ -160,7 +190,7 @@ export interface ICloseHseEvent {
 
 /**
  * Who may take an action: `GET /worksites/:worksiteId/hse-events/owners`,
- * served only under `hse:manage` on this worksite — the company's active
+ * served only under `hse:manage` and `hse:read` on this worksite — the company's active
  * accounts whose access covers it. The name alone, as the directory says it:
  * never an e-mail nor anything else.
  */
@@ -200,7 +230,7 @@ export interface IHseOwner {
  *   other team. Today, never the accident's day, so correcting an old
  *   accident meets no 400. Missing or not a day, 400 `form.errors.invalid`;
  *   out of range, 400 `reportDateOutOfRange` — both on field `date`.
- * - **A corrector with `hse:manage` only** (PROVISIONAL, tech lead
+ * - **A corrector without `hse:report`** (PROVISIONAL, tech lead
  *   2026-12-11): the route stays under `hse:report` alone; such a corrector
  *   is offered only the victims already on the report.
  *
@@ -300,8 +330,23 @@ export interface ISafetyTalk {
   participantCount: number;
   notes: string | null;
   ledByLabel: string | null;
+  /**
+   * Whether a photo of its signed sheet is kept: read by
+   * `GET …/safety-talks/:talkId/sheet`. Absent without `hse:read`; `false` once
+   * anonymised.
+   */
+  hasSheet?: boolean;
   createdAt: string;
 }
+
+/**
+ * `GET /worksites/:worksiteId/safety-talks/:talkId/sheet`, under `hse:read`
+ * only — who led the talk included: a URL that reads the photo of the signed
+ * sheet for a few minutes, as a report's photo. Sent `Cache-Control:
+ * no-store`. A talk unknown, of another worksite, without a sheet, or
+ * anonymised since: the same 404.
+ */
+export type ISafetyTalkSheetLink = IHsePhotoLink;
 
 /**
  * A page of a worksite's talks, newest first — by `date`, then `createdAt`,
@@ -351,13 +396,21 @@ export const HSE_ERRORS = {
   participantNotOnWorksite: 'hse.errors.participantNotOnWorksite',
   /** 400, field `reason`: cancelling says why. */
   cancelNeedsReason: 'hse.errors.cancelNeedsReason',
-  /** 409, field `actionId`: the action is already done. */
+  /** 400, field `text`: an action says what is to be done. */
+  actionTextRequired: 'hse.errors.actionTextRequired',
+  /** 400, field `dueOn`: before the site's today — at the creation only. */
+  dueInPast: 'hse.errors.dueInPast',
+  /** 409, field `eventId`: the report holds `actionsMax` actions already — `params.max`. */
+  tooManyActions: 'hse.errors.tooManyActions',
+  /** 409, field `actionId`: the action is already done — by someone else, or asked to be withdrawn. */
   actionAlreadyDone: 'hse.errors.actionAlreadyDone',
-  /** 409, field `eventId`: not an accident without any action, or closed already. */
+  /** 409, field `actionId`: the action was withdrawn (`IWithdrawHseAction`). */
+  actionWithdrawn: 'hse.errors.actionWithdrawn',
+  /** 409, field `eventId`: not an accident without any action that counts, or closed already. */
   notClosable: 'hse.errors.notClosable',
   /** 400, field `ownerId`: not one of `GET …/hse-events/owners`. */
   ownerNotOnWorksite: 'hse.errors.ownerNotOnWorksite',
-  /** 400, field `reason`: a correction or a closing says why (cancelling: `cancelNeedsReason`). */
+  /** 400, field `reason`: a correction, a closing or a withdrawal says why (cancelling: `cancelNeedsReason`). */
   reasonRequired: 'hse.errors.reasonRequired',
   /** 400, field `reason`: longer than allowed — `params.max` says how long. */
   reasonTooLong: 'hse.errors.reasonTooLong',
@@ -456,6 +509,48 @@ export function hseEventProblems(event: ICreateHseEvent, now: Date): { field: st
     problems.push({ field: 'photoIds', code: HSE_ERRORS.tooManyPhotos });
   }
   return problems;
+}
+
+/**
+ * What the API would refuse in an action being added (docs/36 §2.3). `today`:
+ * the site's (`siteToday`). Who takes it is the API's alone to check.
+ */
+export function hseActionProblems(action: Pick<ICreateHseAction, 'text' | 'dueOn'>, today: string): { field: 'text' | 'dueOn'; code: HseErrorCode }[] {
+  const problems: { field: 'text' | 'dueOn'; code: HseErrorCode }[] = [];
+  if (!saysSomething(action.text)) {
+    problems.push({ field: 'text', code: HSE_ERRORS.actionTextRequired });
+  } else if (plainTextLength(action.text) > HSE_LIMITS.actionTextMax) {
+    problems.push({ field: 'text', code: HSE_ERRORS.invalid });
+  }
+  if (action.dueOn !== null && action.dueOn !== undefined) {
+    if (utcDay(action.dueOn) === null) {
+      problems.push({ field: 'dueOn', code: HSE_ERRORS.invalid });
+    } else if (action.dueOn < today) {
+      problems.push({ field: 'dueOn', code: HSE_ERRORS.dueInPast });
+    }
+  }
+  return problems;
+}
+
+/** The actions that count — for the state, the closing, and « 2 done of 3 » on every screen: all but the withdrawn ones. */
+export const countedHseActions = <A extends Pick<IHseAction, 'withdrawn'>>(event: { actions: readonly A[] }): A[] => event.actions.filter((action) => !action.withdrawn);
+
+/**
+ * Whether something is still expected of a report (docs/36 §2.3): the one
+ * rule of the API and the screens. Cancelled: nothing. An action not done:
+ * open, even if the report was closed before it was added. Every action done:
+ * closed. None that counts: a near miss is closed, an accident is open until
+ * it is closed with why.
+ */
+export function hseEventState(event: Pick<IHseEvent, 'kind' | 'cancelled' | 'closing'> & { actions: readonly Pick<IHseAction, 'doneAt' | 'withdrawn'>[] }): HseEventState {
+  if (event.cancelled) {
+    return 'closed';
+  }
+  const actions = countedHseActions(event);
+  if (actions.length > 0) {
+    return actions.every((action) => action.doneAt !== null) ? 'closed' : 'open';
+  }
+  return event.kind === HseEventKind.ACCIDENT && event.closing === null ? 'open' : 'closed';
 }
 
 /** The `occurredAt` the API keeps: a time ahead of its clock, within `clockSkewMs`, becomes its now — never a report dated in the future. */

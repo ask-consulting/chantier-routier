@@ -19,11 +19,11 @@ describe('the planning routes', () => {
       { execute: command } as unknown as CommandBus,
     );
 
-    await controller.find('ws-1');
+    await controller.find(true, 'ws-1');
     await controller.initialize('org-1', 'ws-1', { templateId: 'tpl' });
     await controller.remove('ws-1');
 
-    expect(query.mock.calls[0]?.[0]).toEqual(new GetWorksitePlanQuery('ws-1'));
+    expect(query.mock.calls[0]?.[0]).toEqual(new GetWorksitePlanQuery('ws-1', true));
     expect(command.mock.calls[0]?.[0]).toEqual(
       new InitializeWorksitePlanCommand('org-1', 'ws-1', { templateId: 'tpl' }),
     );

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type { ICancelPurchaseOrder, ICreateDelivery, ICreatePurchaseOrder } from '@chantia/shared';
 import {
   endPurchaseOrder,
@@ -37,7 +38,7 @@ export function useSupplierOptions() {
 
 export function useIssuePurchaseOrder(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (data: ICreatePurchaseOrder) => issuePurchaseOrder(worksiteId, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.all }),
   });
@@ -56,8 +57,14 @@ export function useEndPurchaseOrder() {
 /** The order, its list and its deliveries are read again. */
 export function useRecordDelivery() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: ({ orderId, data }: { orderId: string; data: ICreateDelivery }) => recordDelivery(orderId, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: purchaseKeys.all }),
   });
+}
+
+/** Reads the orders and their deliveries again, when one may have been recorded without our knowing. */
+export function useRefreshPurchases(): () => void {
+  const queryClient = useQueryClient();
+  return () => void queryClient.invalidateQueries({ queryKey: purchaseKeys.all });
 }

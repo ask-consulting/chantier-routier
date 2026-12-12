@@ -60,7 +60,7 @@ describe('useLoginForm', () => {
   it.each([
     ['a wrong password', new ApiError(401, 'Invalid credentials')],
     ['an unknown address', new ApiError(401, 'Invalid credentials')],
-    ['something unexpected', new Error('network down')],
+    ['an address it cannot read', new ApiError(400, 'email must be an email')],
   ])('says only "invalid credentials" for %s', async (_label, thrown) => {
     session.signIn.mockRejectedValue(thrown);
     const { result } = renderHook(() => useLoginForm());
@@ -68,6 +68,20 @@ describe('useLoginForm', () => {
     await act(async () => await result.current.submit(SUBMIT));
 
     expect(result.current.error).toBe('invalidCredentials');
+  });
+
+  it.each([
+    ['no answer', new Error('Network Error'), 'unreachable'],
+    ['a fault of the server', new ApiError(503, 'x'), 'unreachable'],
+    ['an answer too late', new ApiError(408, 'x'), 'unreachable'],
+    ['too many tries', new ApiError(429, 'x'), 'tooMany'],
+  ])('never calls the password wrong on %s', async (_label, thrown, said) => {
+    session.signIn.mockRejectedValue(thrown);
+    const { result } = renderHook(() => useLoginForm());
+
+    await act(async () => await result.current.submit(SUBMIT));
+
+    expect([result.current.error, result.current.pending]).toEqual([said, false]);
   });
 
   /**

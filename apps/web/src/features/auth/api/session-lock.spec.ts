@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SESSION_CALL_TIMEOUT_MS, underSessionLock } from './session-lock';
+import { SESSION_CALL_TIMEOUT_MS } from '@/shared/api/session-call';
+import { underSessionLock } from './session-lock';
 
 /** A Web Locks stand-in: one holder at a time per name, the others queued in order. */
 function fakeLocks() {
@@ -55,7 +56,7 @@ describe('underSessionLock', () => {
     await expect(underSessionLock(async () => 'plain')).resolves.toBe('plain');
   });
 
-  it('abandons a call that never answers after 15 s — and the next tab gets the lock', async () => {
+  it('abandons a call that never answers after its limit — and the next tab gets the lock', async () => {
     vi.stubGlobal('navigator', { locks: fakeLocks() });
     // The fallback path, so that fake timers drive the deadline.
     vi.stubGlobal('AbortSignal', { timeout: undefined });
@@ -80,11 +81,13 @@ describe('underSessionLock', () => {
     await expect(next).resolves.toBe('renewed');
   });
 
-  it('counts the 15 s from when the lock is held, with the platform’s own timeout where there is one', async () => {
+  it('counts that limit from when the lock is held, with the platform’s own timeout where there is one', async () => {
     vi.stubGlobal('navigator', {});
     const timeout = vi.fn(() => new AbortController().signal);
     vi.stubGlobal('AbortSignal', { timeout });
     await underSessionLock(async (signal) => signal);
-    expect(timeout).toHaveBeenCalledWith(15_000);
+    expect(timeout).toHaveBeenCalledWith(SESSION_CALL_TIMEOUT_MS);
+    // Longer than the API takes to wake up.
+    expect(SESSION_CALL_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
   });
 });

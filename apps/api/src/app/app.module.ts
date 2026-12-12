@@ -10,6 +10,7 @@ import storageConfig from '@config/storage.config';
 import { IdentityModule } from '@identity/identity.module';
 import { AccessControlModule } from '@shared/auth';
 import { PrismaModule } from '@shared/prisma/prisma.module';
+import { ResendModule } from '@shared/resend';
 import { TenantContextMiddleware, TenantModule } from '@shared/tenant';
 import { ThrottlingModule } from '@shared/throttling';
 import { AccessRequestModule } from './access-request/access-request.module';
@@ -27,6 +28,7 @@ import { ExpenseModule } from './expense/expense.module';
 import { JournalModule } from './journal/journal.module';
 import { ControlChecksModule } from './control-checks/control-checks.module';
 import { HseModule } from './hse/hse.module';
+import { SubcontractModule } from './subcontract/subcontract.module';
 import { ProgressModule } from './progress/progress.module';
 import { ContractModule } from './contract/contract.module';
 import { DaoModule } from './dao/dao.module';
@@ -59,6 +61,8 @@ const ENV = process.env.NODE_ENV;
     PrismaModule,
     // Guards every route by default; a route opts out with `@Public()`.
     AccessControlModule,
+    // After the guards: a creation that arrives twice for one sending runs once.
+    ResendModule,
     // Profiles and accesses: what the guard above checks each caller against.
     AccessModule,
     // Registers ThrottlerGuard globally as a *provider*, not as a global guard:
@@ -82,6 +86,7 @@ const ENV = process.env.NODE_ENV;
     JournalModule,
     ControlChecksModule,
     HseModule,
+    SubcontractModule,
     ProgressModule,
     ContractModule,
     DaoModule,

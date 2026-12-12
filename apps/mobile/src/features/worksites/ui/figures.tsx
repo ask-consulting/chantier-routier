@@ -38,7 +38,8 @@ export function Figures({ accountId, id }: { accountId: string; id: string }) {
   return (
     <View style={{ gap: space.md }}>
       <AppText variant="small">{t('worksites.detail.figures.asOf', { date: formatDay(asOf, locale) })}</AppText>
-      <Gaps gaps={gaps} />
+      {/* Absent for an outside party: no block, never « nothing missing ». */}
+      {gaps ? <Gaps gaps={gaps} /> : null}
       {plan ? <Plan plan={plan} /> : null}
       {materials ? <Materials materials={materials} /> : null}
     </View>
@@ -54,7 +55,7 @@ function Said({ text }: { text: string }) {
 }
 
 /** What was not entered: counts only, the ones that are not nought. */
-function Gaps({ gaps }: { gaps: IWorksiteFigures['gaps'] }) {
+function Gaps({ gaps }: { gaps: NonNullable<IWorksiteFigures['gaps']> }) {
   const { t } = useI18n();
   const lines = (['unvalidatedDays', 'unassignedDays', 'unassignedExpenses'] as const).filter((key) => gaps[key] > 0);
   return (

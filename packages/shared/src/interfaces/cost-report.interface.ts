@@ -36,7 +36,7 @@ export interface IFigureGaps {
   unvalidatedDays: number;
   /** Worker-days worked on no task — one per worker and date: counted to the worksite, on the « unassigned » line. */
   unassignedDays: number;
-  /** Expenses not cancelled, on no task. A task with expenses cannot be removed (`onDelete: Restrict`). */
+  /** Expenses not cancelled, on no task — but for a subcontract's payments, which cost no line. A task with expenses cannot be removed (`onDelete: Restrict`). */
   unassignedExpenses: number;
 }
 
@@ -117,7 +117,11 @@ export interface IWorksiteFigures {
   worksiteId: string;
   /** The day it was worked out, in Tunis. */
   asOf: string;
-  gaps: IFigureGaps;
+  /**
+   * What the company has left to enter. Absent: not for the one who reads — a
+   * screen shows nothing of it, never « nothing missing » nor 0.
+   */
+  gaps?: IFigureGaps;
   /** Always there. Optional in the type for the screens written before; to be made required. */
   plan?: IPlanFigures;
   /** Only with `purchase:read` on the worksite. */

@@ -73,9 +73,10 @@ describe('the session routes answer this app only', () => {
   it.each(Object.entries(ROUTES))('%s: this app’s own call goes through — same origin, as JSON, or JSON from an old browser', async (_name, route) => {
     const own: Record<string, string>[] = [{ 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, { 'content-type': 'application/json; charset=utf-8' }];
     for (const headers of own) {
+      server.callApi.mockClear();
       expect((await call(route, headers)).status).not.toBe(403);
+      expect(server.callApi).toHaveBeenCalled();
     }
-    expect(server.callApi).toHaveBeenCalledTimes(2);
   });
 
   it('reads JSON as JSON only — not a type that merely starts the same', () => {
@@ -84,5 +85,18 @@ describe('the session routes answer this app only', () => {
     expect(ask('APPLICATION/JSON;charset=utf-8')).toBeNull();
     expect(ask('application/jsonp')).not.toBeNull();
     expect(ask('application/json-patch+json')).not.toBeNull();
+  });
+});
+
+describe('the last worksite, kept in the browser', () => {
+  const own = { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
+  it.each(['login', 'accept-invitation', 'accept-invitation/existing-account', 'switch'] as const)('%s: forgotten — it may be another company’s', async (name) => {
+    expect((await call(ROUTES[name], own)).headers.get('set-cookie')).toMatch(/chantia\.worksite=;/);
+  });
+
+  it('a session renewed, or a sign-in refused, keeps it', async () => {
+    expect((await call(refresh, own)).headers.get('set-cookie')).toBeNull();
+    server.callApi.mockRejectedValue(new server.ApiCallError(401));
+    expect((await call(login, own)).headers.get('set-cookie')).toBeNull();
   });
 });

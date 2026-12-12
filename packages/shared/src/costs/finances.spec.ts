@@ -211,3 +211,66 @@ describe('the finances by task', () => {
     expect(whole).toBe(60_000 + 40_000 + 300_000 + 5_000 + 40 * 45_000 + 2 * toDate);
   });
 });
+
+describe('the subcontracts in the cost (docs/35 §3.5)', () => {
+  const contract = (amount: number, certified: number, taskIds: string[] = ['a']) => ({ amount, certified, taskIds });
+  const post = (over: Partial<WorksiteFinanceInputs>) => {
+    const finances = worksiteFinances(inputs(over));
+    return { finances, one: finances.posts.find((line) => line.post === CostPost.SUBCONTRACTING)! };
+  };
+  const without = worksiteFinances(inputs());
+
+  it('costs what is certified, commits the rest, beside the payments of no contract', () => {
+    const { finances, one } = post({ subcontracts: [contract(8_000_000, 3_000_000), contract(1_000_000, 0)] });
+    expect(one).toMatchObject({ costToDate: 300_000 + 3_000_000, committed: 5_000_000 + 1_000_000 });
+    expect(finances.costToDate).toBe(without.costToDate + 3_000_000);
+    expect(finances.committed).toBe(without.committed + 6_000_000);
+  });
+
+  it('forecasts a contract at its amount, only the rest at the current pace', () => {
+    const { finances } = post({ subcontracts: [contract(8_000_000, 3_000_000)] });
+    expect(finances.forecastCost).toBe(without.costToDate * 2 + 8_000_000);
+  });
+
+  it('forecasts the budget with no progress, never below the rest and the contracts; none without a budget', () => {
+    const at = (totalBudget: number | null) => post({ progress: 0, totalBudget, subcontracts: [contract(8_000_000, 0)] }).finances.forecastCost;
+    expect(at(90_000_000)).toBe(90_000_000);
+    expect(at(1_000)).toBe(without.costToDate + 8_000_000);
+    expect(at(null)).toBeNull();
+  });
+
+  it('stopped by an amendment down to what is certified: nothing left to commit, forecast at it', () => {
+    const { finances, one } = post({ subcontracts: [contract(3_000_000, 3_000_000)] });
+    expect(one.committed).toBe(0);
+    expect(finances.forecastCost).toBe(without.costToDate * 2 + 3_000_000);
+  });
+
+  it('never commits below 0 when more is certified than the amount, and forecasts the larger', () => {
+    const { finances, one } = post({ subcontracts: [contract(2_000_000, 3_000_000)] });
+    expect(one).toMatchObject({ costToDate: 300_000 + 3_000_000, committed: 0 });
+    expect(finances.forecastCost).toBe(without.costToDate * 2 + 3_000_000);
+  });
+
+  it('at 100 %, forecasts what is still to certify over the cost to date; completed, the cost to date itself', () => {
+    const open = post({ progress: 100, subcontracts: [contract(8_000_000, 3_000_000)] }).finances;
+    expect(open.forecastCost).toBe(open.costToDate + 5_000_000);
+    const { finances, one } = post({ progress: 100, completed: true, subcontracts: [contract(8_000_000, 3_000_000), contract(1_000_000, 0)] });
+    expect(one.committed).toBe(0);
+    expect(finances.forecastCost).toBe(finances.costToDate);
+  });
+
+  it('puts a contract of one line on it, of several on the unassigned line; the lines add up to the worksite', () => {
+    const line = (id: string, children: IWorksiteTask[] = [], progress = 50) => ({ id, label: id, progress, children, plannedStart: null, plannedEnd: null }) as unknown as IWorksiteTask;
+    const over = { subcontracts: [contract(8_000_000, 3_000_000, ['a']), contract(1_000_000, 400_000, ['a', 'b'])] };
+    const rows = taskFinances({ ...inputs(over), tree: [line('lot', [line('a'), line('b')])] });
+    const row = (id: string | null) => rows.find((one) => one.taskId === id)!;
+    const sub = (id: string | null) => row(id).posts.find((one) => one.post === CostPost.SUBCONTRACTING)!;
+    expect(sub('a')).toMatchObject({ costToDate: 3_000_000, committed: 5_000_000 });
+    expect(sub('b')).toMatchObject({ costToDate: 0, committed: 0 });
+    expect(sub('lot')).toMatchObject({ costToDate: 3_000_000, committed: 5_000_000 });
+    expect(sub(null)).toMatchObject({ costToDate: 300_000 + 400_000, committed: 600_000 });
+    expect(row('a').forecastCost).toBe(8_000_000);
+    expect(row('lot').forecastCost).toBe(8_000_000);
+    expect(row('lot').costToDate + row(null).costToDate).toBe(worksiteFinances(inputs(over)).costToDate);
+  });
+});

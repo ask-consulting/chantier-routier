@@ -183,11 +183,11 @@ describe('the rates are the pay’s, through HTTP', () => {
       // A day that does not exist, or written otherwise, before any comparison
       // with today: refused by the body's rules, which name the nested object.
       for (const effectiveFrom of ['2999-02-30', '2999-2-01', '2999-02-01T00:00:00Z']) {
-        await refused({ pay: { ...MONTHLY, effectiveFrom } }, 'pay');
+        await refused({ pay: { ...MONTHLY, effectiveFrom } }, 'pay.effectiveFrom');
       }
       await refused({ pay: { ...MONTHLY, effectiveFrom: '2020-01-01' } }, 'pay.effectiveFrom');
       await refused({ pay: { ...MONTHLY, rate: 0 } }, 'pay.rate');
-      await refused({ pay: { ...MONTHLY, payBasis: 'week' } }, 'pay');
+      await refused({ pay: { ...MONTHLY, payBasis: 'week' } }, 'pay.payBasis');
 
       for (const caller of [c.budget, c.payOnAList]) {
         expect((await send(caller.token, 'PATCH', `/workers/${zied.id}`, { pay: MONTHLY })).statusCode).toBe(403);

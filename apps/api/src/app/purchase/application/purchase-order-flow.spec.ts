@@ -3,6 +3,7 @@ import { IPurchaseOrder, MaterialUnit, PurchaseOrderStatus } from '@chantia/shar
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import {
   PurchaseOrderAlreadyCancelledException,
+  PurchaseOrderClientIdTakenException,
   PurchaseOrderDeliveredException,
   PurchaseOrderNotDeliveredException,
   UnknownOrderMaterialException,
@@ -29,6 +30,7 @@ function port(overrides: Partial<PurchaseOrderPort> = {}): PurchaseOrderPort {
     ),
     issue: vi.fn(async () => stored),
     findById: vi.fn(async () => stored),
+    findIssued: vi.fn(async () => null),
     listForWorksite: vi.fn(async () => []),
     end: vi.fn(async (..._args: unknown[]) => ({ ...stored, status: PurchaseOrderStatus.CANCELLED })),
     ...overrides,
@@ -74,6 +76,66 @@ describe('IssuePurchaseOrderHandler', () => {
     await expect(
       new IssuePurchaseOrderHandler(orders).execute(new IssuePurchaseOrderCommand('org-1', 'ws-1', 'u-1', data, true)),
     ).rejects.toThrow(UnknownOrderMaterialException);
+  });
+});
+
+describe('an order sent again under its client key', () => {
+  const asked = { ...data, clientId: 'key', expectedOn: '2026-12-08', notes: ' Avant 8 h ' };
+  const kept = {
+    ...stored,
+    supplierId: 's-1',
+    orderedOn: '2026-12-04',
+    expectedOn: '2026-12-08',
+    notes: 'Avant 8 h',
+    lines: data.lines.map((line, index) => ({ id: `l-${index}`, ...line })),
+  } as unknown as IPurchaseOrder;
+  const issued = (over: { createdById?: string; order?: Partial<IPurchaseOrder> } = {}) => ({ createdById: 'u-1', ...over, order: { ...kept, ...over.order } });
+  const send = (orders: PurchaseOrderPort, over: object = {}) =>
+    new IssuePurchaseOrderHandler(orders).execute(new IssuePurchaseOrderCommand('org-1', 'ws-1', 'u-1', { ...asked, ...over }, true));
+
+  it('takes its id from the company and the key; without one, at random', async () => {
+    const orders = port();
+    for (const over of [{}, {}, { clientId: 'other' }, { clientId: undefined }, { clientId: undefined }]) {
+      expect(await send(orders, over)).toEqual({ order: stored, replayed: false });
+    }
+    const ids = vi.mocked(orders.issue).mock.calls.map(([order]) => order.id);
+    expect(ids[1]).toBe(ids[0]);
+    expect(new Set(ids).size).toBe(4);
+    expect(vi.mocked(orders.findIssued).mock.calls.map(([id]) => id)).toEqual(ids.slice(0, 3));
+  });
+
+  it('is given back before the supplier and the materials are looked at', async () => {
+    const orders = port({ findIssued: vi.fn(async () => issued()), findSupplier: vi.fn(async () => null) });
+    expect(await send(orders)).toEqual({ order: kept, replayed: true });
+    expect(orders.issue).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another author', { createdById: 'u-2' }],
+    ['another worksite', { order: { worksiteId: 'ws-2' } }],
+    ['another supplier', { order: { supplierId: 's-2' } }],
+    ['another day', { order: { orderedOn: '2026-12-03' } }],
+    ['another expected day', { order: { expectedOn: null } }],
+    ['other notes', { order: { notes: null } }],
+    ['a line more', { order: { lines: [...kept.lines, kept.lines[0]!] } }],
+    ['another material', { order: { lines: [kept.lines[0]!, { ...kept.lines[1]!, materialId: 'sand' }] } }],
+    ['another quantity', { order: { lines: [kept.lines[0]!, { ...kept.lines[1]!, quantity: 2.001 }] } }],
+    ['another price', { order: { lines: [kept.lines[0]!, { ...kept.lines[1]!, unitPrice: 50_001 }] } }],
+  ])('is refused when the key holds %s', async (_, over) => {
+    const orders = port({ findIssued: vi.fn(async () => issued(over)) });
+    await expect(send(orders)).rejects.toThrow(PurchaseOrderClientIdTakenException);
+    expect(orders.issue).not.toHaveBeenCalled();
+  });
+
+  it('finds the order of a send that got there first; passes on any other failure', async () => {
+    const down = new Error('down');
+    const issue = vi.fn(async () => Promise.reject(down));
+    const findIssued = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(issued());
+    expect(await send(port({ issue, findIssued }))).toEqual({ order: kept, replayed: true });
+    await expect(send(port({ issue }))).rejects.toBe(down);
+    const keyless = port({ issue });
+    await expect(send(keyless, { clientId: null })).rejects.toBe(down);
+    expect(keyless.findIssued).not.toHaveBeenCalled();
   });
 });
 

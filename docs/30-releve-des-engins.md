@@ -326,6 +326,25 @@ Dans la saisie d'une dépense `fuel` ou `repair`, un choix facultatif « Engin �
 
 **`equipmentId` n'est pas envoyé** tant que l'API ne le prend pas : le champ a son propre drapeau, `EXPENSE_EQUIPMENT_READY`.
 
+**À tenir par l'API avant d'ouvrir ce drapeau, sur le web et le téléphone** (tech lead, 12 décembre 2026) :
+
+1. **L'engin fait partie de ce que nomme une clé.** `equipmentId` entre dans la comparaison des renvois (`RecordedExpense`, `sameExpense`, `askedExpense`). La même clé avec un autre engin, ou sans engin, est un conflit (409), jamais un renvoi identique.
+2. **L'engin se vérifie après la recherche par clé**, comme `workerId`. Un renvoi identique répond donc 200, même si l'affectation a été changée ou supprimée depuis le premier envoi.
+3. **Un seul refus** : 400 `invalid` sur `equipmentId`, avec la même réponse pour un engin inconnu, d'une autre entreprise, d'un autre chantier ou non affecté ce jour-là. Un engin sur une dépense d'un autre type que `fuel` ou `repair` reçoit le même code.
+4. **`GET /worksites/:id/expenses/equipment?on=` suit la même règle que l'écriture** : elle ne propose que les engins que l'écriture accepte ce jour-là.
+
+Les tests, par HTTP, sur l'écriture **et** sur cette route :
+- entre entreprises : l'engin d'une autre entreprise est refusé comme un id inconnu, et n'est jamais proposé ;
+- entre chantiers : un engin de l'entreprise affecté ailleurs ce jour-là est refusé, et n'est pas proposé ;
+- le premier et le dernier jour d'affectation sont acceptés, la veille et le lendemain refusés ;
+- la même clé : identique (200), avec un autre engin (409), sans engin (409), et identique après la suppression de l'affectation (200).
+
+**Un engin sorti du parc** reste permis pour un jour où il était affecté : la facture d'une réparation arrive souvent après son départ.
+
+**Côté base** : une colonne `expenses.equipment_id`, facultative, avec sa clé composée vers l'engin de la même entreprise (ce qui demande un index unique `(id, organization_id)` sur `equipment`) et un CHECK sur le type. Aucune clé vers l'affectation : elle se supprime ou se raccourcit, et la dépense garde son engin. La migration ajoute seulement.
+
+**Dans le coût** : jusqu'au carnet, une dépense qui nomme un engin compte dans les dépenses du chantier, comme avant. Le jour où la ligne par engin arrive (§11.4), elle y passe et quitte les dépenses : jamais les deux.
+
 ### 12.5 Ce qui manque au contrat shared (convenu avec le back)
 
 | # | Manque | Pourquoi | Proposé |

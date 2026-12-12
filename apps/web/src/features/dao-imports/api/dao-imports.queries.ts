@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import { ApiError, type IDaoImport, type IPutDaoProposal, type IValidateDaoImport } from '@chantia/shared';
 import { fetchDaoImport, fetchDaoImports, putDaoProposal, readDaoImportAgain, uploadDaoImport, validateDaoImport } from './dao-imports.api';
 
@@ -36,7 +37,7 @@ function useWritten() {
 
 export function useUploadDaoImport(onProgress?: (share: number) => void) {
   const written = useWritten();
-  return useMutation({ mutationFn: (files: readonly File[]) => uploadDaoImport(files, onProgress), onSuccess: written });
+  return useSendOnce({ mutationFn: (files: readonly File[]) => uploadDaoImport(files, onProgress), onSuccess: written });
 }
 
 export function useReadDaoImportAgain() {

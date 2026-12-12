@@ -9,6 +9,7 @@ import {
   ISaveAccessProfile,
   IUserAccess,
   IUserAccesses,
+  managesHseWithoutReading,
   needsWorksite,
   normalizePermissions,
   permissionsBeyondExternal,
@@ -25,6 +26,7 @@ import {
   BeyondExternalBoundaryException,
   CallerNoLongerActiveException,
   CompanyWideProfileException,
+  HseManageNeedsReadException,
   LastAdministratorException,
   OwnAccessException,
   OwnProfileException,
@@ -148,6 +150,9 @@ export class AccessService implements AccessGrants, AccessSync {
       await this.assertCallerActive(callerId);
       await this.assertMayGrantPrivileges(callerId, data.permissions);
     }
+    if (managesHseWithoutReading(data.permissions)) {
+      throw new HseManageNeedsReadException();
+    }
     const name = data.name.trim();
     if (await this.repository.findProfileIdByName(name)) {
       throw new ProfileNameTakenException(name);
@@ -189,6 +194,10 @@ export class AccessService implements AccessGrants, AccessSync {
         if ((await this.repository.holdsProfile(callerId, id)) && !(await this.repository.holdsAdministratorProfile(callerId))) {
           throw new OwnProfileException();
         }
+      }
+      // An old profile included, only renamed: it is put right when it is next saved (docs/36 §2.3).
+      if (managesHseWithoutReading(data.permissions)) {
+        throw new HseManageNeedsReadException();
       }
       // An outside party holds it: it stays within their boundary, or it would
       // give them what no invitation could.

@@ -11,14 +11,23 @@ export type KnownUser = Pick<IUser, 'id' | 'firstName' | 'lastName' | 'email'> &
 const KEY = 'chantia.session.me';
 const STORE: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
+/** One at a time, in the order asked: a name forgotten just before never takes away the one kept after it. */
+let last: Promise<void> = Promise.resolve();
+function inTurn(work: () => Promise<void>): Promise<void> {
+  last = last.then(work);
+  return last;
+}
+
 export async function rememberUser(user: KnownUser): Promise<void> {
   const { id, firstName, lastName, email, locale } = user;
-  try {
-    // The language too: a phone that starts offline speaks the account's.
-    await SecureStore.setItemAsync(KEY, JSON.stringify({ id, firstName, lastName, email, locale }), STORE);
-  } catch {
-    // Not kept: offline, the next start shows no name — nothing worse.
-  }
+  return inTurn(async () => {
+    try {
+      // The language too: a phone that starts offline speaks the account's.
+      await SecureStore.setItemAsync(KEY, JSON.stringify({ id, firstName, lastName, email, locale }), STORE);
+    } catch {
+      // Not kept: offline, the next start shows no name — nothing worse.
+    }
+  });
 }
 
 export async function knownUser(): Promise<KnownUser | null> {
@@ -30,10 +39,12 @@ export async function knownUser(): Promise<KnownUser | null> {
   }
 }
 
-export async function forgetUser(): Promise<void> {
-  try {
-    await SecureStore.deleteItemAsync(KEY, STORE);
-  } catch {
-    // Nothing more to do.
-  }
+export function forgetUser(): Promise<void> {
+  return inTurn(async () => {
+    try {
+      await SecureStore.deleteItemAsync(KEY, STORE);
+    } catch {
+      // Nothing more to do.
+    }
+  });
 }

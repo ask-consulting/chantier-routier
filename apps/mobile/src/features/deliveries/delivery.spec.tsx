@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import MockAdapter from 'axios-mock-adapter';
-import { I18nManager, Platform } from 'react-native';
+import { Alert, I18nManager, Platform, type AlertButton } from 'react-native';
 import {
   ApiError,
   Locale,
@@ -22,9 +22,10 @@ import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { preparePhoto } from '@/shared/lib/prepare-photo';
 import { fillPhone } from '@/test/phone-full';
-import { holdPreparation, manipulator, picked, resetMocks, router, searchParams } from '@/test/mocks';
+import { goBack, holdPreparation, manipulator, picked, resetMocks, router, searchParams } from '@/test/mocks';
 import { files, File as PhoneFile, holdMoves } from '@/test/file-system';
 import { goOffline, goOnline } from '@/test/network';
+import { pressTwice } from '@/test/press-twice';
 import { forgetAccount, forgetExpired, reopen } from '@/shared/offline/device-store';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { pendingWrites, resumeWrites, stopWrites, writeTicket } from '@/shared/offline/outbox';
@@ -379,6 +380,19 @@ describe('DeliveryScreen, on the API', () => {
     await open(RECEIVER_BLIND);
     expect(await screen.findByText('Vous ne pouvez pas lire les commandes de ce chantier.')).toBeTruthy();
     expect(api.history.get.some((call) => call.url?.includes('/purchase-orders') || call.url?.includes('/deliveries'))).toBe(false);
+  });
+
+  it('pressed twice in the same instant: one reception, never said « not kept »', async () => {
+    const view = await open();
+    await fireEvent.changeText(await screen.findByLabelText(GRAVEL_FIELD), '40');
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg', width: 1200, height: 900 }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+    goOffline();
+    await pressTwice(screen.getByText('Enregistrer la livraison'));
+    expect((await screen.findAllByText(WAITING)).length).toBeGreaterThan(0);
+    expect(pendingWrites()).toBe(1);
+    await view.unmount();
   });
 
   it('flags more than ordered, and refuses an empty truck without a request', async () => {
@@ -915,6 +929,197 @@ describe('DeliveryScreen, on the API', () => {
     await fireEvent.press(screen.getByText('Enregistrer la livraison'));
     await screen.findByText('Une autre réception');
     expect(posts(RECORD_URL).map((call) => JSON.parse(call.data as string).clientId)).toEqual(['key-1', 'key-2']);
+  });
+});
+
+describe('an entry not lost', () => {
+  const typed = () => screen.getByLabelText(GRAVEL_FIELD).props.value as string;
+  /** The orders read again, and the screen drawn with what came. */
+  const again = () =>
+    act(async () => {
+      await client.invalidateQueries({ queryKey: ['deliveries'] });
+      await new Promise((done) => setTimeout(done, 20));
+    });
+  const type = async () => fireEvent.changeText(await screen.findByLabelText(GRAVEL_FIELD), '40');
+  const record = async () => {
+    await type();
+    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
+    await screen.findByText('Livraison de Carrière Ben Arous reçue contre BC-2026-0007.');
+  };
+  const NOT_READ = 'Les commandes n’ont pas pu être relues : voici les dernières lues.';
+  /** A second worksite where the person receives. */
+  const DEPOT = worksite('00000000-0000-4000-8000-0000000000de', 'Dépôt');
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    api.onGet(`${BASE}/my-worksites`).reply(200, [RN7, DEPOT]);
+    api.onPost(RECORD_URL).reply(201, delivered('d-new'));
+  });
+  afterEach(() => alert.mockRestore());
+  /** The answer to the last question asked. */
+  const answer = (label: string) => act(async () => (alert.mock.lastCall![2] as AlertButton[]).find((button) => button.text === label)!.onPress?.());
+
+  it('the server fails when the orders are read again: what is typed stays, the failure is said, and it can be tried again', async () => {
+    await open();
+    await type();
+    api.onGet(ORDERS_URL).reply(500);
+    await again();
+    expect(typed()).toBe('40');
+    expect(screen.getByText(NOT_READ)).toBeTruthy();
+    api.onGet(ORDERS_URL).reply(200, [GRAVEL]);
+    await fireEvent.press(screen.getByText('Réessayer'));
+    await waitFor(() => expect(screen.queryByText(NOT_READ)).toBeNull());
+    expect(typed()).toBe('40');
+  });
+
+  it('the same failure leaves the confirmation', async () => {
+    await open();
+    await record();
+    api.onGet(ORDERS_URL).reply(500);
+    await again();
+    expect(screen.getByText('Livraison de Carrière Ben Arous reçue contre BC-2026-0007.')).toBeTruthy();
+    expect(screen.getByText(NOT_READ)).toBeTruthy();
+  });
+
+  it.each([403, 404])('refused since (%s): the orders are shown no more', async (status) => {
+    await open();
+    await type();
+    api.onGet(ORDERS_URL).reply(status);
+    await again();
+    expect(screen.queryByLabelText(GRAVEL_FIELD)).toBeNull();
+    expect(screen.getByText('Les commandes n’ont pas pu être lues.')).toBeTruthy();
+  });
+
+  it('the order received whole leaves the list: the confirmation stays until it is closed', async () => {
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    api.onGet(ORDERS_URL).reply(200, [BITUMEN]);
+    await record();
+    await again();
+    expect(screen.queryByText('BC-2026-0007 · Carrière Ben Arous')).toBeNull();
+    expect(screen.getByText('Livraison de Carrière Ben Arous reçue contre BC-2026-0007.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Une autre réception'));
+    expect(await screen.findByLabelText('Quantité reçue : Émulsion maison')).toBeTruthy();
+    expect(screen.queryByText(/reçue contre/)).toBeNull();
+  });
+
+  it('the order typed on leaves the list: the form stays on it, and says so', async () => {
+    await open();
+    await type();
+    const said = /Cette commande n’est plus dans la liste/;
+    expect(screen.queryByText(said)).toBeNull();
+    api.onGet(ORDERS_URL).reply(200, [BITUMEN]);
+    await again();
+    expect(typed()).toBe('40');
+    expect(screen.getByText(said)).toBeTruthy();
+  });
+
+  it('another order now first in the list: the form stays on its own, with its figures as just read', async () => {
+    await open();
+    await type();
+    const lines = GRAVEL.lines.map((one) => (one.id === 'l1' ? { ...one, receipt: { ...one.receipt, delivered: 130, remaining: 70 } } : one));
+    api.onGet(ORDERS_URL).reply(200, [{ ...BITUMEN, expectedOn: '2026-12-01' }, { ...GRAVEL, lines }]);
+    await again();
+    expect(typed()).toBe('40');
+    expect(screen.getByText(`Commandé ${ltr('200 t')} · déjà reçu ${ltr('130 t')}`)).toBeTruthy();
+  });
+
+  it('another order chosen: asked first — nothing lost by staying', async () => {
+    await open();
+    await type();
+    await fireEvent.press(screen.getByText('BC-2026-0009 · Bitumes du Sahel'));
+    expect(alert).toHaveBeenCalledWith('Réception non enregistrée', 'Ce que vous avez saisi sera perdu.', expect.anything());
+    await answer('Continuer la saisie');
+    expect(typed()).toBe('40');
+    await answer('Abandonner la saisie');
+    expect(screen.getByLabelText('Quantité reçue : Émulsion maison')).toBeTruthy();
+    // Nothing typed on this one: no question to go back.
+    alert.mockClear();
+    await fireEvent.press(screen.getByText('BC-2026-0007 · Carrière Ben Arous'));
+    expect(alert).not.toHaveBeenCalled();
+    expect(typed()).toBe('');
+  });
+
+  it.each([
+    ['the note’s number', async () => fireEvent.changeText(await screen.findByLabelText('N° du bon de livraison'), 'BL 1')],
+    [
+      'its photo',
+      async () => {
+        await screen.findByLabelText(GRAVEL_FIELD);
+        picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg', width: 1200, height: 900 }];
+        await fireEvent.press(screen.getByText('Prendre'));
+        await screen.findByText('Bon photographié');
+      },
+    ],
+  ])('%s alone is an entry too', async (_what, enter) => {
+    await open();
+    await enter();
+    await fireEvent.press(screen.getByText('BC-2026-0009 · Bitumes du Sahel'));
+    expect(alert).toHaveBeenCalledTimes(1);
+  });
+
+  it('another worksite chosen: asked first; the one already chosen asks nothing', async () => {
+    await open({ accesses: [{ ...RECEIVER.accesses[0], worksiteIds: [RN7.id, DEPOT.id] }] });
+    api.onGet(`${BASE}/worksites/${DEPOT.id}/purchase-orders`).reply(200, []);
+    api.onGet(`${BASE}/worksites/${DEPOT.id}/deliveries`).reply(200, []);
+    await type();
+    await fireEvent.press(screen.getByText('RN7 nord'));
+    await fireEvent.press(screen.getByText('BC-2026-0007 · Carrière Ben Arous'));
+    expect(alert).not.toHaveBeenCalled();
+    expect(typed()).toBe('40');
+    await fireEvent.press(screen.getByText('Dépôt'));
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(typed()).toBe('40');
+    await answer('Abandonner la saisie');
+    expect(await screen.findByText('Aucune commande attendue sur ce chantier.')).toBeTruthy();
+    // No form there, so nothing to lose.
+    await fireEvent.press(screen.getByText('RN7 nord'));
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect((await screen.findByLabelText(GRAVEL_FIELD)).props.value).toBe('');
+  });
+
+  it('the last worksite worked on changes meanwhile: the entry stays on its own', async () => {
+    await open({ accesses: [{ ...RECEIVER.accesses[0], worksiteIds: [RN7.id, DEPOT.id] }] });
+    await type();
+    mockStore.set('chantia.attendance.worksite', JSON.stringify({ accountId: 'u1', worksiteId: DEPOT.id }));
+    await again();
+    expect(typed()).toBe('40');
+  });
+
+  it('back while the photo is on its way to the queue: no question, the reception is recorded', async () => {
+    const left = jest.fn();
+    await open();
+    await type();
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg', width: 1200, height: 900 }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+    const release = holdMoves();
+    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
+    goBack(left);
+    expect(alert).not.toHaveBeenCalled();
+    expect(left).toHaveBeenCalledTimes(1);
+    await act(async () => release());
+    expect(await screen.findByText('Une autre réception')).toBeTruthy();
+  });
+
+  it('back: asked while something is typed, not before, nor once it is recorded', async () => {
+    const left = jest.fn();
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    goBack(left);
+    expect(left).toHaveBeenCalledTimes(1);
+    await type();
+    goBack(left);
+    expect(left).toHaveBeenCalledTimes(1);
+    await answer('Continuer la saisie');
+    expect(left).toHaveBeenCalledTimes(1);
+    await answer('Abandonner la saisie');
+    expect(left).toHaveBeenCalledTimes(2);
+    alert.mockClear();
+    await record();
+    goBack(left);
+    expect(left).toHaveBeenCalledTimes(3);
+    expect(alert).not.toHaveBeenCalled();
   });
 });
 

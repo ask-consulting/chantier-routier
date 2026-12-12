@@ -1,5 +1,4 @@
 import { ApiError, HSE_ERRORS } from '@chantia/shared';
-import { NetworkError } from '@/shared/api/http-client';
 
 /**
  * The API's codes said by their own words, as the web says them (#717). A
@@ -20,19 +19,18 @@ const BY_CODE: Record<string, string> = {
 };
 
 /**
- * A cancel's or a correction's refusal as a message key: offline and any
- * refusal this screen does not know have the form's own words, never a raw code.
+ * A cancel's or a correction's refusal as a message key. No answer, or a
+ * server error: it may have been done, and the list is read again. A refusal
+ * this screen does not know has the form's own words, never a raw code.
  */
 export function refusalKey(error: unknown, form: 'cancelForm' | 'correctForm'): string {
-  if (error instanceof NetworkError) return `hse.${form}.offline`;
-  if (error instanceof ApiError) {
-    const known = (error.fields ?? []).map((one) => BY_CODE[one.code]).find((key) => key !== undefined);
-    if (known) return known;
-    // Every 409 — `form.errors.stale`, none, or a code this phone does not know — is a change in between: read again.
-    if (error.status === 409) return 'hse.stale';
-    // A refusal of a field this screen has no words for: said as such, as the web — never « n’a pas abouti ».
-    if (error.status === 400) return 'hse.invalid';
-    // Unknown, of another worksite or company: the API answers alike, and so does the phone — never which.
-  }
+  if (!(error instanceof ApiError) || error.status >= 500 || error.status === 408) return 'hse.noAnswer';
+  const known = (error.fields ?? []).map((one) => BY_CODE[one.code]).find((key) => key !== undefined);
+  if (known) return known;
+  // Every 409 — `form.errors.stale`, none, or a code this phone does not know — is a change in between: read again.
+  if (error.status === 409) return 'hse.stale';
+  // A refusal of a field this screen has no words for: said as such, as the web — never « n’a pas abouti ».
+  if (error.status === 400) return 'hse.invalid';
+  // Unknown, of another worksite or company: the API answers alike, and so does the phone — never which.
   return `hse.${form}.failed`;
 }

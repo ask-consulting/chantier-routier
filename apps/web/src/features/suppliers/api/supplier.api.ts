@@ -1,9 +1,10 @@
 import type { ICreateSupplier, ISupplier, IUpdateSupplier } from '@chantia/shared';
-import { apiFetch, type Paginated } from '@/shared/api/http-client';
+import { apiFetch, createOnce, type Paginated } from '@/shared/api/http-client';
 
 /** The supplier endpoints, and the only place they live. */
 
 export interface SupplierListParams {
+  page?: number;
   /** Free text over the name, the tax id and the phone — matched server-side. */
   search?: string;
   /** Every supplier in one page — what a picker needs. */
@@ -17,6 +18,9 @@ export const supplierKeys = {
 
 export function fetchSuppliers(params?: SupplierListParams): Promise<Paginated<ISupplier>> {
   const query = new URLSearchParams();
+  if (params?.page) {
+    query.set('page', String(params.page));
+  }
   if (params?.search?.trim()) {
     query.set('search', params.search.trim());
   }
@@ -27,8 +31,9 @@ export function fetchSuppliers(params?: SupplierListParams): Promise<Paginated<I
   return apiFetch<Paginated<ISupplier>>(`/suppliers${suffix}`);
 }
 
-export function createSupplier(payload: ICreateSupplier): Promise<ISupplier> {
-  return apiFetch<ISupplier>('/suppliers', { method: 'POST', data: payload });
+/** `null`: recorded, its answer lost. */
+export function createSupplier(payload: ICreateSupplier): Promise<ISupplier | null> {
+  return createOnce<ISupplier>('/suppliers', payload);
 }
 
 export function updateSupplier(id: string, payload: IUpdateSupplier): Promise<ISupplier> {

@@ -14,3 +14,9 @@ configure({ asyncUtilTimeout: 5_000 });
 // `server-only` refuses to load outside React's server build; the tests run the
 // server modules in Node, where that guard has nothing to guard.
 vi.mock('server-only', () => ({}));
+
+// jsdom has no layout, and so no scrolling to an element: nothing happens, as
+// for one already on screen. A test that cares puts a spy in its place.
+if (typeof Element !== 'undefined') {
+  Element.prototype.scrollIntoView ??= () => undefined;
+}

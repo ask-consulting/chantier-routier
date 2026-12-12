@@ -25,6 +25,24 @@ describe('what the large-text check says', () => {
     await view.unmount();
   });
 
+  it('two buttons with words on a row that does not wrap', async () => {
+    const pair = (flexWrap?: 'wrap') => (
+      <View style={{ flexDirection: 'row', flexWrap }}>
+        <Pressable accessibilityRole="button">
+          <Text>Annuler</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button">
+          <Text>Confirmer</Text>
+        </Pressable>
+      </View>
+    );
+    const view = await render(pair());
+    expect(largeTextProblems()).toEqual(['buttons on a row that does not wrap: « Annuler » « Confirmer »']);
+    await view.rerender(pair('wrap'));
+    expect(largeTextProblems()).toEqual([]);
+    await view.unmount();
+  });
+
   it('a fixed height around a text, and a text held small', async () => {
     const view = await render(
       <View style={{ height: 30 }}>

@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
+import { SessionChangedError } from './http-client';
 
 /**
  * The app's one cache of what the API answered. Emptied whenever the account
@@ -8,6 +9,7 @@ import { QueryClient } from '@tanstack/react-query';
 export const queryClient = new QueryClient({
   defaultOptions: {
     // Once again on failure: a worksite's network drops, a second try often passes.
-    queries: { retry: 1, staleTime: 30_000 },
+    // Never for a session that gave way to another: asked again, it would be the next account's.
+    queries: { retry: (failed, error) => failed < 1 && !(error instanceof SessionChangedError), staleTime: 30_000 },
   },
 });

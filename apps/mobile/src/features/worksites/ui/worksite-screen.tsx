@@ -183,7 +183,10 @@ function Profile({ accountId, worksite, keptAt }: { accountId: string; worksite:
             <Button onPress={() => router.push({ pathname: '/equipment-day', params: { worksite: worksite.id } })}>{t('equipmentDay.enter')}</Button>
           ) : null}
           {HSE_READY && seesSafety ? (
-            <Button onPress={() => router.push({ pathname: '/hse-events', params: { worksite: worksite.id } })}>{t('hse.read.open')}</Button>
+            <>
+              <Button onPress={() => router.push({ pathname: '/hse-events', params: { worksite: worksite.id } })}>{t('hse.read.open')}</Button>
+              <Button onPress={() => router.push({ pathname: '/hse-talks', params: { worksite: worksite.id } })}>{t('hse.talks.open')}</Button>
+            </>
           ) : null}
           {seesContacts ? (
             <Button onPress={() => router.push({ pathname: '/client-contacts', params: { worksite: worksite.id } })}>{t('clientContacts.open')}</Button>

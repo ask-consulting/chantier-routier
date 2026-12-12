@@ -27,6 +27,7 @@ export function ClientDrawer({
   onClose: () => void;
 }) {
   const t = useTranslations('clients');
+  const tCommon = useTranslations('common');
   const tType = useTranslations('clientType');
   const locale = useLocale();
   const form = useClientForm(client);
@@ -48,6 +49,7 @@ export function ClientDrawer({
       closeLabel={t('close')}
       onClose={close}
       busy={form.pending}
+      notice={form.error && <Alert tone={form.error === 'maybeSaved' ? 'signal' : 'danger'}>{form.error === 'maybeSaved' ? tCommon('maybeSaved') : t(`error.${form.error}`)}</Alert>}
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={close} disabled={form.pending}>
@@ -76,9 +78,7 @@ export function ClientDrawer({
         }}
         className="flex flex-col gap-section"
       >
-        {form.error && <Alert tone="danger">{t(`error.${form.error}`)}</Alert>}
-
-        <fieldset className="flex flex-col gap-stack">
+        <fieldset className="flex min-w-0 flex-col gap-stack">
           <legend className="mb-2 text-sm font-semibold">{t('identity')}</legend>
 
           <Select
@@ -89,7 +89,7 @@ export function ClientDrawer({
           />
 
           {isPerson ? (
-            <div className="grid gap-stack sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
               <Field
                 label={t('lastName')}
                 required
@@ -123,7 +123,7 @@ export function ClientDrawer({
           )}
         </fieldset>
 
-        <fieldset className="flex flex-col gap-stack">
+        <fieldset className="flex min-w-0 flex-col gap-stack">
           <legend className="mb-2 text-sm font-semibold">{t('billingAddress')}</legend>
           <Field
             label={t('line1')}
@@ -137,7 +137,7 @@ export function ClientDrawer({
             value={form.values.line2}
             onChange={(event) => form.setValue('line2', event.target.value)}
           />
-          <div className="grid gap-stack sm:grid-cols-[8rem_1fr]">
+          <div className="grid grid-cols-1 gap-stack sm:grid-cols-[8rem_minmax(0,1fr)]">
             <Field
               label={t('postalCode')}
               inputMode="numeric"
@@ -160,7 +160,7 @@ export function ClientDrawer({
           />
         </fieldset>
 
-        <fieldset className="flex flex-col gap-stack">
+        <fieldset className="flex min-w-0 flex-col gap-stack">
           <legend className="mb-2 text-sm font-semibold">
             {t('contacts')} <span className="font-normal text-fg-muted">({form.values.contacts.length})</span>
           </legend>

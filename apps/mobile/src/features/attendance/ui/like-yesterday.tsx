@@ -48,11 +48,11 @@ export function LikeYesterday({ accountId, worksiteId, date, today }: { accountI
     <View style={[styles.confirm, { borderColor: colors.borderStrong }]}>
       <AppText style={{ fontWeight: '600' }}>{t('likeYesterday.ask', { count: taps.length, day })}</AppText>
       <AppText variant="muted">{today ? t('likeYesterday.note') : t('likeYesterday.unknownDay', { day })}</AppText>
-      <View style={{ flexDirection: 'row', gap: space.sm }}>
-        <Button style={{ flex: 1 }} onPress={() => setAsking(false)}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+        <Button style={{ flexGrow: 1 }} onPress={() => setAsking(false)}>
           {t('likeYesterday.no')}
         </Button>
-        <Button variant="primary" style={{ flex: 1 }} onPress={fill}>
+        <Button variant="primary" style={{ flexGrow: 1 }} onPress={fill}>
           {t('likeYesterday.yes')}
         </Button>
       </View>

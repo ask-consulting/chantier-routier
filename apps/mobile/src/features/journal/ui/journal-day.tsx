@@ -1,5 +1,6 @@
 import { ApiError, Permission, JOURNAL_ENTRY_KIND_LABELS, JOURNAL_WEATHER_LABELS, type IJournalEntry, type IJournalFacts, type IJournalWeather } from '@chantia/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSession } from '@/features/session/session-provider';
@@ -13,6 +14,7 @@ import { AppText, Badge, Button, Card, Screen } from '@/shared/ui/kit';
 import { RemotePhoto } from '@/shared/ui/remote-photo';
 import { fetchJournalDay } from '../api';
 import { forgetDay, keepDay, readDay, type KeptDay, type KeptEntry } from '../offline/kept-day';
+import { DAY_REPORT_READY } from '../report-ready';
 import { correctedBy, formatDay, keptSaid, nextDay, siteTime } from '../model/day';
 import { WeatherForm, WithdrawEntry } from './day-actions';
 
@@ -100,7 +102,7 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
   const withdrawable = (entry: Shown) => open && writes && entry.withdrawnAt === null && (mine(entry) || closes);
 
   return (
-    <Screen>
+    <Screen edges={['bottom']}>
       <View style={styles.row}>
         <Button onPress={() => onDay(nextDay(date, -1))}>{t('journal.dayBefore')}</Button>
         <Button onPress={() => onDay(nextDay(date, 1))} disabled={today}>
@@ -128,6 +130,9 @@ export function JournalDay({ worksiteId, date, onDay }: { worksiteId: string; da
             readAgain();
           }}
         />
+      )}
+      {DAY_REPORT_READY && online && shown && writes && (
+        <Button onPress={() => router.push({ pathname: '/day-report', params: { worksiteId, date } })}>{t('dayReport.prepare')}</Button>
       )}
       {day.data ? (
         <DayPage

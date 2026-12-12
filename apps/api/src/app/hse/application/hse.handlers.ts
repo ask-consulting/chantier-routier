@@ -25,7 +25,8 @@ import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
 import { ACCOUNT_NAMES, AccountNames } from '@shared/accounts/account-names.port';
 import { UNNAMED_AUTHOR } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { HseEventRefusedException, HseReasonRefusedException, HseRequestIdTakenException, HseTeamDateRefusedException } from '../domain/hse.exceptions';
+import { HseEventRefusedException, HsePhotosRefusedException, HseReasonRefusedException, HseRequestIdTakenException, HseTeamDateRefusedException } from '../domain/hse.exceptions';
+import { contentOf, sameContent, text } from '../domain/report-content';
 import { HSE_PORT, HsePort, HseEventRow } from '../domain/hse.port';
 
 /** The caller as the safety routes need them: who, and what the guard loaded. */
@@ -43,7 +44,7 @@ type Reach = 'all' | 'own';
  * author, under `hse:report`, their own — a deleted account none, its id gone.
  * An outside party never sees one in the MVP, whatever its profile says.
  */
-function reachOf(caller: HseCaller, worksiteId: string): Reach {
+export function reachOf(caller: HseCaller, worksiteId: string): Reach {
   if (!caller.external && grantAllows(caller.grant, Permission.HSE_READ, worksiteId)) {
     return 'all';
   }
@@ -54,10 +55,11 @@ function reachOf(caller: HseCaller, worksiteId: string): Reach {
   throw new ForbiddenException(`Missing permission: ${Permission.HSE_READ}`);
 }
 
-/** What a manager reads back of what they changed: everything under `hse:read`, the author's view otherwise. */
-const viewOf = (caller: HseCaller, worksiteId: string): Reach => (grantAllows(caller.grant, Permission.HSE_READ, worksiteId) ? 'all' : 'own');
+/** Correcting and cancelling ask both (docs/36 §2.3), so what comes back is whole. Said as the guard says it. */
+const NOT_A_MANAGER = `Missing permission: ${Permission.HSE_MANAGE}, ${Permission.HSE_READ}`;
 
-async function labels(names: AccountNames, ids: readonly (string | null)[]): Promise<Map<string, string>> {
+/** The accounts' names by id, for the labels shown: an id unknown has none. */
+export async function accountLabels(names: AccountNames, ids: readonly (string | null)[]): Promise<Map<string, string>> {
   const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
   if (wanted.length === 0) {
     return new Map();
@@ -71,7 +73,7 @@ async function labels(names: AccountNames, ids: readonly (string | null)[]): Pro
  * victim's name, no photo, no reason of a change: counts and days only.
  */
 export async function hseEventViews(names: AccountNames, rows: readonly HseEventRow[], reach: Reach): Promise<IHseEvent[]> {
-  const named = await labels(names, rows.flatMap((row) => [row.reportedById, row.cancelledById, ...row.corrections.map((one) => one.byId)]));
+  const named = await accountLabels(names, rows.flatMap((row) => [row.reportedById, row.cancelledById, ...row.corrections.map((one) => one.byId)]));
   const label = (id: string | null): string | null => (id === null ? null : (named.get(id) ?? null));
   const full = reach === 'all';
   return rows.map((row) => ({
@@ -102,8 +104,6 @@ export async function hseEventViews(names: AccountNames, rows: readonly HseEvent
 /** Whether a list names one id twice. */
 const repeated = (ids: readonly string[] | undefined): boolean => (ids ?? []).length !== new Set(ids ?? []).size;
 
-const text = (value: string | null | undefined): string | null => (value !== null && value !== undefined && saysSomething(value) ? value : null);
-
 export class ReportHseEventCommand {
   constructor(
     public readonly organizationId: string,
@@ -117,8 +117,8 @@ export class ReportHseEventCommand {
 /**
  * Takes a report (docs/36 §2), in the order the tech lead set: the right on
  * this worksite first — the guard, and an outside party refused here; then
- * the key, before any rule: the same author's report on this worksite is
- * given back, any other use of it 409; then what the report must say; the
+ * the key, before any rule: the same author's report on this worksite, sent
+ * again as it was, is given back — any other use of it 409; then what the report must say; the
  * victims last, under the lock of their assignment.
  */
 @CommandHandler(ReportHseEventCommand)
@@ -132,7 +132,7 @@ export class ReportHseEventHandler implements ICommandHandler<ReportHseEventComm
     if (caller.external) {
       throw new ForbiddenException(`Missing permission: ${Permission.HSE_REPORT}`);
     }
-    const replay = await this.replayOf(data.requestId, caller, worksiteId);
+    const replay = await this.replayOf(data, caller, worksiteId);
     if (replay) {
       return replay;
     }
@@ -150,30 +150,15 @@ export class ReportHseEventHandler implements ICommandHandler<ReportHseEventComm
       throw new HseEventRefusedException(problems);
     }
 
-    const accident = data.kind === HseEventKind.ACCIDENT;
     try {
-      const row = await this.hse.create({
-        organizationId,
-        worksiteId,
-        requestId: data.requestId,
-        kind: data.kind,
-        severity: accident ? data.severity! : null,
-        occurredAt: new Date(hseOccurredAt(data.occurredAt, now)),
-        taskId,
-        place: text(data.place),
-        // Said something: the body's rule (`PlainText`, required).
-        description: data.description,
-        immediateActions: text(data.immediateActions),
-        reportedById: caller.id,
-        victims: accident ? data.victims! : [],
-        photoIds: data.photoIds ?? [],
-      });
+      const row = await this.hse.create({ organizationId, worksiteId, requestId: data.requestId, reportedById: caller.id, reportedAt: now, ...contentOf(data, now) });
       const [view] = await hseEventViews(this.names, [row], reachOf(caller, worksiteId));
       return { ...view!, replayed: false };
     } catch (error) {
-      // Sent twice at once: the other request took the key first — the same report, given back.
-      if (error instanceof HseRequestIdTakenException) {
-        const raced = await this.replayOf(data.requestId, caller, worksiteId);
+      // Sent twice at once: the other request took the key first, or its photos
+      // under lock before the key is asked — the same report, given back.
+      if (error instanceof HseRequestIdTakenException || error instanceof HsePhotosRefusedException) {
+        const raced = await this.replayOf(data, caller, worksiteId);
         if (raced) {
           return raced;
         }
@@ -182,12 +167,17 @@ export class ReportHseEventHandler implements ICommandHandler<ReportHseEventComm
     }
   }
 
-  private async replayOf(requestId: string, caller: HseCaller, worksiteId: string): Promise<IHseEventCreated | null> {
-    const found = await this.hse.byRequestId(requestId);
+  private async replayOf(data: ICreateHseEvent, caller: HseCaller, worksiteId: string): Promise<IHseEventCreated | null> {
+    const found = await this.hse.byRequestId(data.requestId);
     if (!found) {
       return null;
     }
     if (found.reportedById !== caller.id || found.worksiteId !== worksiteId) {
+      throw new HseRequestIdTakenException();
+    }
+    // Against what it said when made, a correction since or not — never « kept » said of words that were not.
+    const reported = found.version === 1 ? { ...found, victims: found.victims.map((victim) => victim.workerId) } : await this.hse.asReported(found.id);
+    if (!reported || !sameContent(contentOf(data, found.reportedAt), reported)) {
       throw new HseRequestIdTakenException();
     }
     const [view] = await hseEventViews(this.names, [found], reachOf(caller, worksiteId));
@@ -270,7 +260,7 @@ export class CorrectHseEventCommand {
 }
 
 /**
- * Corrects a report (docs/36 §2.1), `hse:manage` on its worksite — checked by
+ * Corrects a report (docs/36 §2.1), `hse:manage` and `hse:read` on its worksite — checked by
  * the guard, an outside party refused here. Then the report: unknown, 404;
  * then why; then what it must say, against the clock of its reporting —
  * corrected ten days on, it is not too old; then, under its lock, the version
@@ -285,7 +275,7 @@ export class CorrectHseEventHandler implements ICommandHandler<CorrectHseEventCo
 
   async execute({ organizationId, caller, worksiteId, eventId, data }: CorrectHseEventCommand): Promise<IHseEvent> {
     if (caller.external) {
-      throw new ForbiddenException(`Missing permission: ${Permission.HSE_MANAGE}`);
+      throw new ForbiddenException(NOT_A_MANAGER);
     }
     const current = await this.hse.event(worksiteId, eventId);
     if (!current) {
@@ -324,7 +314,7 @@ export class CorrectHseEventHandler implements ICommandHandler<CorrectHseEventCo
     if (!row) {
       throw new ResourceNotFoundException('HseEvent', eventId);
     }
-    const [view] = await hseEventViews(this.names, [row], viewOf(caller, worksiteId));
+    const [view] = await hseEventViews(this.names, [row], 'all');
     return view!;
   }
 }
@@ -349,7 +339,7 @@ export class CancelHseEventHandler implements ICommandHandler<CancelHseEventComm
 
   async execute({ organizationId, caller, worksiteId, eventId, data }: CancelHseEventCommand): Promise<IHseEvent> {
     if (caller.external) {
-      throw new ForbiddenException(`Missing permission: ${Permission.HSE_MANAGE}`);
+      throw new ForbiddenException(NOT_A_MANAGER);
     }
     if (!(await this.hse.event(worksiteId, eventId))) {
       throw new ResourceNotFoundException('HseEvent', eventId);
@@ -359,7 +349,7 @@ export class CancelHseEventHandler implements ICommandHandler<CancelHseEventComm
     if (!row) {
       throw new ResourceNotFoundException('HseEvent', eventId);
     }
-    const [view] = await hseEventViews(this.names, [row], viewOf(caller, worksiteId));
+    const [view] = await hseEventViews(this.names, [row], 'all');
     return view!;
   }
 }

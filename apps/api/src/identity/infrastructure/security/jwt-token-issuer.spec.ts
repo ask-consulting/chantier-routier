@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { ExecutionContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
@@ -105,5 +106,23 @@ describe('JwtTokenIssuer', () => {
     expect(issuer.hashToken('abc')).toBe(
       'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
     );
+  });
+
+  it('works out the token of a rotation again — another for anything that changes, the secret included', () => {
+    const rotation = { kind: 'refresh' as const, presented: 't-1', id: 'r-2', sessionId: 's-1', userId: 'u-1', attempt: 'a'.repeat(64) };
+    const minted = issuer.issueRefreshToken(rotation);
+    expect(minted.token).toMatch(/^[\w-]{43}$/);
+    expect(minted.tokenHash).toBe(issuer.hashToken(minted.token));
+    expect(minted.expiresAt.getTime()).toBeGreaterThan(Date.now() + 3_590_000);
+    expect(issuer.tokenFor({ ...rotation })).toBe(minted.token);
+
+    const others = [{ kind: 'switch' as const }, { presented: 't-2' }, { id: 'r-3' }, { sessionId: 's-2' }, { userId: 'u-2' }, { attempt: 'b'.repeat(64) }].map((over) => issuer.tokenFor({ ...rotation, ...over }));
+    const rekeyed = new JwtTokenIssuer(jwt, { getOrThrow: () => ({ accessTokenSecret: `${SECRET}2`, refreshTokenTtl: 3600 }) } as unknown as ConfigService);
+    expect(new Set([minted.token, ...others, rekeyed.tokenFor(rotation)]).size).toBe(8);
+    // Its key is its own: not the secret that signs the access tokens.
+    const { kind, presented, id, sessionId, userId, attempt } = rotation;
+    expect(createHmac('sha256', SECRET).update(JSON.stringify([1, kind, presented, id, sessionId, userId, attempt])).digest('base64url')).not.toBe(minted.token);
+    // Without one, random each time.
+    expect(issuer.issueRefreshToken().token).not.toBe(issuer.issueRefreshToken().token);
   });
 });

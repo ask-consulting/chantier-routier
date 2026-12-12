@@ -34,7 +34,14 @@ describe('the sources of the figures', () => {
 describe('the sources of the finances', () => {
   const prisma = (budget: bigint | null) =>
     ({
-      worksite: { findFirstOrThrow: rows({ id: 'w' }), findMany: rows([{ id: 'w', totalBudget: budget }, { id: 'v', totalBudget: 1n }]) },
+      worksite: { findFirstOrThrow: rows({ id: 'w' }), findMany: rows([{ id: 'w', totalBudget: budget, status: 'in_progress' }, { id: 'v', totalBudget: 1n, status: 'completed' }]) },
+      subcontract: {
+        findMany: rows([
+          { id: 's1', worksiteId: 'w', amount: 800n, tasks: [{ taskId: 't1' }] },
+          { id: 's2', worksiteId: 'w', amount: 100n, tasks: [{ taskId: 't1' }, { taskId: 't2' }] },
+        ]),
+      },
+      subcontractStatement: { findMany: rows([{ subcontractId: 's1', amount: 300n }]) },
       timesheet: {
         findMany: rows([
           { worksiteId: 'w', present: true, hoursWorked: decimal('8'), payMode: 'day', rate: 60_000n, taskId: 't1' },
@@ -63,6 +70,12 @@ describe('the sources of the finances', () => {
         { present: true, hours: 8, payMode: null, rate: null, taskId: null },
       ],
       expenses: [{ type: 'fuel', amount: 20_000 }],
+      // Its last statement; none yet: nothing certified.
+      subcontracts: [
+        { amount: 800, certified: 300, taskIds: ['t1'] },
+        { amount: 100, certified: 0, taskIds: ['t1', 't2'] },
+      ],
+      completed: false,
       purchases: [{ quantity: 40, unitPrice: 45_000 }],
       openOrderLines: [{ ordered: 100, received: 40, unitPrice: 45_000 }],
       equipment: [{ startDate: '2026-12-01', endDate: '2026-12-03', cost: 300, priced: true, taskIds: ['t1'] }],
@@ -79,7 +92,7 @@ describe('the sources of the finances', () => {
     const both = await new CostFinancesRepository(prisma(900_000n)).inputsOf(['w', 'v']);
     expect([...both.keys()]).toEqual(['w', 'v']);
     expect(both.get('w')!.timesheets).toHaveLength(2);
-    expect(both.get('v')).toMatchObject({ totalBudget: 1, timesheets: [{ rate: 1 }], expenses: [], purchases: [], openOrderLines: [], equipment: [], contractItems: [], taskBudgets: [] });
+    expect(both.get('v')).toMatchObject({ totalBudget: 1, timesheets: [{ rate: 1 }], expenses: [], purchases: [], openOrderLines: [], equipment: [], contractItems: [], taskBudgets: [], subcontracts: [], completed: true });
   });
 
   it('reads no budget as none, not 0', async () => {

@@ -18,7 +18,7 @@ export class VictimNotOnWorksiteException extends DomainException {
   }
 }
 
-/** 409, field `requestId`: the key is another author's, or another worksite's — never that row's id. */
+/** 409, field `requestId`: the key is another author's, another worksite's, or was used with another content — never that row's id. */
 export class HseRequestIdTakenException extends DomainException {
   readonly kind: DomainErrorKind = 'conflict';
   constructor() {
@@ -65,5 +65,13 @@ export class HseTeamDateRefusedException extends DomainException {
   constructor(code: string, params?: { max: number }) {
     const message = 'This day is refused';
     super(message, [{ field: 'date', code, message, ...(params ? { params } : {}) }]);
+  }
+}
+
+/** 400: what a safety talk must say, who attended, its sheet — or a page asked wrongly. Every field at once. */
+export class SafetyTalkRefusedException extends DomainException {
+  readonly kind: DomainErrorKind = 'invalid-input';
+  constructor(problems: readonly { field: string; code: string; params?: { max: number } }[]) {
+    super('This safety talk is refused', problems.map((problem) => ({ ...problem, message: `${problem.field} refused` })));
   }
 }

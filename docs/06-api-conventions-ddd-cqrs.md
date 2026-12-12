@@ -110,6 +110,10 @@ pour recalculer hors-ligne. Exemple : `calculateActualCost()` dans
   format `{ field, code, message }`).
 - Ressource absente → `ResourceNotFoundException` (HTTP 404), levée dans les handlers.
 
+Un champ refusé est nommé par son chemin : dans un objet, `pay.effectiveFrom` ; dans une liste,
+avec le numéro de la ligne à partir de 0, `lines.1.quantity`. Son code ne porte que le dernier nom, `form.errors.quantity.max`. Une
+réponse liste 50 erreurs au plus.
+
 ## 8. Multi-tenant et autorisation
 
 Chaque ligne métier porte un `organizationId`, qui vient **du token d'accès vérifié**,
@@ -141,6 +145,55 @@ Trois règles à appliquer dans **tout** nouveau module :
   reste le travail du query handler. Une ressource introuvable renvoie `404`, pas `403`.
 
 Détail complet : `09-multi-tenant.md`.
+
+## 8 ter. Une création envoyée deux fois
+
+Une réponse perdue fait renvoyer la même création. La règle, pour toute nouvelle création :
+
+- le client choisit une clé (`clientId` ou `requestId`), une fois par saisie ;
+- même clé, même auteur, même chantier, **même contenu** : 200 et ce qui est déjà enregistré ;
+- tout autre usage de la clé : 409, sans id, et rien n'est écrit. Un contenu corrigé puis renvoyé
+  n'est jamais annoncé comme enregistré ;
+- la clé est regardée après les droits et avant les règles du métier.
+
+Le contenu est comparé par son empreinte (`digestOf`), gardée dans une colonne `request_digest`.
+Une seule exception, la commande : son id vient de la clé (`keyedId`) et son contenu ne change
+jamais, elle est donc comparée à elle-même.
+
+**Pas encore de clé** : l'ouvrier (une colonne, à son tour dans la file des migrations), puis les
+phases et les tâches ajoutées à la main. **Après le MVP** : le fournisseur, l'engin, le client et
+le plan de l'entreprise. En attendant, le §8 quater les couvre en partie.
+
+## 8 quater. Une requête que le navigateur renvoie seul
+
+Quand une connexion casse sans réponse, un navigateur (et Android) peut renvoyer la même requête :
+un seul appui arrive plusieurs fois. Une création qui a sa clé ne s'en soucie pas. Celles qui n'en
+ont pas encore portent `@RunOnce()` : l'ouvrier, le client, le fournisseur, l'engin, le plan de
+l'entreprise et la ligne de planning ajoutée à la main. Un test fixe cette liste.
+
+**Une route n'y entre que si un refus 4xx garantit que rien n'a été écrit** : après un 4xx, l'arrivée
+suivante s'exécute.
+
+Le client tire un UUID **par appel** et l'envoie dans l'en-tête `x-send-id`. Il garde le même
+quand il rejoue lui-même l'appel, après un 401 par exemple. Sans en-tête, ou s'il n'est pas un UUID,
+rien ne change.
+
+La première arrivée s'exécute. Les suivantes attendent qu'elle finisse (15 secondes au plus), puis :
+
+| La première a | Les suivantes reçoivent | Le client |
+|---|---|---|
+| réussi | 409 `request.errors.alreadyRecorded` | le traite comme une réussite, et relit la liste |
+| été refusée (4xx) | leur tour, une par une | comme un premier envoi |
+| échoué autrement (5xx), ou pas fini | 409 `request.errors.maybeRecorded` | relit la liste avant toute nouvelle saisie |
+| un autre contenu ou une autre adresse | 409 `request.errors.keyReused` | tire un identifiant par appel |
+
+L'API ne garde qu'une marque en mémoire, pendant 2 minutes : ni réponse, ni nom, ni contenu. La
+session et les droits sont vérifiés à chaque arrivée, avant la marque. Au-delà de 50 marques par
+compte ou de 5 000 en tout, la requête passe sans protection : un premier envoi n'est jamais refusé.
+
+**Limites.** Un redémarrage de l'API efface les marques, et deux instances ne les partagent pas, y
+compris pendant un déploiement. Un nouvel appui de la personne tire un autre identifiant : rien ne le
+relie au premier. C'est un filet, pas une clé.
 
 ## 8 bis. Nommage en base
 

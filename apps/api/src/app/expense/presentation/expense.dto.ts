@@ -70,6 +70,20 @@ export class RecordExpenseDto implements ICreateExpense {
   @IsUuid()
   @IsOptional()
   workerId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, format: 'uuid', description: 'On a `subcontracting` payment only: the contract it pays, of this worksite (docs/35 §3.4)' })
+  @IsUuid()
+  @IsOptional()
+  subcontractId?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    format: 'uuid',
+    description: 'On a `fuel` or `repair` expense only: the machine it pays, assigned to this worksite on `spentOn` (`GET …/expenses/equipment`)',
+  })
+  @IsUuid()
+  @IsOptional()
+  equipmentId?: string | null;
 }
 
 export class CancelExpenseDto implements ICancelExpense {

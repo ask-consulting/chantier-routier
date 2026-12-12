@@ -327,6 +327,17 @@ describe('a worksite’s quantities, on the API', () => {
     },
   };
 
+  it('what is left to enter not sent (an outside party): no block at all — the planning still there', async () => {
+    const { gaps: _company, ...outside } = FULL;
+    api.onGet(`${BASE}${ONE}`).reply(200, RN7);
+    api.onGet(`${BASE}${FIGURES_URL}`).reply(200, outside);
+    await open(<WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />);
+    await fireEvent.press(await screen.findByText('Grandeurs'));
+    expect(await screen.findByText(/Grave 0\/31,5/)).toBeTruthy();
+    expect(screen.queryByText('À saisir')).toBeNull();
+    expect(screen.queryByText(/Rien ne manque/)).toBeNull();
+  });
+
   it('worksite:read no longer held on this worksite: no « Activité » tab, the feed never asked', async () => {
     api.onGet(`${BASE}${ONE}`).reply(200, RN7);
     await open(<WorksiteScreen id="00000000-0000-4000-8000-0000000007a7" />, FOREMAN.filter((one) => one !== Permission.WORKSITE_READ));

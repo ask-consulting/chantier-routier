@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { grantAllowsCompanyWide, PayBasis, Permission, siteToday, type IWorker } from '@chantia/shared';
 import { useAccessGrant } from '@/features/auth';
 import { ApiError } from '@/shared/api/http-client';
+import { savedNothing } from '@/shared/lib/request-id';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import { fromStoredAmount, toStoredAmount } from '@/shared/lib/currency';
 import { useCreateWorker, useUpdateWorker } from '../api/worker.queries';
@@ -15,7 +16,7 @@ import { payBody, payFailure, payProblem, WORKER_PAY_READY, type CurrentPay, typ
  * A key rather than a sentence, like `use-invite-form`: the hook decides *what
  * happened*, the component decides *how it reads*.
  */
-export type WorkerErrorKey = 'invalidInput' | 'unknown' | 'stale' | 'rateNeedsPayroll';
+export type WorkerErrorKey = 'invalidInput' | 'unknown' | 'stale' | 'maybeSaved' | 'rateNeedsPayroll';
 
 export interface WorkerFormValues {
   name: string;
@@ -157,7 +158,7 @@ export function useWorkerForm(worker: IWorker | null = null, current?: CurrentPa
       if (refused !== null) {
         setPayError(refused);
       } else {
-        setError(toErrorKey(caught));
+        setError(isEditing || savedNothing(caught) ? toErrorKey(caught) : 'maybeSaved');
       }
       return false;
     }

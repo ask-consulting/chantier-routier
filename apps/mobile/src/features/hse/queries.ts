@@ -1,6 +1,6 @@
 import { HseEventKind, type ICancelHseEvent, type ICorrectHseEvent, type IHseEvent } from '@chantia/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { cancelHseEvent, correctHseEvent, fetchHseEvents } from './api';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { cancelHseEvent, correctHseEvent, fetchHseEvents, fetchSafetyTalks } from './api';
 
 const KINDS: readonly string[] = Object.values(HseEventKind);
 
@@ -18,6 +18,20 @@ export function useHseEvents(accountId: string, worksiteId: string, enabled: boo
   return useQuery({
     queryKey: hseEventsKey(accountId, worksiteId),
     queryFn: async ({ signal }) => knownEvents(await fetchHseEvents(worksiteId, signal)),
+    enabled,
+    gcTime: 60_000,
+  });
+}
+
+export const hseTalksKey = (accountId: string, worksiteId: string) => ['hse', accountId, 'talks', worksiteId] as const;
+
+/** The worksite's safety talks, page by page back in time: in memory only, as the reports. */
+export function useSafetyTalks(accountId: string, worksiteId: string, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: hseTalksKey(accountId, worksiteId),
+    queryFn: ({ pageParam, signal }) => fetchSafetyTalks(worksiteId, pageParam, signal),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
     enabled,
     gcTime: 60_000,
   });

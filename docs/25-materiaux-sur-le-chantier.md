@@ -6,7 +6,7 @@ Note de conception, **sans code**. Relue par le back pour le contrat. **Validée
 
 `docs/02` §3.8 demande la **consommation prévue contre réelle, par tâche**, pour faire ressortir les pertes et les vols. Aujourd'hui, on sait :
 
-- **ce qui est prévu** : `task_materials`, les besoins d'une tâche en une matière, dans l'unité de la matière (`ITaskMaterial`, `GET /worksites/:id/task-materials`, `worksite:read`, prix retirés sans `budget:read`) ;
+- **ce qui est prévu** : `task_materials`, les besoins d'une tâche en une matière, dans l'unité de la matière (`ITaskMaterial`, `GET /worksites/:id/task-materials`, `worksite:read`, pas un intervenant extérieur (403, même décision provisoire qu'au §3), prix retirés sans `budget:read`) ;
 - **ce qui est reçu** : les réceptions des commandes (`delivery:record`), additionnées par matière dans le bloc `materials` des grandeurs (`materialFigures`, docs/20). La surconsommation y compare le reçu du **chantier** à la somme des besoins.
 
 Il manque **ce qui est consommé, et sur quelle tâche**. Le chef de chantier le sait le soir : « 12 t de grave sur la couche de base, 3 sacs de ciment sur les bordures ». C'est ce qu'il saisit sur le téléphone, hors réseau si besoin.
@@ -32,7 +32,7 @@ Une ligne, saisie par une personne, pour **une tâche du bas** d'un chantier, **
   - `quantity:record` concerne le métré, les quantités d'ouvrage du contrat.
 
   Les mêler empêcherait de donner l'un sans l'autre.
-- **Lire** les consommations d'un chantier : `worksite:read`, puisque ce sont des grandeurs physiques, comme l'avancement (docs/20).
+- **Lire** les consommations d'un chantier : `worksite:read`, puisque ce sont des grandeurs physiques, comme l'avancement (docs/20). **Pas un intervenant extérieur** (décision provisoire du tech lead, 12 décembre 2026) : 403, comme pour l'équipe des tâches.
 - **Zone commune** : le droit s'ajoute à `Permission`, au catalogue des droits (`permission-catalog.ts`, avec son libellé fr et ar) et aux rôles. Le back porte ce changement ; le front est prévenu, puisque l'écran des profils le liste.
 
 
@@ -41,7 +41,7 @@ Une ligne, saisie par une personne, pour **une tâche du bas** d'un chantier, **
 | Route | Droit | Rôle |
 | --- | --- | --- |
 | `POST /worksites/:id/material-consumptions` | `consumption:record` sur le chantier | Enregistre une consommation. **Idempotente par `clientId`** (UUID du téléphone) : un renvoi après une coupure ne double rien et rend la même ligne. |
-| `GET /worksites/:id/material-consumptions?from=&to=&taskId=` | `worksite:read` | Les consommations du chantier sur une période (31 jours au plus), d'une seule tâche avec `taskId` (facultatif), les plus récentes d'abord, annulées comprises et marquées comme telles. |
+| `GET /worksites/:id/material-consumptions?from=&to=&taskId=` | `worksite:read`, pas un intervenant extérieur | Les consommations du chantier sur une période (31 jours au plus), d'une seule tâche avec `taskId` (facultatif), les plus récentes d'abord, annulées comprises et marquées comme telles. |
 | `POST /material-consumptions/:id/cancel` | `consumption:record` sur le chantier | Annule une consommation (§5). |
 | `POST /material-consumptions/:id/replace` | `consumption:record` sur le chantier | Corrige : annule l'ancienne et crée la nouvelle **dans une seule transaction**, liées par `replacedById`. Corps : `IRecordConsumption`, idempotent par son `clientId`. |
 

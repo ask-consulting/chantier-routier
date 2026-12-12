@@ -295,6 +295,7 @@ export function TaskMaterials({
 }) {
   const t = useTranslations('myWorksites');
   const locale = useLocale() as Locale;
+  const tMaterials = useTranslations('materials');
   const seesMoney = usePermission(Permission.BUDGET_READ, worksiteId);
   const plan = useWorksitePlan(worksiteId);
   const needs = useTaskMaterials(worksiteId);
@@ -306,6 +307,10 @@ export function TaskMaterials({
 
   if (plan.isPending || needs.isPending) {
     return <Skeleton className="h-40 w-full" />;
+  }
+  // Not « nothing planned »: not read.
+  if (needs.isError && !needs.data) {
+    return <Alert tone="danger">{tMaterials('loadError')}</Alert>;
   }
   const phases = plan.data?.tasks ?? [];
   if (phases.length === 0) {

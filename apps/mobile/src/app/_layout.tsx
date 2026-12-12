@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider, useSession } from '@/features/session/session-provider';
+import { SwitchUndoneBanner, SwitchWaiting } from '@/features/session/ui/switch-waiting';
 import { useSplashUntilKnown } from '@/features/session/use-splash-until-known';
 import { I18nProvider, useI18n } from '@/shared/i18n/i18n-provider';
 import { queryClient } from '@/shared/api/query-client';
@@ -31,6 +32,7 @@ import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { dark, light } from '@/shared/theme/tokens';
 import { Notice } from '@/shared/ui/kit';
 import { NotKeptBanner } from '@/shared/offline/not-kept-banner';
+import { AppCover } from '@/shared/ui/app-cover';
 import { TopBanners } from '@/shared/ui/top-banners';
 import { OfflineBanner } from '@/features/pending/offline-banner';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -100,6 +102,8 @@ export default function RootLayout() {
           </AttendanceQueueProvider>
         </SessionProvider>
       </QueryClientProvider>
+      {/* Outside the session: the sign-in screen is covered as the others. */}
+      <AppCover color={colors.surface} />
     </ThemeProvider>
   );
 }
@@ -125,13 +129,16 @@ function Speaking({ children }: { children: React.ReactNode }) {
 }
 
 function Screens() {
-  const { status, accountKey } = useSession();
+  const { status, accountKey, switchWaiting } = useSession();
   const { ready, restartNeeded, t } = useI18n();
   useSplashUntilKnown(status, ready);
   if (status === 'loading' || !ready) {
     return null;
   }
   const signedIn = status === 'signed-in';
+  if (signedIn && switchWaiting) {
+    return <SwitchWaiting />;
+  }
   return (
     <>
       {/* Below the status bar, once for them all — and nothing when none is shown. */}
@@ -140,6 +147,7 @@ function Screens() {
         {restartNeeded && <Notice>{t('app.restartForLanguage')}</Notice>}
         {/* The network lost, the writes waiting or to take up again: said above every screen of the account. */}
         {signedIn && <OfflineBanner />}
+        {signedIn && <SwitchUndoneBanner />}
         {/* Entries the phone could not keep: in memory only, until sent. */}
         {signedIn && <NotKeptBanner />}
         {/* Writes given up past seven days — taps of the roll call, receptions: said on every screen until read. */}
@@ -164,11 +172,13 @@ function Screens() {
             <Stack.Screen name="expense" options={{ title: t('screens.expense'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="delivery" options={{ title: t('screens.delivery'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="journal" options={{ title: t('screens.journal'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="day-report" options={{ title: t('screens.dayReport'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="journal-day" options={{ title: t('screens.journalDay'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="progress" options={{ title: t('screens.progress'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="quantities" options={{ title: t('screens.quantities'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="consumption" options={{ title: t('screens.consumption'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="equipment-day" options={{ title: t('screens.equipmentDay'), headerBackTitle: t('screens.back') }} />
+            <Stack.Screen name="direction" options={{ title: t('screens.direction'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="devices" options={{ title: t('screens.devices'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="my-reimbursements" options={{ title: t('screens.myReimbursements'), headerBackTitle: t('screens.back') }} />
             <Stack.Screen name="pending" options={{ title: t('screens.pending'), headerBackTitle: t('screens.back') }} />

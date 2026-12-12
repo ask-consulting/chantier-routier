@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import {
   FigureAlertKind,
   Permission,
+  spentShare,
   type IFigureAlert,
   type IFinanceAlert,
   type IWorksiteFigures,
@@ -16,7 +17,7 @@ import type { Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 import { usePermission } from '@/features/auth';
 import { useFigures, useFinances } from '../api/cost.queries';
-import { byGravity, figuresByGravity, FIGURE_GAP_LINKS, FINANCE_GAP_LINKS, materialName, spentShare } from '../model/cost-view';
+import { byGravity, figuresByGravity, FIGURE_GAP_LINKS, FINANCE_GAP_LINKS, materialName } from '../model/cost-view';
 
 /**
  * A worksite's dashboard (docs/20, screen 1). The figures — progress, dates,
@@ -79,7 +80,7 @@ function FiguresPanel({ worksiteId, latePenalty }: { worksiteId: string; latePen
             ))}
           </ul>
         )}
-        <Gaps gaps={gaps} links={FIGURE_GAP_LINKS} />
+        {gaps && <Gaps gaps={gaps} links={FIGURE_GAP_LINKS} />}
       </CardBody>
     </Card>
   );

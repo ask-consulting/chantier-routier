@@ -67,6 +67,58 @@ qui a `hse:read`, comme une correction de pointage. Une déclaration faite par e
 L'événement a un état calculé : `open` tant qu'une suite n'est pas faite (ou qu'aucune n'a
 été décidée sur un accident), `closed` sinon. Clore sans suite un accident demande un motif.
 
+### 2.3 Le contrat des suites et de la clôture (validé à titre provisoire par le tech lead, le 12 décembre 2026)
+
+Les routes et les types sont déjà dans `hse.interface.ts`. Ce qui suit précise ou **change** ce contrat.
+
+**Les routes**, toutes sous `/worksites/:worksiteId/hse-events`, avec `hse:manage` et `hse:read` :
+
+| Route | Réponse |
+|---|---|
+| `POST /:eventId/actions` | 201, la déclaration relue, `replayed: false` ; le même `requestId` du même auteur : 200, `replayed: true` |
+| `POST /:eventId/actions/:actionId/done` | 200, la déclaration relue |
+| `POST /:eventId/actions/:actionId/withdraw` | 200, la déclaration relue |
+| `POST /:eventId/close` | 200, la déclaration relue |
+| `GET /owners` | `IHseOwner[]`, par nom, sans cache |
+
+**L'ordre des refus**, le même partout :
+1. 404 pour un chantier hors de portée ; 403 sans le droit, ou pour un intervenant extérieur ; 404 pour une déclaration ou une suite qui n'est pas de ce chantier.
+2. Le renvoi d'une demande déjà prise : 200, rien n'est écrit. Les règles de la demande ne sont pas relues : une suite pour le jour même, renvoyée après minuit, reste un 200.
+3. Une déclaration annulée : 409 `form.errors.stale`, sur `updatedAt`, comme une correction.
+4. Les règles de la demande.
+
+**Ce qui change dans shared**
+1. **« Fait » renvoyé par la même personne** : 200, sans effet, au lieu de 409. Par quelqu'un d'autre : 409 `actionAlreadyDone`, comme aujourd'hui. Une réponse perdue ne montre donc plus d'erreur.
+2. **Une clôture renvoyée par la même personne avec le même motif** : 200, sans effet. Un autre motif ou une autre personne : 409 `notClosable`.
+3. **Une suite décidée par erreur se retire, avec un motif.** On ne la marque jamais « faite » : le registre dirait qu'une mesure a été prise alors que non.
+   - `{ reason }`, obligatoire, 500 au plus (`reasonRequired`, `reasonTooLong`).
+   - Seulement si elle n'est pas faite : sinon 409 `actionAlreadyDone`.
+   - La ligne reste lisible, jamais supprimée : `IHseAction.withdrawn?: IHseChange | null` dit quand, par qui et pourquoi. Le motif est `null` sans `hse:read`.
+   - Renvoyé par la même personne avec le même motif : 200, sans effet. Un autre motif, une autre personne, ou « fait » sur une suite retirée : 409 `actionWithdrawn`, sur `actionId`.
+4. **`hseEventState(event)`**, une fonction de shared, pour que l'API et les écrans disent la même chose. Une suite retirée n'y compte pas : toutes retirées, c'est comme s'il n'y en avait aucune. `countedHseActions(event)` donne celles qui comptent, pour que le web et le téléphone affichent le même « faites sur total » (demande du mobile).
+   - annulée : `closed`, plus rien n'est attendu ;
+   - une suite au moins n'est pas faite : `open`, même si la déclaration avait été close ;
+   - des suites, toutes faites : `closed` ;
+   - aucune suite : un presqu'accident est `closed`, un accident est `open` jusqu'à sa clôture.
+5. **Clore** suit la même règle : un accident dont toutes les suites sont retirées peut être clos, avec un motif. S'il l'était déjà, il redevient `closed` avec sa clôture d'origine.
+6. **`hseActionProblems(action, today)`**, dans shared : un texte (500 au plus), et `dueOn` un vrai jour, aujourd'hui ou plus tard à l'heure du chantier. La règle du jour vaut à la création seulement. Deux codes nouveaux : `actionTextRequired` (le web a déjà le texte) et `dueInPast`, sur `dueOn`. Trop long : `form.errors.invalid` sur `text`.
+7. **50 suites au plus par déclaration**, retirées comprises (`HSE_LIMITS.actionsMax`) : au-delà, 409 `tooManyActions`, sur `eventId`.
+8. **Sans `hse:read`, le texte d'une suite est `null`**, comme le motif d'une correction : écrit par le bureau, il peut nommer une personne ou un soin. L'auteur voit combien de suites sont faites, pour quand, et par qui. Le type l'admet déjà (`text: string | null`).
+
+**Ce qui ne change pas**
+- **Une suite ou une clôture ne change pas `updatedAt`** : elles ne touchent rien de ce qu'une correction renvoie. Une correction en cours n'est donc pas refusée pour une suite ajoutée ou retirée entre-temps. Deux demandes en même temps se décident sous le verrou de la déclaration.
+- **Une suite ajoutée après la clôture rouvre** la déclaration. La clôture et son motif restent lisibles.
+- **Le responsable** est un compte actif de l'entreprise qui a accès au chantier, sans intervenant extérieur. Il n'a pas besoin de `hse:read`, et l'application ne le prévient pas dans le MVP : le conducteur le lui dit. **Sans `hse:manage`, il ne marque pas lui-même la suite faite** : il le dit au conducteur, et l'écran doit l'expliquer.
+- Le fil d'activité ne dit rien d'une suite ni d'une clôture.
+
+**`hse:manage` demande `hse:read`.** Corriger ou clore sans pouvoir lire la déclaration entière n'a pas de sens, et la correction renvoie toute la déclaration.
+- **Un profil avec `hse:manage` sans `hse:read` est refusé à l'enregistrement** : 400 sur `permissions`, code `access.errors.manageNeedsRead`. L'éditeur coche `hse:read` avec `hse:manage`, et le dit. Il le fait **dans la même fusion que l'API, ou avant** : sinon l'enregistrement échoue sans explication.
+- **Les routes sous `hse:manage` demandent les deux droits**, corriger et annuler compris : un profil enregistré avant cette règle reçoit 403, et le droit de lire ne s'ajoute pas tout seul.
+- On **n'ajoute pas** `hse:read` en silence : ce droit montre le nom des victimes et les photos. L'administrateur doit le voir et le choisir.
+- Les profils de base ont déjà les deux droits. Rien ne change pour eux.
+
+**Hors du MVP** : modifier une suite, changer son responsable, revenir sur « fait ». Une suite fausse se retire avec un motif, et on en ajoute une autre.
+
 ## 3. La causerie sécurité
 
 | Champ | Obligatoire | Remarque |
@@ -169,6 +221,10 @@ Les règles qui comptent :
      ni présence.
    - La date est bornée comme la déclaration (`reportDateInRange`). Hors de la plage, la
      route répond 400 `reportDateOutOfRange`.
+   - **Corriger un accident ancien** : l'écran demande l'équipe avec la date du jour, pas celle
+     de l'accident. Une date trop ancienne reçoit le même 400.
+   - **`hse:manage` sans `hse:report`** reçoit un 403 : l'écran de correction garde les victimes
+     déjà nommées, sans pouvoir en choisir d'autres.
    - Le droit seul décide : le profil de base `WORKER` n'a pas `hse:report`, donc il reçoit
      403, sans exception codée sur un nom de profil. Un intervenant extérieur reçoit 403 aussi.
    - Ordre des réponses : 404 pour un chantier hors de portée ou d'une autre entreprise, puis
@@ -246,10 +302,13 @@ et trouve `null`, la déclaration entière gardée.
 
 - `hse_events` : les champs du §2, `organization_id`, `worksite_id`, `request_id` unique par
   organisation, `cancelled_*`.
-  - **Le rejeu** : pour **le même auteur et le même chantier**, `ON CONFLICT` rend la même
-    ligne. Un `request_id` déjà pris par un autre auteur ou sur un autre chantier donne 409
-    `requestIdTaken`, et jamais l'identifiant de l'autre ligne (condition 5 de la #615).
-    Même règle pour `safety_talks`.
+  - **Le rejeu** : pour **le même auteur, le même chantier et le même contenu**, la même ligne
+    est rendue. Un `request_id` déjà pris par un autre auteur, sur un autre chantier ou avec un
+    autre contenu donne 409 `requestIdTaken`, et jamais l'identifiant de l'autre ligne
+    (condition 5 de la #615). Même règle pour `safety_talks`.
+  - **Le contenu d'un rejeu** est comparé à ce qui est déjà gardé, sans empreinte en plus : la
+    ligne, ou sa version 1 si elle a été corrigée depuis. Une empreinte survivrait à la fin de
+    la conservation, où les textes sont effacés (§8).
   - **Une clé unique `(id, organization_id, worksite_id)`**, sur `hse_events` comme sur
     `safety_talks`, pour porter les clés composées des lignes filles.
   - **`task_id`** : une clé étrangère composée `(task_id, organization_id, worksite_id)` en
@@ -272,8 +331,13 @@ et trouve `null`, la déclaration entière gardée.
   **Aucune clé vers `worksite_workers`.** Retirer un ouvrier d'un chantier supprime sa ligne
   d'affectation (`detachWorker`, `DELETE /worksite-workers/:id`) : une clé vers l'affectation
   l'empêcherait, avec un 500. L'affectation se vérifie donc **à l'écriture** :
-  - à la création et à la correction, chaque ouvrier doit être affecté à ce chantier à ce
-    moment-là, sinon 400 `victimNotOnWorksite` (`participantNotOnWorksite` pour la causerie) ;
+  - à la création, chaque ouvrier doit être affecté à ce chantier à ce moment-là, sinon 400
+    `victimNotOnWorksite` (`participantNotOnWorksite` pour la causerie) ;
+  - **à la correction d'une déclaration, seules les victimes ajoutées doivent l'être.** Une victime
+    déjà nommée dans la version précédente reste permise, même si elle a quitté le chantier ou si sa
+    fiche a été supprimée : sinon un vrai accident ne pourrait plus être corrigé sans effacer sa
+    victime. Retirée par une correction, elle ne peut être remise que si elle est affectée (décision
+    provisoire du tech lead, 2026-12-12) ;
   - la vérification se fait **dans la transaction de l'écriture**, et les lignes
     `worksite_workers` concernées y sont lues avec **`FOR KEY SHARE`**. On prend le verrou,
     on n'accepte pas la course avec un retrait d'équipe (décision du tech lead). En SQL brut :
@@ -439,7 +503,10 @@ causerie.
   - choisir la victime : `GET …/hse-events/team` ;
   - les causeries : `GET` et `POST …/safety-talks` ;
   - les suites et la clôture : `…/actions`, `…/actions/:id/done`, `…/owners`, `…/close`. On ne les masque pas : une déclaration d'accident sans suite ni clôture ne sert pas au suivi.
-- **La photo de la feuille signée** d'une causerie, lue sous `hse:read`, dans une PR de contrat à part.
+- **La photo de la feuille signée** d'une causerie : `GET …/safety-talks/:talkId/sheet`, sous
+  `hse:read` seulement, comme les photos de déclaration (jamais en cache, une URL de quelques
+  minutes, 404 ailleurs). Celui qui a fait la causerie ne la relit pas sans ce droit. La liste dit
+  `hasSheet` à qui a `hse:read`, jamais l'identifiant du fichier.
 - **Le texte de confidentialité** : la liste des photos (chantier, reçu, contrôle, journal) ne cite pas encore les déclarations de sécurité. Elle les citera, en français et en tounsi, dans l'application et sur le site, **le jour de l'ouverture** : pas avant, puisque l'écran est fermé, et pas après.
 - **En production**, le drapeau reste fermé jusqu'à l'avis juridique (tableau ci-dessus). Ces routes permettent de l'ouvrir sur l'environnement de test seulement.
 

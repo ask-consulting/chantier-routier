@@ -1,9 +1,10 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const rights = vi.hoisted(() => ({ held: [] as string[] }));
+const rights = vi.hoisted(() => ({ held: [] as string[], outside: false }));
 vi.mock('@/features/auth', () => ({
   usePermissions: () => rights.held,
+  useOutsideParty: () => rights.outside,
   Can: ({ permission, children }: { permission: string | readonly string[]; children: React.ReactNode }) =>
     (Array.isArray(permission) ? permission : [permission]).every((one) => rights.held.includes(one)) ? <>{children}</> : null,
 }));
@@ -12,6 +13,7 @@ import { NAV, NavGate } from './nav';
 afterEach(() => {
   cleanup();
   rights.held = [];
+  rights.outside = false;
 });
 
 describe('the worksite’s sections', () => {
@@ -32,6 +34,17 @@ describe('the worksite’s sections', () => {
       view.unmount();
     }
     rights.held = ['worksite:read', 'hse:manage'];
+    render(<NavGate entry={entry}>shown</NavGate>);
+    expect(screen.queryByText('shown')).toBeNull();
+  });
+
+  it('hides the company’s own pages from an outside party, whatever its profile', () => {
+    const entry = NAV.find(({ href }) => href === '/materials')!;
+    rights.held = ['material:read'];
+    const view = render(<NavGate entry={entry}>shown</NavGate>);
+    expect(screen.getByText('shown')).toBeTruthy();
+    view.unmount();
+    rights.outside = true;
     render(<NavGate entry={entry}>shown</NavGate>);
     expect(screen.queryByText('shown')).toBeNull();
   });

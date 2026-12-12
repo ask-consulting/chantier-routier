@@ -22,10 +22,10 @@ export class HseController {
   @RequirePermissions(Permission.HSE_REPORT)
   @ApiOperation({ summary: 'Report an accident or a near miss — sent again under its `requestId`, the same report' })
   @ApiResponse({ status: 201, description: 'Reported' })
-  @ApiResponse({ status: 200, description: 'Reported already under this `requestId`, by the caller, on this worksite: that report' })
+  @ApiResponse({ status: 200, description: 'Reported already under this `requestId`, by the caller, on this worksite, with the same content: that report, as it is now' })
   @ApiResponse({ status: 400, description: 'A rule of `hseEventProblems`; `victimNotOnWorksite`; a plan line not of this worksite' })
   @ApiResponse({ status: 404, description: 'Unknown worksite, another company’s, or out of the caller’s scope' })
-  @ApiResponse({ status: 409, description: '`requestIdTaken`: the key is another author’s, or another worksite’s' })
+  @ApiResponse({ status: 409, description: '`requestIdTaken`: the key is another author’s, another worksite’s, or was used with another content' })
   async report(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('id') id: string,
@@ -88,9 +88,9 @@ export class HseController {
   }
 
   @Put(':eventId')
-  @RequirePermissions(Permission.HSE_MANAGE)
+  @RequirePermissions(Permission.HSE_MANAGE, Permission.HSE_READ)
   @ApiOperation({ summary: 'Correct a report: the whole of it again, with why — what it said before is kept' })
-  @ApiResponse({ status: 400, description: '`reasonRequired`, `reasonTooLong`; a rule of `hseEventProblems` against its reporting’s clock; `victimNotOnWorksite`' })
+  @ApiResponse({ status: 400, description: '`reasonRequired`, `reasonTooLong`; a rule of `hseEventProblems` against its reporting’s clock; `victimNotOnWorksite` for a victim added' })
   @ApiResponse({ status: 404, description: 'Unknown, of another worksite or company' })
   @ApiResponse({ status: 409, description: '`form.errors.stale`: changed since `updatedAt`, or cancelled' })
   correct(
@@ -107,7 +107,7 @@ export class HseController {
 
   @Post(':eventId/cancel')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(Permission.HSE_MANAGE)
+  @RequirePermissions(Permission.HSE_MANAGE, Permission.HSE_READ)
   @ApiOperation({ summary: 'Cancel a report made by mistake, with why: kept, and frozen' })
   @ApiResponse({ status: 400, description: '`cancelNeedsReason`, `reasonTooLong`' })
   @ApiResponse({ status: 404, description: 'Unknown, of another worksite or company' })

@@ -1,9 +1,10 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { Alert, Button, Card, CardBody, Field, Skeleton } from '@/shared/ui';
+import { Alert, AnswerAlert, Button, Card, CardBody, Field, Skeleton } from '@/shared/ui';
 import { BrandIllustration, Logo } from '@/shared/brand';
 import { DEFAULT_MIN_PASSWORD_LENGTH } from '@chantia/shared';
+import { SlowAnswer } from './slow-answer';
 import { useInvitationForm, type InvitationError } from '../model/use-invitation-form';
 
 /**
@@ -18,6 +19,8 @@ export function InvitationForm({ token }: { token: string }) {
   const {
     preview,
     invalid,
+    unread,
+    readAgain,
     mode,
     setMode,
     code,
@@ -43,6 +46,16 @@ export function InvitationForm({ token }: { token: string }) {
         <Logo size={36} />
         <Alert tone="danger">{t('expired')}</Alert>
         <p className="text-center text-sm text-fg-muted">{t('expiredHelp')}</p>
+      </div>
+    );
+  }
+
+  if (unread) {
+    return (
+      <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-6 py-8">
+        <Logo size={36} />
+        <Alert tone="signal">{t('unreachable')}</Alert>
+        <Button onClick={readAgain}>{t('retry')}</Button>
       </div>
     );
   }
@@ -73,6 +86,7 @@ export function InvitationForm({ token }: { token: string }) {
           )}
 
           {errors.length > 0 && <ErrorList errors={errors} />}
+          <SlowAnswer pending={!preview} />
 
           {/* The code sent to the invited address (#126): the link alone accepts nothing. */}
           <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
@@ -83,10 +97,11 @@ export function InvitationForm({ token }: { token: string }) {
               disabled={!preview || codeRequest === 'sending'}
               onClick={() => void requestCode()}
             >
-              {codeRequest === 'idle' || codeRequest === 'network' ? t('sendCode') : t('sendCodeAgain')}
+              {codeRequest === 'idle' || codeRequest === 'network' || codeRequest === 'unreachable' ? t('sendCode') : t('sendCodeAgain')}
             </Button>
             {codeRequest === 'sent' && <p className="text-sm text-fg-muted">{t('codeSent')}</p>}
             {codeRequest === 'tooMany' && <Alert tone="danger">{t('codeTooMany')}</Alert>}
+            {codeRequest === 'unreachable' && <Alert tone="danger">{t('unreachable')}</Alert>}
             {codeRequest === 'network' && <Alert tone="danger">{t('codeNetwork')}</Alert>}
             <Field
               label={t('code')}
@@ -113,6 +128,7 @@ export function InvitationForm({ token }: { token: string }) {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
+              <SlowAnswer pending={pending} />
               <Button type="submit" variant="primary" disabled={pending || !preview || code.length !== 6}>
                 {pending ? t('joining') : t('join')}
               </Button>
@@ -158,6 +174,7 @@ export function InvitationForm({ token }: { token: string }) {
                 value={confirmation}
                 onChange={(event) => setConfirmation(event.target.value)}
               />
+              <SlowAnswer pending={pending} />
               <Button type="submit" variant="primary" disabled={pending || !preview || code.length !== 6}>
                 {pending ? t('activating') : t('activate')}
               </Button>
@@ -190,7 +207,7 @@ function ErrorList({ errors }: { errors: InvitationError[] }) {
   const tRules = useTranslations('form.errors.password');
 
   return (
-    <Alert tone="danger">
+    <AnswerAlert tone="danger" answer={errors}>
       <ul className="flex list-inside list-disc flex-col gap-0.5">
         {errors.map((error) => {
           const text =
@@ -200,6 +217,6 @@ function ErrorList({ errors }: { errors: InvitationError[] }) {
           return <li key={text}>{text}</li>;
         })}
       </ul>
-    </Alert>
+    </AnswerAlert>
   );
 }

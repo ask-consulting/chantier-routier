@@ -46,6 +46,15 @@ export class PurchaseOrderLineDto implements ICreatePurchaseOrderLine {
 }
 
 export class IssuePurchaseOrderDto implements ICreatePurchaseOrder {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    nullable: true,
+    description: 'Chosen by the client, sent again with every retry: the same key and content give back the order issued (200); any other use, 409',
+  })
+  @IsUuid()
+  @IsOptional()
+  clientId?: string | null;
+
   @ApiProperty({ format: 'uuid' })
   @IsUuid()
   supplierId: string;

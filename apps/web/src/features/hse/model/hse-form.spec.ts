@@ -20,7 +20,7 @@ import {
   hseBody,
   hseDraftProblems,
   hseErrorKey,
-  localInputValue,
+  siteInputValue,
   reasonProblems,
   type HseDraft,
 } from './hse-form';
@@ -29,7 +29,7 @@ import { hseNotification } from './hse-notification';
 const NOW = new Date('2026-12-11T10:00:00');
 const draft = (over: Partial<HseDraft> = {}): HseDraft => ({
   kind: HseEventKind.ACCIDENT,
-  occurredAt: localInputValue(new Date('2026-12-11T08:30:00')),
+  occurredAt: siteInputValue(new Date('2026-12-11T08:30:00')),
   place: '',
   description: 'Chute depuis le marchepied du camion.',
   victims: ['w-1'],
@@ -88,8 +88,8 @@ describe('what is said before sending', () => {
   });
 
   it('refuses a time to come, and one past seven days', () => {
-    expect(fieldsOf(draft({ occurredAt: localInputValue(new Date('2026-12-11T10:30:00')) }))).toEqual(['occurredAt:occurredInFuture']);
-    expect(fieldsOf(draft({ occurredAt: localInputValue(new Date('2026-12-04T09:00:00')) }))).toEqual(['occurredAt:occurredTooLongAgo']);
+    expect(fieldsOf(draft({ occurredAt: siteInputValue(new Date('2026-12-11T10:30:00')) }))).toEqual(['occurredAt:occurredInFuture']);
+    expect(fieldsOf(draft({ occurredAt: siteInputValue(new Date('2026-12-04T09:00:00')) }))).toEqual(['occurredAt:occurredTooLongAgo']);
     expect(fieldsOf(draft({ occurredAt: '' }))).toEqual(['occurredAt:invalid']);
   });
 
@@ -156,7 +156,7 @@ describe('correcting a report (docs/36 §2.1)', () => {
     const draft = draftOf(read);
     expect(correctionProblems(draft, read, 'Heure')).toEqual([]);
     // Moved after the reporting: in the future for that clock.
-    expect(correctionProblems({ ...draft, occurredAt: localInputValue(new Date('2026-12-10T12:00:00.000Z')) }, read, 'Heure')).toEqual([
+    expect(correctionProblems({ ...draft, occurredAt: siteInputValue(new Date('2026-12-10T12:00:00.000Z')) }, read, 'Heure')).toEqual([
       { field: 'occurredAt', key: 'occurredInFuture' },
     ]);
     expect(correctionBody(draft, read, ' Heure ')).toMatchObject({ reason: 'Heure', updatedAt: read.updatedAt, taskId: null, photoIds: [] });
