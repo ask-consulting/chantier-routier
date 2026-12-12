@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { JOURNAL_ERRORS, JournalEntryKind } from '@chantia/shared';
+import { JOURNAL_ERRORS, JournalEntryKind, STORAGE_QUOTA_EXCEEDED } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
 import { JournalNoteForm } from './journal-note-form';
@@ -58,6 +58,8 @@ function fill(text = 'Fuite sur la conduite', photos: File[] = []) {
   }
 }
 const send = (name = 'Enregistrer la note') => fireEvent.click(screen.getByRole('button', { name }));
+
+const FULL = { statusCode: 409, message: 'x', errors: [{ field: 'file', code: STORAGE_QUOTA_EXCEEDED, message: 'x' }] };
 
 describe('taking a note', () => {
   it('sends each photo, then the note under its key with their files — and says it is taken', async () => {
@@ -127,6 +129,48 @@ describe('taking a note', () => {
     await screen.findByText('Note enregistrée.');
     const [first, second] = posted();
     expect(second!.clientId).not.toBe(first!.clientId);
+  });
+
+  it('no room for a photo: said, the rest kept — sent again once there is room, under the same key', async () => {
+    api.onPost(FILES).replyOnce(201, { id: 'f-1' }).onPost(FILES).replyOnce(409, FULL).onPost(FILES).replyOnce(201, { id: 'f-2' });
+    api.onPost(ENTRIES).reply(201, ENTRY);
+    renderWithProviders(<JournalNoteForm worksiteId="w-1" date="2026-12-05" closed={false} />);
+    fill('Fuite sur la conduite', [photo('a.jpg'), photo('b.jpg')]);
+    send();
+    expect(await screen.findByText(/l’espace de l’entreprise pour les fichiers est plein. La note n’est pas enregistrée/)).toBeTruthy();
+    expect(posted()).toHaveLength(0);
+    send('Renvoyer');
+    await screen.findByText('Note enregistrée.');
+    expect(uploads()).toHaveLength(3);
+    expect(posted()[0]).toMatchObject({ clientId: '00000000-0000-4000-8000-000000000001', photoFileIds: ['f-1', 'f-2'] });
+  });
+
+  it('no room for a photo: sent with those already gone only — and still without it after an answer lost', async () => {
+    api.onPost(FILES).replyOnce(201, { id: 'f-1' }).onPost(FILES).replyOnce(409, FULL);
+    api.onPost(ENTRIES).networkErrorOnce().onPost(ENTRIES).replyOnce(200, ENTRY);
+    renderWithProviders(<JournalNoteForm worksiteId="w-1" date="2026-12-05" closed={false} />);
+    fill('Fuite sur la conduite', [photo('a.jpg'), photo('b.jpg')]);
+    send();
+    fireEvent.click(await screen.findByRole('button', { name: 'Envoyer avec la photo déjà partie' }));
+    await screen.findByText(/Pas de réponse/);
+    expect(screen.queryByText('b.jpg')).toBeNull();
+    send('Renvoyer');
+    await screen.findByText('Note enregistrée.');
+    expect(uploads()).toHaveLength(2);
+    const [first, second] = posted();
+    expect(first!.photoFileIds).toEqual(['f-1']);
+    expect(second).toEqual(first);
+  });
+
+  it('no room for the only photo: the note may go without one', async () => {
+    api.onPost(FILES).reply(409, FULL);
+    api.onPost(ENTRIES).reply(201, ENTRY);
+    renderWithProviders(<JournalNoteForm worksiteId="w-1" date="2026-12-05" closed={false} />);
+    fill('Fuite sur la conduite', [photo('a.jpg')]);
+    send();
+    fireEvent.click(await screen.findByRole('button', { name: 'Envoyer sans photo' }));
+    await screen.findByText('Note enregistrée.');
+    expect(posted()[0]!.photoFileIds).toEqual([]);
   });
 
   it('says a note taken on a closed day is late', async () => {

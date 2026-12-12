@@ -1,4 +1,5 @@
 import { ApiError, CONTROL_COMMENT_MAX, CONTROL_ERRORS, CONTROL_PHOTOS_MAX, CONTROL_PHOTOS_MIN, ControlResult, PLAN_EDIT_ERRORS, saysSomething } from '@chantia/shared';
+import { isStorageFull } from '@/shared/api/storage-full';
 
 /** What is wrong before sending, as a key under `controlCheck.errors`: the API's own rules, said first here. */
 export function entryProblem(result: ControlResult | '', comment: string, photos: number): string | null {
@@ -21,6 +22,10 @@ export function entryProblem(result: ControlResult | '', comment: string, photos
 export function checkError(error: unknown): string {
   if (!(error instanceof ApiError)) {
     return 'network';
+  }
+  // Refused on a photo, before what cites it is sent: nothing is recorded under this key.
+  if (isStorageFull(error)) {
+    return 'storageFull';
   }
   const codes = (error.fields ?? []).map((field) => field.code);
   if (error.status === 409 && codes.includes(CONTROL_ERRORS.clientIdTaken)) {

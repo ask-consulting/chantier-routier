@@ -24,6 +24,7 @@ import {
 } from '@/features/my-worksites';
 import { useWorksitePlan, WorksitePlanning } from '@/features/planning';
 import { JournalTodayCard, WorksiteJournal } from '@/features/journal';
+import { StorageNotice } from '@/features/organization';
 import { PurchaseOrders } from '@/features/purchases';
 import { Subcontracts } from '@/features/subcontracts';
 import { TeamPage, useAttendanceDay, WorkerMonth } from '@/features/team';
@@ -85,19 +86,22 @@ function Section({ title, name, children }: { title: string; name: string; child
 
 export function HomeScreen() {
   return (
-    <CurrentWorksite>
-      {(worksite) => (
-        <div className="flex flex-col gap-5">
-          {/* Today's journal, a tap away — for one who reads this worksite's journal. */}
-          <Can permission={Permission.JOURNAL_READ} worksiteId={worksite.id}>
-            <JournalTodayCard worksiteId={worksite.id} />
-          </Can>
-          <WorksiteHome worksite={worksite} deadline={<MarketDeadline worksiteId={worksite.id} />} />
-          {/* What happened on the site, newest first (docs/26): the home's feed, once the API serves it. */}
-          {ACTIVITY_FEED_READY && <ActivityFeed worksiteId={worksite.id} />}
-        </div>
-      )}
-    </CurrentWorksite>
+    <div className="flex flex-col gap-4">
+      <StorageNotice />
+      <CurrentWorksite>
+        {(worksite) => (
+          <div className="flex flex-col gap-5">
+            {/* Today's journal, a tap away — for one who reads this worksite's journal. */}
+            <Can permission={Permission.JOURNAL_READ} worksiteId={worksite.id}>
+              <JournalTodayCard worksiteId={worksite.id} />
+            </Can>
+            <WorksiteHome worksite={worksite} deadline={<MarketDeadline worksiteId={worksite.id} />} />
+            {/* What happened on the site, newest first (docs/26): the home's feed, once the API serves it. */}
+            {ACTIVITY_FEED_READY && <ActivityFeed worksiteId={worksite.id} />}
+          </div>
+        )}
+      </CurrentWorksite>
+    </div>
   );
 }
 

@@ -25,6 +25,7 @@ import {
 } from '@/shared/lib/icons';
 import { cn } from '@/shared/lib/cn';
 import { Can } from '@/features/auth';
+import { StorageNotice } from '@/features/organization';
 import { REIMBURSEMENTS_READY } from '@/features/reimbursements';
 
 interface Entry {
@@ -212,6 +213,8 @@ export function SettingsShell({ children }: { children: ReactNode }) {
             {t('title')}
           </Link>
         )}
+        {/* That page says it itself, with the figures. */}
+        {pathname !== '/settings/organization' && <StorageNotice />}
         {children}
       </div>
     </div>

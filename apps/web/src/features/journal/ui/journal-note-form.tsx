@@ -70,9 +70,10 @@ export function JournalNoteForm({
   // Two submits in one frame: the state is not there yet, this is.
   const sending = useRef(false);
   const held = attempt !== null;
+  const gone = attempt?.fileIds.filter((id) => id !== null).length ?? 0;
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  /** `withSent`: no room for the photos left, only those already gone are kept — the same content from then on. */
+  const send = async (withSent = false) => {
     if (sending.current) {
       return;
     }
@@ -89,7 +90,10 @@ export function JournalNoteForm({
       setFailure('tooManyPhotos');
       return;
     }
-    const current: Attempt = attempt ?? { clientId: crypto.randomUUID(), notedAt: new Date().toISOString(), fileIds: photos.map(() => null) };
+    const started: Attempt = attempt ?? { clientId: crypto.randomUUID(), notedAt: new Date().toISOString(), fileIds: photos.map(() => null) };
+    const kept = withSent ? photos.filter((_, index) => started.fileIds[index] !== null) : photos;
+    const current: Attempt = withSent ? { ...started, fileIds: started.fileIds.filter((id) => id !== null) } : started;
+    setPhotos(kept);
     setAttempt(current);
     sending.current = true;
     setPending(true);
@@ -97,7 +101,7 @@ export function JournalNoteForm({
     const signal = sessionSignal();
     const fileIds = [...current.fileIds];
     try {
-      for (const [index, photo] of photos.entries()) {
+      for (const [index, photo] of kept.entries()) {
         if (fileIds[index] === null) {
           // Each photo once: kept at once, a retry does not send it again.
           fileIds[index] = await uploadJournalPhoto(worksiteId, photo, signal);
@@ -131,7 +135,7 @@ export function JournalNoteForm({
       const key = noteError(error);
       if (key === 'photos') {
         // The API no longer has a photo, or holds it as another note's: each goes again, under the same key.
-        setAttempt({ ...current, fileIds: photos.map(() => null) });
+        setAttempt({ ...current, fileIds: kept.map(() => null) });
       }
       setFailure(key);
     } finally {
@@ -177,7 +181,10 @@ export function JournalNoteForm({
   return (
     <Card>
       <CardBody>
-        <form method="post" onSubmit={submit} className="flex flex-col gap-4">
+        <form method="post" onSubmit={(event: FormEvent) => {
+            event.preventDefault();
+            void send();
+          }} className="flex flex-col gap-4">
           <h4 className="font-semibold">{t(corrects ? 'correctTitle' : 'title')}</h4>
           {corrects && (
             <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
@@ -285,6 +292,11 @@ export function JournalNoteForm({
           <Button type="submit" variant="primary" loading={pending}>
             {t(attempt ? 'retry' : 'submit')}
           </Button>
+          {failure === 'storageFull' && (
+            <Button variant="secondary" onClick={() => void send(true)}>
+              {t('sendWithSent', { count: gone })}
+            </Button>
+          )}
         </form>
       </CardBody>
     </Card>
