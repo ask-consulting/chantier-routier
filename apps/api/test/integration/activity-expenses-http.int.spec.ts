@@ -31,7 +31,7 @@ import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-cont
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
-import { atOnce, harness, ROUNDS } from './harness';
+import { atOnce, harness, ROUNDS, saidIn } from './harness';
 
 const SECRET = 'test-only-secret-for-the-activity-expenses-spec-5b17';
 const ISSUER = 'chantia-identity';
@@ -142,7 +142,7 @@ describe('expenses in the activity feed, through HTTP', () => {
           subjectId: viewer === c.reader ? expense.id : null,
         }),
       ]);
-      expect(JSON.stringify(items)).not.toMatch(/350|Gasoil|Agil|amount/);
+      expect(saidIn(items)).not.toMatch(/350|Gasoil|Agil|amount/);
     }
   });
 

@@ -21,7 +21,7 @@ import { TenantContext } from '../../src/app/shared/tenant/tenant-context';
 import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-context.middleware';
 import { User } from '../../src/identity/domain/entities/user.entity';
 import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
-import { harness } from './harness';
+import { harness, saidIn } from './harness';
 
 const SECRET = 'test-only-secret-for-the-worker-attendance-http-spec-3a9f';
 const ISSUER = 'chantia-identity';
@@ -200,7 +200,7 @@ describe('a worker’s month on a worksite, through HTTP', () => {
         { date: '2026-12-03', present: true, task: null, validated: false, hours: 4, extraHours: 0 },
       ],
     });
-    expect(read.body).not.toMatch(/pay|rate|60000/);
+    expect(saidIn(read.body)).not.toMatch(/pay|rate|60000/);
 
     // The month before, on its own.
     expect((await get(foreman, monthOf(c, '2026-11'))).json().days).toEqual([
@@ -249,7 +249,7 @@ describe('a worker’s month on a worksite, through HTTP', () => {
     expect(read.statusCode).toBe(200);
     expect(read.json().days).toHaveLength(3);
     expect(read.json()).not.toHaveProperty('pay');
-    expect(read.body).not.toMatch(/pay|60000/);
+    expect(saidIn(read.body)).not.toMatch(/pay|60000/);
   });
 
   it('gives no amount for the payroll’s right held on some worksites only, even this one', async () => {
@@ -305,7 +305,7 @@ describe('a worker’s month on a worksite, through HTTP', () => {
 
     const read = await get(outside, monthOf(c));
     expect(read.statusCode).toBe(403);
-    expect(read.body).not.toMatch(/Hedi|pay|60000/);
+    expect(saidIn(read.body)).not.toMatch(/Hedi|pay|60000/);
   });
 
   it('refuses what is not a month', async () => {
