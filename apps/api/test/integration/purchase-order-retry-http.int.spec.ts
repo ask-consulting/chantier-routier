@@ -123,6 +123,18 @@ describe('a purchase order sent again (its client key), through HTTP', () => {
     return { organizationId, first, second, supplier, own, buyer, orderer, reader, order, listed, counter };
   }
 
+  it('names the line of a quantity or a price refused, and writes nothing', async () => {
+    const c = await aCompany();
+    const [first, second] = c.order().lines as [ICreatePurchaseOrder['lines'][number], ICreatePurchaseOrder['lines'][number]];
+    const named = async (lines: ICreatePurchaseOrder['lines']) => {
+      const reply = await send(c.buyer, c.first.id, c.order({ lines }));
+      return [reply.statusCode, (reply.json() as { errors: { field: string }[] }).errors.map((error) => error.field)];
+    };
+    expect(await named([first, { ...second, quantity: 100_000_000_000 }])).toEqual([400, ['lines.1.quantity']]);
+    expect(await named([{ ...first, unitPrice: -1 }, { ...second, quantity: 0 }])).toEqual([400, ['lines.0.unitPrice', 'lines.1.quantity']]);
+    expect(await c.listed()).toEqual([]);
+  });
+
   it('gives back the order issued (200), read back once — with its number, and no other taken', async () => {
     const c = await aCompany();
     const sent = c.order();
