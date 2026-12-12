@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HseEventKind, HseSeverity, siteToday, type IHseEvent } from '@chantia/shared';
@@ -64,6 +64,46 @@ const show = (team: typeof TEAM | null = TEAM) => {
 const open = async (when = /PK 2\+300/) => fireEvent.click(await screen.findByRole('button', { name: when }));
 const posted = () => api.history.post.map((call) => JSON.parse(call.data as string) as Record<string, unknown>);
 
+describe('hse:read taken back while the list is open, hse:report kept', () => {
+  it('nothing read under it stays: neither on the screen while the own list loads, nor in memory', async () => {
+    rights.held = new Set(['hse:read', 'hse:report']);
+    const mine = event({ id: 'e-1', photoCount: 1 });
+    const whole = [
+      event({ id: 'e-1', photoCount: 1, photos: [{ id: 'f-1' }], victims: [{ workerId: 'w-1', name: 'Karim Benali' }], severity: HseSeverity.LOST_TIME }),
+      event({ id: 'e-2', place: 'PK 9+000' }),
+    ];
+    api.onGet(URL).replyOnce(200, whole);
+    const view = show();
+    await open();
+    expect(screen.getByText('Karim Benali')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Photo 1' })).toBeTruthy();
+
+    // The own list is on its way: held back, to look at the screen meanwhile.
+    let answer!: () => void;
+    api.onGet(URL).reply(() => new Promise((resolve) => (answer = () => resolve([200, [mine]]))));
+    rights.held = new Set(['hse:report']);
+    view.rerender(<HseEvents worksiteId="ws-1" />);
+    expect(screen.queryByText('Karim Benali')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Photo 1' })).toBeNull();
+    expect(screen.queryByText('Arrêt de travail')).toBeNull();
+    expect(screen.queryByRole('button', { name: /PK 9\+000/ })).toBeNull();
+    expect(JSON.stringify(view.queryClient.getQueryCache().getAll().map((query) => query.state.data ?? null))).not.toContain('Karim');
+
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    answer();
+    expect(await screen.findByRole('button', { name: /PK 2\+300/ })).toBeTruthy();
+    expect(screen.getByText('1 photo')).toBeTruthy();
+  });
+
+  it('hse:report alone from the start: the own list is read, once, and stays', async () => {
+    rights.held = new Set(['hse:report']);
+    api.onGet(URL).reply(200, [event()]);
+    show();
+    expect(await screen.findByRole('button', { name: /PK 2\+300/ })).toBeTruthy();
+    expect(api.history.get.filter((call) => call.url === URL)).toHaveLength(1);
+  });
+});
+
 describe('the photos of a report (HSE-3), under hse:read only', () => {
   const PHOTO = `${URL}/e-1/photos/f-2`;
   const withPhotos = () => {
@@ -89,13 +129,21 @@ describe('the photos of a report (HSE-3), under hse:read only', () => {
 
   it('lets an expired link go: the button comes back and asks for a new one', async () => {
     withPhotos();
-    api.onGet(PHOTO).reply(200, { id: 'f-2', url: 'https://store.test/f-2', expiresAt: new Date(Date.now() + 50).toISOString() });
     show();
     await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Photo 2' }));
-    expect(await screen.findByRole('link', { name: 'Ouvrir la photo 2' })).toBeTruthy();
-    expect(await screen.findByRole('button', { name: 'Photo 2' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Ouvrir la photo 2' })).toBeNull();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.onGet(PHOTO).reply(200, { id: 'f-2', url: 'https://store.test/f-2', expiresAt: new Date(Date.now() + 5 * 60_000).toISOString() });
+      fireEvent.click(screen.getByRole('button', { name: 'Photo 2' }));
+      expect(await screen.findByRole('link', { name: 'Ouvrir la photo 2' })).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(4 * 60_000));
+      expect(screen.getByRole('link', { name: 'Ouvrir la photo 2' })).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(2 * 60_000));
+      expect(screen.queryByRole('link', { name: 'Ouvrir la photo 2' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Photo 2' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says a photo not found alike, whatever the reason (404), and offers to try again on any other failure', async () => {

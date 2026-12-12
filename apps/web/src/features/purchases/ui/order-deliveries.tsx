@@ -1,12 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { translated, type IDelivery } from '@chantia/shared';
 import { Button } from '@/shared/ui';
 import { formatDate } from '@/shared/lib/format';
 import type { Locale } from '@/shared/i18n/config';
-import { ApiError } from '@/shared/api/http-client';
+import { useSignedLink } from '@/shared/lib/use-signed-link';
 import { fetchDeliveryNote } from '../api/purchase.api';
 
 /**
@@ -52,54 +51,24 @@ export function OrderDeliveries({ deliveries }: { deliveries: readonly IDelivery
 }
 
 /**
- * The note's photo, through a link the API signs for a few minutes: asked for
- * on the click, then offered as a link — opened by the person's own click, so
- * no popup blocker stands in the way.
+ * The note's photo: its link asked for on the click, then offered — opened by
+ * the person's own click, so no popup blocker stands in the way.
  */
 function NoteLink({ id }: { id: string }) {
   const t = useTranslations('purchases');
-  const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(null);
-  const [failed, setFailed] = useState<'gone' | 'retry' | null>(null);
-  const [pending, setPending] = useState(false);
-
-  // Signed for a few minutes: past that, the link would lead to the store's
-  // own error page. It goes, and the button comes back to ask for a new one.
-  useEffect(() => {
-    if (!link) {
-      return undefined;
-    }
-    const timer = setTimeout(() => setLink(null), Math.max(0, Date.parse(link.expiresAt) - Date.now()));
-    return () => clearTimeout(timer);
-  }, [link]);
-
+  const { url, failed, pending, ask } = useSignedLink(() => fetchDeliveryNote(id));
   if (failed === 'gone') {
     return <span className="text-fg-muted">{t('notePhotoGone')}</span>;
   }
-  if (link) {
+  if (url) {
     return (
-      <a href={link.url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">
+      <a href={url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">
         {t('openNotePhoto')}
       </a>
     );
   }
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      loading={pending}
-      onClick={async () => {
-        setPending(true);
-        setFailed(null);
-        try {
-          setLink(await fetchDeliveryNote(id));
-        } catch (error) {
-          // The API's one 404: no photo to read, whatever the reason.
-          setFailed(error instanceof ApiError && error.status === 404 ? 'gone' : 'retry');
-        } finally {
-          setPending(false);
-        }
-      }}
-    >
+    <Button variant="ghost" size="sm" loading={pending} onClick={() => void ask()}>
       {failed === 'retry' ? t('notePhotoFailed') : t('notePhoto')}
     </Button>
   );
