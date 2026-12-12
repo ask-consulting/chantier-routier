@@ -406,6 +406,18 @@ describe('the phone locked', () => {
     expect([kept(), phone.ended, phone.sent]).toEqual([{ refreshToken: 'refresh-1', accountId: 'a' }, [], []]);
   });
 
+  it('a reading begun then, refused once the app is back: read again, the session stays', async () => {
+    const phone = await inA();
+    let refuse: () => void = () => undefined;
+    appIs('background');
+    jest.mocked(SecureStore.getItemAsync).mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = () => reject(new Error('locked')))));
+    const reading = phone.hasStoredSession();
+    appIs('active');
+    refuse();
+    expect(await reading).toBe(true);
+    expect([phone.ended, kept()]).toEqual([[], { refreshToken: 'refresh-1', accountId: 'a' }]);
+  });
+
   it('a renewal answered then: its token is written once the app is back, the session stays', async () => {
     const phone = await inA();
     let answer: (reply: Reply) => void = () => undefined;
@@ -483,7 +495,8 @@ describe('the phone locked', () => {
 });
 
 describe('the secure store unreadable, the app in front', () => {
-  const broken = () => jest.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(new Error('Keystore invalidated'));
+  const invalidated = new Error('Keystore invalidated');
+  const broken = () => jest.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(invalidated).mockRejectedValueOnce(invalidated);
 
   it.each([
     ['a request asks for a token', (phone: Awaited<ReturnType<typeof inA>>) => phone.freshAccessToken()],
@@ -503,6 +516,18 @@ describe('the secure store unreadable, the app in front', () => {
     broken();
     expect(await phone.renewSession()).toBeNull();
     expect([phone.ended, mockStore.size, phone.sent]).toEqual([['expired'], 0, []]);
+  });
+
+  it('another session opened while a token was being written, the write refused: that one stays', async () => {
+    const phone = await inA();
+    const write = jest.mocked(SecureStore.setItemAsync);
+    let refuse: () => void = () => undefined;
+    write.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = () => reject(new Error('full')))));
+    const first = phone.startSession({ ...session(6), accountId: 'a' });
+    await phone.startSession({ ...session(7, 'b'), accountId: 'b' });
+    refuse();
+    await expect(first).rejects.toThrow('full');
+    expect([phone.ended, phone.currentAccessToken(), kept()]).toEqual([[], 'access-7', { refreshToken: 'refresh-7', accountId: 'b' }]);
   });
 
   it('another session opened while it was being read: that one stays', async () => {

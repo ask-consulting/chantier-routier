@@ -135,21 +135,25 @@ export function configureSession(next: SessionTransport): void {
  * (an Android keystore invalidated by a new lock screen, say): then it is
  * over, and said so, whoever was reading — the person signs in again, what
  * they had not sent yet still there. Not in the background: a locked phone
- * cannot read it either, and it is still good.
+ * cannot read it either, and it is still good. A refusal may say that after
+ * the app is back: read once more before anything ends.
  */
 async function storedSession(): Promise<StoredSession | null> {
   const reading = generation;
-  try {
-    const raw = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
-    return raw ? readBack(raw) : null;
-  } catch {
-    // Ended or replaced while it was being read: the next one is not touched.
-    if (!inBackground() && generation === reading) {
-      // The store refusing that too, nothing more to do: the next sign-in writes over it.
-      await endSession('expired').catch(() => undefined);
+  for (let tries = 2; tries > 0; tries -= 1) {
+    try {
+      const raw = await SecureStore.getItemAsync(REFRESH_KEY, STORE);
+      return raw ? readBack(raw) : null;
+    } catch {
+      // Ended or replaced while it was being read: the next one is not touched.
+      if (inBackground() || generation !== reading) {
+        return null;
+      }
     }
-    return null;
   }
+  // The store refusing that too, nothing more to do: the next sign-in writes over it.
+  await endSession('expired').catch(() => undefined);
+  return null;
 }
 
 async function storedRefreshToken(): Promise<string | null> {
@@ -200,7 +204,10 @@ async function keepSession(tokens: SessionTokens, how: 'opened' | 'renewed'): Pr
       }
     });
   } catch (error) {
-    await endSession('expired');
+    // Another session since: it is not this one's to end.
+    if (generation === mine) {
+      await endSession('expired');
+    }
     throw error;
   }
   if (generation !== mine) {
