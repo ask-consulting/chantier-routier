@@ -34,6 +34,9 @@ import { useExpenseQueue } from '../offline/queue-provider';
 import { paysMachine } from '../model/machine';
 import { EXPENSE_EQUIPMENT_READY } from '../ready';
 import { MachinePicker, useExpenseMachines } from './machine-picker';
+import { SUBCONTRACTS_READY } from '../contract-ready';
+import { contractAnswer, goneWords, type ContractChoice } from '../model/contract';
+import { ContractPicker, SendOutside, useContracts } from './contract-picker';
 
 const ICONS: Record<ExpenseType, typeof Fuel> = {
   [ExpenseType.FUEL]: Fuel,
@@ -91,6 +94,8 @@ export function ExpenseScreen() {
   const [worker, setWorker] = useState<{ worksiteId: string; id: string } | null>(null);
   // The machine a fuel or repair expense pays, if one (docs/30 §12.4): of that day there, so another day, kind or worksite empties it.
   const [machine, setMachine] = useState<{ on: string; id: string } | null>(null);
+  // The contract a « Sous-traitance » expense pays, or « outside » (docs/35 §5): said by the person for that worksite, never chosen ahead.
+  const [contract, setContract] = useState<ContractChoice | null>(null);
   const [paidFrom, setPaidFrom] = useState(ExpensePaidFrom.WORKSITE_CASH);
   const [daysBack, setDaysBack] = useState<0 | 1>(0);
   const [label, setLabel] = useState('');
@@ -112,6 +117,11 @@ export function ExpenseScreen() {
   const machines = useExpenseMachines(accountId, asksMachine ? worksiteId : null, spentOn);
   // Only one still there that day as last read, as for the team.
   const equipmentId = asksMachine && machine?.on === spentOn && machines.data?.value.some((one) => one.id === machine.id) ? machine.id : null;
+  const asksContract = SUBCONTRACTS_READY && type === ExpenseType.SUBCONTRACTING;
+  const { contracts, again: readContracts } = useContracts(accountId, asksContract ? worksiteId : null);
+  const contractHere = contract?.worksiteId === worksiteId ? contract : null;
+  const subcontractId = asksContract ? contractAnswer(contracts, contractHere) : null;
+  const contractGone = Boolean(contractHere?.id) && subcontractId === undefined && contracts.kind !== 'reading';
   const millimes = parseExpenseAmount(amount);
   const field = [styles.field, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surfaceRaised }];
 
@@ -124,6 +134,11 @@ export function ExpenseScreen() {
       setError(`expense.errors.${missing}`);
       return;
     }
+    if (subcontractId === undefined) {
+      // However many times it is pressed: one chosen then gone holds the expense until another answer is given.
+      setError(contractGone ? goneWords(contracts) : 'expense.errors.contract');
+      return;
+    }
     // Midnight gone by since the screen was drawn: the machine was chosen for the other day.
     const day = dayOf(new Date(), daysBack);
     if (equipmentId && day !== spentOn) {
@@ -131,7 +146,7 @@ export function ExpenseScreen() {
       setError('expense.errors.dayChanged');
       return;
     }
-    const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: day, label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}), ...(equipmentId ? { equipmentId } : {}) };
+    const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: day, label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}), ...(equipmentId ? { equipmentId } : {}), ...(subcontractId ? { subcontractId } : {}) };
     await once(async () => {
       try {
         await handOver(() => queue.record(entry, photo?.uri ?? null));
@@ -229,6 +244,7 @@ export function ExpenseScreen() {
                 onPress={() => {
                   setType(key);
                   setMachine(null);
+                  setContract(null);
                   setError(null);
                 }}
                 style={[
@@ -269,6 +285,18 @@ export function ExpenseScreen() {
             chosen={workerId}
             onChoose={(id) => {
               setWorker({ worksiteId, id });
+              setError(null);
+            }}
+          />
+        )}
+        {asksContract && worksiteId && (
+          <ContractPicker
+            contracts={contracts}
+            again={readContracts}
+            answer={subcontractId}
+            gone={contractGone}
+            onChoose={(id) => {
+              setContract({ worksiteId, id, unread: contracts.kind === 'unread' });
               setError(null);
             }}
           />
@@ -394,7 +422,7 @@ function Waiting() {
   const colors = useColors();
   const { takePhoto } = usePhotoPicker();
   const prepare = usePreparePhoto();
-  const { expenses, discard, restart, retry, retakePhoto, sendWithoutPhoto, sendWithoutMachine } = useExpenseQueue();
+  const { expenses, discard, restart, retry, retakePhoto, sendWithoutPhoto, sendWithoutMachine, sendOutsideContract } = useExpenseQueue();
   if (expenses.length === 0) {
     return null;
   }
@@ -409,6 +437,8 @@ function Waiting() {
             </AppText>
             <AppText style={{ fontWeight: '600' }}>{formatAmount(expense.amount)}</AppText>
           </View>
+          {/* Which one is not kept on the phone: only that there is one. */}
+          {expense.subcontractId && <AppText variant="small">{t('expense.onContract')}</AppText>}
           <AppText variant="small" style={expense.refused || expense.photoLost ? { color: colors.danger } : undefined}>
             {t(expense.refused ?? (expense.photoLost ? 'expense.photoLost' : words('expense.keptNote')))}
           </AppText>
@@ -416,6 +446,7 @@ function Waiting() {
             {/* The key names another entry: the same expense, sent as a new one. */}
             {expense.refused === 'expense.errors.clientIdTaken' && <Button onPress={() => void restart(expense.key)}>{t('expense.restart')}</Button>}
             {expense.refused === 'expense.errors.equipmentId' && <Button onPress={() => sendWithoutMachine(expense.key)}>{t('expense.sendWithoutMachine')}</Button>}
+            {expense.refused === 'expense.errors.subcontractId' && <SendOutside onSend={() => sendOutsideContract(expense.key)} />}
             {expense.refused === STORAGE_FULL_NOTE && (
               <>
                 <Button onPress={() => retry(expense.key)}>{t('storageFull.retry')}</Button>

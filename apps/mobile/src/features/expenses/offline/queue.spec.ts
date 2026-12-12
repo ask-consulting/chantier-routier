@@ -200,3 +200,23 @@ describe('a fuel or repair expense and its machine (docs/30 §12.4)', () => {
     expect(isKeptMachine({ ...GRADER, designation: '' })).toBe(false);
   });
 });
+
+describe('a « Sous-traitance » expense and its contract (docs/35 §5)', () => {
+  const paid = (over = {}) => entry({ type: ExpenseType.SUBCONTRACTING, ...over });
+
+  it('is read back with its contract — a UUID, on that kind only, nothing else of it — and sent as kept', () => {
+    expect(isQueuedExpense(paid({ subcontractId: K(9) }))).toBe(true);
+    expect(isQueuedExpense(entry({ subcontractId: K(9) }))).toBe(false);
+    expect(isQueuedExpense(paid({ subcontractId: 'Peinture' }))).toBe(false);
+    expect(isQueuedExpense({ ...paid({ subcontractId: K(9) }), contractLabel: 'Peinture' })).toBe(false);
+    expect(bodyOf(paid({ subcontractId: K(9) }), null)).toMatchObject({ type: 'subcontracting', subcontractId: K(9) });
+    expect(bodyOf(paid(), null)).not.toHaveProperty('subcontractId');
+  });
+
+  it('not found: the contract or the worksite when it named one, else the worksite alone; 403 is the right to record', () => {
+    expect(outcomeOf(new ApiError(404, 'x'), 0, true)).toEqual({ kind: 'refused', reason: 'expense.errors.subcontractId' });
+    expect(outcomeOf(new ApiError(404, 'x'), 0)).toEqual({ kind: 'refused', reason: 'expense.errors.notYours' });
+    expect(outcomeOf(new ApiError(403, 'x'), 0, true)).toEqual({ kind: 'refused', reason: 'expense.errors.notYours' });
+    expect(isQueuedExpense(paid({ subcontractId: K(9), refused: 'expense.errors.subcontractId' }))).toBe(true);
+  });
+});
