@@ -10,10 +10,11 @@ import {
   type IClientContactInput,
 } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
+import { savedNothing } from '@/shared/lib/request-id';
 import { useCreateClient, useUpdateClient } from '../api/client.queries';
 
 /** Why a client could not be saved, as a key under `clients.error.*`. */
-export type ClientErrorKey = 'invalidInput' | 'unknown';
+export type ClientErrorKey = 'invalidInput' | 'unknown' | 'maybeSaved';
 
 export interface ContactFormValues {
   /** A stable React key — the server id when there is one, a local one otherwise. */
@@ -258,7 +259,7 @@ export function useClientForm(client: IClient | null = null) {
       }
       return true;
     } catch (caught) {
-      setError(caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : 'unknown');
+      setError(caught instanceof ApiError && caught.status === 400 ? 'invalidInput' : isEditing || savedNothing(caught) ? 'unknown' : 'maybeSaved');
       return false;
     }
   }

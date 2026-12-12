@@ -111,7 +111,7 @@ export function WorksiteDrawer({
       >
         {form.error && <Alert tone="danger">{t(`error.${form.error}`)}</Alert>}
 
-        <div className="grid gap-stack sm:grid-cols-[10rem_1fr]">
+        <div className="grid grid-cols-1 gap-stack sm:grid-cols-[10rem_1fr]">
           <Field
             label={t('code')}
             required
@@ -146,7 +146,7 @@ export function WorksiteDrawer({
           onChange={(event) => form.setValue('address', event.target.value)}
         />
 
-        <div className="grid gap-stack sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
           <Field
             label={t('plannedStartDate')}
             type="date"

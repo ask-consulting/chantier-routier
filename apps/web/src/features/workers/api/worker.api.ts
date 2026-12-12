@@ -1,5 +1,5 @@
 import type { ICreateWorker, IUpdateWorker, IWorker } from '@chantia/shared';
-import { apiFetch, type Paginated } from '@/shared/api/http-client';
+import { apiFetch, createOnce, type Paginated } from '@/shared/api/http-client';
 
 /**
  * The worker endpoints, and the only place they live.
@@ -37,11 +37,9 @@ export function fetchWorkers(params?: WorkerListParams): Promise<Paginated<IWork
   return apiFetch<Paginated<IWorker>>(`/workers${suffix}`);
 }
 
-export function createWorker(payload: ICreateWorker): Promise<IWorker> {
-  return apiFetch<IWorker>('/workers', {
-    method: 'POST',
-    data: payload,
-  });
+/** `null`: recorded, its answer lost. */
+export function createWorker(payload: ICreateWorker): Promise<IWorker | null> {
+  return createOnce<IWorker>('/workers', payload);
 }
 
 export function updateWorker(id: string, payload: IUpdateWorker): Promise<IWorker> {

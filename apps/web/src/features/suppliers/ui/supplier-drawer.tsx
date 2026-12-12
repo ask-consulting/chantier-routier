@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import type { ICreateSupplier, ISupplier } from '@chantia/shared';
 import { ApiError } from '@/shared/api/http-client';
+import { savedNothing } from '@/shared/lib/request-id';
 import { Alert, Button, Drawer, Field } from '@/shared/ui';
 import { useSaveSupplier } from '../api/supplier.queries';
 
@@ -48,6 +49,7 @@ export function SupplierDrawer({
   onClose: () => void;
 }) {
   const t = useTranslations('suppliers');
+  const tCommon = useTranslations('common');
   const tForm = useTranslations('form.errors');
   const [values, setValues] = useState<Values>(() => valuesOf(supplier));
   const save = useSaveSupplier();
@@ -63,9 +65,11 @@ export function SupplierDrawer({
     onClose();
   };
 
-  const taxIdTaken = save.error instanceof ApiError && save.error.status === 409;
+  // A creation whose answer never came: neither a failure, nor a number taken.
+  const maybeSaved = save.isError && !supplier && !savedNothing(save.error);
+  const taxIdTaken = save.error instanceof ApiError && save.error.status === 409 && !maybeSaved;
   const fieldError = (field: keyof Values) => (field === 'taxId' && taxIdTaken ? tForm('supplierTaxIdTaken') : undefined);
-  const failed = save.isError && !taxIdTaken;
+  const failed = save.isError && !taxIdTaken && !maybeSaved;
 
   return (
     <Drawer
@@ -74,6 +78,9 @@ export function SupplierDrawer({
       closeLabel={t('close')}
       onClose={close}
       busy={save.isPending}
+      notice={
+        maybeSaved ? <Alert tone="signal">{tCommon('maybeSaved')}</Alert> : failed && <Alert tone="danger">{t('saveFailed')}</Alert>
+      }
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={close} disabled={save.isPending}>
@@ -99,7 +106,6 @@ export function SupplierDrawer({
           save.mutate({ id: supplier?.id, data: payloadOf(values) }, { onSuccess: close });
         }}
       >
-        {failed && <Alert tone="danger">{t('saveFailed')}</Alert>}
         <Field label={t('name')} required maxLength={150} value={values.name} onChange={set('name')} error={fieldError('name')} />
         <Field
           label={t('taxId')}
@@ -110,7 +116,7 @@ export function SupplierDrawer({
           onChange={set('taxId')}
           error={fieldError('taxId')}
         />
-        <div className="grid gap-stack sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-stack sm:grid-cols-2">
           <Field label={t('phone')} type="tel" dir="ltr" maxLength={30} value={values.phone} onChange={set('phone')} error={fieldError('phone')} />
           <Field label={t('email')} type="email" dir="ltr" maxLength={200} value={values.email} onChange={set('email')} error={fieldError('email')} />
         </div>

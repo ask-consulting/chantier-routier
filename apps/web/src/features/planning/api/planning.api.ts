@@ -10,7 +10,7 @@ import type {
   IWorksitePlan,
   IWorksiteTask,
 } from '@chantia/shared';
-import { apiFetch } from '@/shared/api/http-client';
+import { apiFetch, createOnce } from '@/shared/api/http-client';
 
 export function fetchWorksitePlan(worksiteId: string): Promise<IWorksitePlan> {
   return apiFetch<IWorksitePlan>(`/worksites/${worksiteId}/plan`);
@@ -30,9 +30,9 @@ export function deleteWorksitePlan(worksiteId: string): Promise<void> {
   return apiFetch<void>(`/worksites/${worksiteId}/plan`, { method: 'DELETE' });
 }
 
-/** A line added by hand (docs/22): a phase without `parentId`; 201 with the line. */
-export function addWorksiteTask(worksiteId: string, payload: IAddWorksiteTask): Promise<IWorksiteTask> {
-  return apiFetch<IWorksiteTask>(`/worksites/${worksiteId}/plan/tasks`, { method: 'POST', data: payload });
+/** A line added by hand (docs/22): a phase without `parentId`; 201 with the line, `null` recorded with its answer lost. */
+export function addWorksiteTask(worksiteId: string, payload: IAddWorksiteTask): Promise<IWorksiteTask | null> {
+  return createOnce<IWorksiteTask>(`/worksites/${worksiteId}/plan/tasks`, payload);
 }
 
 /** A line and everything under it (docs/22); refused while one of them holds a fact recorded. */
