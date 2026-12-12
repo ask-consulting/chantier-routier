@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Permission, PlanNodeLevel, SUBCONTRACT_ERRORS, type ISubcontract, type IWorksiteTask } from '@chantia/shared';
@@ -266,6 +267,22 @@ describe('Subcontracts', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent()[1]).toMatchObject({ label: 'Trottoirs' });
     expect(sent()[1]!.requestId).not.toBe(sent()[0]!.requestId);
+  });
+
+  it('takes back a send still waiting for the network: closed, nothing leaves when it is back', async () => {
+    const dialog = await openStatement('70');
+    onlineManager.setOnline(false);
+    try {
+      press(dialog, 'Enregistrer le constat');
+      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Annuler' }).matches(':disabled')).toBe(false));
+      expect(within(dialog).getByLabelText(/Avancement/).matches(':disabled')).toBe(true);
+      press(dialog, 'Annuler');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    await settle();
+    expect(sent()).toHaveLength(0);
   });
 
   it('sends an amendment again on the version it was made on: refused as changed, it may be its own doing', async () => {
