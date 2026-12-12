@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type { IUpdateWorksite } from '@chantia/shared';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import {
@@ -48,7 +49,7 @@ export function useWorksite(id: string) {
 
 export function useCreateWorksite() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: createWorksite,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: worksiteKeys.all }),
   });

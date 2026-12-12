@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type { IUpdateWorker } from '@chantia/shared';
 import { isStaleEdit } from '@/shared/api/stale-edit';
 import { payrollRatesKey } from '@/shared/api/payroll-rates';
@@ -46,7 +47,7 @@ const readAgain = (queryClient: ReturnType<typeof useQueryClient>) =>
 
 export function useCreateWorker() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: createWorker,
     onSuccess: () => readAgain(queryClient),
   });

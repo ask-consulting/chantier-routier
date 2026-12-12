@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import {
   cancelInvitation,
   createInvitation,
@@ -36,7 +37,7 @@ export function useInvitations(params?: InvitationListParams) {
 
 export function useCreateInvitation() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: createInvitation,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: invitationKeys.all }),
   });

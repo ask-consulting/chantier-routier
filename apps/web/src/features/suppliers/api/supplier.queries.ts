@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type { ICreateSupplier } from '@chantia/shared';
 import {
   createSupplier,
@@ -22,7 +23,7 @@ export function useSuppliers(params?: SupplierListParams) {
 /** Creates without an id, updates with one — the drawer does not care which. */
 export function useSaveSupplier() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: ({ id, data }: { id?: string; data: ICreateSupplier }) =>
       id ? updateSupplier(id, data) : createSupplier(data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: supplierKeys.all }),

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSendOnce } from '@/shared/api/send-once';
 import type { IAddWorksiteTask, ICreateTaskLink, IInitializeWorksitePlan, IPlanProposalInput, IUpdateWorksiteTask } from '@chantia/shared';
 import {
   addWorksiteTask,
@@ -54,7 +55,7 @@ export function usePlanSources(enabled: boolean) {
 
 export function useInitializeWorksitePlan(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (payload: IInitializeWorksitePlan) => initializeWorksitePlan(worksiteId, payload),
     onSuccess: () =>
       Promise.all([
@@ -92,7 +93,7 @@ export function useUpdateWorksiteTask(worksiteId: string) {
 /** A line added by hand: the plan and « Mes chantiers » read again, as for any change. */
 export function useAddWorksiteTask(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (payload: IAddWorksiteTask) => addWorksiteTask(worksiteId, payload),
     onSuccess: () =>
       Promise.all([
@@ -125,7 +126,7 @@ export function usePlanProposal(worksiteId: string) {
 /** The proposal created: the planning and « Mes chantiers » read again; the proposal is not kept. */
 export function useCreatePlanFromProposal(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (input: IPlanProposalInput) => createPlanFromProposal(worksiteId, input),
     onSuccess: () =>
       Promise.all([
@@ -138,7 +139,7 @@ export function useCreatePlanFromProposal(worksiteId: string) {
 /** A link added (docs/33): the plan read again, its arrows and expected dates with it. */
 export function useCreateTaskLink(worksiteId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSendOnce({
     mutationFn: (payload: ICreateTaskLink) => createTaskLink(worksiteId, payload),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(worksiteId) }),
   });
