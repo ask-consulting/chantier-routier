@@ -1,5 +1,6 @@
 import type { ICancelHseEvent, ICorrectHseEvent, ICreateHseEvent, ICreateSafetyTalk, IHseEvent, IHseEventCreated, IHsePhotoLink, IHseTeamMember, ISafetyTalk, ISafetyTalkPage, ISafetyTalkSheetLink } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
+import { saidApart } from '@/shared/lib/same-names';
 
 const eventsPath = (worksiteId: string) => `/worksites/${encodeURIComponent(worksiteId)}/hse-events`;
 
@@ -11,7 +12,7 @@ const eventsPath = (worksiteId: string) => `/worksites/${encodeURIComponent(work
  */
 export async function fetchReportTeam(worksiteId: string, date: string, signal?: AbortSignal): Promise<IHseTeamMember[]> {
   const { data } = await apiClient.get<IHseTeamMember[]>(`${eventsPath(worksiteId)}/team`, { params: { date }, signal });
-  return data.map(({ workerId, name }) => ({ workerId, name }));
+  return data.map(({ workerId, name, ...more }) => ({ workerId, name, ...saidApart(more) }));
 }
 
 /** Under `hse:read`, every report; with `hse:report` alone, the caller's own, as the API cuts them. Never kept on the phone. */

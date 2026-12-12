@@ -6,6 +6,7 @@ import { useWorksites } from '@/features/worksites/queries';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import { formatAmount } from '@/shared/lib/format';
+import { worksiteLabels } from '@/shared/lib/same-names';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { useSeesSiteCosts, useSiteCosts } from '../queries';
@@ -106,8 +107,8 @@ export function SiteCostsPicker() {
     <Screen>
       <AppText>{t(worksites.length === 0 ? 'siteCosts.noWorksite' : 'siteCosts.chooseWorksite')}</AppText>
       <View style={styles.chips}>
-        {worksites.map((worksite) => (
-          <Chip key={worksite.id} on={false} label={isolate(worksite.name)} onPress={() => setChosen(worksite.id)} />
+        {worksites.map((worksite, index) => (
+          <Chip key={worksite.id} on={false} label={isolate(worksiteLabels(worksites)[index]!)} onPress={() => setChosen(worksite.id)} />
         ))}
       </View>
     </Screen>

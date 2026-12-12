@@ -11,12 +11,14 @@ import { useWorksites } from '@/features/worksites/queries';
 import { useOneEntry } from '@/shared/lib/use-one-entry';
 import { useKeptWords } from '@/shared/offline/not-kept';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { workerLabel, worksiteLabels } from '@/shared/lib/same-names';
 import { radius, space, text } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Button, Card, Chip, Screen } from '@/shared/ui/kit';
 import { occurredAtOf, offeredDays, siteClock } from '../model/occurred';
 import { useHseQueue } from '../offline/queue-provider';
 import { discardFile } from '@/shared/offline/photo-store';
+import { AlikeNote } from '@/shared/ui/alike-note';
 import { ReportPhotos, useReportPhotos } from './report-photos';
 import { problemLimit } from '../model/problem-limit';
 
@@ -121,11 +123,11 @@ export function ReportScreen() {
     <Screen>
       {worksites.length > 1 && (
         <View style={styles.wrap}>
-          {worksites.map((worksite) => (
+          {worksites.map((worksite, index) => (
             <Chip
               key={worksite.id}
               on={worksiteId === worksite.id}
-              label={worksite.name}
+              label={worksiteLabels(worksites)[index]!}
               onPress={() => {
                 // Another worksite, another team: none of this one's hurt goes with it. The same one again changes nothing.
                 if (worksite.id !== worksiteId) {
@@ -179,7 +181,7 @@ export function ReportScreen() {
                     <Chip
                       key={one.workerId}
                       on={on}
-                      label={isolate(one.name)}
+                      label={isolate(workerLabel(one.name, one, t))}
                       onPress={() => setVictims(on ? victims.filter((victim) => victim !== one.workerId) : [...victims, one.workerId].slice(0, HSE_LIMITS.victimsMax))}
                     />
                   );
@@ -189,6 +191,7 @@ export function ReportScreen() {
           ) : (
             <AppText>{t(team.error instanceof TeamOffline ? 'hse.form.teamOffline' : team.isError ? 'hse.form.teamUnreadable' : 'hse.form.teamLoading')}</AppText>
           )}
+          {team.data && <AlikeNote of={team.data} />}
           <AppText variant="muted">{t('hse.form.severity')}</AppText>
           <View accessibilityRole="radiogroup" style={styles.wrap}>
             {SEVERITIES.map((one) => (

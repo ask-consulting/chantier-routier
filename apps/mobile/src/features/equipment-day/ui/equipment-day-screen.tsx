@@ -195,7 +195,7 @@ function Entry({ machine, name, worksiteId, date, locale, onDone }: { machine: D
     }
     await once(async (newKey) => {
       // Its key made now, once: however many times it leaves, the API logs it once.
-      await queue.record({ key: newKey(), worksiteId, equipmentId: machine.equipmentId, designation: machine.designation, date, ...checked.values });
+      await queue.record({ key: newKey(), worksiteId, equipmentId: machine.equipmentId, designation: machine.designation, fleetNumber: machine.fleetNumber, date, ...checked.values });
       onDone();
     });
   }

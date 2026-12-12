@@ -815,6 +815,14 @@ describe('an expense, online', () => {
     expect(files.has('file:///camera/recu.jpg')).toBe(false);
   });
 
+  it('two worksites of the same name: each with its code', async () => {
+    api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ ...RECORDER.accesses[0], worksiteIds: ['00000000-0000-4000-8000-0000000007a7', 'villa'] }] });
+    api.onGet(`${BASE}/my-worksites`).reply(200, [{ ...worksite('villa', 'RN7 nord'), code: 'CH-1' }, { ...worksite('00000000-0000-4000-8000-0000000007a7', 'RN7 nord'), code: 'CH-2' }]);
+    await open();
+    expect(await screen.findByText('\u2068RN7 nord\u2069 · \u2068CH-1\u2069')).toBeTruthy();
+    expect(screen.getByText('\u2068RN7 nord\u2069 · \u2068CH-2\u2069')).toBeTruthy();
+  });
+
   it('shows the person’s last expenses there, a cancelled one as such', async () => {
     api.onGet(`${EXPENSES_URL}/mine`).reply(200, [recorded(), recorded({ id: 'e2', type: ExpenseType.REPAIR, cancelledAt: '2026-12-06T09:00:00Z' })]);
     await open();
@@ -853,6 +861,39 @@ describe('an expense, online', () => {
       const onPhone = await keptOnPhone();
       expect(onPhone).toContain('Zied Hammami');
       expect(onPhone).not.toMatch(/(?<!\d)(?:35000)(?!\d)/);
+    });
+
+    it('two of the same name: told apart by their trade, without network too, and none of it goes into the advance', async () => {
+      const ALI = ['00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-0000000000b2', '00000000-0000-4000-8000-0000000000b3'];
+      const masons = [`\u2068\u2068Ali\u2069 · \u2068Maçon\u2069\u2069 (même nom)`];
+      const welder = `\u2068Ali\u2069 · \u2068Soudeur\u2069`;
+      api.onGet(WORKERS_URL).reply(200, [
+        { id: ALI[0], name: 'Ali', qualification: 'Maçon', alike: true },
+        { id: ALI[1], name: 'Ali', qualification: 'Maçon', alike: true },
+        { id: ALI[2], name: 'Ali', qualification: 'Soudeur' },
+      ]);
+      api.onPost(EXPENSES_URL).reply(201, recorded({ type: ExpenseType.ADVANCE }));
+      const first = await open();
+      await screen.findByText('RN7 nord');
+      await advance();
+      expect(await screen.findAllByText(masons[0]!)).toHaveLength(2);
+      expect(screen.getByText('Des ouvriers portent le même nom et rien ne les distingue ici : demandez au bureau lequel choisir.')).toBeTruthy();
+      await first.unmount();
+
+      api.onGet(WORKERS_URL).networkError();
+      await open();
+      await screen.findByText('RN7 nord');
+      await advance();
+      expect(await screen.findAllByText(masons[0]!)).toHaveLength(2);
+      // None chosen beforehand.
+      for (const chip of [...screen.getAllByLabelText(masons[0]!), screen.getByLabelText(welder)]) {
+        expect(chip.props.accessibilityState).toEqual({ selected: false });
+      }
+      await fireEvent.press(screen.getByText(welder));
+      await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+      await waitFor(() => expect(posted()).toHaveLength(1));
+      expect(posted()[0]).toMatchObject({ workerId: ALI[2] });
+      expect(JSON.stringify(posted()[0])).not.toMatch(/Soudeur|alike|qualification/);
     });
 
     it('sends no worker on any other kind, one chosen first notwithstanding', async () => {

@@ -155,6 +155,17 @@ describe('an advance and its worker (docs/21 §3)', () => {
     expect(isKeptWorker({ id: 'w7', name: 'Zied' })).toBe(false);
     expect(isKeptWorker({ id: K(7), name: '' })).toBe(false);
   });
+
+  it('keeps what tells two workers of the same name apart, as the API says it and no longer', async () => {
+    const team = [{ id: K(7), name: 'Ali', qualification: 'Maçon' }, { id: K(8), name: 'Ali', alike: true as const }, { id: K(9), name: 'Zied' }];
+    await keepWorkers('u1', '00000000-0000-4000-8000-0000000007a7', team);
+    expect((await readWorkers('u1', '00000000-0000-4000-8000-0000000007a7'))?.value).toEqual(team);
+    const one = { id: K(7), name: 'Ali' };
+    expect(isKeptWorker({ ...one, qualification: 'x'.repeat(100), alike: true })).toBe(true);
+    for (const more of [{ qualification: 'x'.repeat(101) }, { qualification: '' }, { qualification: 7 }, { qualification: null }, { alike: false }, { alike: 'true' }]) {
+      expect(isKeptWorker({ ...one, ...more })).toBe(false);
+    }
+  });
 });
 
 describe('a fuel or repair expense and its machine (docs/30 §12.4)', () => {

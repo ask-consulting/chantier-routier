@@ -8,6 +8,7 @@ import { useSession } from '@/features/session/session-provider';
 import { useNotKnown } from '@/features/session/ui/not-known';
 import { useWorksites } from '@/features/worksites/queries';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { worksiteLabels } from '@/shared/lib/same-names';
 import { space } from '@/shared/theme/tokens';
 import { AppText, Button, Card, Chip, Notice, Screen } from '@/shared/ui/kit';
 import { byTask, nameOf } from '../model';
@@ -88,8 +89,8 @@ export function SiteMaterialsPicker() {
     <Screen>
       <AppText>{t(worksites.length === 0 ? 'siteMaterials.noWorksite' : 'siteMaterials.chooseWorksite')}</AppText>
       <View style={styles.chips}>
-        {worksites.map((worksite) => (
-          <Chip key={worksite.id} on={false} label={worksite.name} onPress={() => setChosen(worksite.id)} />
+        {worksites.map((worksite, index) => (
+          <Chip key={worksite.id} on={false} label={worksiteLabels(worksites)[index]!} onPress={() => setChosen(worksite.id)} />
         ))}
       </View>
     </Screen>

@@ -1,4 +1,4 @@
-import { ApiError, Permission, type IDelivery, type IMyWorksite } from '@chantia/shared';
+import { ApiError, Permission, type IDelivery } from '@chantia/shared';
 import { randomUUID } from 'expo-crypto';
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react-native';
@@ -15,6 +15,7 @@ import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useI18n } from '@/shared/i18n/i18n-provider';
 import type { PreparedPhoto } from '@/shared/lib/prepare-photo';
+import { worksiteLabels } from '@/shared/lib/same-names';
 import { useFormPhotos } from '@/shared/lib/use-form-photos';
 import { usePreparePhoto } from '@/shared/lib/use-prepare-photo';
 import { discardFile } from '@/shared/offline/photo-store';
@@ -101,8 +102,8 @@ function DeliveryOf({ accountId }: { accountId: string }) {
       <Card style={{ padding: space.lg, gap: space.md }}>
         <AppText variant="muted">{t('deliveries.worksite')}</AppText>
         <View style={styles.wrap}>
-          {list.map((worksite) => (
-            <WorksiteChoice key={worksite.id} worksite={worksite} on={worksiteId === worksite.id} onPress={() => worksite.id !== worksiteId && askBeforeLosing(() => setChosen(worksite.id))} />
+          {list.map((worksite, index) => (
+            <WorksiteChoice key={worksite.id} worksiteId={worksite.id} label={worksiteLabels(list)[index]!} on={worksiteId === worksite.id} onPress={() => worksite.id !== worksiteId && askBeforeLosing(() => setChosen(worksite.id))} />
           ))}
         </View>
         {worksites.isSuccess && list.length === 0 && <AppText variant="muted">{t('deliveries.noWorksite')}</AppText>}
@@ -114,9 +115,9 @@ function DeliveryOf({ accountId }: { accountId: string }) {
 }
 
 /** A worksite where the person receives deliveries; nothing where they do not. */
-function WorksiteChoice({ worksite, on, onPress }: { worksite: IMyWorksite; on: boolean; onPress: () => void }) {
-  const receives = usePermission(Permission.DELIVERY_RECORD, worksite.id);
-  return receives ? <Chip on={on} label={worksite.name} onPress={onPress} /> : null;
+function WorksiteChoice({ worksiteId, label, on, onPress }: { worksiteId: string; label: string; on: boolean; onPress: () => void }) {
+  const receives = usePermission(Permission.DELIVERY_RECORD, worksiteId);
+  return receives ? <Chip on={on} label={label} onPress={onPress} /> : null;
 }
 
 function Reception({
