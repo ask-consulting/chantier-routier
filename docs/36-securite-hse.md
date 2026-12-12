@@ -440,6 +440,7 @@ causerie.
   - les causeries : `GET` et `POST …/safety-talks` ;
   - les suites et la clôture : `…/actions`, `…/actions/:id/done`, `…/owners`, `…/close`. On ne les masque pas : une déclaration d'accident sans suite ni clôture ne sert pas au suivi.
 - **La photo de la feuille signée** d'une causerie, lue sous `hse:read`, dans une PR de contrat à part.
+- **Le texte de confidentialité** : la liste des photos (chantier, reçu, contrôle, journal) ne cite pas encore les déclarations de sécurité. Elle les citera, en français et en tounsi, dans l'application et sur le site, **le jour de l'ouverture** : pas avant, puisque l'écran est fermé, et pas après.
 - **En production**, le drapeau reste fermé jusqu'à l'avis juridique (tableau ci-dessus). Ces routes permettent de l'ouvrir sur l'environnement de test seulement.
 
 ## 9. Découpage proposé, après la validation de la note
