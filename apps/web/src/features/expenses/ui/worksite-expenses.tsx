@@ -13,6 +13,7 @@ import {
 } from '@chantia/shared';
 import { Alert, Badge, Button, Dialog, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { formatAmount, formatDate } from '@/shared/lib/format';
+import { useSignedLink } from '@/shared/lib/use-signed-link';
 import type { Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 import { usePermission } from '@/features/auth';
@@ -109,45 +110,24 @@ export function WorksiteExpenses({ worksiteId, mine = false }: { worksiteId: str
 }
 
 /**
- * The receipt, through a link the API signs for a few minutes: asked for on
- * the click, then offered as a link — opened by the person's own click, so no
- * popup blocker stands in the way.
+ * The receipt: its link asked for on the click, then offered — opened by the
+ * person's own click, so no popup blocker stands in the way.
  */
 function ReceiptLink({ id }: { id: string }) {
   const t = useTranslations('worksiteExpenses');
-  const [link, setLink] = useState<string | null>(null);
-  const [failed, setFailed] = useState<'gone' | 'retry' | null>(null);
-  const [pending, setPending] = useState(false);
-
+  const { url, failed, pending, ask, opened } = useSignedLink(() => fetchReceipt(id));
   if (failed === 'gone') {
-    // The API's one 404: no receipt to read, whatever the reason.
     return <span className="text-sm text-fg-muted">{t('receiptGone')}</span>;
   }
-
-  if (link) {
+  if (url) {
     return (
-      <a href={link} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-primary underline">
+      <a href={url} target="_blank" rel="noopener noreferrer" onClick={opened} className="text-sm font-medium text-primary underline">
         {t('openReceipt')}
       </a>
     );
   }
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      loading={pending}
-      onClick={async () => {
-        setPending(true);
-        setFailed(null);
-        try {
-          setLink((await fetchReceipt(id)).url);
-        } catch (error) {
-          setFailed(error instanceof ApiError && error.status === 404 ? 'gone' : 'retry');
-        } finally {
-          setPending(false);
-        }
-      }}
-    >
+    <Button variant="secondary" size="sm" loading={pending} onClick={() => void ask()}>
       {failed === 'retry' ? t('receiptFailed') : t('receipt')}
     </Button>
   );

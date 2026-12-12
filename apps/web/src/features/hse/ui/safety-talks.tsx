@@ -42,7 +42,7 @@ export function SafetyTalks({
   const t = useTranslations('hse.talk');
   const reports = usePermission(Permission.HSE_REPORT, worksiteId);
   const reads = usePermission(Permission.HSE_READ, worksiteId);
-  const talks = useSafetyTalks(worksiteId, reports || reads);
+  const talks = useSafetyTalks(worksiteId, { reports, reads });
   const [holding, setHoldingState] = useState(false);
   const setHolding = (open: boolean) => {
     setHoldingState(open);
