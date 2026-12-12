@@ -1,6 +1,5 @@
 {
   "ios": {
-    "NSLocationWhenInUseUsageDescription": "باش نثبتو اللي التسجيل صار في الحضيرة. كان ما تقبلش، البوانتاج يتصادق عادي.",
     "NSCameraUsageDescription": "Chantia يستعمل الكاميرا باش تصوّر الحضيرة والفواتير، كان وقت اللي تزيد تصويرة."
   }
 }
