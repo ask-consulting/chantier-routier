@@ -339,7 +339,11 @@ Les tests, par HTTP, sur l'écriture **et** sur cette route :
 - le premier et le dernier jour d'affectation sont acceptés, la veille et le lendemain refusés ;
 - la même clé : identique (200), avec un autre engin (409), sans engin (409), et identique après la suppression de l'affectation (200).
 
-**Côté base** (proposé par le back) : une colonne `expenses.equipment_id`, facultative, avec sa clé composée vers l'engin de la même entreprise (ce qui demande un index unique `(id, organization_id)` sur `equipment`) et un CHECK sur le type. Aucune clé vers l'affectation : elle se supprime vraiment, et la dépense garde son engin. La migration ajoute seulement, et attend son tour et l'accord du PO.
+**Un engin sorti du parc** reste permis pour un jour où il était affecté : la facture d'une réparation arrive souvent après son départ.
+
+**Côté base** : une colonne `expenses.equipment_id`, facultative, avec sa clé composée vers l'engin de la même entreprise (ce qui demande un index unique `(id, organization_id)` sur `equipment`) et un CHECK sur le type. Aucune clé vers l'affectation : elle se supprime ou se raccourcit, et la dépense garde son engin. La migration ajoute seulement.
+
+**Dans le coût** : jusqu'au carnet, une dépense qui nomme un engin compte dans les dépenses du chantier, comme avant. Le jour où la ligne par engin arrive (§11.4), elle y passe et quitte les dépenses : jamais les deux.
 
 ### 12.5 Ce qui manque au contrat shared (convenu avec le back)
 

@@ -3,6 +3,11 @@ import { ExpenseSubcontractMismatchException, InvalidExpenseException } from './
 
 /** One refusal for any worker an advance may not go to here: it says nothing of who exists. */
 export const WORKER_REFUSED = 'Not a worker of this worksite';
+/** One refusal for any machine an expense may not pay: unknown, another company's, not on this worksite that day, or on another kind. */
+export const EQUIPMENT_REFUSED = 'Not a machine this expense may pay';
+
+/** The kinds that may pay a machine (docs/30 §12.4) — the base's own CHECK. */
+const PAYS_A_MACHINE = new Set<string>([ExpenseType.FUEL, ExpenseType.REPAIR]);
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TYPES = new Set<string>(Object.values(ExpenseType));
@@ -12,7 +17,8 @@ const PAID_FROM = new Set<string>(Object.values(ExpensePaidFrom));
  * An expense about to be recorded on a worksite. Its rules live here: an
  * amount above zero, in whole millimes; a real day, a day of slack ahead at
  * most; a known kind and a known source of money; a worker on an advance
- * only. The task, the receipt and the worker are checked against the
+ * only, a machine on fuel or a repair only. The task, the receipt, the worker
+ * and the machine are checked against the
  * worksite by the handler, which reads them.
  */
 export class NewExpense {
@@ -30,6 +36,7 @@ export class NewExpense {
     public readonly receiptFileId: string | null,
     public readonly workerId: string | null,
     public readonly subcontractId: string | null,
+    public readonly equipmentId: string | null,
     public readonly clientId: string | null,
     public readonly recordedById: string,
     public readonly recordedByLabel: string,
@@ -75,6 +82,9 @@ export class NewExpense {
     if (data.subcontractId && data.type !== ExpenseType.SUBCONTRACTING) {
       throw new ExpenseSubcontractMismatchException();
     }
+    if (data.equipmentId && !PAYS_A_MACHINE.has(data.type)) {
+      throw new InvalidExpenseException('equipmentId', EQUIPMENT_REFUSED);
+    }
     return new NewExpense(
       props.id,
       props.organizationId,
@@ -89,6 +99,7 @@ export class NewExpense {
       data.receiptFileId ?? null,
       data.workerId ?? null,
       data.subcontractId ?? null,
+      data.equipmentId ?? null,
       data.clientId ?? null,
       props.recordedBy.id,
       props.recordedBy.label,
@@ -109,6 +120,7 @@ export interface RecordedExpense {
   receiptFileId: string | null;
   workerId: string | null;
   subcontractId: string | null;
+  equipmentId: string | null;
 }
 
 /** The same entry sent again — the phone did not hear the answer — rather than another one under a reused key. */
@@ -124,7 +136,8 @@ export function sameExpense(recorded: RecordedExpense, asked: RecordedExpense): 
     recorded.taskId === asked.taskId &&
     recorded.receiptFileId === asked.receiptFileId &&
     recorded.workerId === asked.workerId &&
-    recorded.subcontractId === asked.subcontractId
+    recorded.subcontractId === asked.subcontractId &&
+    recorded.equipmentId === asked.equipmentId
   );
 }
 
@@ -142,6 +155,7 @@ export function askedExpense(worksiteId: string, data: ICreateExpense): Recorded
     receiptFileId: data.receiptFileId ?? null,
     workerId: data.workerId ?? null,
     subcontractId: data.subcontractId ?? null,
+    equipmentId: data.equipmentId ?? null,
   };
 }
 

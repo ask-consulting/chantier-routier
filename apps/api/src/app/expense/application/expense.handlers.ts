@@ -1,21 +1,22 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler, IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { randomUUID } from 'node:crypto';
-import { grantAllows, IExpense, IExpenseReceipt, IExpenseWorker, Permission } from '@chantia/shared';
+import { grantAllows, IExpense, IExpenseEquipment, IExpenseReceipt, IExpenseWorker, Permission } from '@chantia/shared';
 import { ACCOUNT_DIRECTORY, AccountDirectory } from '@shared/accounts/account-directory.port';
 import { namedAuthor } from '@shared/accounts/named-author';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { FILE_STORE, FileStore } from '@src/app/files/domain/file.ports';
-import { askedExpense, cancelReason, NewExpense, sameExpense } from '../domain/expense';
+import { isCalendarDay } from '../../journal/domain/journal-rules';
+import { askedExpense, cancelReason, EQUIPMENT_REFUSED, NewExpense, sameExpense, WORKER_REFUSED } from '../domain/expense';
 import {
   ExpenseAlreadyCancelledException,
   ExpenseClientIdTakenException,
   InvalidExpenseException,
 } from '../domain/expense.exceptions';
 import { EXPENSE_PORT, ExpensePort } from '../domain/expense.port';
-import { WORKER_REFUSED } from '../domain/expense';
 import {
   CancelExpenseCommand,
+  GetExpenseEquipmentQuery,
   GetExpenseReceiptQuery,
   GetExpensesQuery,
   GetExpenseWorkersQuery,
@@ -74,6 +75,10 @@ export class RecordExpenseHandler implements ICommandHandler<RecordExpenseComman
     // none at all — the same refusal, so that it tells nothing of who exists.
     if (expense.workerId && !(await this.expenses.workerOnWorksite(expense.workerId, worksiteId))) {
       throw new InvalidExpenseException('workerId', WORKER_REFUSED);
+    }
+    // The same of a machine: one the picker offers for that day, or the one refusal.
+    if (expense.equipmentId && (await this.expenses.machinesOn(worksiteId, expense.spentOn, expense.equipmentId)).length === 0) {
+      throw new InvalidExpenseException('equipmentId', EQUIPMENT_REFUSED);
     }
     // A contract of this worksite, read under purchase:read: any other — another company's,
     // another worksite's, one the caller may not read — the same 404, as an unknown id.
@@ -157,6 +162,19 @@ export class GetExpenseWorkersHandler implements IQueryHandler<GetExpenseWorkers
 
   execute({ worksiteId }: GetExpenseWorkersQuery): Promise<IExpenseWorker[]> {
     return this.expenses.teamOf(worksiteId);
+  }
+}
+
+/** The picker of a machine: those the writing takes for that day — who records an expense may not read the fleet. */
+@QueryHandler(GetExpenseEquipmentQuery)
+export class GetExpenseEquipmentHandler implements IQueryHandler<GetExpenseEquipmentQuery> {
+  constructor(@Inject(EXPENSE_PORT) private readonly expenses: ExpensePort) {}
+
+  async execute({ worksiteId, on }: GetExpenseEquipmentQuery): Promise<IExpenseEquipment[]> {
+    if (typeof on !== 'string' || !isCalendarDay(on)) {
+      throw new InvalidExpenseException('on', 'Not a day of the calendar');
+    }
+    return this.expenses.machinesOn(worksiteId, on);
   }
 }
 

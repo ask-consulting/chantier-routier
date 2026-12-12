@@ -73,6 +73,8 @@ export async function reset(prisma: PrismaClient): Promise<void> {
     prisma.payrollMonthLine.deleteMany({ where: inDemo }),
     prisma.payrollMonth.deleteMany({ where: inDemo }),
     prisma.equipmentAssignment.deleteMany({ where: inDemo }),
+    // An expense that pays a machine holds it.
+    prisma.expense.deleteMany({ where: { ...inDemo, equipmentId: { not: null } } }),
     prisma.equipment.deleteMany({ where: inDemo }),
     // The contract schedule restricts the delete of its tasks and worksites:
     // the links first, then the items.

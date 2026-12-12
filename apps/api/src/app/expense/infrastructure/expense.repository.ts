@@ -1,19 +1,27 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
-import { ExpensePaidFrom, ExpenseType, IExpense, IExpenseWorker } from '@chantia/shared';
+import { ExpensePaidFrom, ExpenseType, IExpense, IExpenseEquipment, IExpenseWorker } from '@chantia/shared';
 import { ActivityLog } from '@shared/activity/activity-log';
 import { TENANT_PRISMA, TenantPrismaClient, type TenantTransaction } from '@shared/prisma/tenant-prisma.client';
-import { NewExpense, RecordedExpense, WORKER_REFUSED } from '../domain/expense';
+import { EQUIPMENT_REFUSED, NewExpense, RecordedExpense, WORKER_REFUSED } from '../domain/expense';
 import { ExpenseClientIdTakenException, ExpenseReceiptTakenException, InvalidExpenseException } from '../domain/expense.exceptions';
 import { ExpenseFacts, ExpensePort } from '../domain/expense.port';
 
-/** Every read takes its task's label along, and an advance's worker's name. */
-const WITH_TASK = { task: { select: { label: true } }, worker: { select: { name: true } } } satisfies Prisma.ExpenseInclude;
+/** Every read takes its task's label along, an advance's worker's name, and the machine paid. */
+const WITH_TASK = {
+  task: { select: { label: true } },
+  worker: { select: { name: true } },
+  equipment: { select: { designation: true, fleetNumber: true } },
+} satisfies Prisma.ExpenseInclude;
 
 type Row = Prisma.ExpenseGetPayload<{ include: typeof WITH_TASK }>;
 
 const day = (date: Date) => date.toISOString().slice(0, 10);
+
+/** « Niveleuse · NIV-2 »: its designation, then its fleet number if it has one. */
+const machineLabel = ({ designation, fleetNumber }: { designation: string; fleetNumber: string | null }) =>
+  fleetNumber ? `${designation} · ${fleetNumber}` : designation;
 
 export function toExpense(row: Row): IExpense {
   return {
@@ -31,6 +39,8 @@ export function toExpense(row: Row): IExpense {
     workerId: row.workerId,
     workerName: row.worker?.name ?? null,
     subcontractId: row.subcontractId,
+    equipmentId: row.equipmentId,
+    equipmentLabel: row.equipment && machineLabel(row.equipment),
     recordedById: row.recordedById,
     recordedByLabel: row.recordedByLabel,
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
@@ -53,6 +63,7 @@ function recordedOf(row: Row): RecordedExpense {
     receiptFileId: row.receiptFileId,
     workerId: row.workerId,
     subcontractId: row.subcontractId,
+    equipmentId: row.equipmentId,
   };
 }
 
@@ -126,6 +137,7 @@ export class ExpenseRepository implements ExpensePort {
             receiptFileId: expense.receiptFileId,
             workerId: expense.workerId,
             subcontractId: expense.subcontractId,
+            equipmentId: expense.equipmentId,
             clientId: expense.clientId,
             recordedById: expense.recordedById,
             recordedByLabel: expense.recordedByLabel,
@@ -154,6 +166,9 @@ export class ExpenseRepository implements ExpensePort {
       }
       if (missing(error, 'fk_expenses_workers')) {
         throw new InvalidExpenseException('workerId', WORKER_REFUSED);
+      }
+      if (missing(error, 'fk_expenses_equipment')) {
+        throw new InvalidExpenseException('equipmentId', EQUIPMENT_REFUSED);
       }
       // A contract gone, or never of this worksite: as an unknown id, never a 500.
       if (missing(error, 'fk_expenses_subcontracts')) {
@@ -200,6 +215,16 @@ export class ExpenseRepository implements ExpensePort {
       },
     });
     return found > 0;
+  }
+
+  async machinesOn(worksiteId: string, on: string, equipmentId?: string): Promise<IExpenseEquipment[]> {
+    const date = new Date(`${on}T00:00:00Z`);
+    const rows = await this.prisma.equipmentAssignment.findMany({
+      where: { worksiteId, startDate: { lte: date }, endDate: { gte: date }, ...(equipmentId ? { equipmentId } : {}) },
+      select: { equipment: { select: { id: true, designation: true, fleetNumber: true } } },
+      orderBy: [{ equipment: { designation: 'asc' } }, { equipment: { fleetNumber: 'asc' } }, { equipmentId: 'asc' }],
+    });
+    return rows.map((row) => row.equipment);
   }
 
   async teamOf(worksiteId: string): Promise<IExpenseWorker[]> {

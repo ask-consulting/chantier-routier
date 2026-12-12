@@ -3,6 +3,7 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { PrismaModule } from '@shared/prisma/prisma.module';
 import {
   CancelExpenseHandler,
+  GetExpenseEquipmentHandler,
   GetExpenseReceiptHandler,
   GetExpensesHandler,
   GetExpenseWorkersHandler,
@@ -22,6 +23,7 @@ import { ExpenseController } from './presentation/expense.controller';
     GetExpensesHandler,
     GetMyExpensesHandler,
     GetExpenseWorkersHandler,
+    GetExpenseEquipmentHandler,
     GetExpenseReceiptHandler,
     { provide: EXPENSE_PORT, useClass: ExpenseRepository },
   ],

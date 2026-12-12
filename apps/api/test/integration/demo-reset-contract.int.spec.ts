@@ -51,4 +51,19 @@ describe('the demo reset, with a worksite made from a tender file', () => {
     expect(await h.base.daoImport.findUnique({ where: { id: kept.draft.id } })).not.toBeNull();
     expect(await h.base.worksiteContract.count({ where: { worksiteId: kept.worksite.id } })).toBe(1);
   });
+
+  it('deletes an expense that pays a machine before the machine', async () => {
+    const organizationId = DEMO_ORGANIZATION_ID;
+    await h.base.organization.upsert({ where: { id: organizationId }, create: { id: organizationId, name: 'Démo' }, update: {} });
+    const worksite = await h.base.worksite.create({ data: { organizationId, code: `ENG-${randomUUID().slice(0, 6)}`, name: 'RN7', status: 'in_progress' } });
+    const type = await h.base.equipmentType.findFirstOrThrow();
+    const machine = await h.base.equipment.create({
+      data: { organizationId, typeId: type.id, designation: 'Niveleuse', acquisitionMethod: 'cash_purchase', acquisitionDate: new Date('2026-01-01T00:00:00Z') },
+    });
+    await h.base.expense.create({
+      data: { organizationId, worksiteId: worksite.id, type: 'fuel', amount: 1n, date: new Date('2026-12-05T00:00:00Z'), paidFrom: 'company', equipmentId: machine.id },
+    });
+    await reset(h.base);
+    expect(await h.base.equipment.count({ where: { organizationId } })).toBe(0);
+  });
 });

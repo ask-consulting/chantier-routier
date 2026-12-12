@@ -1,18 +1,20 @@
 import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
-import { ExpensePaidFrom, ExpenseType, IAccessGrant, ICreateExpense, IExpense, Permission, SUBCONTRACT_ERRORS } from '@chantia/shared';
+import { ExpensePaidFrom, ExpenseType, IAccessGrant, ICreateExpense, IExpense, IExpenseEquipment, Permission, SUBCONTRACT_ERRORS } from '@chantia/shared';
 import { ResourceNotFoundException } from '@shared/domain/exceptions/not-found.exception';
 import { PERMISSIONS_KEY, WORKSITE_OF_KEY } from '@shared/auth/require-permissions.decorator';
 import { FileStore } from '@src/app/files/domain/file.ports';
 import { AccountDirectory } from '@shared/accounts/account-directory.port';
 import {
   CancelExpenseHandler,
+  GetExpenseEquipmentHandler,
   GetExpenseReceiptHandler,
   GetMyExpensesHandler,
   RecordExpenseHandler,
 } from './application/expense.handlers';
 import {
   CancelExpenseCommand,
+  GetExpenseEquipmentQuery,
   GetExpenseReceiptQuery,
   GetMyExpensesQuery,
   RecordExpenseCommand,
@@ -78,6 +80,19 @@ describe('an expense, as entered', () => {
     expect(sameExpense(advance, askedExpense('ws-1', { ...ADVANCE, workerId: null }))).toBe(false);
   });
 
+  it('names a machine on fuel or a repair only, and takes it into its key', () => {
+    expect(make({ equipmentId: 'm-1' }).equipmentId).toBe('m-1');
+    expect(make({ type: ExpenseType.REPAIR, equipmentId: 'm-1' }).equipmentId).toBe('m-1');
+    expect(make({}).equipmentId).toBeNull();
+    for (const type of Object.values(ExpenseType).filter((one) => one !== ExpenseType.FUEL && one !== ExpenseType.REPAIR)) {
+      expect(() => make({ type, equipmentId: 'm-1' })).toThrow(InvalidExpenseException);
+    }
+    const asked = askedExpense('ws-1', { ...FUEL, equipmentId: 'm-1' });
+    expect(sameExpense(asked, askedExpense('ws-1', { ...FUEL, equipmentId: 'm-1' }))).toBe(true);
+    expect(sameExpense(asked, askedExpense('ws-1', { ...FUEL, equipmentId: 'm-2' }))).toBe(false);
+    expect(sameExpense(asked, askedExpense('ws-1', FUEL))).toBe(false);
+  });
+
   it('names a worker on an advance only', () => {
     expect(make(ADVANCE).workerId).toBe('w-1');
     expect(make({ ...ADVANCE, workerId: undefined }).workerId).toBeNull();
@@ -86,6 +101,7 @@ describe('an expense, as entered', () => {
 });
 
 const EXPENSE = { id: 'e-1', worksiteId: 'ws-1' } as IExpense;
+const MACHINE: IExpenseEquipment = { id: 'm-1', designation: 'Niveleuse', fleetNumber: 'NIV-2' };
 
 function port(over: Partial<ExpensePort> = {}): ExpensePort & Record<keyof ExpensePort, ReturnType<typeof vi.fn>> {
   return {
@@ -95,6 +111,7 @@ function port(over: Partial<ExpensePort> = {}): ExpensePort & Record<keyof Expen
     taskOnWorksite: vi.fn(async () => true),
     workerOnWorksite: vi.fn(async () => true),
     subcontractOnWorksite: vi.fn(async () => true),
+    machinesOn: vi.fn(async () => [MACHINE]),
     teamOf: vi.fn(async () => []),
     listForWorksite: vi.fn(async () => []),
     findMine: vi.fn(async () => []),
@@ -135,6 +152,30 @@ describe('RecordExpenseHandler', () => {
     expect(mismatch.subcontractOnWorksite).not.toHaveBeenCalled();
     // A replay naming another contract is another entry.
     expect(sameExpense(askedExpense('ws-1', PAYMENT), askedExpense('ws-1', { ...PAYMENT, subcontractId: 'sc-2' }))).toBe(false);
+  });
+
+  it('takes a machine on this worksite on the day of the expense — asked after the key, so a replay never asks', async () => {
+    const expenses = port();
+    await record(expenses, { ...FUEL, equipmentId: 'm-1' });
+    expect(expenses.machinesOn).toHaveBeenCalledWith('ws-1', FUEL.spentOn, 'm-1');
+    expect(expenses.record).toHaveBeenCalledWith(expect.objectContaining({ equipmentId: 'm-1' }));
+    const none = port({ machinesOn: vi.fn(async () => []) });
+    await expect(record(none, { ...FUEL, equipmentId: 'm-1' })).rejects.toMatchObject({ fieldErrors: [{ field: 'equipmentId', code: 'form.errors.invalid' }] });
+    expect(none.record).not.toHaveBeenCalled();
+    const asked = { ...FUEL, clientId: 'k-1', equipmentId: 'm-1' };
+    const again = port({ machinesOn: vi.fn(async () => []), findByClientId: vi.fn(async () => ({ expense: EXPENSE, recorded: askedExpense('ws-1', asked) })) });
+    await expect(record(again, asked)).resolves.toMatchObject({ replayed: true });
+    expect(again.machinesOn).not.toHaveBeenCalled();
+  });
+
+  it('lists the machines of a day of the calendar, and nothing else', async () => {
+    const expenses = port();
+    const ask = (on: unknown) => new GetExpenseEquipmentHandler(expenses).execute(new GetExpenseEquipmentQuery('ws-1', on));
+    await expect(ask('2026-12-05')).resolves.toEqual([MACHINE]);
+    expect(expenses.machinesOn).toHaveBeenCalledWith('ws-1', '2026-12-05');
+    for (const on of [undefined, '', '2026-02-31', '05/12/2026', ['2026-12-05']]) {
+      await expect(ask(on)).rejects.toMatchObject({ fieldErrors: [{ field: 'on', code: 'form.errors.invalid' }] });
+    }
   });
 
   it('takes a receipt only the caller sent', async () => {
@@ -312,6 +353,7 @@ describe('ExpenseController', () => {
     expect(meta('mine', PERMISSIONS_KEY)).toEqual([Permission.EXPENSE_RECORD]);
     // Who an advance may go to: names, for whoever records — not `worker:read`.
     expect(meta('workers', PERMISSIONS_KEY)).toEqual([Permission.EXPENSE_RECORD]);
+    expect(meta('equipment', PERMISSIONS_KEY)).toEqual([Permission.EXPENSE_RECORD]);
     expect(meta('record', PERMISSIONS_KEY)).toEqual([Permission.EXPENSE_RECORD]);
     expect(meta('cancel', PERMISSIONS_KEY)).toEqual([Permission.EXPENSE_MANAGE]);
     expect(meta('cancel', WORKSITE_OF_KEY)).toEqual({ resource: 'expense', param: 'id' });

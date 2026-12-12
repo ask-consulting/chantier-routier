@@ -8,16 +8,18 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, Permission, UserRole, type ICreateExpense, type IExpense } from '@chantia/shared';
+import { EXPENSE_ERRORS, ExpensePaidFrom, ExpenseType, Permission, UserRole, type ICreateExpense, type IExpense, type IExpenseEquipment } from '@chantia/shared';
 import { PrismaWorksiteLocator } from '../../src/app/access/infrastructure/worksite-locator';
 import {
   CancelExpenseHandler,
+  GetExpenseEquipmentHandler,
   GetExpenseReceiptHandler,
   GetExpensesHandler,
   GetExpenseWorkersHandler,
   GetMyExpensesHandler,
   RecordExpenseHandler,
 } from '../../src/app/expense/application/expense.handlers';
+import { NewExpense } from '../../src/app/expense/domain/expense';
 import { EXPENSE_PORT } from '../../src/app/expense/domain/expense.port';
 import { ExpenseRepository } from '../../src/app/expense/infrastructure/expense.repository';
 import { ExpenseController } from '../../src/app/expense/presentation/expense.controller';
@@ -92,6 +94,7 @@ describe('the expenses, through HTTP', () => {
         GetMyExpensesHandler,
         GetExpenseReceiptHandler,
         GetExpenseWorkersHandler,
+        GetExpenseEquipmentHandler,
       ],
     })
     class HttpModule implements NestModule {
@@ -491,6 +494,125 @@ describe('the expenses, through HTTP', () => {
       expect((await call(c.recorder.token, 'GET', `/worksites/${c.second.id}/expenses/workers`)).statusCode).toBe(404);
       // A reader who does not record: not theirs.
       expect((await call(c.reader.token, 'GET', `/worksites/${c.first.id}/expenses/workers`)).statusCode).toBe(403);
+    });
+  });
+
+  describe('the machine a fuel or repair expense pays (docs/30 §12.4)', () => {
+    type Company = Awaited<ReturnType<typeof aCompany>>;
+    const date = (day: string) => new Date(`${day}T00:00:00Z`);
+    /** A machine of that company, assigned to that worksite from the 3rd to the 5th of December — or nowhere. */
+    async function aMachine(c: Company, designation: string, fleetNumber: string | null, worksiteId: string | null = c.first.id) {
+      const type = await h.base.equipmentType.findFirstOrThrow();
+      const machine = await h.base.equipment.create({
+        data: { organizationId: c.organizationId, typeId: type.id, designation, fleetNumber, acquisitionMethod: 'cash_purchase', acquisitionDate: date('2026-01-01') },
+      });
+      if (worksiteId) {
+        await h.base.equipmentAssignment.create({
+          data: { organizationId: c.organizationId, equipmentId: machine.id, worksiteId, startDate: date('2026-12-03'), endDate: date('2026-12-05'), pricing: {}, cost: 0n },
+        });
+      }
+      return machine;
+    }
+    const pay = (c: Company, over: Partial<ICreateExpense>) => call(c.recorder.token, 'POST', `/worksites/${c.first.id}/expenses`, { ...FUEL, ...over });
+    const offered = async (c: Company, on: string) => {
+      const reply = await call(c.recorder.token, 'GET', `/worksites/${c.first.id}/expenses/equipment?on=${on}`);
+      expect(reply.statusCode).toBe(200);
+      return reply.json() as IExpenseEquipment[];
+    };
+    const problems = (reply: { json: () => unknown }) => (reply.json() as { errors: { field: string; code: string }[] }).errors.map((error) => `${error.field}:${error.code}`);
+
+    it('names it when read, one since out of the fleet too; another kind pays none', async () => {
+      const c = await aCompany();
+      const grader = await aMachine(c, 'Niveleuse', 'NIV-2');
+      const roller = await aMachine(c, 'Compacteur', null);
+      const paid = await pay(c, { equipmentId: grader.id });
+      expect(paid.statusCode).toBe(201);
+      expect(paid.json()).toMatchObject({ equipmentId: grader.id, equipmentLabel: 'Niveleuse · NIV-2' });
+      // Its bill comes after it left: still the machine that was here that day.
+      await h.base.equipment.update({ where: { id: roller.id }, data: { deletedAt: new Date() } });
+      expect((await pay(c, { type: ExpenseType.REPAIR, equipmentId: roller.id })).statusCode).toBe(201);
+      expect((await pay(c, {})).json()).toMatchObject({ equipmentId: null, equipmentLabel: null });
+      const list = (await call(c.reader.token, 'GET', `/worksites/${c.first.id}/expenses`)).json() as IExpense[];
+      expect(list.map((expense) => expense.equipmentLabel).sort()).toEqual(['Compacteur', 'Niveleuse · NIV-2', null]);
+      const other = await pay(c, { type: ExpenseType.MATERIALS, equipmentId: grader.id });
+      expect(other.statusCode).toBe(400);
+      expect(problems(other)).toEqual(['equipmentId:form.errors.invalid']);
+    });
+
+    it('offers and takes the same machines: this company’s, on this worksite, the first and last day included', async () => {
+      const [c, b] = [await aCompany(), await aCompany()];
+      const second = await aMachine(c, 'Niveleuse', 'NIV-2');
+      const first = await aMachine(c, 'Niveleuse', 'NIV-1');
+      const elsewhere = await aMachine(c, 'Grue', 'GRU-1', c.second.id);
+      const idle = await aMachine(c, 'Pelle', 'PEL-1', null);
+      const theirs = await aMachine(b, 'Pelle', 'PEL-9');
+      for (const on of ['2026-12-03', '2026-12-05']) {
+        // By designation, then fleet number; nothing of a price.
+        expect(await offered(c, on)).toEqual([
+          { id: first.id, designation: 'Niveleuse', fleetNumber: 'NIV-1' },
+          { id: second.id, designation: 'Niveleuse', fleetNumber: 'NIV-2' },
+        ]);
+        expect((await pay(c, { spentOn: on, equipmentId: second.id })).statusCode).toBe(201);
+      }
+      const recorded = await h.base.expense.count({ where: { organizationId: c.organizationId } });
+      const unknown = await pay(c, { equipmentId: randomUUID() });
+      expect(unknown.statusCode).toBe(400);
+      expect(problems(unknown)).toEqual(['equipmentId:form.errors.invalid']);
+      for (const refused of [
+        await pay(c, { equipmentId: theirs.id }),
+        await pay(c, { equipmentId: elsewhere.id }),
+        await pay(c, { equipmentId: idle.id }),
+        await pay(c, { spentOn: '2026-12-02', equipmentId: second.id }),
+        await pay(c, { spentOn: '2026-12-06', equipmentId: second.id }),
+      ]) {
+        expect(refused.statusCode).toBe(400);
+        expect((refused.json() as { errors: unknown }).errors).toEqual((unknown.json() as { errors: unknown }).errors);
+      }
+      for (const on of ['2026-12-02', '2026-12-06']) {
+        expect(await offered(c, on)).toEqual([]);
+      }
+      expect(await h.base.expense.count({ where: { organizationId: c.organizationId } })).toBe(recorded);
+    });
+
+    it('lists them to one who records, on their worksite only, for a day', async () => {
+      const c = await aCompany();
+      const ask = (token: string, worksiteId: string, query: string) => call(token, 'GET', `/worksites/${worksiteId}/expenses/equipment${query}`);
+      expect((await ask(c.recorder.token, c.second.id, '?on=2026-12-05')).statusCode).toBe(404);
+      expect((await ask(c.reader.token, c.first.id, '?on=2026-12-05')).statusCode).toBe(403);
+      for (const query of ['', '?on=', '?on=2026-02-31', '?on=2026-12-05&on=2026-12-04']) {
+        const refused = await ask(c.recorder.token, c.first.id, query);
+        expect(refused.statusCode).toBe(400);
+        expect(problems(refused)).toEqual(['on:form.errors.invalid']);
+      }
+    });
+
+    it('takes it into the key: the same again is 200, its assignment gone too; another machine or none is 409', async () => {
+      const c = await aCompany();
+      const [grader, roller] = [await aMachine(c, 'Niveleuse', 'NIV-2'), await aMachine(c, 'Compacteur', null)];
+      const clientId = randomUUID();
+      const first = await pay(c, { clientId, equipmentId: grader.id });
+      expect(first.statusCode).toBe(201);
+      for (const equipmentId of [roller.id, null, undefined]) {
+        const other = await pay(c, { clientId, equipmentId });
+        expect(other.statusCode).toBe(409);
+        expect(problems(other)).toEqual([`clientId:${EXPENSE_ERRORS.clientIdTaken}`]);
+      }
+      await h.base.equipmentAssignment.deleteMany({ where: { equipmentId: grader.id } });
+      const again = await pay(c, { clientId, equipmentId: grader.id });
+      expect(again.statusCode).toBe(200);
+      expect((again.json() as IExpense).id).toBe((first.json() as IExpense).id);
+    });
+
+    it('holds in the base: another company’s machine, or another kind', async () => {
+      const [c, b] = [await aCompany(), await aCompany()];
+      const [ours, theirs] = [await aMachine(c, 'Niveleuse', 'NIV-2'), await aMachine(b, 'Niveleuse', 'NIV-2')];
+      const row = (equipmentId: string, type: ExpenseType) =>
+        h.base.expense.create({ data: { organizationId: c.organizationId, worksiteId: c.first.id, type, amount: 1n, date: date('2026-12-05'), paidFrom: ExpensePaidFrom.COMPANY, equipmentId } });
+      await expect(row(theirs.id, ExpenseType.FUEL)).rejects.toThrow(/fk_expenses_equipment/);
+      await expect(row(ours.id, ExpenseType.MATERIALS)).rejects.toThrow(/ck_expenses_equipment_type/);
+      // The machine that reaches the insert all the same: the one refusal, never a 500.
+      const expense = NewExpense.create({ id: randomUUID(), organizationId: c.organizationId, worksiteId: c.first.id, recordedBy: { id: c.recorder.id, label: 'Ali' }, data: { ...FUEL, equipmentId: theirs.id } });
+      await expect(h.as(c.organizationId, () => repository.record(expense))).rejects.toMatchObject({ fieldErrors: [{ field: 'equipmentId', code: 'form.errors.invalid' }] });
     });
   });
 });

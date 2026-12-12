@@ -6,7 +6,7 @@ import { ExpensePaidFrom, ExpenseType } from '../enums/expense.enums';
  * - GET  /worksites/:worksiteId/expenses/mine     expense:record → IExpense[], the caller's own only
  * - GET  /worksites/:worksiteId/expenses/workers  expense:record → IExpenseWorker[], who an advance may go to
  * - GET  /worksites/:worksiteId/expenses/equipment?on=  expense:record → IExpenseEquipment[], the machines an
- *                                                 expense of that day may pay (docs/30 §12.4) — not served yet
+ *                                                 expense of that day may pay (docs/30 §12.4); 400 without a day
  * - POST /worksites/:worksiteId/expenses          expense:record ICreateExpense → 201 IExpense;
  *                                                 200 with the same IExpense when its clientId was already recorded
  * - POST /expenses/:id/cancel                     expense:manage ICancelExpense → 200 IExpense
@@ -119,10 +119,11 @@ export interface ICreateExpense {
    * money is the expense's, the litres of the log only say how much it ran
    * on. On another type, or a machine not assigned there that day, another
    * company's or unknown: the same 400 `invalid`, field `equipmentId`. Part
-   * of the request a `clientId` names.
+   * of the request a `clientId` names: the key again with another machine, or
+   * none, is a 409.
    *
-   * Declared ahead: not sent until the API takes it — it refuses any field
-   * it does not know yet.
+   * Not sent to an API older than it, which refuses any field it does not
+   * know.
    */
   equipmentId?: string | null;
 }
