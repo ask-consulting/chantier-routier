@@ -1,10 +1,10 @@
 import type { IHseAction, IHseEvent } from '@chantia/shared';
-import { Alert, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { dayLabel, momentLabel } from '@/features/activity/model/activity-text';
 import { useI18n } from '@/shared/i18n/i18n-provider';
-import { useMounted } from '@/shared/lib/use-mounted';
 import type { SayTyped } from '@/shared/lib/use-ask-before-losing';
-import { space } from '@/shared/theme/tokens';
+import { radius, space } from '@/shared/theme/tokens';
 import { useColors } from '@/shared/theme/use-colors';
 import { AppText, Badge, Button } from '@/shared/ui/kit';
 import { refusalKey } from '../model/refusal';
@@ -56,12 +56,12 @@ function ActOn({ action, event, accountId, worksiteId, onTyped }: { action: IHse
   const colors = useColors();
   const done = useHseActionDone(accountId, worksiteId, event.id, action.id);
   const withdraw = useWithdrawHseAction(accountId, worksiteId, event.id, action.id);
-  const mounted = useMounted();
-  const ask = () =>
-    Alert.alert(t('hse.doneForm.open'), t('hse.doneForm.forGood'), [
-      { text: t('hse.doneForm.keep'), style: 'cancel' },
-      { text: t('hse.doneForm.open'), onPress: () => (mounted.current ? done.mutate() : undefined) },
-    ]);
+  // Asked here, not in a window of the system: it would outlive the screen, and the session.
+  const [asking, setAsking] = useState(false);
+  const markDone = () => {
+    setAsking(false);
+    done.mutate();
+  };
   return (
     <>
       {done.error && (
@@ -69,12 +69,29 @@ function ActOn({ action, event, accountId, worksiteId, onTyped }: { action: IHse
           <AppText style={{ color: colors.danger }}>{t(refusalKey(done.error, 'doneForm'))}</AppText>
         </View>
       )}
-      <Button onPress={ask} disabled={done.isPending}>
-        {t('hse.doneForm.open')}
-      </Button>
+      {asking ? (
+        <View accessibilityLiveRegion="polite" style={[styles.confirm, { borderColor: colors.borderStrong }]}>
+          <AppText style={{ fontWeight: '600' }}>{t('hse.doneForm.forGood')}</AppText>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            <Button style={{ flexGrow: 1 }} onPress={() => setAsking(false)}>
+              {t('hse.doneForm.keep')}
+            </Button>
+            <Button style={{ flexGrow: 1 }} onPress={markDone}>
+              {t('hse.doneForm.open')}
+            </Button>
+          </View>
+        </View>
+      ) : (
+        <Button onPress={() => setAsking(true)} disabled={done.isPending}>
+          {t('hse.doneForm.open')}
+        </Button>
+      )}
       <ReasonForm form="withdrawForm" write={withdraw} onTyped={onTyped} />
     </>
   );
 }
 
-const styles = StyleSheet.create({ action: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm } });
+const styles = StyleSheet.create({
+  action: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  confirm: { gap: space.md, padding: space.md, borderRadius: radius.control, borderWidth: StyleSheet.hairlineWidth },
+});

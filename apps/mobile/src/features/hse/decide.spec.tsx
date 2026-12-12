@@ -440,11 +440,14 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
       api.onPost(`${ACTIONS}/a9/done`).reply(200, {});
       await start();
       await fireEvent.press(screen.getByText('Marquer faite'));
-      expect(alert).toHaveBeenCalledWith('Marquer faite', 'On ne peut pas revenir dessus.', expect.anything());
-      await answer('Pas encore');
+      expect(alert).not.toHaveBeenCalled();
+      expect(screen.getByText('On ne peut pas revenir dessus.')).toBeTruthy();
+      await fireEvent.press(screen.getByText('Pas encore'));
+      expect(screen.queryByText('On ne peut pas revenir dessus.')).toBeNull();
       expect(posted()).toEqual([]);
+      await fireEvent.press(screen.getByText('Marquer faite'));
       api.onGet(URL).reply(200, [{ ...bare, actions: [{ ...todo, doneAt: '2026-12-11T09:00:00.000Z' }] }]);
-      await answer('Marquer faite');
+      await fireEvent.press(screen.getByText('Marquer faite'));
       expect(await screen.findByText('Faite')).toBeTruthy();
       expect(posted()).toEqual([{ url: `${ACTIONS.replace(BASE, '')}/a9/done`, body: null }]);
       // Done: neither again, nor withdrawn.
@@ -452,23 +455,25 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
       expect(screen.queryByText('Retirer la suite')).toBeNull();
     });
 
-    it('the screen gone while the question is open: nothing sent', async () => {
+    it('the session over while the question is open: gone with the screen, nothing sent', async () => {
       api.onPost(`${ACTIONS}/a9/done`).reply(200, {});
       await start();
       await fireEvent.press(screen.getByText('Marquer faite'));
-      await view.unmount();
-      await answer('Marquer faite');
+      expect(screen.getByText('On ne peut pas revenir dessus.')).toBeTruthy();
+      await act(() => signOut());
+      await waitFor(() => expect(screen.queryByText('On ne peut pas revenir dessus.')).toBeNull());
       expect(posted()).toEqual([]);
-      view = await open();
     });
 
     it('no answer: it may be done — said, and the list read again', async () => {
       api.onPost(`${ACTIONS}/a9/done`).networkError();
       await start();
       await fireEvent.press(screen.getByText('Marquer faite'));
-      await answer('Marquer faite');
+      await fireEvent.press(screen.getByText('Marquer faite'));
       expect(await screen.findByText('Pas de réponse : c’est peut-être fait. La liste est relue : vérifiez avant de recommencer.')).toBeTruthy();
       expect(screen.getByText('À faire')).toBeTruthy();
+      // Asked anew: one more press never sends it by itself.
+      expect(screen.queryByText('On ne peut pas revenir dessus.')).toBeNull();
       await waitFor(() => expect(api.history.get.filter((request) => request.url === PATH)).toHaveLength(2));
     });
 
@@ -479,7 +484,7 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
       api.onPost(`${ACTIONS}/a9/done`).reply(409, { errors: [{ field: 'actionId', code, message: '' }] });
       await start();
       await fireEvent.press(screen.getByText('Marquer faite'));
-      await answer('Marquer faite');
+      await fireEvent.press(screen.getByText('Marquer faite'));
       expect(await screen.findByText(said)).toBeTruthy();
     });
 
@@ -490,7 +495,7 @@ describe('deciding what follows a report, under hse:manage and hse:read (docs/36
       });
       await start();
       await fireEvent.press(screen.getByText('Marquer faite'));
-      await answer('Marquer faite');
+      await fireEvent.press(screen.getByText('Marquer faite'));
       await waitFor(() => expect(screen.queryByText('Marquer faite')).toBeNull());
       expect(screen.getByText('Gants neufs')).toBeTruthy();
     });

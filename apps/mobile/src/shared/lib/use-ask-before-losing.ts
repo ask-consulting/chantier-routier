@@ -2,6 +2,7 @@ import { usePreventRemove } from 'expo-router';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Alert } from 'react-native';
 import { useI18n } from '@/shared/i18n/i18n-provider';
+import { useMounted } from './use-mounted';
 
 /**
  * Asks before what is typed is lost, « back » included — the button or the
@@ -10,6 +11,8 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
  */
 export function useAskBeforeLosing(typed: boolean, words: string): (then: () => void) => void {
   const { t } = useI18n();
+  // The window outlives the screen: answered once it is gone, there is nothing left to leave.
+  const mounted = useMounted();
   const ask = (then: () => void) => {
     if (!typed) {
       then();
@@ -17,7 +20,7 @@ export function useAskBeforeLosing(typed: boolean, words: string): (then: () => 
     }
     Alert.alert(t(`${words}.title`), t(`${words}.said`), [
       { text: t(`${words}.stay`), style: 'cancel' },
-      { text: t(`${words}.go`), style: 'destructive', onPress: then },
+      { text: t(`${words}.go`), style: 'destructive', onPress: () => (mounted.current ? then() : undefined) },
     ]);
   };
   usePreventRemove(typed, ({ repeat }) => ask(repeat));
