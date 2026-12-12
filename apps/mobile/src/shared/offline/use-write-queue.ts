@@ -2,6 +2,8 @@ import { onlineManager } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useOnline } from '@/shared/api/online';
+import type { Kept } from './device-store';
+import { forgetNotKept, told } from './not-kept';
 import { onWritesResumed, setPendingWrites, stillOpen, writeTicket } from './outbox';
 import { setPendingRows, type PendingDescription, type PendingRow, type PendingState } from './pending-rows';
 import { MAX_RETRY_DELAY_MS, retryDelay } from './retry';
@@ -45,7 +47,7 @@ export interface WriteQueueSpec<T extends QueuedWrite> {
   /** The name its count goes under in `setPendingWrites`. */
   source: string;
   read(accountId: string): Promise<{ queue: T[]; dropped: number }>;
-  keep(accountId: string, queue: readonly T[]): Promise<void>;
+  keep(accountId: string, queue: readonly T[]): Promise<Kept>;
   /** The person has read that some were given up; without it, only the count on screen goes. */
   forgetDropped?(accountId: string): Promise<void>;
   nextDue(queue: readonly T[], now: number): T | undefined;
@@ -116,7 +118,10 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
     current.current.items = next;
     setItems(next);
     setPendingWrites(rules.current.source, rules.current.waiting(next).length);
-    await rules.current.keep(owner, next);
+    const outcome = await rules.current.keep(owner, next);
+    if (current.current.accountId === owner) {
+      told(rules.current.source, outcome, current.current.items.length);
+    }
   }, []);
 
   const update = useCallback(
@@ -224,6 +229,7 @@ export function useWriteQueue<T extends QueuedWrite>(accountId: string | null, s
       mine.accountId = null;
       // Nothing of a queue left for another account to see.
       setPendingRows(rules.current.source, []);
+      forgetNotKept(rules.current.source);
     };
   }, [accountId, commit, flush]);
 

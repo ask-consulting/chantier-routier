@@ -11,6 +11,7 @@ import { useSession } from '@/features/session/session-provider';
 import { RightsPending } from '@/features/session/rights-pending';
 import { useAccessKnown, usePermission } from '@/features/session/use-permission';
 import { CONSUMPTION_READY } from '@/features/consumptions/ready';
+import { useKeptWords } from '@/shared/offline/not-kept';
 import { NetworkError } from '@/shared/api/http-client';
 import { useOnline } from '@/shared/api/online';
 import { useI18n } from '@/shared/i18n/i18n-provider';
@@ -56,6 +57,7 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
     }
   }, [online, failedOffline, refetch]);
   const [said, setSaid] = useState<string | null>(null);
+  const words = useKeptWords('controls');
 
   if (access.state !== 'known') {
     return (
@@ -104,7 +106,7 @@ export function ProgressScreen({ worksiteId }: { worksiteId: string }) {
   };
   return (
     <Screen>
-      {said && <AppText>{t(said)}</AppText>}
+      {said && <AppText>{t(said === 'controls.kept' ? words(said) : said)}</AppText>}
       {keptAt !== null && <AppText variant="muted">{t('progress.keptAt', { day: formatDay(siteToday(new Date(keptAt)), locale), time: siteTime(new Date(keptAt).toISOString(), locale) })}</AppText>}
       {!online && <AppText variant="muted">{t('progress.offlineChecks')}</AppText>}
       <WaitingChecks worksiteId={worksiteId} />
@@ -370,6 +372,7 @@ function DoneState({ worksiteId, line, online, reopen }: { worksiteId: string; l
 /** This worksite's checks still on the phone: waiting to leave, held for a lost photo, or refused. */
 function WaitingChecks({ worksiteId }: { worksiteId: string }) {
   const { t, locale } = useI18n();
+  const words = useKeptWords('controls');
   const colors = useColors();
   const { checks, dropped, acknowledgeDropped, discard } = useControlQueue();
   const here = checks.filter((check) => check.worksiteId === worksiteId);
@@ -391,7 +394,7 @@ function WaitingChecks({ worksiteId }: { worksiteId: string }) {
             {check.taskLabel} · {CONTROL_RESULT_LABELS[check.result][locale]}
           </AppText>
           <AppText variant="small" style={check.refused || check.photoLost ? { color: colors.danger } : undefined}>
-            {t(check.refused ?? (check.photoLost ? 'controls.photoLost' : 'controls.keptCheck'))}
+            {t(check.refused ?? (check.photoLost ? 'controls.photoLost' : words('controls.keptCheck')))}
           </AppText>
           <Button onPress={() => discard(check.key)}>{t('controls.discard')}</Button>
         </View>

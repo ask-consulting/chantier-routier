@@ -12,6 +12,7 @@ import { pendingWrites, resumeWrites } from '@/shared/offline/outbox';
 import { files } from '@/test/file-system';
 import { manipulator, picked, resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
+import { fillPhone } from '@/test/phone-full';
 import { JournalQueueProvider } from './offline/queue-provider';
 import { keepDay } from './offline/kept-day';
 import { readQueue } from './offline/storage';
@@ -114,6 +115,24 @@ describe('the site journal, a note', () => {
     expect(uploads()).toHaveLength(1);
     await waitFor(() => expect(screen.queryByText(/pas encore envoyée/)).toBeNull());
     expect([...files.keys()]).toEqual([]);
+  });
+
+  it('the phone full: never « kept » — said to be in memory only', async () => {
+    await open();
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    const free = fillPhone();
+    try {
+      await fireEvent.press(screen.getByText('Garder la note'));
+      expect(await screen.findByText('1 note pas encore envoyée')).toBeTruthy();
+      // Under the form, and on the note's own row.
+      expect(await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).toHaveLength(2);
+      expect((await screen.findAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/ardée sur le téléphone/)).toBeNull();
+    } finally {
+      free();
+    }
   });
 
   it('keeps nothing made of punctuation only: the API would refuse it, as the web does', async () => {

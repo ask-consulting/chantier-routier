@@ -32,6 +32,7 @@ function queueOn(storage: { kept: Item[] }) {
     read: async () => ({ queue: storage.kept.map((one) => ({ ...one })), dropped: 0 }),
     keep: async (_owner, queue) => {
       storage.kept = queue.map((one) => ({ ...one }));
+      return 'kept' as const;
     },
     nextDue: (queue, now) => queue.find((one) => one.refused === undefined && (one.attempts === 0 || one.nextTryAt <= now)),
     waiting: (queue) => queue.filter((one) => one.refused === undefined),

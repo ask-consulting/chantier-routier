@@ -21,6 +21,7 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, NetworkError, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { preparePhoto } from '@/shared/lib/prepare-photo';
+import { fillPhone } from '@/test/phone-full';
 import { manipulator, picked, resetMocks, router, searchParams } from '@/test/mocks';
 import { files , File as PhoneFile } from '@/test/file-system';
 import { goOffline, goOnline } from '@/test/network';
@@ -217,7 +218,7 @@ async function networkBack() {
   await act(async () => goOnline());
 }
 
-async function receiveOffline(photo = true) {
+async function receiveOffline(photo = true, said: string | RegExp = WAITING) {
   await screen.findByLabelText(GRAVEL_FIELD);
   goOffline();
   await fireEvent.changeText(screen.getByLabelText(GRAVEL_FIELD), '40');
@@ -227,7 +228,7 @@ async function receiveOffline(photo = true) {
     await screen.findByText('Bon photographié');
   }
   await fireEvent.press(screen.getByText('Enregistrer la livraison'));
-  await waitFor(() => expect(screen.getAllByText(WAITING).length).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.getAllByText(said).length).toBeGreaterThan(0));
 }
 
 const GRAVEL_FIELD = 'Quantité reçue : Grave concassée 0/31,5';
@@ -537,6 +538,18 @@ describe('DeliveryScreen, on the API', () => {
     expect(JSON.parse(posts(RECORD_URL)[0]!.data as string)).toEqual(expect.objectContaining({ clientId: 'key-1', noteFileId: 'file-1' }));
     expect(files.has(PHOTO_1)).toBe(false);
     expect(pendingWrites()).toBe(0);
+  });
+
+  it('the phone full: never « kept » — said to be in memory only, on the form and on its row', async () => {
+    await open();
+    const free = fillPhone();
+    try {
+      await receiveOffline(false, /^Le téléphone n’a pas pu garder cette saisie/);
+      await waitFor(() => expect(screen.getAllByText(/^Le téléphone n’a pas pu garder cette saisie/)).toHaveLength(2));
+      expect(screen.queryByText(WAITING)).toBeNull();
+    } finally {
+      free();
+    }
   });
 
   it('says the day the orders were read when it was not today', async () => {
