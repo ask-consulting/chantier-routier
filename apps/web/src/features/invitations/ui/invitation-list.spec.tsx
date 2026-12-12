@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InvitationStatus, type IInvitationListItem } from '@chantia/shared';
@@ -27,11 +27,12 @@ import { InvitationList } from './invitation-table';
  * cannot perform. Here the answer is always yes: what is under test is the list,
  * not the permission matrix — which has its own tests in `@chantia/shared`.
  */
+const reader = vi.hoisted(() => ({ administrator: true }));
 vi.mock('@/features/auth', () => ({
   Can: ({ children }: { children: React.ReactNode }) => children,
   usePermission: () => true,
   // An administrator: every profile is offered.
-  useIsAdministrator: () => true,
+  useIsAdministrator: () => reader.administrator,
 }));
 
 const pending: IInvitationListItem = {
@@ -71,6 +72,7 @@ function mockReply(status: number, body?: unknown): void {
 }
 
 beforeEach(() => {
+  reader.administrator = true;
   mock = new MockAdapter(apiClient);
   mockReply(200, listBody([pending, accepted]));
   // jsdom 30 ships no <dialog> behaviour; the confirmation needs one to open.
@@ -174,6 +176,67 @@ describe('InvitationList', () => {
       expect([...document.querySelectorAll('dialog')].every((d) => !d.open)).toBe(true),
     );
     expect(mock.history).toHaveLength(0);
+  });
+});
+
+describe('unlocking the code of an invitation', () => {
+  const openQuestion = () => fireEvent.click(screen.getAllByRole('button', { name: 'Débloquer le code de Karim Benali' })[0]);
+  const confirm = () => fireEvent.click(screen.getAllByRole('button', { name: 'Débloquer' })[0]);
+
+  it('asks first, then unlocks this invitation, and says so', async () => {
+    renderWithProviders(<InvitationList invitations={[pending]} />);
+    mockReply(204);
+
+    openQuestion();
+    // The code already sent is not brought back: a new one is what they ask for.
+    expect((await screen.findAllByText('Karim Benali pourra demander un nouveau code depuis le même lien. C’est possible une fois par jour.')).length).toBeGreaterThan(0);
+    expect(mock.history).toHaveLength(0);
+
+    confirm();
+    expect(await screen.findByText('Code débloqué')).toBeTruthy();
+    expect(mock.history.post.map((request) => request.url)).toEqual(['/invitations/inv-1/reset-code-attempts']);
+    expect([...document.querySelectorAll('dialog')].every((dialog) => !dialog.open)).toBe(true);
+  });
+
+  it('lets the buttons of a phone card go below one another, each label whole', () => {
+    renderWithProviders(<InvitationList invitations={[pending]} />);
+    const card = screen.getByRole('listitem');
+    const actions = [...card.querySelectorAll('button')].find((button) => button.textContent === 'Débloquer le code')!.parentElement!;
+    expect(actions.className.split(' ')).toEqual(expect.arrayContaining(['flex-wrap', 'whitespace-nowrap']));
+    // Not in the table: its column would shrink to one icon, and every row grow.
+    const inTable = within(screen.getByRole('table')).getAllByRole('button')[0]!.parentElement!;
+    expect(inTable.className).toBe('flex items-center gap-1');
+  });
+
+  it('is offered to an administrator only, and on a pending invitation only', () => {
+    renderWithProviders(<InvitationList invitations={[pending, accepted]} />);
+    expect(screen.getAllByRole('button', { name: /Débloquer le code/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Débloquer le code de Amina/ })).toBeNull();
+    cleanup();
+
+    reader.administrator = false;
+    renderWithProviders(<InvitationList invitations={[pending]} />);
+    expect(screen.queryByRole('button', { name: /Débloquer/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /Renvoyer/ }).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    [429, [{ field: 'invitation', code: 'invitations.errors.codeTriesResetToday', message: 'x' }], 'Déjà débloqué il y a moins d’un jour. Réessayez demain.'],
+    [429, undefined, 'Le code n’a pas été débloqué. Réessayez.'],
+    [403, undefined, 'Seul un administrateur peut débloquer un code.'],
+    [404, undefined, 'Cette invitation n’existe plus.'],
+    [409, undefined, 'Cette invitation n’est plus en attente : elle a été acceptée, ou elle a expiré.'],
+    [500, undefined, 'Le code n’a pas été débloqué. Réessayez.'],
+  ])('says a refusal in our words, never the server’s (%i)', async (status, errors, words) => {
+    renderWithProviders(<InvitationList invitations={[pending]} />);
+    mockReply(status, { statusCode: status, message: 'Server sentence', errors });
+
+    openQuestion();
+    confirm();
+
+    expect((await screen.findByRole('alert')).textContent).toBe(words);
+    expect(screen.queryByText(/Server sentence/)).toBeNull();
+    expect(screen.queryByText('Code débloqué')).toBeNull();
   });
 });
 
