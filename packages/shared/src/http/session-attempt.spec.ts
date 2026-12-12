@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { scrubErrorEvent } from '../errors/scrub-error-event';
-import { isSessionAttempt, SESSION_ATTEMPT_HEADER } from './session-attempt';
+import { isSessionAttempt, isWebSessionAttempt, SESSION_ATTEMPT_HEADER } from './session-attempt';
 
 const ATTEMPT = '0123456789abcdef'.repeat(4);
 
@@ -10,6 +10,14 @@ describe('the attempt of a session request', () => {
     // Sent twice, the server reads both joined, or a list.
     for (const value of [undefined, null, '', ATTEMPT.slice(1), `${ATTEMPT}0`, ATTEMPT.toUpperCase(), `${ATTEMPT}\n`, ` ${ATTEMPT}`, `${ATTEMPT}, ${ATTEMPT}`, [ATTEMPT], 'g'.repeat(64)]) {
       expect([value, isSessionAttempt(value)]).toEqual([value, false]);
+    }
+  });
+
+  it('of the web is a `b`, then the same: neither is ever the other', () => {
+    const web = `b${ATTEMPT}`;
+    expect([isWebSessionAttempt(web), isSessionAttempt(web)]).toEqual([true, false]);
+    for (const value of [undefined, null, '', ATTEMPT, `b${'b'.repeat(63)}`, `b${web}`, `B${ATTEMPT}`, `b${ATTEMPT.toUpperCase()}`, `${web}\n`, ` ${web}`, `${web}, ${web}`, [web]]) {
+      expect([value, isWebSessionAttempt(value)]).toEqual([value, false]);
     }
   });
 

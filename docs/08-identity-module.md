@@ -423,7 +423,7 @@ THROTTLE_INVITATION_TTL=900
 Le code d'invitation (#126) n'a pas de secret à lui : sa clé HMAC est dérivée de
 `JWT_ACCESS_SECRET` par HKDF. Changer ce secret annule les codes en cours (15 minutes).
 
-Les jetons de renouvellement rendus à un téléphone qui renvoie la même demande (en-tête
+Les jetons de renouvellement rendus à un téléphone, ou au serveur du web, qui renvoie la même demande (en-tête
 `x-session-attempt`, facultatif) ont eux aussi une clé dérivée de ce secret. Si le secret a
 fui, le changer ne suffit pas : il faut aussi fermer toutes les sessions.
 

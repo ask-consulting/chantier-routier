@@ -104,6 +104,7 @@ describe('a session request sent again with its attempt, through HTTP', () => {
   });
 
   const draw = () => randomBytes(32).toString('hex');
+  const drawWeb = () => `b${draw()}`;
   type Attempt = string | string[] | null;
   const headers = (attempt: Attempt): Record<string, string | string[]> => (attempt === null ? {} : { [SESSION_ATTEMPT_HEADER]: attempt });
   const renew = (refreshToken: string, attempt: Attempt = null) => app.inject({ method: 'POST', url: '/auth/refresh', headers: headers(attempt), payload: { refreshToken } });
@@ -169,7 +170,8 @@ describe('a session request sent again with its attempt, through HTTP', () => {
 
   it('a malformed attempt, or two at once, counts as none: the rule without one', async () => {
     const attempt = draw();
-    for (const odd of ['', 'x', attempt.toUpperCase(), `${attempt}0`, [attempt, attempt]]) {
+    const web = drawWeb();
+    for (const odd of ['', 'x', attempt.toUpperCase(), `${attempt}0`, [attempt, attempt], `B${attempt}`, `b${web}`, web.slice(0, -2), [web, web]]) {
       const p = await aPhone();
       const first = await renewed(renew(p.phone.refreshToken, odd));
       // Within the grace: another token, the first one over.
@@ -259,6 +261,137 @@ describe('a session request sent again with its attempt, through HTTP', () => {
     }
   });
 
+  describe('the web’s attempt', () => {
+    it('the same token again thirty seconds later, no row written; its access token serves, and it renews', async () => {
+      const p = await aPhone();
+      const attempt = drawWeb();
+      const lost = await renewed(renew(p.phone.refreshToken, attempt));
+      await replacedSince(p.phone, 30_000);
+      const before = await rows(p.phone.sessionId);
+      const again = await renewed(renew(p.phone.refreshToken, attempt));
+      expect(again.refreshToken).toBe(lost.refreshToken);
+      expect(await rows(p.phone.sessionId)).toEqual(before);
+      expect(await reads(again.accessToken)).toBe(200);
+      expect((await renew(again.refreshToken, drawWeb())).statusCode).toBe(200);
+      expect(await reads(p.other.accessToken)).toBe(200);
+    });
+
+    it('sent twice at once: the same token twice, one standing', async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const p = await aPhone();
+        const attempt = drawWeb();
+        const replies = await atOnce([() => renew(p.phone.refreshToken, attempt), () => renew(p.phone.refreshToken, attempt)]);
+        const given = replies.map((reply) => (reply.status === 'fulfilled' && reply.value.statusCode === 200 ? (reply.value.json() as Session).refreshToken : reply));
+        expect(given[0]).toBe(given[1]);
+        expect((await standing(p.phone.sessionId)).map((row) => row.tokenHash)).toEqual([issuer.hashToken(given[0] as string)]);
+      }
+    });
+
+    it('is never answered as the phone’s: sent without its first letter, a 401, that session over', async () => {
+      for (const ago of [5_000, 300_000]) {
+        const p = await aPhone();
+        const attempt = drawWeb();
+        await renewed(renew(p.phone.refreshToken, attempt));
+        await replacedSince(p.phone, ago);
+        const reply = await renew(p.phone.refreshToken, attempt.slice(1));
+        expect([ago, reply.statusCode, reply.body.includes('refreshToken')]).toEqual([ago, 401, false]);
+        expect(await standing(p.phone.sessionId)).toEqual([]);
+        expect(await reads(p.other.accessToken)).toBe(200);
+      }
+    });
+
+    it('another one, same account: renewed within the grace, refused past it and that session over', async () => {
+      const within = await aPhone();
+      const first = await renewed(renew(within.phone.refreshToken, drawWeb()));
+      const second = await renewed(renew(within.phone.refreshToken, drawWeb()));
+      expect(second.refreshToken).not.toBe(first.refreshToken);
+      expect((await standing(within.phone.sessionId)).map((row) => row.tokenHash)).toEqual([issuer.hashToken(second.refreshToken)]);
+
+      const past = await aPhone();
+      await renewed(renew(past.phone.refreshToken, drawWeb()));
+      await replacedSince(past.phone, 11_000);
+      expect((await renew(past.phone.refreshToken, drawWeb())).statusCode).toBe(401);
+      expect(await standing(past.phone.sessionId)).toEqual([]);
+      expect(await reads(past.other.accessToken)).toBe(200);
+    });
+
+    it('an answer given twice, then renewed twice: past the grace, the second is a 401', async () => {
+      const p = await aPhone();
+      const attempt = drawWeb();
+      const one = await renewed(renew(p.phone.refreshToken, attempt));
+      const two = await renewed(renew(p.phone.refreshToken, attempt));
+      expect(two.refreshToken).toBe(one.refreshToken);
+      const further = await renewed(renew(one.refreshToken, drawWeb()));
+      await replacedSince(one, 11_000);
+      expect((await renew(two.refreshToken, drawWeb())).statusCode).toBe(401);
+      expect(await standing(p.phone.sessionId)).toEqual([]);
+      expect(await reads(further.accessToken)).toBe(401);
+    });
+
+    it('the token it was given presented since: every session ends, within the grace or past it', async () => {
+      for (const ago of [2_000, 11_000]) {
+        const p = await aPhone();
+        const attempt = drawWeb();
+        const next = await renewed(renew(p.phone.refreshToken, attempt));
+        await renewed(renew(next.refreshToken, drawWeb()));
+        await replacedSince(p.phone, ago);
+        expect((await renew(p.phone.refreshToken, attempt)).statusCode).toBe(401);
+        expect(await standing(p.phone.sessionId)).toEqual([]);
+        expect([ago, await reads(p.other.accessToken)]).toEqual([ago, 401]);
+      }
+    });
+
+    it('a token replaced without one, presented with one: the grace as it is', async () => {
+      const p = await aPhone();
+      const first = await renewed(renew(p.phone.refreshToken));
+      await replacedSince(p.phone, 2_000);
+      const second = await renewed(renew(p.phone.refreshToken, drawWeb()));
+      expect(second.refreshToken).not.toBe(first.refreshToken);
+      expect((await standing(p.phone.sessionId)).map((row) => row.tokenHash)).toEqual([issuer.hashToken(second.refreshToken)]);
+    });
+
+    it.each([
+      ['the session signed out', (p: Phone, next: Session) => app.inject({ method: 'POST', url: '/auth/logout/session', payload: { refreshToken: next.refreshToken } })],
+      ['every session ended, as a change of password does', (p: Phone) => tokens.revokeAllForUser(p.atA)],
+      ['the account disabled', (p: Phone) => h.base.user.update({ where: { id: p.atA }, data: { active: false } })],
+    ])('%s since: a 401, nothing given', async (_label, then) => {
+      const p = await aPhone();
+      const attempt = drawWeb();
+      const next = await renewed(renew(p.phone.refreshToken, attempt));
+      await then(p, next);
+      const reply = await renew(p.phone.refreshToken, attempt);
+      expect([reply.statusCode, reply.body.includes('refreshToken')]).toEqual([401, false]);
+      expect(await standing(p.phone.sessionId)).toEqual([]);
+    });
+
+    it.each([
+      ['without an attempt', () => null],
+      ['with a phone’s', draw],
+    ])('a token a switch %s replaced: never the other account’s; it stays open within the grace, and ends past it', async (_label, of) => {
+      const p = await aPhone();
+      const attempt = of();
+      const atB = await renewed(switchTo(p.phone, p.atB, attempt));
+      await replacedSince(p.phone, 2_000);
+      const reply = await renew(p.phone.refreshToken, attempt === null ? drawWeb() : `b${attempt}`);
+      expect([reply.statusCode, reply.body.includes('refreshToken')]).toEqual([401, false]);
+      expect(await reads(atB.accessToken)).toBe(200);
+      expect((await standing(p.phone.sessionId)).map((row) => row.tokenHash)).toEqual([issuer.hashToken(atB.refreshToken)]);
+      await replacedSince(p.phone, 11_000);
+      expect((await renew(p.phone.refreshToken, drawWeb())).statusCode).toBe(401);
+      expect(await standing(p.phone.sessionId)).toEqual([]);
+      expect(await reads(p.other.accessToken)).toBe(200);
+    });
+
+    it('counts as none on a switch of company: the same one sent again is a 401, the account arrived in stays', async () => {
+      const p = await aPhone();
+      const attempt = drawWeb();
+      const atB = await renewed(switchTo(p.phone, p.atB, attempt));
+      expect((await switchTo(p.phone, p.atB, attempt)).statusCode).toBe(401);
+      expect(await reads(atB.accessToken)).toBe(200);
+      expect((await renew(atB.refreshToken, drawWeb())).statusCode).toBe(200);
+    });
+  });
+
   it('a renewal committed while the chain is read does not outlive the session', async () => {
     const p = await aPhone();
     const next = await renewed(renew(p.phone.refreshToken, draw()));
@@ -308,19 +441,30 @@ describe('a session request sent again with its attempt, through HTTP', () => {
     vi.spyOn(process.stdout, 'write').mockImplementation(keep);
     vi.spyOn(process.stderr, 'write').mockImplementation(keep);
     const p = await aPhone();
-    const [attempt, other] = [draw(), draw()];
+    const [attempt, other, web, otherWeb] = [draw(), draw(), drawWeb(), drawWeb()];
     const given = await renewed(renew(p.phone.refreshToken, attempt));
     await renew(p.phone.refreshToken, attempt);
     await renew(p.phone.refreshToken, `${attempt}0`);
     vi.spyOn(tokens, 'findByTokenHash').mockRejectedValueOnce(new Error('database away'));
     expect((await renew(p.phone.refreshToken, attempt)).statusCode).toBe(500);
     expect((await renew(p.phone.refreshToken, other)).statusCode).toBe(401);
+    // The web's: given, given again, then not that request — renewed within the grace, refused past it.
+    const onWeb = await aPhone();
+    const givenWeb = await renewed(renew(onWeb.phone.refreshToken, web));
+    await renewed(renew(onWeb.phone.refreshToken, web));
+    await renewed(renew(onWeb.phone.refreshToken, otherWeb));
+    await replacedSince(onWeb.phone, 11_000);
+    expect((await renew(onWeb.phone.refreshToken, web)).statusCode).toBe(401);
+    vi.spyOn(tokens, 'findByTokenHash').mockRejectedValueOnce(new Error('database away again'));
+    expect((await renew(onWeb.phone.refreshToken, web)).statusCode).toBe(500);
     vi.restoreAllMocks();
     app.useLogger(false);
     const text = written.join('');
     expect(text).toContain('database away');
+    expect(text).toContain('database away again');
     expect(text).toContain(p.phone.sessionId);
-    for (const secret of [attempt, other, p.phone.refreshToken, given.refreshToken, issuer.hashToken(given.refreshToken)]) {
+    expect(text).toContain(onWeb.phone.sessionId);
+    for (const secret of [attempt, other, p.phone.refreshToken, given.refreshToken, issuer.hashToken(given.refreshToken), web, web.slice(1), otherWeb, otherWeb.slice(1), onWeb.phone.refreshToken, givenWeb.refreshToken]) {
       expect(text).not.toContain(secret);
     }
   });

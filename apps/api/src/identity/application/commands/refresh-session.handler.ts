@@ -1,5 +1,6 @@
 import { Inject, Logger } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
+import { isWebSessionAttempt } from '@chantia/shared';
 import {
   REFRESH_TOKEN_REPOSITORY_PORT,
   RefreshTokenRepositoryPort,
@@ -10,7 +11,7 @@ import {
   UserRepositoryPort,
 } from '../../domain/ports/user-repository.port';
 import { InvalidRefreshTokenException } from '../../domain/exceptions/identity.exceptions';
-import { answerAgain, AnswerAgainDeps, orAnswerAgain } from '../services/answer-again';
+import { answerAgain, AnswerAgainDeps, answerWebAgain, orAnswerAgain } from '../services/answer-again';
 import { endReplayedSession } from '../services/end-replayed-session';
 import { revokeAllSessionsOfPerson } from '../services/revoke-person-sessions';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
@@ -65,7 +66,14 @@ export class RefreshSessionHandler implements ICommandHandler<RefreshSessionComm
     const { attempt } = command;
     const asked = attempt === null ? null : { kind: 'refresh' as const, presented: command.refreshToken, userId: stored.userId, attempt };
     if (asked && stored.replacedBy !== null) {
-      return answerAgain(stored, asked, this.answering());
+      if (!isWebSessionAttempt(asked.attempt)) {
+        return answerAgain(stored, asked, this.answering());
+      }
+      const again = await answerWebAgain(stored, asked, this.answering());
+      if (again) {
+        return again;
+      }
+      // Not the same request: from here on, as without an attempt.
     }
 
     // Revoked: over. Revoked because it was rotated, and presented again past
