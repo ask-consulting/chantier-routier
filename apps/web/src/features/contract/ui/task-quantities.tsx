@@ -273,6 +273,7 @@ function RecordForm({
   const ok = quantity !== null && quantity > 0 && doneOn !== '' && !future && !badStart && !badEnd && !oneEnd && !reversed;
   const why = refusal(record.error, (key) => tForm.has(key));
   const keyTaken = clientIdTaken(record.error);
+  const turnedDown = record.isError && savedNothing(record.error);
   const unit = shares.find((share) => share.id === shareId)?.unit ?? '';
 
   const submit = () => {
@@ -314,7 +315,6 @@ function RecordForm({
     <Card>
       <CardBody className="flex flex-col gap-3">
         <h2 className="font-semibold">{t('recordTitle')}</h2>
-        {record.isSuccess && <Alert tone="success">{t('recorded')}</Alert>}
         <fieldset disabled={fixed} className="flex min-w-0 flex-col gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <Select
@@ -363,9 +363,12 @@ function RecordForm({
           </div>
           <Field label={t('note')} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} />
         </fieldset>
-        {held && <Alert tone="signal">{t('mayBeRecorded')}</Alert>}
-        {record.isError && savedNothing(record.error) && (
-          <Alert tone="danger">{keyTaken ? t('clientIdTaken') : why ? tForm(why) : t('saveError')}</Alert>
+        {/* What the entry came to is said by its button: at the top, it was out of sight of who pressed. */}
+        {record.isSuccess && <Alert tone="success">{t('recorded')}</Alert>}
+        {held && !turnedDown && <Alert tone="signal">{t('mayBeRecorded')}</Alert>}
+        {turnedDown && (
+          // Held, the refusal tells nothing of the first send, and the fields are closed: what to do, not what to correct.
+          <Alert tone="danger">{keyTaken ? t('clientIdTaken') : held ? t('refusedAfterSilence') : why ? tForm(why) : t('saveError')}</Alert>
         )}
         <div className="flex justify-end gap-2">
           {record.isPaused ? (
