@@ -27,6 +27,7 @@ export * from './access/external-access';
 export * from './access/usable-account';
 export * from './files/file-type';
 export * from './files/file-kinds';
+export * from './files/storage-usage';
 
 // Password policy: not here. It carries a 10,000-word blocklist that only the
 // API needs, and this package is CommonJS, so a bundler cannot drop what a
