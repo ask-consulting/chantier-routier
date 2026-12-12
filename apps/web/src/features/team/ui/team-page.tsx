@@ -60,7 +60,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   } | null>(null);
   const [reason, setReason] = useState('');
   /** Whoever is on leave, tapped: asked before the leave goes. */
-  const [leaving, setLeaving] = useState<IAttendanceEntry | null>(null);
+  const [leavingId, setLeavingId] = useState<string | null>(null);
 
   const day = useAttendanceDay(worksiteId, date);
   const record = useRecordAttendance(worksiteId, date);
@@ -77,6 +77,11 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   const locked = Boolean(day.data?.validatedAt);
   const editable = !locked || mayCorrect;
   const { present, total } = attendanceCount(entries);
+  // As last read: the leave taken off meanwhile, or the day validated, there is nothing left to ask — nor later by itself.
+  const leaving = locked ? undefined : entries.find((entry) => entry.workerId === leavingId && takesLeaveOff(entry, true));
+  if (leavingId !== null && !leaving) {
+    setLeavingId(null);
+  }
   const failure = record.error ?? validate.error;
 
   // On a validated day, a change waits here for its reason.
@@ -84,7 +89,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
     // On a validated day, the correction says it.
     if (!locked && takesLeaveOff(entry, nextPresence(entry))) {
       record.reset();
-      setLeaving(entry);
+      setLeavingId(entry.workerId);
       return;
     }
     send(entry, taskId === undefined ? tapPayload(entry, nextPresence(entry)) : tapPayload(entry, true, taskId));
@@ -345,18 +350,24 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
       </Card>
 
       <ConfirmDialog
-        open={leaving !== null}
+        open={leaving !== undefined}
         tone="danger"
         title={t('leave.ask')}
-        description={isolate(leaving?.workerName ?? '')}
+        description={
+          <>
+            <span className="block">{isolate(leaving?.workerName ?? '')}</span>
+            {/* The reasons offered, it can be set again from the row. */}
+            {!ATTENDANCE_ABSENCE_READY && <span className="block">{t('leave.notGivenBack')}</span>}
+          </>
+        }
         confirmLabel={t('leave.remove')}
         cancelLabel={t('leave.keep')}
-        onCancel={() => setLeaving(null)}
+        onCancel={() => setLeavingId(null)}
         onConfirm={() => {
           if (leaving) {
             send(leaving, tapPayload(leaving, true));
           }
-          setLeaving(null);
+          setLeavingId(null);
         }}
       />
 

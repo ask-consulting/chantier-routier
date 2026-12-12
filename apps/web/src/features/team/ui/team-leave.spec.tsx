@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,8 +29,8 @@ const DAY_URL = `/worksites/${WS}/attendance/${siteToday(new Date())}`;
 const READ = '2026-12-11T08:00:00.000Z';
 const LEAVE: IDayAbsence = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL };
 const WORDS = {
-  fr: { row: /Karim Ben Salah/, word: 'congé', ask: 'Un congé est posé ce jour-là : le retirer ?', keep: 'Garder le congé', remove: 'Retirer le congé', corrected: 'Un congé est posé ce jour-là : cette correction le retire.' },
-  ar: { row: /Karim Ben Salah/, word: 'كونجي', ask: 'فما كونجي في النهار هذا: تنحّيه؟', keep: 'خلّي الكونجي', remove: 'نحّي الكونجي', corrected: 'فما كونجي في النهار هذا: التصليح هذا ينحّيه.' },
+  fr: { row: /Karim Ben Salah/, word: 'congé', ask: 'Un congé est posé ce jour-là : le retirer ?', keep: 'Garder le congé', remove: 'Retirer le congé', after: 'Une fois retiré, le bureau devra le reposer.', corrected: 'Un congé est posé ce jour-là : cette correction le retire.' },
+  ar: { row: /Karim Ben Salah/, word: 'كونجي', ask: 'فما كونجي في النهار هذا: تنحّيه؟', keep: 'خلّي الكونجي', remove: 'نحّي الكونجي', after: 'كان تنحّيه، البيرو لازم يعاود يحطّو.', corrected: 'فما كونجي في النهار هذا: التصليح هذا ينحّيه.' },
 };
 
 const entry = (over: Partial<IAttendanceEntry>): IAttendanceEntry => ({
@@ -89,6 +90,7 @@ describe.each(['fr', 'ar'] as const)('a worker on leave (%s)', (locale) => {
     fireEvent.click(row);
     expect(within(question()!).getByText(said.ask)).toBeTruthy();
     expect(within(question()!).getByText(/Karim Ben Salah/)).toBeTruthy();
+    expect(within(question()!).getByText(said.after)).toBeTruthy();
     fireEvent.click(within(question()!).getByText(said.keep));
     await waitFor(() => expect(question()).toBeNull());
     expect(sent()).toEqual([]);
@@ -111,6 +113,29 @@ describe.each(['fr', 'ar'] as const)('a worker on leave (%s)', (locale) => {
 });
 
 describe('a leave, and what is not one', () => {
+  it.each([
+    ['the leave taken off', { entries: [entry({ absence: null })] }],
+    ['the day validated', { validatedAt: READ, validatedBy: 'Amel' }],
+  ])('the question open, %s meanwhile: no longer asked, nor by itself later', async (_case, change) => {
+    fireEvent.click(await open(entry({})));
+    expect(question()).toBeTruthy();
+    const day = { worksiteId: WS, date: siteToday(new Date()), validatedAt: null, validatedBy: null, entries: [entry({})] };
+    const again = async (body: object) => {
+      const before = api.history.get.filter((call) => call.url === DAY_URL).length;
+      api.onGet(DAY_URL).reply(200, body);
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() => expect(api.history.get.filter((call) => call.url === DAY_URL).length).toBeGreaterThan(before));
+      await new Promise((done) => setTimeout(done, 20));
+    };
+    await again({ ...day, ...change });
+    expect(question()).toBeNull();
+    await again(day);
+    expect(screen.getByText('Chef · congé')).toBeTruthy();
+    expect(question()).toBeNull();
+    expect(sent()).toEqual([]);
+  });
+
   it('half a day of leave is said too, and stays under « present »: never asked', async () => {
     const row = await open(entry({ absence: { kind: AbsenceKind.UNPAID_LEAVE, part: AbsencePart.HALF } }));
     expect(within(row).getByText('Chef · congé')).toBeTruthy();
@@ -150,6 +175,8 @@ describe('a leave, and what is not one', () => {
     expect(screen.getByRole('button', { name: 'Congé payé' })).toBeTruthy();
     fireEvent.click(row);
     expect(within(question()!).getByText(WORDS.fr.ask)).toBeTruthy();
+    // Set again from the row: not said to be the office's.
+    expect(within(question()!).queryByText(WORDS.fr.after)).toBeNull();
     expect(sent()).toEqual([]);
   });
 
