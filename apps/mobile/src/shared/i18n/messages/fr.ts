@@ -151,7 +151,7 @@ export const fr = {
     codeIntro: 'Un code à 6 chiffres est envoyé à l’adresse invitée : il accepte l’invitation avec ce lien.',
     getCode: 'Recevoir le code',
     resendCode: 'Renvoyer le code',
-    codeSent: 'Si cette invitation est valable, un code vient d’être envoyé à {email}.',
+    codeSent: 'Si cette invitation est valide, un code arrive à {email}, 3 fois par heure au plus. Il est valable 15 minutes. Rien reçu ? Regardez dans les indésirables, ou réessayez dans une heure.',
     codeLabel: 'Code reçu par e-mail',
     codePlaceholder: 'Code à 6 chiffres',
     checkName: 'Vérifiez votre nom : c’est celui que verront toutes les entreprises où vous travaillez.',
@@ -171,7 +171,7 @@ export const fr = {
     errors: {
       network: 'Pas de connexion. Vérifiez le réseau.',
       failed: 'L’opération a échoué. Réessayez.',
-      tooManyCodeTries: 'Trop d’essais pour cette adresse. Demandez à votre administrateur de vous renvoyer l’invitation.',
+      tooManyCodeTries: 'Trop d’essais pour cette adresse. Demandez à votre administrateur de débloquer le code, ou réessayez demain.',
       code: 'Ce code est incorrect ou n’est plus valable : demandez-en un nouveau.',
       tooMany: 'Trop de demandes. Réessayez dans un quart d’heure.',
       password: 'Ce mot de passe ne suit pas les règles : 10 caractères au moins, sans votre nom ni votre adresse.',

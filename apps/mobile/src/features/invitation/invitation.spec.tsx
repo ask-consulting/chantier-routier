@@ -74,7 +74,13 @@ describe('accepting an invitation on the phone (PR4)', () => {
     expect(screen.getByLabelText('Prénom').props.value).toBe('Amine');
     await fireEvent.press(screen.getByText('Recevoir le code'));
 
-    expect(await screen.findByText(/un code vient d’être envoyé à amine@b.tn/)).toBeTruthy();
+    const SAID = /^Si cette invitation est valide, un code arrive à amine@b\.tn, 3 fois par heure au plus\./;
+    expect(await screen.findByText(SAID)).toBeTruthy();
+    // Asked again: the same words, whether one leaves or not — the API never says.
+    await fireEvent.press(screen.getByText('Renvoyer le code'));
+    await waitFor(() => expect(api.history.post.filter((call) => call.url?.endsWith('/auth/invitation/code'))).toHaveLength(2));
+    expect(screen.getByText(SAID)).toBeTruthy();
+    expect(screen.queryByText(/vient d’être envoyé/)).toBeNull();
     for (const call of api.history.post) {
       expect(call.url).not.toContain(TOKEN);
       expect(call.headers?.Authorization).toBeUndefined();
@@ -163,7 +169,7 @@ describe('accepting an invitation on the phone (PR4)', () => {
     // And the screen still holds it: the code goes out for this invitation.
     api.onPost(`${BASE}/auth/invitation/code`, { token: TOKEN }).reply(202);
     await fireEvent.press(screen.getByText('Recevoir le code'));
-    expect(await screen.findByText(/un code vient d’être envoyé/)).toBeTruthy();
+    expect(await screen.findByText(/un code arrive à/)).toBeTruthy();
   });
 
   it('says a dead invitation as such', async () => {
@@ -175,7 +181,7 @@ describe('accepting an invitation on the phone (PR4)', () => {
   it('words each refusal, never with what was typed', () => {
     const field = (code: string) => new ApiError(401, 'Mot-De-Passe-42!', [{ field: 'code', code, message: '' }]);
     const said = (error: unknown, way: 'new' | 'existing') => translate(Locale.FRENCH, invitationError(error, way));
-    expect(said(field('invitation.errors.tooManyCodeTries'), 'new')).toMatch(/Trop d’essais/);
+    expect(said(field('invitation.errors.tooManyCodeTries'), 'new')).toMatch(/débloquer le code, ou réessayez demain/);
     expect(said(new ApiError(429, 'x'), 'new')).toMatch(/Trop de demandes/);
     expect(said(new ApiError(403, 'x'), 'existing')).toMatch(/désactivé/);
     expect(said(new ApiError(401, 'x'), 'existing')).toMatch(/Mot de passe incorrect/);
