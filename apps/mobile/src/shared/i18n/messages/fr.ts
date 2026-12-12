@@ -127,7 +127,6 @@ export const fr = {
     equipment: 'Parc matériel',
     materials: 'Matières',
     costs: 'Coûts et paie',
-    invitations: 'Invitations',
     soon: 'Bientôt',
     soonLabel: '{label}, bientôt',
     settings: 'Réglages',
