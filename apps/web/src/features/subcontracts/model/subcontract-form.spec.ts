@@ -15,6 +15,8 @@ import {
   subcontractErrorKey,
   toCommit,
 } from './subcontract-form';
+import ar from '../../../../messages/ar.json';
+import fr from '../../../../messages/fr.json';
 
 const keys = (problems: { field: string; key: string }[]) => problems.map(({ field, key }) => `${field}:${key}`);
 
@@ -24,6 +26,21 @@ describe('the subcontract forms (docs/35, step 3)', () => {
       expect(subcontractErrorKey(code)).toBe(key);
     }
     expect(subcontractErrorKey('something.new')).toBe('invalid');
+  });
+
+  it('has words for every refusal, in both languages', () => {
+    for (const code of Object.values(SUBCONTRACT_ERRORS)) {
+      expect(Object.keys(fr.subcontracts.errors)).toContain(subcontractErrorKey(code));
+      expect(Object.keys(ar.subcontracts.errors)).toContain(subcontractErrorKey(code));
+    }
+  });
+
+  it('takes no label or reason that says nothing, as the API does', () => {
+    for (const said of ['...', '\u200B', '\u3164']) {
+      expect(keys(contractProblems({ supplierId: 's', label: said, amount: '1', retention: '', taskIds: ['t'] }))).toEqual(['label:labelRequired']);
+      expect(keys(amendmentProblems({ amount: '1', reason: said }, undefined))).toEqual(['reason:amendmentNeedsReason']);
+      expect(keys(statementProblems({ percent: '10', on: '2026-12-10', reason: said }, { percent: 20 }, '2026-12-10'))).toEqual(['reason:percentDownNeedsReason']);
+    }
   });
 
   it('reads an amount in dinars as millimes, from 1 millime to the maximum', () => {

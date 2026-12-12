@@ -1266,6 +1266,7 @@
       "taskNotLeaf": "Une ligne cochée a des lignes en dessous : cochez plutôt celles-ci.",
       "statementChanged": "Un autre constat a été enregistré entre-temps. Relisez-le, puis recommencez.",
       "subcontractInUse": "Ce contrat a déjà un constat, un avenant ou un paiement.",
+      "requestIdTaken": "Ce formulaire a déjà été envoyé avec un autre contenu. Fermez-le et recommencez.",
       "expenseSubcontractMismatch": "Seule une dépense de sous-traitance peut être liée à un contrat.",
       "worksiteCompleted": "Le chantier est terminé : il ne change plus.",
       "stale": "Le contrat a changé entre-temps. Relisez-le, puis recommencez."
