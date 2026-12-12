@@ -14,6 +14,7 @@ interface CreationNoticeProps {
   onOpen: () => void;
   openLabel?: string;
   onAnother: () => void;
+  anotherLabel?: string;
   /** What is in the boxes cannot go, or is on its way. */
   disabled: boolean;
 }
@@ -23,7 +24,7 @@ interface CreationNoticeProps {
  * again holds one like it — open it, or say that this one is another —, or
  * could not be read.
  */
-export function CreationNotice({ error, found, onOpen, openLabel, onAnother, disabled }: CreationNoticeProps) {
+export function CreationNotice({ error, found, onOpen, openLabel, onAnother, anotherLabel, disabled }: CreationNoticeProps) {
   const t = useTranslations('common');
   const unknown = leftUnknown(error);
   if (unknown === null) {
@@ -40,7 +41,7 @@ export function CreationNotice({ error, found, onOpen, openLabel, onAnother, dis
           {openLabel ?? t('openFile')}
         </Button>
         <Button size="sm" variant="secondary" onClick={onAnother} disabled={disabled}>
-          {t('addAnother')}
+          {anotherLabel ?? t('addAnother')}
         </Button>
       </div>
     </Alert>

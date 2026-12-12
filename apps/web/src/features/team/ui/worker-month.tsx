@@ -213,7 +213,7 @@ function DayCell({ cell, label, onOpen }: { cell: CalendarDay; label: string; on
         {Icon && <Icon className="size-3.5 shrink-0" aria-hidden />}
         {t(`status.${cell.status}`)}
       </span>
-      {absence && <span className="w-full truncate text-[11px]">{absence}</span>}
+      {absence && <span className="w-full text-[11px] leading-tight">{absence}</span>}
       {cell.record && (
         <span className="flex items-center gap-1 text-[11px]">
           {cell.record.validated && <CheckIcon className="size-3 shrink-0" aria-hidden />}

@@ -547,6 +547,8 @@
   },
   "equipment": {
     "foundAgain": "Un engin porte ce nom : {name}. C’est peut-être celui que vous venez d’envoyer.",
+    "addAnother": "En ajouter un autre",
+    "openFile": "Ouvrir sa fiche",
     "title": "Matériel",
     "create": "Nouveau matériel",
     "createTitle": "Ajouter un matériel",

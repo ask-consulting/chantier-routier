@@ -141,7 +141,9 @@ function EquipmentForm({
           error={form.unanswered}
           found={t('foundAgain', { name: isolate(form.found ? machineName(form.found) : '') })}
           onOpen={() => form.found && onOpen?.(form.found)}
+          openLabel={t('openFile')}
           onAnother={() => void closeWhen(form.addAnother())}
+          anotherLabel={t('addAnother')}
           disabled={!form.isComplete || form.pending}
         />
       )
