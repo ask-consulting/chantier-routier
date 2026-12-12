@@ -315,7 +315,7 @@ describe('a session request sent again with its attempt, through HTTP', () => {
       expect(await reads(past.other.accessToken)).toBe(200);
     });
 
-    it('the same answer held twice, each going on with its own: past the grace, the second is refused and the session is over', async () => {
+    it('an answer given twice, then renewed twice: past the grace, the second is a 401', async () => {
       const p = await aPhone();
       const attempt = drawWeb();
       const one = await renewed(renew(p.phone.refreshToken, attempt));

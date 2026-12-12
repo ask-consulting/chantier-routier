@@ -1378,6 +1378,7 @@ describe('a session request sent again with its attempt', () => {
   });
 
   it('gives the web’s again until its own time has passed, then that session alone ends', async () => {
+    expect(WEB_ANSWER_AGAIN_MS).toBe(120_000);
     const web = `b${N1}`;
     const other = await signIn();
     const first = await signIn();
