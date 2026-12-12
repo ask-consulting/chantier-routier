@@ -47,7 +47,7 @@ async function assignedWorkers(
     ${hold ? Prisma.sql`FOR KEY SHARE OF ww` : Prisma.empty}`;
 }
 
-/** Every victim assigned to the worksite, held (see `assignedWorkers`); one missing: `VictimNotOnWorksiteException`. */
+/** Every one of these victims assigned to the worksite, held (see `assignedWorkers`); one missing: `VictimNotOnWorksiteException`. */
 async function holdVictims(tx: TenantTransaction, organizationId: string, worksiteId: string, victims: readonly string[]): Promise<void> {
   if (victims.length === 0) {
     return;
@@ -179,7 +179,10 @@ export class HseRepository implements HsePort {
       if (before.cancelledAt !== null || before.updatedAt.getTime() !== correction.readAt.getTime()) {
         throw new HseStaleException();
       }
-      await holdVictims(tx, correction.organizationId, correction.worksiteId, correction.victims);
+      // Those it names already stay, gone from the worksite or deleted since: only the added ones must be there.
+      const named = new Set(before.victims.map((victim) => victim.workerId));
+      const addedVictims = correction.victims.filter((workerId) => !named.has(workerId));
+      await holdVictims(tx, correction.organizationId, correction.worksiteId, addedVictims);
       // Every photo it has, in any order — none left out — and those added, after them.
       const had = before.photos.map((photo) => photo.fileId);
       if (had.some((fileId) => !correction.photoIds.includes(fileId))) {
@@ -220,13 +223,10 @@ export class HseRepository implements HsePort {
           immediateActions: correction.immediateActions,
         },
       });
-      const kept = new Set(before.victims.map((victim) => victim.workerId));
-      const wanted = new Set(correction.victims);
-      await tx.hseEventVictim.deleteMany({ where: { eventId: before.id, workerId: { notIn: [...wanted] } } });
-      const added = [...wanted].filter((workerId) => !kept.has(workerId));
-      if (added.length > 0) {
+      await tx.hseEventVictim.deleteMany({ where: { eventId: before.id, workerId: { notIn: [...correction.victims] } } });
+      if (addedVictims.length > 0) {
         await tx.hseEventVictim.createMany({
-          data: added.map((workerId) => ({ eventId: before.id, workerId, organizationId: before.organizationId, worksiteId: before.worksiteId })),
+          data: addedVictims.map((workerId) => ({ eventId: before.id, workerId, organizationId: before.organizationId, worksiteId: before.worksiteId })),
         });
       }
       if (addedPhotos.length > 0) {

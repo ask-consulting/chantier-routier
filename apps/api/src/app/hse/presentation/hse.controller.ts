@@ -90,7 +90,7 @@ export class HseController {
   @Put(':eventId')
   @RequirePermissions(Permission.HSE_MANAGE)
   @ApiOperation({ summary: 'Correct a report: the whole of it again, with why — what it said before is kept' })
-  @ApiResponse({ status: 400, description: '`reasonRequired`, `reasonTooLong`; a rule of `hseEventProblems` against its reporting’s clock; `victimNotOnWorksite`' })
+  @ApiResponse({ status: 400, description: '`reasonRequired`, `reasonTooLong`; a rule of `hseEventProblems` against its reporting’s clock; `victimNotOnWorksite` for a victim added' })
   @ApiResponse({ status: 404, description: 'Unknown, of another worksite or company' })
   @ApiResponse({ status: 409, description: '`form.errors.stale`: changed since `updatedAt`, or cancelled' })
   correct(

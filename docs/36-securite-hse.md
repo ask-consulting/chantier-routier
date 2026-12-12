@@ -272,8 +272,13 @@ et trouve `null`, la déclaration entière gardée.
   **Aucune clé vers `worksite_workers`.** Retirer un ouvrier d'un chantier supprime sa ligne
   d'affectation (`detachWorker`, `DELETE /worksite-workers/:id`) : une clé vers l'affectation
   l'empêcherait, avec un 500. L'affectation se vérifie donc **à l'écriture** :
-  - à la création et à la correction, chaque ouvrier doit être affecté à ce chantier à ce
-    moment-là, sinon 400 `victimNotOnWorksite` (`participantNotOnWorksite` pour la causerie) ;
+  - à la création, chaque ouvrier doit être affecté à ce chantier à ce moment-là, sinon 400
+    `victimNotOnWorksite` (`participantNotOnWorksite` pour la causerie) ;
+  - **à la correction d'une déclaration, seules les victimes ajoutées doivent l'être.** Une victime
+    déjà nommée dans la version précédente reste permise, même si elle a quitté le chantier ou si sa
+    fiche a été supprimée : sinon un vrai accident ne pourrait plus être corrigé sans effacer sa
+    victime. Retirée par une correction, elle ne peut être remise que si elle est affectée (décision
+    provisoire du tech lead, 2026-12-12) ;
   - la vérification se fait **dans la transaction de l'écriture**, et les lignes
     `worksite_workers` concernées y sont lues avec **`FOR KEY SHARE`**. On prend le verrou,
     on n'accepte pas la course avec un retrait d'équipe (décision du tech lead). En SQL brut :

@@ -627,6 +627,41 @@ describe('the safety reports of a worksite, through HTTP', () => {
       expect(await h.base.hseEventVersion.count({ where: { eventId: event.id } })).toBe(1);
     });
 
+    it('keeps a victim gone from the worksite, or deleted, through a correction; one added must be there, one taken off too to come back', async () => {
+      const c = await aCompany();
+      const [gone, deleted, here, away] = [await c.worker('Sami'), await c.worker('Nour'), await c.worker('Ali'), await c.worker('Hedi', c.second.id)];
+      const safety = await c.holding(2, [Permission.HSE_MANAGE, Permission.HSE_READ]);
+      let event = (await report(c.foreman.token, c.first.id, accident([gone.id, deleted.id]))).json() as IHseEvent;
+      const assignment = await h.base.worksiteWorker.findFirstOrThrow({ where: { workerId: gone.id, worksiteId: c.first.id } });
+      expect((await send(c.manager.token, 'DELETE', `/worksite-workers/${assignment.id}`)).statusCode).toBe(204);
+      await h.base.worksiteWorker.deleteMany({ where: { workerId: deleted.id } });
+      await h.base.worker.update({ where: { id: deleted.id }, data: { deletedAt: new Date() } });
+      const full = async () => (await one(safety.token, c.first.id, event.id)).json() as IHseEvent;
+      const named = async () => (await full()).victims!.map((victim) => victim.name);
+      const refused = async (victims: string[]) => {
+        const reply = await correct(safety.token, c.first.id, event.id, again(event, { victims }));
+        expect(reply.statusCode).toBe(400);
+        expect(fields(reply.json())).toEqual([`victims:${HSE_ERRORS.victimNotOnWorksite}`]);
+      };
+
+      event = await full();
+      // The place alone changes: both stay named.
+      expect((await correct(safety.token, c.first.id, event.id, again(event, { place: 'PK 4', victims: [gone.id, deleted.id] }))).statusCode).toBe(200);
+      event = await full();
+      expect(event.place).toBe('PK 4');
+      expect(await named()).toEqual(['Nour', 'Sami']);
+      // Beside them, one of another worksite: refused, nothing written.
+      await refused([gone.id, deleted.id, away.id]);
+      expect(await named()).toEqual(['Nour', 'Sami']);
+      // One of this worksite joins them; the one gone is taken off.
+      expect((await correct(safety.token, c.first.id, event.id, again(event, { victims: [deleted.id, here.id] }))).statusCode).toBe(200);
+      event = await full();
+      expect(await named()).toEqual(['Ali', 'Nour']);
+      // Taken off: no more named before, so to come back it must be there.
+      await refused([deleted.id, here.id, gone.id]);
+      expect(await named()).toEqual(['Ali', 'Nour']);
+    });
+
     it('answers 404 for a report of another worksite before any 400 or 409 — correcting or cancelling, unknown alike (X/Y)', async () => {
       const { c, event } = await aReport();
       // hse:manage on both worksites: only the report's own worksite reaches it.
