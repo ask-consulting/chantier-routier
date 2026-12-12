@@ -35,7 +35,7 @@ export interface QueuedReport {
   photos?: QueuedHsePhoto[];
   /** A photo left the phone before it was sent: the report waits for the person, never sent without it. */
   photoLost?: true;
-  /** How many times the API no longer took its photos: sent again, `LOCAL_ERROR_TRIES` times at most. */
+  /** How many times the API did not take its photos: sent `LOCAL_ERROR_TRIES` times in all, then refused. */
   resent?: number;
   queuedAt: number;
   attempts: number;

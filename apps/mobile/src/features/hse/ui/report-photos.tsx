@@ -1,5 +1,5 @@
 import { HSE_LIMITS } from '@chantia/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { preparePhoto, type PreparedPhoto } from '@/shared/lib/prepare-photo';
 import { usePhotoPicker } from '@/shared/lib/use-photo-picker';
@@ -8,20 +8,31 @@ import { useI18n } from '@/shared/i18n/i18n-provider';
 import { radius, space } from '@/shared/theme/tokens';
 import { AppText, Button } from '@/shared/ui/kit';
 
+export interface HeldPhotos {
+  photos: readonly PreparedPhoto[];
+  /** One being taken or made ready: neither another, nor the report, until it is done. */
+  busy: boolean;
+  failed: boolean;
+  add(): Promise<void>;
+  remove(uri: string): void;
+  /** Hands them over to the queue: from then on, leaving the screen deletes none of them. */
+  release(): string[];
+}
+
 /**
  * A report's photos, 0 to `photosMax` (docs/36 §4): taken with the camera,
  * made ready (smaller, the camera's EXIF and GPS gone with its original), held
  * in the app's own files — never the phone's gallery — until the report is
  * queued; left behind, they go.
  */
-export function ReportPhotos({ photos, onChange }: { photos: readonly PreparedPhoto[]; onChange: (photos: PreparedPhoto[]) => void }) {
-  const { t } = useI18n();
+export function useReportPhotos(): HeldPhotos {
   const { takePhoto } = usePhotoPicker();
-  // Leaving the screen: the photos not queued go too.
-  const held = useRef<readonly PreparedPhoto[]>(photos);
-  useEffect(() => {
-    held.current = photos;
-  }, [photos]);
+  const [photos, setPhotos] = useState<readonly PreparedPhoto[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // Read at once, before any render: what is held, whether one is under way, whether the screen is left.
+  const held = useRef<readonly PreparedPhoto[]>([]);
+  const taking = useRef(false);
   const left = useRef(false);
   useEffect(() => {
     left.current = false;
@@ -30,34 +41,60 @@ export function ReportPhotos({ photos, onChange }: { photos: readonly PreparedPh
       held.current.forEach((photo) => discardFile(photo.uri));
     };
   }, []);
-  const [failed, setFailed] = useState(false);
+
+  const hold = useCallback((next: readonly PreparedPhoto[]) => {
+    held.current = next;
+    setPhotos(next);
+  }, []);
 
   async function add() {
-    const [taken] = await takePhoto();
-    if (!taken) {
+    if (taking.current) {
       return;
     }
+    taking.current = true;
+    setBusy(true);
     setFailed(false);
+    let original: string | null = null;
     try {
-      const ready = await preparePhoto(taken);
-      if (left.current) {
-        // The screen left while it was made ready: nobody holds it any more.
-        discardFile(ready.uri);
-        return;
+      const [taken] = await takePhoto();
+      if (taken) {
+        original = taken.uri;
+        const ready = await preparePhoto(taken);
+        if (left.current) {
+          // The screen left while it was made ready: nobody holds it any more.
+          discardFile(ready.uri);
+        } else {
+          hold([...held.current, ready]);
+        }
       }
-      onChange([...held.current, ready].slice(0, HSE_LIMITS.photosMax));
     } catch {
       setFailed(true);
     } finally {
-      discardFile(taken.uri);
+      if (original) {
+        discardFile(original);
+      }
+      taking.current = false;
+      setBusy(false);
     }
   }
 
   const remove = (uri: string) => {
     discardFile(uri);
-    onChange(held.current.filter((photo) => photo.uri !== uri));
+    hold(held.current.filter((photo) => photo.uri !== uri));
   };
 
+  const release = () => {
+    const uris = held.current.map((photo) => photo.uri);
+    hold([]);
+    return uris;
+  };
+
+  return { photos, busy, failed, add, remove, release };
+}
+
+export function ReportPhotos({ held }: { held: HeldPhotos }) {
+  const { t } = useI18n();
+  const { photos, busy, failed, add, remove } = held;
   return (
     <View style={styles.block}>
       <AppText variant="muted">{t('hse.form.photos', { count: photos.length, max: HSE_LIMITS.photosMax })}</AppText>
@@ -74,7 +111,11 @@ export function ReportPhotos({ photos, onChange }: { photos: readonly PreparedPh
           <AppText>{t('journal.photoFailed')}</AppText>
         </View>
       )}
-      {photos.length < HSE_LIMITS.photosMax && <Button onPress={() => void add()}>{t('hse.form.addPhoto')}</Button>}
+      {photos.length < HSE_LIMITS.photosMax && (
+        <Button onPress={() => void add()} disabled={busy}>
+          {t('hse.form.addPhoto')}
+        </Button>
+      )}
     </View>
   );
 }

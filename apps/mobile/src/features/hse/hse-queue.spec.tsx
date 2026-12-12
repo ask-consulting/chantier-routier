@@ -327,6 +327,48 @@ describe('a report’s photos (docs/36 §4, HSE-3)', () => {
     await view.unmount();
   });
 
+  describe('refused for its photos', () => {
+    const refusedForPhotos = () => queued({ key: K(9), queuedAt: Date.now(), nextTryAt: Date.now(), photos: [{ id: K(301) }], resent: LOCAL_ERROR_TRIES, refused: 'hse.refused.photos' });
+    beforeEach(async () => {
+      await keepPhoto(ME.id, K(301), 'file:///ready/a.jpg', 'hse');
+      await keepQueue(ME.id, [refusedForPhotos()]);
+      api.onPost(FILES).reply(201, { id: F1 });
+    });
+
+    it('started again: its sends counted from none, not refused at the first', async () => {
+      api.onPost(URL).reply(answer(400, [{ field: 'photoIds', code: 'form.errors.invalid' }]));
+      const view = await mount();
+      await waitFor(() => expect(view.result.current.reports).toHaveLength(1));
+      await act(() => view.result.current.restart(K(9)));
+      await waitFor(() => expect(view.result.current.reports[0]?.resent).toBe(1));
+      expect(view.result.current.reports[0]?.refused).toBeUndefined();
+      await view.unmount();
+    });
+
+    it('or sent without them, and they leave the phone', async () => {
+      api.onPost(URL).reply(answer(201));
+      const view = await mount();
+      await waitFor(() => expect(view.result.current.reports).toHaveLength(1));
+      await act(() => view.result.current.sendWithoutPhotos(K(9)));
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).not.toHaveProperty('photoIds');
+      expect(uploads()).toEqual([]);
+      expect(shelf()).toEqual([]);
+      await view.unmount();
+    });
+  });
+
+  it('a photo that cannot be moved never costs the report: kept, waiting for the person', async () => {
+    // Said at once, without waiting for the network.
+    goOffline();
+    const view = await mount();
+    await act(() => view.result.current.report(nearMiss, ['file:///ready/gone.jpg', 'file:///ready/a.jpg']));
+    expect(view.result.current.reports[0]?.photoLost).toBe(true);
+    expect((await readQueue(ME.id)).queue).toHaveLength(1);
+    expect(bodies).toEqual([]);
+    await view.unmount();
+  });
+
   it('too many photos: refused, never sent again', () => {
     expect(outcomeOf(new ApiError(400, 'x', [{ field: 'photoIds', code: HSE_ERRORS.tooManyPhotos, message: 'x' }]), 0)).toEqual({ kind: 'refused', reason: 'hse.refused.photos' });
   });

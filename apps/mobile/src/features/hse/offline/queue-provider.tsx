@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSession } from '@/features/session/session-provider';
 import { uploadWorksitePhoto } from '@/shared/api/upload-photo';
-import { forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
+import { discardFile, forgetPhoto, hasPhoto, keepPhoto, photoUri } from '@/shared/offline/photo-store';
 import { HSE_READY } from '../hse-ready';
 import type { PendingDescription } from '@/shared/offline/pending-rows';
 import { tryLater, useWriteQueue } from '@/shared/offline/use-write-queue';
@@ -11,7 +11,7 @@ import { bodyOf, isTalk, LOCAL_ERROR_TRIES, nextDue, outcomeOf, photosOf, waitin
 import { talkBody, type QueuedTalk } from './talk';
 import { acknowledgeDropped as forgetDropped, keepQueue, readQueue, SHELF } from './storage';
 
-export type NewReport = Omit<QueuedReport, 'key' | 'photos' | 'photoLost' | 'queuedAt' | 'attempts' | 'nextTryAt' | 'refused'>;
+export type NewReport = Omit<QueuedReport, 'key' | 'photos' | 'photoLost' | 'resent' | 'queuedAt' | 'attempts' | 'nextTryAt' | 'refused'>;
 export type NewTalk = Omit<QueuedTalk, 'key' | 'talk' | 'queuedAt' | 'attempts' | 'nextTryAt' | 'refused'>;
 
 interface QueueValue {
@@ -34,6 +34,8 @@ interface QueueValue {
    * under a new one otherwise, or when the key is another's (`requestIdTaken`).
    */
   restart(key: string): Promise<void>;
+  /** The person's choice for a report held by its photos: sent without those lost — or, refused for them, without any. */
+  sendWithoutPhotos(key: string): Promise<void>;
 }
 
 const QueueContext = createContext<QueueValue | null>(null);
@@ -144,15 +146,23 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
     async (fresh: NewReport, photoUris: readonly string[] = []) => {
       const who = owner();
       if (!who) {
+        photoUris.forEach(discardFile);
         return;
       }
       const now = Date.now();
       const photos = photoUris.map(() => ({ id: randomUUID() }));
-      // The photos first, moved — never copied: a report never points at a photo not there.
+      // The photos first, moved — never copied. One that cannot be moved never
+      // costs the report: kept all the same, it says so on its row at once.
+      let lost = false;
       for (const [at, uri] of photoUris.entries()) {
-        await keepPhoto(who, photos[at]!.id, uri, SHELF);
+        try {
+          await keepPhoto(who, photos[at]!.id, uri, SHELF);
+        } catch {
+          lost = true;
+          discardFile(uri);
+        }
       }
-      await add(who, { ...fresh, ...(photos.length > 0 ? { photos } : {}), key: randomUUID(), queuedAt: now, attempts: 0, nextTryAt: now });
+      await add(who, { ...fresh, ...(photos.length > 0 ? { photos } : {}), ...(lost ? { photoLost: true as const } : {}), key: randomUUID(), queuedAt: now, attempts: 0, nextTryAt: now });
     },
     [owner, add],
   );
@@ -193,8 +203,26 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
       const now = Date.now();
       const same = answerLost && !taken;
       // Under a new key, its photos sent again: one sent for a report never recorded is never pointed at by another.
-      const again = !same && !isTalk(old) && old.photos ? { photos: old.photos.map(({ id }) => ({ id })) } : {};
+      // Asked by the person, its sends are counted from none again.
+      const again = isTalk(old) ? {} : { ...(!same && old.photos ? { photos: old.photos.map(({ id }) => ({ id })) } : {}), resent: undefined };
       await update(who, key, () => ({ ...rest, ...again, ...(same ? { key, answerLost } : { key: randomUUID() }), attempts: 0, nextTryAt: now }));
+      void flush();
+    },
+    [owner, current, update, flush],
+  );
+
+  const sendWithoutPhotos = useCallback(
+    async (key: string) => {
+      const who = owner();
+      const held = current().find((one) => one.key === key);
+      if (!who || !held || isTalk(held)) {
+        return;
+      }
+      // Refused for its photos: none goes. Held by a lost one: those sent or still here stay.
+      const kept = held.refused ? [] : (held.photos ?? []).filter((photo) => photo.fileId || hasPhoto(who, photo.id, SHELF));
+      (held.photos ?? []).filter((photo) => !kept.includes(photo)).forEach((photo) => forgetPhoto(who, photo.id, SHELF));
+      const { photos: _photos, photoLost: _lost, resent: _resent, refused: _refused, ...rest } = held;
+      await update(who, key, () => ({ ...rest, ...(kept.length > 0 ? { photos: kept } : {}), attempts: 0, nextTryAt: Date.now() }));
       void flush();
     },
     [owner, current, update, flush],
@@ -203,8 +231,8 @@ function AccountQueue({ accountId, children }: { accountId: string | null; child
   const reports = useMemo(() => items.filter((item): item is QueuedReport => !isTalk(item)), [items]);
   const talks = useMemo(() => items.filter(isTalk), [items]);
   const value = useMemo<QueueValue>(
-    () => ({ reports, talks, dropped, acknowledgeDropped, report, talk, discard, restart }),
-    [reports, talks, dropped, acknowledgeDropped, report, talk, discard, restart],
+    () => ({ reports, talks, dropped, acknowledgeDropped, report, talk, discard, restart, sendWithoutPhotos }),
+    [reports, talks, dropped, acknowledgeDropped, report, talk, discard, restart, sendWithoutPhotos],
   );
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }

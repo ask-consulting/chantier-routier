@@ -1,5 +1,5 @@
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import { discardFile } from '@/shared/offline/photo-store';
+import { discardFile, whilePreparing } from '@/shared/offline/photo-store';
 
 /** The long side of a photo sent: enough to read a delivery note, light enough for a weak network. */
 export const PHOTO_LONG_SIDE = 1600;
@@ -26,7 +26,7 @@ export async function preparePhoto(photo: { uri: string; width?: number; height?
     Math.max(width, height) > PHOTO_LONG_SIDE
       ? [{ resize: width >= height ? { width: PHOTO_LONG_SIDE } : { height: PHOTO_LONG_SIDE } }]
       : [];
-  const result = await manipulateAsync(photo.uri, resize, { compress: PHOTO_QUALITY, format: SaveFormat.JPEG });
+  const result = await whilePreparing(photo.uri, () => manipulateAsync(photo.uri, resize, { compress: PHOTO_QUALITY, format: SaveFormat.JPEG }));
   discardFile(photo.uri);
   return { uri: result.uri, name: `note-${Date.now()}.jpg` };
 }

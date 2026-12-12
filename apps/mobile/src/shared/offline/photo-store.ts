@@ -146,6 +146,45 @@ export function forgetPhotosExcept(accountId: string, keys: ReadonlySet<string>,
   return gone;
 }
 
+/** Where expo-image-picker and expo-image-manipulator write their files. */
+const CACHES = ['ImagePicker', 'ImageManipulator'];
+/** The photos being made ready, by file name: read by the manipulator, never swept under it. */
+const preparing = new Set<string>();
+const fileName = (uri: string) => uri.split('/').pop() ?? uri;
+
+/** Runs the work on a photo of the caches, kept from the sweep meanwhile. */
+export async function whilePreparing<T>(uri: string, work: () => Promise<T>): Promise<T> {
+  preparing.add(fileName(uri));
+  try {
+    return await work();
+  } finally {
+    preparing.delete(fileName(uri));
+  }
+}
+
+/**
+ * At start-up — the app killed before a photo was queued — and on leaving an
+ * account: no photo stays behind in the caches. Those queued are on their
+ * shelf already, elsewhere.
+ */
+export function sweepPhotoCaches(): void {
+  for (const name of CACHES) {
+    try {
+      const directory = new Directory(Paths.cache, name);
+      if (!directory.exists) {
+        continue;
+      }
+      for (const entry of directory.list()) {
+        if (!preparing.has(entry.name)) {
+          entry.delete();
+        }
+      }
+    } catch {
+      // Tried again at the next start.
+    }
+  }
+}
+
 /** At start-up: photos of any account older than seven days go, like everything kept. */
 export function forgetExpiredPhotos(now: number = Date.now()): void {
   try {

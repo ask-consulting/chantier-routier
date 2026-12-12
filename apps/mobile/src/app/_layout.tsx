@@ -25,7 +25,7 @@ import { DroppedEquipmentLogsBanner } from '@/features/equipment-day/ui/dropped-
 import { followTheNetwork } from '@/shared/api/online';
 import type { SessionEnd } from '@/shared/api/session';
 import { forgetExpired } from '@/shared/offline/device-store';
-import { forgetExpiredPhotos } from '@/shared/offline/photo-store';
+import { forgetExpiredPhotos, sweepPhotoCaches } from '@/shared/offline/photo-store';
 import { resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
 import { dark, light } from '@/shared/theme/tokens';
@@ -42,6 +42,8 @@ void SplashScreen.preventAutoHideAsync();
 followTheNetwork();
 void forgetExpired();
 forgetExpiredPhotos();
+// Nothing is being taken yet: what the camera left when the app was killed goes.
+sweepPhotoCaches();
 
 /**
  * The app's frame: the five tabs, and what opens over them — the « + » sheet,
