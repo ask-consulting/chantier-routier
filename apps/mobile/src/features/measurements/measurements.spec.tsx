@@ -75,9 +75,9 @@ afterEach(() => {
 });
 
 let client: QueryClient;
-async function open(ui: React.ReactElement, permissions: Permission[] = SIGNER, locale: string | null = null) {
+async function open(ui: React.ReactElement, permissions: Permission[] = SIGNER, locale: string | null = null, kept?: QueryClient) {
   api.onGet(`${BASE}/me/access`).reply(200, { accesses: [{ profileId: 'p1', profileName: 'Ingénieur', permissions, allWorksites: false, worksiteIds: ['00000000-0000-4000-8000-0000000007a7'] }] });
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = kept ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await render(
     <QueryClientProvider client={client}>
       <SessionProvider>
@@ -195,6 +195,152 @@ describe('the statements, for the client’s engineer', () => {
     await fireEvent.press(screen.getByText('Je vise'));
     await screen.findByText(/^Visé par /);
     expect(posts('/signature').map((call) => JSON.parse(call.data).version)).toEqual([5]);
+  });
+
+  describe('a sending with no answer: it may have been done', () => {
+    const signedNow = (signerName: string) => statement({ status: MeasurementStatus.SIGNED, version: 5, signedAt: '2026-12-10T08:00:00.000Z', signatureMode: SignatureMode.EXTERNAL, signerName });
+    const settle = () => act(async () => new Promise((done) => setTimeout(done, 20)));
+    const signNow = async () => {
+      await open(<StatementScreen id="st-1" />);
+      await fireEvent.press(await screen.findByText('Viser'));
+      await fireEvent.press(screen.getByText('Je vise'));
+    };
+    const refuseNow = async () => {
+      await open(<StatementScreen id="st-1" />);
+      await fireEvent.press(await screen.findByText('Refuser'));
+      await fireEvent.changeText(screen.getByLabelText('Pourquoi le refuser'), 'Métré à revoir');
+      await fireEvent.press(screen.getByText('Envoyer le refus'));
+    };
+    const offered = () => [screen.queryByText('Viser'), screen.queryByText('Refuser')].filter(Boolean).length;
+
+    it('read again and signed: whose signature it is, and nothing said of a failure', async () => {
+      api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(200, signedNow('Nadia K.'));
+      api.onPost(`${ONE_URL}/signature`).timeout();
+      await signNow();
+      expect(await screen.findByText(/^Visé par ⁨Nadia K\.⁩/)).toBeTruthy();
+      expect(screen.queryByText(/Pas de réponse|rien n’a été enregistré/)).toBeNull();
+      expect(offered()).toBe(0);
+    });
+
+    it.each([
+      ['the network lost', (post: ReturnType<MockAdapter['onPost']>) => post.networkError()],
+      ['a server error', (post: ReturnType<MockAdapter['onPost']>) => post.reply(502)],
+      ['a timeout said by a relay', (post: ReturnType<MockAdapter['onPost']>) => post.reply(408)],
+    ])('%s, read again and still waiting: nothing was recorded, and the buttons are back', async (_what, fail) => {
+      api.onGet(ONE_URL).reply(200, statement());
+      fail(api.onPost(`${ONE_URL}/signature`));
+      await signNow();
+      expect(await screen.findByText('L’attachement est relu : rien n’a été enregistré, il attend toujours votre décision.')).toBeTruthy();
+      expect(offered()).toBe(2);
+    });
+
+    it('not read again yet: nothing to press but « Réessayer de lire », then decided again on what stands', async () => {
+      api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).networkErrorOnce().onGet(ONE_URL).reply(200, statement({ version: 6 }));
+      api.onPost(`${ONE_URL}/signature`).timeout();
+      await signNow();
+      await settle();
+      expect(screen.getByText('Pas de réponse : c’est peut-être fait. L’attachement doit être relu avant de décider.')).toBeTruthy();
+      expect(offered()).toBe(0);
+      await fireEvent.press(screen.getByText('Réessayer de lire'));
+      expect(await screen.findByText('L’attachement a changé entre-temps : il est relu, vérifiez-le avant de décider.')).toBeTruthy();
+      expect(screen.queryByText('Réessayer de lire')).toBeNull();
+      expect(offered()).toBe(2);
+      expect(posts('/signature')).toHaveLength(1);
+    });
+
+    it('while it is being read: no button', async () => {
+      let answer: (value: [number, unknown]) => void = () => undefined;
+      api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(() => new Promise((done) => (answer = done)));
+      api.onPost(`${ONE_URL}/signature`).timeout();
+      await signNow();
+      await settle();
+      expect(screen.getByText(/^Pas de réponse/)).toBeTruthy();
+      expect(offered()).toBe(0);
+      await act(async () => answer([200, statement()]));
+      await settle();
+      expect(offered()).toBe(2);
+    });
+
+    it('a refusal done: out of the engineer’s sight, said to wait no longer — never whose doing', async () => {
+      api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(404);
+      api.onPost(`${ONE_URL}/refusal`).timeout();
+      await refuseNow();
+      expect(await screen.findByText('Cet attachement n’attend plus votre visa.')).toBeTruthy();
+      expect(offered()).toBe(0);
+      expect(screen.queryByText(/Rien n’est parti|À viser/)).toBeNull();
+    });
+
+    it('the second sending of a refusal, answered 404: read again, never « rien n’est parti »', async () => {
+      api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(404);
+      api.onPost(`${ONE_URL}/refusal`).reply(404);
+      await refuseNow();
+      expect(await screen.findByText('Cet attachement n’attend plus votre visa.')).toBeTruthy();
+      expect(screen.queryByText(/Rien n’est parti/)).toBeNull();
+    });
+
+    it('the reason typed is still there when nothing was recorded', async () => {
+      api.onGet(ONE_URL).reply(200, statement());
+      api.onPost(`${ONE_URL}/refusal`).networkError();
+      await refuseNow();
+      await screen.findByText(/rien n’a été enregistré/);
+      await fireEvent.press(screen.getByText('Refuser'));
+      expect(screen.getByLabelText('Pourquoi le refuser').props.value).toBe('Métré à revoir');
+    });
+
+    it('left and opened again: read before the buttons are offered, however recent the copy', async () => {
+      client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+      let reads = 0;
+      api.onGet(ONE_URL).reply(() => {
+        reads += 1;
+        return reads === 1 ? [200, statement()] : reads === 2 ? [503, {}] : new Promise(() => undefined);
+      });
+      api.onPost(`${ONE_URL}/signature`).timeout();
+      await open(<StatementScreen id="st-1" />, SIGNER, null, client);
+      await fireEvent.press(await screen.findByText('Viser'));
+      await fireEvent.press(screen.getByText('Je vise'));
+      await settle();
+      await screen.unmount();
+      await open(<StatementScreen id="st-1" />, SIGNER, null, client);
+      await settle();
+      expect(reads).toBe(3);
+      expect(screen.getByText('Attachement n° 3')).toBeTruthy();
+      expect(offered()).toBe(0);
+    });
+
+    it('a later reading that failed closes the buttons — for the one who decides only', async () => {
+      api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(500);
+      await open(<StatementScreen id="st-1" />);
+      await screen.findByText('Viser');
+      await act(async () => client.invalidateQueries({ queryKey: ['measurements', 'one'] }));
+      expect(await screen.findByText('L’attachement a peut-être changé : il doit être relu avant de décider.')).toBeTruthy();
+      expect(offered()).toBe(0);
+      expect(screen.getByText('Réessayer de lire')).toBeTruthy();
+    });
+
+    it.each([404, 500])('the company’s staff, a later reading failed (%s): nothing said of a decision', async (status) => {
+      me(STAFF);
+      api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(status);
+      await open(<StatementScreen id="st-1" />);
+      await screen.findByText('Soumis');
+      await act(async () => client.invalidateQueries({ queryKey: ['measurements', 'one'] }));
+      await settle();
+      expect(screen.getByText('Soumis')).toBeTruthy();
+      expect(screen.queryByText(/votre visa|avant de décider|Réessayer de lire/)).toBeNull();
+    });
+
+    it('the worksite’s list is read again too', async () => {
+      api.onGet(ONE_URL).replyOnce(200, statement()).onGet(ONE_URL).reply(200, signedNow('Sami T.'));
+      api.onPost(`${ONE_URL}/signature`).timeout();
+      await open(<StatementScreen id="st-1" />);
+      const list = ['measurements', 'list', 'u1', '00000000-0000-4000-8000-0000000007a7'];
+      await screen.findByText('Viser');
+      client.setQueryData(list, [statement()]);
+      await fireEvent.press(screen.getByText('Viser'));
+      await fireEvent.press(screen.getByText('Je vise'));
+      await screen.findByText(/^Visé par /);
+      await settle();
+      expect(client.getQueryState(list)?.isInvalidated).toBe(true);
+    });
   });
 
   it('sends once for two taps in the same frame', async () => {
