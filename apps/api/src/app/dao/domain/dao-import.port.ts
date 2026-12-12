@@ -134,9 +134,10 @@ export interface DaoImportQueue {
   expire(): Promise<number>;
   /**
    * Drafts left `uploading` past the longest a sending may last — a request
-   * cut, a server gone, a delete that failed — with their files' keys.
+   * cut, a server gone, a delete that failed — with their files' keys. By id,
+   * `limit` at most, those after `after`: page by page, each is met once a run.
    */
-  abandoned(): Promise<{ id: string; storageKeys: string[] }[]>;
+  abandoned(after?: string, limit?: number): Promise<{ id: string; storageKeys: string[] }[]>;
   /** One of those, once every byte of it went: its row, still `uploading`. */
   drop(id: string): Promise<void>;
 }

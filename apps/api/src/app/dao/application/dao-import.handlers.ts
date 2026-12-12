@@ -316,6 +316,8 @@ export class DeleteDaoImportHandler implements ICommandHandler<DeleteDaoImportCo
     if (withdrawn === 'notReady') {
       throw new DaoImportUnderReadingException();
     }
+    // What cannot be undone leaves a trace: who, which draft — ids only, never its name nor a file's.
+    this.logger.log({ event: 'daoImport.deleted', daoImportId: id, by: caller.id });
     if (!(await dropped(id, withdrawn.storageKeys, this.drafts, this.blobs))) {
       this.logger.warn(`Draft ${id}: deleted, its last files left to the purge`);
     }

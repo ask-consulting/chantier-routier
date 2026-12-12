@@ -1,4 +1,5 @@
 import { compoundFile, wordDocument } from '../domain/cfb-fixtures';
+import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { baseGrant, DAO_IMPORT_ERRORS, DAO_IMPORT_LIMITS, UserRole, type IAccessGrant, type IDaoProposal } from '@chantia/shared';
 import { StorageQuotaExceededException } from '../../files/domain/file.exceptions';
@@ -556,6 +557,20 @@ describe('deleting a draft', () => {
     const { steps, run } = deleting({ storageKeys: ['a', 'b'] });
     await run();
     expect(steps).toEqual(['withdraw d null', 'a', 'b', 'row']);
+  });
+
+  it('leaves who deleted which draft in the log, by ids alone — nothing when refused', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    try {
+      await deleting({ storageKeys: ['a'] }).run();
+      expect(log.mock.calls).toEqual([[{ event: 'daoImport.deleted', daoImportId: 'd', by: 'u-admin' }]]);
+      for (const refused of [null, 'notReady', 'alreadyValidated'] as const) {
+        await expect(deleting(refused).run()).rejects.toThrow();
+      }
+      expect(log).toHaveBeenCalledOnce();
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it('keeps the row when a byte would not go, and says deleted all the same — as when the row would not', async () => {
