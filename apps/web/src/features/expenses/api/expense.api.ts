@@ -1,6 +1,5 @@
-import type { ICancelExpense, IExpense, IExpenseReceipt, IExpenseWorker } from '@chantia/shared';
+import type { ICancelExpense, IExpense, IExpenseEquipment, IExpenseReceipt, IExpenseWorker } from '@chantia/shared';
 import { apiFetch } from '@/shared/api/http-client';
-import type { IExpenseEquipment } from '../model/expense-equipment';
 
 /** The expense endpoints, and the only place they live. Plain functions; the hooks are in `expense.queries.ts`. */
 
