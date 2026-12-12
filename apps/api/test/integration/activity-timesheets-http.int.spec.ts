@@ -29,7 +29,7 @@ import { TenantContextMiddleware } from '../../src/app/shared/tenant/tenant-cont
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaAccountDirectory } from '../../src/identity/infrastructure/repositories/account-directory';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
-import { atOnce, harness, ROUNDS } from './harness';
+import { atOnce, harness, ROUNDS, saidIn } from './harness';
 
 const SECRET = 'test-only-secret-for-the-activity-timesheets-spec-6c13';
 const ISSUER = 'chantia-identity';
@@ -155,7 +155,7 @@ describe('timesheets in the activity feed, through HTTP', () => {
       expect.objectContaining({ kind: 'timesheet.corrected', params: { date: DAY }, subjectId: c.workers[0]!.id, subjectLabel: c.workers[0]!.name, task: null, actor: expect.objectContaining({ id: c.keeper.id }) }),
       expect.objectContaining({ kind: 'timesheet.validated', params: { date: DAY, present: 1, absent: 2 }, subjectId: null, subjectLabel: null, actor: expect.objectContaining({ id: c.keeper.id }) }),
     ]);
-    expect(JSON.stringify(items)).not.toMatch(/Congé|solde|Encore|reason|40000|rate/i);
+    expect(saidIn(items)).not.toMatch(/Congé|solde|Encore|reason|40000|rate/i);
   });
 
   it('names the worker only to whoever reads the timesheet on this worksite', async () => {

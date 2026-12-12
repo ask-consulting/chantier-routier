@@ -386,6 +386,11 @@ describe('choosing the store', () => {
     expect(url.searchParams.get('X-Amz-Expires')).toBe('600');
     expect(url.searchParams.get('response-content-type')).toBe('text/csv');
     expect(url.searchParams.get('response-content-disposition')).toBe('attachment');
+    // Kept by no cache, whatever the file is — and signed with it: a link without it is another link.
+    for (const [type, disposition] of [['image/jpeg', 'inline'], ['application/pdf', 'inline'], ['text/csv', 'attachment']]) {
+      const { searchParams } = new URL(await s3.signedUrl(`${ORG}/${WS}/f`, 600, type!));
+      expect(['cache-control', 'content-type', 'content-disposition'].map((name) => searchParams.get(`response-${name}`))).toEqual(['no-store', type, disposition]);
+    }
   });
 
   it('refuses to put anything without storage', async () => {

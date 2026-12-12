@@ -29,7 +29,7 @@ import { PrismaAccountDirectory } from '../../src/identity/infrastructure/reposi
 import { IdentityPrismaService } from '../../src/identity/infrastructure/persistence/identity-prisma.service';
 import { PrismaSessionLiveness } from '../../src/identity/infrastructure/sessions/session-liveness';
 import { validationPipe } from '../../src/app/shared/presentation/validation-pipe';
-import { atOnce, harness, ROUNDS } from './harness';
+import { atOnce, harness, ROUNDS, saidIn } from './harness';
 
 const SECRET = 'test-only-secret-for-the-reimbursement-spec-7c1d';
 const ISSUER = 'chantia-identity';
@@ -364,7 +364,7 @@ describe('paying people back, through HTTP', () => {
       const reply = await send(await tokenOf(b.organizationId, a.sami), 'GET', '/me/reimbursements');
       // The account is no one in B: refused before any read.
       expect(reply.statusCode).toBe(401);
-      expect(reply.body).not.toMatch(/20000|9000|2026-11-0[45]/);
+      expect(saidIn(reply.body)).not.toMatch(/20000|9000|2026-11-0[45]/);
     });
   });
 });

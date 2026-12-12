@@ -14,6 +14,7 @@ import { ReportingExceptionFilter } from '@shared/error-tracking';
 import { isAllowedOrigin } from '@shared/security/cors-origins';
 import { securityHeaderOptions } from '@shared/security/security-headers';
 import { validationPipe } from '@shared/presentation/validation-pipe';
+import { defaultCacheHeader } from '@shared/presentation/default-cache-header';
 import { routeBodyLimits } from '@shared/presentation/route-body-limits';
 
 async function bootstrap(): Promise<void> {
@@ -27,6 +28,8 @@ async function bootstrap(): Promise<void> {
   // Registered before the routes exist: Nest mounts them during `init()`, which
   // `listen()` calls, and a Fastify hook only sees what is registered after it.
   await app.register(helmet, securityHeaderOptions(appConfig));
+  // No answer is kept by a cache unless its route says so.
+  defaultCacheHeader(app.getHttpAdapter().getInstance());
   // A route's own body limit, past Fastify's 1 MiB (the planning proposed, docs/28).
   routeBodyLimits(app.getHttpAdapter().getInstance());
   // One file per request, refused past the limit while it streams in rather
