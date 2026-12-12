@@ -14,8 +14,8 @@ export function useSeesSiteCosts(): (worksiteId: string | null) => boolean {
 }
 
 /**
- * Read online, held in memory a minute after the screen at most, **never
- * written to the phone**: no shelf, no `keep` — amounts read stay off it.
+ * Read online, gone from memory with the screen, **never written to the
+ * phone**: no shelf, no `keep` — amounts read stay off it.
  * Offline, an error the screen says as « online only ». The whole cache goes
  * with the account (`sessionEnded`).
  */
@@ -30,6 +30,7 @@ export function useSiteCosts(accountId: string, worksiteId: string, allowed: boo
     enabled: allowed && Boolean(accountId) && settled,
     refetchOnWindowFocus: false,
     networkMode: 'always',
-    gcTime: 60_000,
+    // Opened again, nothing of a reading made before: not even while the new one comes.
+    gcTime: 0,
   });
 }

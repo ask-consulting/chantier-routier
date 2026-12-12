@@ -95,6 +95,13 @@ Chemin web proposé : `/costs` pour le chantier courant ; la vue direction dans 
 - Un chantier n'est montré que si la personne a `worksite:read` **et** `budget:read` dessus, comme dans l'API.
 - Lecture seule, ni partage ni export. La capture d'écran n'est pas bloquée pour le MVP.
 
+**La liste des applications récentes du téléphone** (décision provisoire du tech lead, 12 décembre 2026) : elle ne montre aucun écran de Chantia, dans toute l'application et pas seulement sur les montants.
+
+- **Android 13 et plus** : le système n'en garde pas d'image (`setRecentsScreenshotEnabled(false)`, posé à la construction par `plugins/with-recents-cover.js`). La personne peut toujours faire une capture.
+- **Avant Android 13** : rien n'est fait, et l'image de l'écran y reste visible. Le seul réglage possible interdirait aussi les captures.
+- **iOS** : un cache uni couvre l'application dès qu'elle n'est plus active, et disparaît au retour (`AppCover`). Ce qui est dessous reste en place : rien de saisi n'est perdu.
+- Les coûts d'un chantier sortent de la mémoire dès que leur écran se ferme, comme la vue direction.
+
 ## Les droits : qui voit les coûts et les salaires
 
 - **Tout montant** (coût, budget, marge, prévision en argent, taux) est sous **`budget:read` sur le chantier**. C'est déjà la règle du bordereau (les prix) et du pointage (la paie n'est montrée qu'avec `budget:read`).

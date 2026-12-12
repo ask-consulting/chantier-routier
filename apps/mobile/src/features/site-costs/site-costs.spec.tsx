@@ -86,8 +86,8 @@ afterEach(() => {
   renewals.restore();
 });
 
-async function open(node: ReactElement = <SiteCostsScreen worksiteId={WS} />) {
-  queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+async function open(node: ReactElement = <SiteCostsScreen worksiteId={WS} />, cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  queries = cache;
   return render(
     <QueryClientProvider client={queries}>
       <SessionProvider>
@@ -181,6 +181,34 @@ describe('what a worksite costs, against its budget — online only', () => {
     sessionEnded('signed-out', ME.id, () => queries.clear());
     expect(queries.getQueryData(siteCostsKey(ME.id, WS))).toBeUndefined();
     await view.unmount();
+  });
+
+  it('screen closed, app left, back: no amount before the new reading', async () => {
+    const view = await open();
+    expect(await screen.findByText(dt('1 234,567 DT'))).toBeTruthy();
+    const cache = queries;
+    await view.unmount();
+    // The timer that collects it runs at once: no minute in memory.
+    await act(() => new Promise((done) => setTimeout(done, 20)));
+    expect(cache.getQueryData(siteCostsKey(ME.id, WS))).toBeUndefined();
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    focusManager.setFocused(undefined);
+    let answer = () => {};
+    const held = new Promise<void>((done) => (answer = done));
+    api.onGet(COSTS).reply(async () => {
+      await held;
+      return [200, { ...ANSWER, laborCost: 7654321 }];
+    });
+    const again = await open(undefined, cache);
+    await waitFor(() => expect(asked()).toHaveLength(2));
+    expect(screen.getByText('Calcul des coûts…')).toBeTruthy();
+    expect(screen.queryByText(/DT/)).toBeNull();
+    await act(async () => answer());
+    expect(await screen.findByText(dt('7 654,321 DT'))).toBeTruthy();
+    await again.unmount();
   });
 
   it('budget:read taken away with the screen open: the costs leave the cache at once', async () => {

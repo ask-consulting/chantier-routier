@@ -114,6 +114,22 @@ Le rapport partagé (docs/38) est fermé dans ce build. Avant de l'ouvrir, dans 
 | Recommencez avec un rapport en tounsi. | Les lignes se lisent de droite à gauche, les chiffres au bon endroit. |
 | Ouvrez la feuille, puis fermez-la sans envoyer. | L'écran est inchangé, et ne dit jamais « envoyé ». |
 
+## Avant le premier build distribué : les applications récentes
+
+À faire sur **un Android 13 ou plus récent**, et sur **un iPhone** dès qu'un build iOS existe (docs/20 §4) :
+
+| Faites | Vous devez voir |
+|---|---|
+| Ouvrez « Coûts et paie » sur un chantier, puis la liste des applications récentes. | Chantia y est, sans aucun montant ni texte lisible. |
+| Revenez dans Chantia. | L'écran, tout de suite. Rien ne reste par-dessus. |
+| Recommencez avec la feuille « Ajouter » ouverte, puis avec la correction d'un pointage ouverte. | Même chose : rien de lisible. |
+| Tapez la moitié d'une dépense, allez dans une autre application, revenez. | La saisie est intacte. |
+| Prenez une photo de reçu, en acceptant l'autorisation si elle est demandée. | L'appareil photo n'est jamais caché, et la photo arrive dans la dépense. |
+| Faites une capture d'écran. | Elle marche. |
+| Sur iPhone, ouvrez le centre de contrôle, puis fermez-le. | L'écran revient seul. |
+
+La feuille de partage se vérifie avec le rapport du jour, quand il sera ouvert : elle ne doit pas être cachée non plus.
+
 ## Pour un développeur, à part
 
 - **Photos affichées** : une vérification sur le téléphone, dont le tech lead a le détail.
