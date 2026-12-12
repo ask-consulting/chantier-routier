@@ -4,7 +4,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import ar from '../../../../messages/ar.json';
 import MockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { monthOf, previousMonth, type IWorkerAttendanceMonth } from '@chantia/shared';
+import { AbsenceKind, AbsencePart, ATTENDANCE_AUTO_REASONS, monthOf, previousMonth, type IWorkerAttendanceMonth } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import { renderWithProviders } from '@/test/render';
@@ -129,6 +129,56 @@ describe('a worker’s month on the worksite', () => {
     expect(within(dialog).getByText(/Validé par \u2068Sami Trabelsi\u2069/)).toBeTruthy();
     expect(within(dialog).getByText(/Oubli de la veille/)).toBeTruthy();
     expect(within(dialog).getByRole('link', { name: 'Corriger dans le pointage' }).getAttribute('href')).toBe('/team?date=2026-11-02');
+  });
+
+  it('a leave is said on its day, everywhere the day is read — and an absent worker is on no worksite', async () => {
+    asked.month = '2026-11';
+    const leave = { kind: AbsenceKind.PAID_LEAVE, part: AbsencePart.FULL };
+    const half = { kind: AbsenceKind.UNPAID_LEAVE, part: AbsencePart.HALF };
+    mock.onGet(url('2026-11')).reply(200, {
+      ...month('2026-11'),
+      days: [
+        { date: '2026-11-03', present: false, absence: leave, task: null, validated: true },
+        { date: '2026-11-04', present: true, absence: half, task: { id: 't-1', label: 'Terrassement' }, validated: true },
+        { date: '2026-11-05', present: false, absence: null, task: null, validated: true },
+      ],
+    });
+    mock.onGet(`/worksites/${WORKSITE}/attendance/2026-11-03`).reply(200, {
+      worksiteId: WORKSITE,
+      date: '2026-11-03',
+      validatedAt: '2026-11-03T17:00:00.000Z',
+      validatedBy: 'Sami',
+      entries: [
+        {
+          workerId: WORKER,
+          workerName: 'Karim Benali',
+          qualification: null,
+          present: false,
+          hours: 0,
+          taskId: null,
+          tasks: [],
+          corrections: [
+            { id: 'c-1', correctedById: 'u', correctedBy: 'Sami', correctedAt: '2026-11-03T18:00:00.000Z', reason: ATTENDANCE_AUTO_REASONS.presentOnAbsence, before: { present: false, hours: 0, taskId: null }, after: { present: true, hours: 8, taskId: null } },
+          ],
+        },
+      ],
+    });
+    renderWithProviders(<WorkerMonth worksiteId={WORKSITE} workerId={WORKER} />);
+    const grid = await screen.findByRole('table');
+    const cell = within(grid).getByRole('button', { name: /Absent · Congé payé · Journée · Validé/ });
+    expect(cell.textContent).toContain('Congé payé · Journée');
+    expect(within(grid).getByRole('button', { name: /Présent · Congé sans solde · Demi-journée · Terrassement/ })).toBeTruthy();
+    expect(within(grid).getByRole('button', { name: /Absent · Validé/ })).toBeTruthy();
+    const lines = within(screen.getByRole('list', { name: 'Jours du mois' })).getAllByRole('listitem').map((line) => line.textContent);
+    expect(lines[0]).toContain('Congé payé · Journée');
+    expect(lines[1]).toContain('Terrassement · Congé sans solde · Demi-journée');
+    expect(lines.join()).not.toContain('Sur le chantier');
+
+    fireEvent.click(cell);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Absent · Congé payé · Journée')).toBeTruthy();
+    expect(within(dialog).queryByText('Sur le chantier')).toBeNull();
+    expect((await within(dialog).findByText(/Marqué présent : la journée d’absence a été retirée/)).textContent).not.toContain('attendance.reasons');
   });
 
   it('offers no correction to one who may not, and says a day with nothing kept', async () => {

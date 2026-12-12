@@ -4,17 +4,20 @@ import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
+  absenceAfter,
   attendanceCount,
   hasReason,
   Permission,
   type IAttendanceEntry,
+  type IDayAbsence,
   type IRecordAttendance,
   siteToday,
 } from '@chantia/shared';
-import { Alert, Avatar, Button, ButtonLink, Card, Dialog, EmptyState, Skeleton, toneFor } from '@/shared/ui';
+import { Alert, Avatar, Button, ButtonLink, Card, ConfirmDialog, Dialog, EmptyState, Skeleton, toneFor } from '@/shared/ui';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, SuccessIcon } from '@/shared/lib/icons';
 import { formatDate, formatMoment } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
+import { isolate } from '@/shared/lib/told-apart';
 import { directionOf, type Locale } from '@/shared/i18n/config';
 import { ApiError } from '@/shared/api/http-client';
 import { usePermission } from '@/features/auth';
@@ -24,7 +27,7 @@ import {
   useValidateAttendanceDay,
 } from '../api/team.queries';
 import { describeState, nextPresence, placementOf, shiftDay, isCalendarDay } from '../model/team';
-import { absencePayload, ATTENDANCE_ABSENCE_READY, tapPayload } from '../model/absence';
+import { absencePayload, ATTENDANCE_ABSENCE_READY, autoReason, keptAbsence, onLeave, takesLeaveOff, tapPayload } from '../model/absence';
 import { AbsenceChoice } from './absence-choice';
 import { LikeYesterday } from './like-yesterday';
 
@@ -58,6 +61,8 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
     payload: IRecordAttendance;
   } | null>(null);
   const [reason, setReason] = useState('');
+  /** Whoever is on leave, tapped: asked before the leave goes. */
+  const [leavingId, setLeavingId] = useState<string | null>(null);
 
   const day = useAttendanceDay(worksiteId, date);
   const record = useRecordAttendance(worksiteId, date);
@@ -74,11 +79,23 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
   const locked = Boolean(day.data?.validatedAt);
   const editable = !locked || mayCorrect;
   const { present, total } = attendanceCount(entries);
+  // As last read: the leave taken off meanwhile, or the day validated, there is nothing left to ask — nor later by itself.
+  const leaving = locked ? undefined : entries.find((entry) => entry.workerId === leavingId && takesLeaveOff(entry, true));
+  if (leavingId !== null && !leaving) {
+    setLeavingId(null);
+  }
   const failure = record.error ?? validate.error;
 
   // On a validated day, a change waits here for its reason.
-  const tap = (entry: IAttendanceEntry, taskId?: string | null) =>
+  const tap = (entry: IAttendanceEntry, taskId?: string | null) => {
+    // On a validated day, the correction says it.
+    if (!locked && takesLeaveOff(entry, nextPresence(entry))) {
+      record.reset();
+      setLeavingId(entry.workerId);
+      return;
+    }
     send(entry, taskId === undefined ? tapPayload(entry, nextPresence(entry)) : tapPayload(entry, true, taskId));
+  };
   const send = (entry: IAttendanceEntry, payload: IRecordAttendance) => {
     if (locked) {
       setCorrecting({ entry, payload });
@@ -99,7 +116,18 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
     );
   };
 
-  const words = { absent: t('absent'), onWorksite: t('onWorksite'), removedTask: t('removedTask') };
+  const words = {
+    absent: t('absent'),
+    onWorksite: t('onWorksite'),
+    removedTask: t('removedTask'),
+    absence: ({ kind, part }: IDayAbsence) => `${t(`absence.kind.${kind}`)} · ${t(`absence.part.${part}`)}`,
+  };
+  // The way it is read: not mirrored by itself in a right-to-left sentence.
+  const becomes = directionOf(locale) === 'rtl' ? '←' : '→';
+  const reasonOf = (reason: string) => {
+    const auto = autoReason(reason);
+    return auto ? t(auto) : `« ${reason} »`;
+  };
   const timeOf = (iso: string) => formatMoment(iso, locale);
 
   return (
@@ -163,6 +191,8 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
               {entries.map((entry) => {
                 const here = entry.present === true;
                 const placement = placementOf(entry);
+                // The choice under the row says it already, where it is.
+                const leave = onLeave(entry) && !(ATTENDANCE_ABSENCE_READY && editable);
                 return (
                   <li key={entry.workerId} className="flex flex-col gap-1.5">
                     <div className="flex items-stretch gap-1.5">
@@ -200,7 +230,7 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                               ? placement.label
                               : here && placement.kind === 'worksite'
                                 ? t('onWorksite')
-                                : (entry.qualification ?? '')}
+                                : [entry.qualification, leave && t('leave.word')].filter(Boolean).join(' · ')}
                           </span>
                         </span>
                         <span
@@ -240,8 +270,8 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                             <span className="font-medium text-signal-on-subtle">
                               {t('correctedBy', { when: timeOf(correction.correctedAt), who: correction.correctedBy })}
                             </span>{' '}
-                            {describeState(correction.before, entry.tasks, words)} →{' '}
-                            {describeState(correction.after, entry.tasks, words)} — « {correction.reason} »
+                            {describeState(correction.before, entry.tasks, words)} {becomes}{' '}
+                            {describeState(correction.after, entry.tasks, words)} — {reasonOf(correction.reason)}
                           </li>
                         ))}
                       </ul>
@@ -332,6 +362,28 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
         )}
       </Card>
 
+      <ConfirmDialog
+        open={leaving !== undefined}
+        tone="danger"
+        title={t('leave.ask')}
+        description={
+          <>
+            <span className="block">{isolate(leaving?.workerName ?? '')}</span>
+            {/* The reasons offered, it can be set again from the row. */}
+            {!ATTENDANCE_ABSENCE_READY && <span className="block">{t('leave.notGivenBack')}</span>}
+          </>
+        }
+        confirmLabel={t('leave.remove')}
+        cancelLabel={t('leave.keep')}
+        onCancel={() => setLeavingId(null)}
+        onConfirm={() => {
+          if (leaving) {
+            send(leaving, tapPayload(leaving, true));
+          }
+          setLeavingId(null);
+        }}
+      />
+
       <Dialog
         open={correcting !== null}
         title={correcting ? t('correctTitle', { name: correcting.entry.workerName }) : ''}
@@ -361,11 +413,12 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                 {
                   present: correcting.entry.present === true,
                   taskId: correcting.entry.taskId,
+                  absence: keptAbsence(correcting.entry),
                 },
                 correcting.entry.tasks,
                 words,
               )}{' '}
-              →{' '}
+              {becomes}{' '}
               <span className="font-semibold">
                 {describeState(
                   {
@@ -374,6 +427,8 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                       correcting.payload.taskId === undefined
                         ? correcting.entry.taskId
                         : correcting.payload.taskId,
+                    // Named by the correction: said below. Left out: what the day keeps.
+                    absence: correcting.payload.absence === undefined ? absenceAfter(keptAbsence(correcting.entry), correcting.payload).absence : null,
                   },
                   correcting.entry.tasks,
                   words,
@@ -383,10 +438,13 @@ export function TeamPage({ worksiteId, initialDate = null }: TeamPageProps) {
                   ` · ${
                     correcting.payload.absence === null
                       ? t(correcting.payload.present ? 'absence.none' : 'absence.toQualify')
-                      : `${t(`absence.kind.${correcting.payload.absence.kind}`)} · ${t(`absence.part.${correcting.payload.absence.part}`)}`
+                      : words.absence(correcting.payload.absence)
                   }`}
               </span>
             </p>
+            {takesLeaveOff(correcting.entry, correcting.payload.present) && (
+              <p className="text-sm font-medium text-signal-on-subtle">{t('leave.corrected')}</p>
+            )}
             <label className="flex flex-col gap-1.5 text-sm font-medium">
               {t('reason')}
               <textarea

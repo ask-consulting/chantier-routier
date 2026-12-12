@@ -2,6 +2,7 @@ import {
   AbsenceKind,
   absenceAfter,
   AbsencePart,
+  ATTENDANCE_AUTO_REASONS,
   type IAttendanceEntry,
   type IDayAbsence,
   type IRecordAttendance,
@@ -81,6 +82,24 @@ export function absencePayload(entry: Pick<IAttendanceEntry, 'present' | 'absenc
 export function tapRemovesAbsence(entry: Pick<IAttendanceEntry, 'present' | 'absence'>, present: boolean): boolean {
   return absenceAfter(keptAbsence(entry), { present }).removed;
 }
+
+/** A leave, paid or not: said on the roll call even while the reasons are not offered — it is what the day is paid on. */
+export const onLeave = (entry: Pick<IAttendanceEntry, 'present' | 'absence'>): boolean => {
+  const kind = entry.present === true ? undefined : keptAbsence(entry)?.kind;
+  return kind === AbsenceKind.PAID_LEAVE || kind === AbsenceKind.UNPAID_LEAVE;
+};
+
+/** A leave that this presence takes off: a whole day of it — half a day stays. Never done without being said. */
+export const takesLeaveOff = (entry: Pick<IAttendanceEntry, 'present' | 'absence'>, present: boolean): boolean =>
+  onLeave(entry) && tapRemovesAbsence(entry, present);
+
+/**
+ * The reason of a correction nobody typed: a code of the API, as a message
+ * key — one this version does not know says only that nobody typed it, never
+ * the code. `null`: typed by whoever corrected, shown as it is.
+ */
+export const autoReason = (reason: string): 'autoReason.presentOnAbsence' | 'autoReason.other' | null =>
+  reason === ATTENDANCE_AUTO_REASONS.presentOnAbsence ? 'autoReason.presentOnAbsence' : reason.startsWith('attendance.reasons.') ? 'autoReason.other' : null;
 
 /**
  * The PUT of a tap on a name: the presence, and the task when one is picked.

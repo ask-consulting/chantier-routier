@@ -547,6 +547,8 @@
   },
   "equipment": {
     "foundAgain": "Un engin porte ce nom : {name}. C’est peut-être celui que vous venez d’envoyer.",
+    "addAnother": "En ajouter un autre",
+    "openFile": "Ouvrir sa fiche",
     "title": "Matériel",
     "create": "Nouveau matériel",
     "createTitle": "Ajouter un matériel",
@@ -1438,6 +1440,18 @@
     "send": "Envoyer"
   },
   "team": {
+    "autoReason": {
+      "presentOnAbsence": "Marqué présent : la journée d’absence a été retirée.",
+      "other": "Noté par l’application, sans motif écrit."
+    },
+    "leave": {
+      "word": "congé",
+      "ask": "Un congé est posé ce jour-là : le retirer ?",
+      "notGivenBack": "Une fois retiré, le bureau devra le reposer.",
+      "keep": "Garder le congé",
+      "remove": "Retirer le congé",
+      "corrected": "Un congé est posé ce jour-là : cette correction le retire."
+    },
     "likeYesterday": {
       "button": "Comme le {day}",
       "ask": "{count, plural, one {Pointer # présent comme le {day} ?} other {Pointer # présents comme le {day} ?}}",

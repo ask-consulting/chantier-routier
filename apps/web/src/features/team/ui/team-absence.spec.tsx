@@ -134,6 +134,8 @@ describe('why a worker is absent, on the web roll call (docs/21, step B)', () =>
     renderWithProviders(<TeamPage worksiteId={WS} />);
     await kinds();
     fireEvent.click(screen.getAllByRole('button', { name: /Karim Ben Salah/ })[0]!);
+    // Asked first (`team-leave.spec`).
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer le congé' }));
     await waitFor(() => expect(sent()).toEqual([{ present: true, expectedUpdatedAt: READ }]));
   });
 
