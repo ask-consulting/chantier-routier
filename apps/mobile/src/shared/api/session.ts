@@ -50,6 +50,13 @@ let renewing: Promise<string | null> | null = null;
  * nor overwrites the one that replaced it.
  */
 let generation = 0;
+/**
+ * Which account's session the access token is of: moves with it, in the same
+ * instant, when another session opens or this one ends — never on a renewal,
+ * which `generation` counts too. A request keeps the one it left under.
+ */
+let holder = 0;
+export const sessionHolder = (): number => holder;
 const endListeners = new Set<(reason: SessionEnd) => void>();
 
 export function configureSession(next: SessionTransport): void {
@@ -93,7 +100,11 @@ export function onSessionEnded(listener: (reason: SessionEnd) => void): () => vo
  * is kept — a session that could not be renewed would only end later, and
  * worse.
  */
-export async function startSession(tokens: SessionTokens): Promise<void> {
+export function startSession(tokens: SessionTokens): Promise<void> {
+  return keepSession(tokens, 'opened');
+}
+
+async function keepSession(tokens: SessionTokens, how: 'opened' | 'renewed'): Promise<void> {
   const mine = ++generation;
   try {
     await SecureStore.setItemAsync(REFRESH_KEY, tokens.refreshToken, STORE);
@@ -110,6 +121,9 @@ export async function startSession(tokens: SessionTokens): Promise<void> {
     return;
   }
   accessToken = tokens.accessToken;
+  if (how === 'opened') {
+    holder += 1;
+  }
   expiresAt = Date.now() + tokens.expiresIn * 1000;
 }
 
@@ -172,7 +186,7 @@ async function renew(): Promise<string | null> {
   }
   try {
     // Rotated: the new token is stored before anything uses the new session.
-    await startSession(answer);
+    await keepSession(answer, 'renewed');
   } catch {
     return null;
   }
@@ -261,6 +275,7 @@ export async function signOut(): Promise<void> {
 /** Everything of the session gone from the device: the secure store, the memory, and what listens (cache, navigation). */
 async function endSession(reason: SessionEnd): Promise<void> {
   generation += 1;
+  holder += 1;
   accessToken = null;
   expiresAt = 0;
   try {

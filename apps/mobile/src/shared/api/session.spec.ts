@@ -4,7 +4,8 @@ import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { ApiError } from '@chantia/shared';
 import { resolveApiUrl } from './config';
-import { createApiClient, NetworkError, toAppError } from './http-client';
+import { createApiClient, NetworkError, SessionChangedError, toAppError } from './http-client';
+import { queryClient } from './query-client';
 import {
   currentAccessToken,
   freshAccessToken,
@@ -493,6 +494,118 @@ describe('the switch’s place among renewals (#180, second pass)', () => {
     await expect(switching).resolves.toBe('failed');
     await expect(asked).resolves.toBe('access-1');
     expect(currentAccessToken()).toBe('access-1');
+  });
+});
+
+describe('a request stays with the account that made it', () => {
+  const NOTE = `${BASE}/journal-entries/e1/withdraw`;
+  /** The bearer of each sending, noted as it leaves: a retry writes over the same headers. */
+  const sent: unknown[] = [];
+  beforeEach(() => sent.splice(0));
+  const answers = (...replies: (() => Promise<[number, unknown]> | [number, unknown])[]) =>
+    api.onPost(NOTE).reply((request) => {
+      sent.push(request.headers?.Authorization);
+      return (replies.shift() ?? (() => [200, {}] as [number, unknown]))();
+    });
+  /** Answers when the test says. */
+  const held = () => {
+    let answer: (reply: [number, unknown]) => void = () => undefined;
+    const reply = new Promise<[number, unknown]>((resolve) => (answer = resolve));
+    return { reply, answer };
+  };
+
+  it('refused with a 401 while the company changes: never sent again under the next account', async () => {
+    const client = await signedIn();
+    const first = held();
+    answers(() => first.reply);
+    const withdrawn = client.post('/journal-entries/e1/withdraw', { reason: 'x' });
+    const refused = expect(withdrawn).rejects.toBeInstanceOf(SessionChangedError);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const opening = held();
+    const switched = replaceSession(async () => (await opening.reply)[1] as ReturnType<typeof tokens>);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The old token revoked by the switch: the 401 comes before the new one is there.
+    first.answer([401, {}]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    opening.answer([200, tokens(2)]);
+    await switched;
+    await refused;
+    expect(sent).toEqual(['Bearer access-1']);
+    // What the next account asks goes.
+    await client.post('/journal-entries/e1/withdraw', { reason: 'y' });
+    expect(sent).toEqual(['Bearer access-1', 'Bearer access-2']);
+  });
+
+  it('made during the switch, waiting for a token: not sent at all', async () => {
+    // Its token about to run out: the request waits for a renewal, which waits for the switch.
+    const client = await signedIn(undefined, 1, 300);
+    answers();
+    const opening = held();
+    const switched = replaceSession(async () => (await opening.reply)[1] as ReturnType<typeof tokens>);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'], now: Date.now() + 290_000 });
+    const refused = expect(client.post('/journal-entries/e1/withdraw', {})).rejects.toBeInstanceOf(SessionChangedError);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    opening.answer([200, tokens(2)]);
+    await switched;
+    await refused;
+    expect(sent).toEqual([]);
+  });
+
+  it('the same account, its token renewed: sent again once, with the new one', async () => {
+    const client = await signedIn();
+    api.onPost(`${BASE}/auth/refresh`).reply(200, tokens(2));
+    answers(() => [401, {}]);
+    await client.post('/journal-entries/e1/withdraw', {});
+    expect(sent).toEqual(['Bearer access-1', 'Bearer access-2']);
+  });
+
+  it('a switch that failed: the account is the same, its request goes on', async () => {
+    const client = await signedIn();
+    answers(() => [401, {}]);
+    const opening = held();
+    const switched = replaceSession(async () => {
+      await opening.reply;
+      throw new NetworkError(false);
+    });
+    const failed = expect(switched).rejects.toBeInstanceOf(NetworkError);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const going = client.post('/journal-entries/e1/withdraw', {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    opening.answer([200, null]);
+    await failed;
+    await going;
+    expect(sent).toEqual(['Bearer access-1', 'Bearer access-1']);
+  });
+
+  it('signed out, then another person in, before the 401 came: not sent again', async () => {
+    const client = await signedIn();
+    api.onPost(`${BASE}/auth/logout`).reply(204);
+    const first = held();
+    answers(() => first.reply);
+    const refused = expect(client.post('/journal-entries/e1/withdraw', {})).rejects.toBeInstanceOf(SessionChangedError);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await signOut();
+    await startSession(tokens(3));
+    api.onPost(`${BASE}/auth/refresh`).reply(200, tokens(4));
+    first.answer([401, {}]);
+    await refused;
+    expect(sent).toEqual(['Bearer access-1']);
+  });
+
+  it('the session refused while the request waited for a token: not sent, not even without one', async () => {
+    const client = await signedIn(undefined, 1, 0);
+    api.onPost(`${BASE}/auth/refresh`).reply(401);
+    answers();
+    await expect(client.post('/journal-entries/e1/withdraw', {})).rejects.toBeInstanceOf(SessionChangedError);
+    expect(sent).toEqual([]);
+    expect(ended).toEqual(['expired']);
+  });
+
+  it('a reading cut so is not asked again by the cache', () => {
+    const retry = queryClient.getDefaultOptions().queries!.retry as (failed: number, error: Error) => boolean;
+    expect(retry(0, new SessionChangedError())).toBe(false);
+    expect([retry(0, new NetworkError(false)), retry(1, new NetworkError(false))]).toEqual([true, false]);
   });
 });
 
