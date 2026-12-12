@@ -65,7 +65,7 @@ Rien n'est collecté dans **Usage Data** ni dans **Diagnostics**.
 ## 4. Ce qui reste au PO
 
 1. **Relire les textes de l'écran « Confidentialité »**, en français et en tounsi : ils sont dans le tableau de la PR.
-2. **L'adresse de contact et la durée de conservation** (décision du PO, 2026-12-11) : `contact@chantia.tn` ; les données sont gardées 3 ans après la fin de l'utilisation de Chantia par l'entreprise, puis rendues anonymes, pas effacées. Ce n'est pas encore une règle écrite côté serveur : rien ne rend encore les données anonymes au bout de 3 ans.
+2. **L'adresse de contact et la durée de conservation** (décision du PO, 2026-12-11) : `contact@chantia.tn` ; les données sont gardées 3 ans après la fin de l'utilisation de Chantia par l'entreprise, puis rendues anonymes, pas effacées. Ce n'est pas encore une règle écrite côté serveur : rien ne rend encore les données anonymes au bout de 3 ans. La conception est dans [`39`](39-conservation-et-suppression.md).
 3. **La politique de confidentialité et la demande de suppression en ligne** (adresses validées par le PO, 2026-12-11), pages créées par le front dans `apps/site` :
    - fiche Play : politique `https://www.chantia.tn/confidentialite`, suppression du compte `https://www.chantia.tn/suppression-compte` ;
    - fiche Apple : politique `https://www.chantia.tn/confidentialite`.
