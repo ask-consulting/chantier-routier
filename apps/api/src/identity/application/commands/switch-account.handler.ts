@@ -8,6 +8,7 @@ import {
 } from '../../domain/ports/refresh-token-repository.port';
 import { TOKEN_ISSUER_PORT, TokenIssuerPort } from '../../domain/ports/token-issuer.port';
 import { USER_REPOSITORY_PORT, UserRepositoryPort } from '../../domain/ports/user-repository.port';
+import { answerAgain, AnswerAgainDeps, orAnswerAgain } from '../services/answer-again';
 import { endReplayedSession } from '../services/end-replayed-session';
 import { IssuedSession, SessionIssuer } from '../services/session-issuer.service';
 import { SwitchAccountCommand } from './switch-account.command';
@@ -33,6 +34,12 @@ export class SwitchAccountHandler implements ICommandHandler<SwitchAccountComman
     // This session's own token, still live: another account's, or one already
     // rotated, switches nothing.
     const session = await this.refreshTokens.findByTokenHash(this.tokenIssuer.hashToken(command.refreshToken));
+    const { attempt } = command;
+    const asked = attempt === null ? null : { kind: 'switch' as const, presented: command.refreshToken, userId: command.targetAccountId, attempt };
+    // This switch again, its answer lost: the same one, while it stands.
+    if (asked && session?.replacedBy && session.userId === command.accountId) {
+      return answerAgain(session, asked, this.answering());
+    }
     // A token already replaced, coming back past the grace: the same rule as on
     // /auth/refresh — its session ends, or every one of the person's, in every
     // company. Revoked otherwise (or just now): refused below, nothing more.
@@ -51,6 +58,11 @@ export class SwitchAccountHandler implements ICommandHandler<SwitchAccountComman
     if (!target) {
       throw new ResourceNotFoundException('Account', command.targetAccountId);
     }
-    return this.sessionIssuer.issueFor(target, { userAgent: command.userAgent, replacing: session });
+    const attempted = asked ?? undefined;
+    return orAnswerAgain(this.sessionIssuer.issueFor(target, { userAgent: command.userAgent, replacing: session, attempted }), asked, this.answering());
+  }
+
+  private answering(): AnswerAgainDeps {
+    return { users: this.users, refreshTokens: this.refreshTokens, tokenIssuer: this.tokenIssuer, sessionIssuer: this.sessionIssuer };
   }
 }
