@@ -90,7 +90,7 @@ it('a wrong current password leaves the session as it was', async () => {
   expect(onStayed).toHaveBeenCalledTimes(1);
   expect(onEnded).not.toHaveBeenCalled();
   expect(renewals.history.post.filter((request) => request.url?.endsWith('/auth/refresh'))).toHaveLength(1);
-  expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+  expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toEqual({ refreshToken: 'refresh-1', accountId: 'u1' });
 });
 
 it('a 401 is the session, not the password: renewed and sent again, then — renewal refused — the session ends, nothing kept', async () => {
@@ -206,6 +206,23 @@ it('ignores a late answer about another account than the one now shown', async (
   await fireEvent.press(screen.getByText('late'));
   expect(screen.getByTestId('who').props.children).toBe('Amel');
   expect(mockStore.get('chantia.session.me') ?? '').not.toContain('Ancien');
+});
+
+it('shows a changed account at once, without waiting for the phone to keep it', async () => {
+  const store = jest.requireMock('expo-secure-store') as { setItemAsync: jest.Mock };
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionProvider>
+        <Language late={{ id: ME.id }} />
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(mockStore.get('chantia.session.me')).toContain('Amel'));
+  let keep: () => void = () => undefined;
+  store.setItemAsync.mockImplementationOnce(() => new Promise<void>((resolve) => (keep = resolve)));
+  await fireEvent.press(screen.getByText('late'));
+  await waitFor(() => expect(screen.getByTestId('who').props.children).toBe('Ancien'));
+  keep();
 });
 
 /** The provider alone, as a screen would call it — without the screen's own guard. */

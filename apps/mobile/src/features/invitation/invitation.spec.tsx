@@ -109,7 +109,7 @@ describe('accepting an invitation on the phone (PR4)', () => {
 
     await waitFor(() => expect(screen.getByTestId('probe').props.children).toBe('signed-in|Mohamed Amine'));
     expect(currentAccessToken()).toBe('access-1');
-    expect(mockStore.get('chantia.session.refresh')).toBe('refresh-1');
+    expect(JSON.parse(mockStore.get('chantia.session.refresh')!)).toEqual({ refreshToken: 'refresh-1', accountId: 'u1' });
   });
 
   it('catches two different passwords before asking the API', async () => {

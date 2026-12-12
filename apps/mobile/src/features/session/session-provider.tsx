@@ -2,7 +2,7 @@ import { ApiError } from '@chantia/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { NetworkError } from '@/shared/api/http-client';
-import { hasStoredSession, onSessionEnded, renewOnForeground, restoreSession, signOut as endHere, sessionHolder, type SessionEnd } from '@/shared/api/session';
+import { hasStoredSession, onSessionEnded, renewOnForeground, restoreSession, signOut as endHere, sessionHolder, storedAccount, type SessionEnd } from '@/shared/api/session';
 import { fetchMe, openDemo, signIn as signInWith, switchAccount as switchTo } from './api';
 import { forgetUser, knownUser, rememberUser, type KnownUser } from './known-user';
 import { holdAccount } from '@/shared/offline/device-store';
@@ -154,7 +154,11 @@ export function SessionProvider({
         setStatus('signed-out');
         return;
       }
-      const known = await knownUser();
+      const account = await storedAccount();
+      const last = await knownUser();
+      // The app killed in the middle of a switch: the session is already the next account's, the name still
+      // the one before. Nothing of that one is opened — who it is comes from the API.
+      const known = account !== null && last?.id !== account ? null : last;
       // Held at once, never an effect later (see `opened`).
       holdAccount(known?.id ?? null);
       setUser(known);
@@ -296,8 +300,9 @@ export function SessionProvider({
     if (over.current || me.id !== signedIn.current) {
       return;
     }
-    await rememberUser(me);
+    // Shown first: a switch while it is being written must not be undone by it.
     setUser(me);
+    await rememberUser(me);
   }, []);
 
   const value = useMemo<SessionValue>(

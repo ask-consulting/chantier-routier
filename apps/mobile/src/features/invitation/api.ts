@@ -1,5 +1,5 @@
 import type { IInvitationPreview, IUser } from '@chantia/shared';
-import { apiClient } from '@/shared/api/http-client';
+import { apiClient, tokensOf } from '@/shared/api/http-client';
 import { startSession, type SessionTokens } from '@/shared/api/session';
 
 interface OpenedSession extends SessionTokens {
@@ -18,7 +18,7 @@ export async function requestInvitationCode(token: string): Promise<void> {
 
 async function opened(path: string, body: object): Promise<IUser> {
   const { data } = await apiClient.post<OpenedSession>(path, body);
-  await startSession({ accessToken: data.accessToken, refreshToken: data.refreshToken, expiresIn: data.expiresIn });
+  await startSession(tokensOf(data));
   return data.user;
 }
 
