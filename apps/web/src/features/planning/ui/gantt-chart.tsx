@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { scheduleWindow, type IWorksiteTask, PlanNodeLevel } from '@chantia/shared';
+import { today } from '@/shared/lib/typed';
 import { intlLocale, type Locale } from '@/shared/i18n/config';
 import { formatDate } from '@/shared/lib/format';
 import { ChevronDownIcon, ChevronRightIcon } from '@/shared/lib/icons';
@@ -19,10 +20,6 @@ import {
   windowWith,
 } from '../model/gantt';
 import { ContractEndLegend, EndsLate } from './contract-end';
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 const percent = (value: number): string => `${value.toFixed(3)}%`;
 const LABEL_COLUMN = 'grid grid-cols-[minmax(10rem,20rem)_minmax(0,1fr)] items-center gap-2';

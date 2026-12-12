@@ -24,6 +24,7 @@ import { useWorksite } from "../api/worksite.queries";
 import { WORKSITE_STATUS_TONE } from "../model/worksite-display";
 import { scheduleProgress } from "../model/schedule-progress";
 import { ScheduleBar } from "./schedule-bar";
+import { today } from "@/shared/lib/typed";
 import { WorksiteDrawer, type ClientPicker } from "./worksite-drawer";
 
 /**
@@ -36,10 +37,6 @@ export interface WorksitePanels {
   ClientContacts?: ComponentType<{ clientId: string }>;
   /** The accounts that work on it. */
   Members?: ComponentType<{ worksiteId: string }>;
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 /**

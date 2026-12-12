@@ -462,7 +462,8 @@ describe('TaskQuantities', () => {
         pkStartM: 1200,
         pkEndM: 1650,
         reason: 'Erreur de frappe',
-        createdAt: '2026-12-03T10:00:00.000Z',
+        // Half past midnight in Tunis: the 5th there, still the 4th in UTC.
+        createdAt: '2026-12-04T23:30:00.000Z',
       },
     ]);
     mock.onPost('/quantity-entries/q-1/corrections').reply(201, { ...entry, quantity: 0, corrections: 2 });
@@ -470,7 +471,7 @@ describe('TaskQuantities', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Corriger' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText(/Erreur de frappe/)).toBeTruthy();
+    expect((await within(dialog).findByText(/Erreur de frappe/)).textContent).toMatch(/^5 déc\. 2026 · chef@ex\.tn/);
     const save = within(dialog).getByRole('button', { name: 'Enregistrer la correction' });
     fireEvent.change(within(dialog).getByLabelText(/Quantité \(m3\)/), { target: { value: '0' } });
     // A correction says why.

@@ -45,6 +45,11 @@ export function formatDate(value: string | null | undefined, locale: Locale): st
   return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeZone }).format(new Date(value));
 }
 
+/** An instant with its time, on the site's clock too: « 5 déc. 2026, 00:30 ». */
+export function formatMoment(value: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'Africa/Tunis' }).format(new Date(value));
+}
+
 /**
  * « il y a 2 h », « hier », « il y a 3 j » — in the reader's language.
  *

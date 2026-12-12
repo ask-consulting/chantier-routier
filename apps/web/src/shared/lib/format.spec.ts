@@ -1,5 +1,8 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { formatAmount, formatDate } from './format';
+import { formatAmount, formatDate, formatMoment } from './format';
+import { today } from './typed';
 import { setCurrency } from './currency';
 
 /**
@@ -66,7 +69,11 @@ describe('formatDate', () => {
       // An instant: its day in Tunis, half past midnight there.
       expect(formatDate('2026-12-04T23:30:00.000Z', 'fr')).toBe('5 déc. 2026');
       expect(formatDate('2026-12-05T22:30:00.000Z', 'fr')).toBe('5 déc. 2026');
+      expect(formatMoment('2026-12-04T23:30:00.000Z', 'fr')).toBe('5 déc. 2026, 00:30');
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-04T23:30:00.000Z') });
+      expect(today()).toBe('2026-12-05');
     } finally {
+      vi.useRealTimers();
       vi.unstubAllEnvs();
     }
   });
@@ -92,5 +99,17 @@ describe('formatDate', () => {
 
   it('shows the millimes of a rate when asked to', () => {
     expect(formatAmount(6500, 'fr')).toMatch(/6,500/);
+  });
+});
+
+describe('the day it is', () => {
+  it('is never read in UTC, where the first hour in Tunis is still the day before: `today()` or `siteToday`', () => {
+    const src = join(process.cwd(), 'src');
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((path) => /\.tsx?$/.test(path) && !/\.spec\.tsx?$/.test(path))
+      .map((path) => [path, readFileSync(join(src, path), 'utf8')] as const);
+    expect(files.length).toBeGreaterThan(200);
+    const CUT = /new Date\(\)\.toISOString\(\)\.slice|(?:At|since)\.slice\(0, 10\)/;
+    expect(files.filter(([, text]) => CUT.test(text)).map(([path]) => path)).toEqual([]);
   });
 });
