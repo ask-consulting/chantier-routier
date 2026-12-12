@@ -23,7 +23,7 @@ import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { preparePhoto } from '@/shared/lib/prepare-photo';
 import { fillPhone } from '@/test/phone-full';
 import { holdPreparation, manipulator, picked, resetMocks, router, searchParams } from '@/test/mocks';
-import { files , File as PhoneFile } from '@/test/file-system';
+import { files, File as PhoneFile, holdMoves } from '@/test/file-system';
 import { goOffline, goOnline } from '@/test/network';
 import { forgetAccount, forgetExpired, reopen } from '@/shared/offline/device-store';
 import { sessionEnded, sessionSwitched } from '@/features/session/session-ends';
@@ -514,6 +514,24 @@ describe('DeliveryScreen, on the API', () => {
     expect([...files.keys()]).toEqual([]);
   });
 
+  it('not recorded for its photo, then left: the photo the form still holds goes too', async () => {
+    await open();
+    await screen.findByLabelText(GRAVEL_FIELD);
+    goOffline();
+    await fireEvent.changeText(screen.getByLabelText(GRAVEL_FIELD), '40');
+    files.set('file:///note.jpg', { modificationTime: 0 });
+    picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg' }];
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Bon photographié');
+    const move = jest.spyOn(PhoneFile.prototype, 'move').mockRejectedValue(new Error('disk is full'));
+    await fireEvent.press(screen.getByText('Enregistrer la livraison'));
+    expect(await screen.findByText('La réception n’a pas pu être gardée sur le téléphone. Réessayez.')).toBeTruthy();
+    move.mockRestore();
+    expect([...files.keys()]).toHaveLength(1);
+    await screen.unmount();
+    expect([...files.keys()]).toEqual([]);
+  });
+
   it('left right after « Enregistrer », its photo still being moved: the photo stays with the reception', async () => {
     await open();
     await screen.findByLabelText(GRAVEL_FIELD);
@@ -523,8 +541,10 @@ describe('DeliveryScreen, on the API', () => {
     picked.photos = [{ uri: 'file:///note.jpg', name: 'IMG_1.jpg' }];
     await fireEvent.press(screen.getByText('Prendre'));
     await screen.findByText('Bon photographié');
+    const letGo = holdMoves();
     await fireEvent.press(screen.getByText('Enregistrer la livraison'));
     await screen.unmount();
+    letGo();
     await waitFor(() => expect(files.has(PHOTO_1)).toBe(true));
   });
 

@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { SessionProvider } from '@/features/session/session-provider';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
-import { files } from '@/test/file-system';
+import { files, File, holdMoves } from '@/test/file-system';
 import { holdPreparation, manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { stopWrites, resumeWrites } from '@/shared/offline/outbox';
 import { goOffline, goOnline } from '@/test/network';
@@ -359,6 +359,34 @@ describe('a control, checked on the site', () => {
     await waitFor(() => expect(plans()).toHaveLength(2));
     // Sent: its photo leaves the phone too.
     await waitFor(() => expect([...files.keys()]).toEqual([]));
+  });
+
+  it('left right after it is saved, its photo still being moved: the photo stays with it', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    await screen.unmount();
+    letGo();
+    await waitFor(() => expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/')]));
+  });
+
+  it('not saved for its photo: said, and the photo goes when the form is left', async () => {
+    api.onGet(PLAN_URL).reply(200, CONTROL_PLAN);
+    await begin();
+    await fireEvent.press(screen.getByText('Accepté'));
+    await photo();
+    await act(async () => goOffline());
+    const move = jest.spyOn(File.prototype, 'move').mockRejectedValue(new Error('disk is full'));
+    await fireEvent.press(screen.getByText('Enregistrer le contrôle'));
+    expect(await screen.findByText(/^Le contrôle n’a pas pu être gardé/)).toBeTruthy();
+    move.mockRestore();
+    expect([...files.keys()]).toHaveLength(1);
+    await screen.unmount();
+    expect([...files.keys()]).toEqual([]);
   });
 
   it('left while its photo is made ready: no copy stays on the phone', async () => {

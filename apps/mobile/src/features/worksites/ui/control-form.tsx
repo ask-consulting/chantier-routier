@@ -58,14 +58,15 @@ export function ControlForm({ worksiteId, taskId, taskLabel, onSettled }: { work
       return;
     }
     setBusy(true);
+    // Moved to the queue from here on: no longer this form's to discard, even left meanwhile.
+    kept.current = [];
     try {
       // One key per check, drawn when it is kept: sent again, the same check comes back.
       await queue.record({ key: randomUUID(), worksiteId, taskId, taskLabel, result, comment: words, checkedAt: new Date().toISOString() }, photos.map((photo) => photo.uri));
-      // Moved to the queue: no longer this form's to discard.
-      kept.current = [];
       setPhotos([]);
       onSettled('controls.kept', true);
     } catch (error) {
+      kept.current = photos;
       onSettled(error instanceof InvalidCheck ? 'controls.errors.invalid' : 'controls.notKept', false);
     } finally {
       setBusy(false);

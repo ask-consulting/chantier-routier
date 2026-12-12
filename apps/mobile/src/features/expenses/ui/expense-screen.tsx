@@ -108,9 +108,16 @@ export function ExpenseScreen() {
       return;
     }
     const entry = { key: clientId, worksiteId: worksite.id, worksiteName: worksite.name, type, amount: millimes, spentOn: dayOf(new Date(), daysBack), label: label.trim() || null, supplier: supplier.trim() || null, paidFrom, ...(workerId ? { workerId } : {}) };
-    await queue.record(entry, photo?.uri ?? null);
-    // Moved to the queue: no longer this form's to discard.
+    // Moved to the queue from here on: no longer this form's to discard, even left meanwhile.
     kept.current = null;
+    try {
+      await queue.record(entry, photo?.uri ?? null);
+    } catch {
+      // The phone could not move the receipt: nothing is queued, all typed is still there.
+      kept.current = photo?.uri ?? null;
+      setError('expense.errors.failed');
+      return;
+    }
     setPhoto(null);
     setSaved({ key: entry.key, amount: entry.amount, type: entry.type, worksiteId: entry.worksiteId });
   };

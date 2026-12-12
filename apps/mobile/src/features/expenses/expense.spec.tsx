@@ -9,7 +9,7 @@ import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { pendingWrites , resumeWrites, stopWrites } from '@/shared/offline/outbox';
 import { keepPhoto } from '@/shared/offline/photo-store';
-import { files } from '@/test/file-system';
+import { files, File, holdMoves } from '@/test/file-system';
 import { holdPreparation, manipulator, picked, resetMocks, router } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { fillPhone } from '@/test/phone-full';
@@ -564,6 +564,40 @@ describe('an expense, online', () => {
     expect(posted()).toHaveLength(0);
     expect(await keptOnPhone()).not.toMatch(/(?<!\d)(?:40000)(?!\d)/);
     // Its receipt left the phone with it.
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it('left right after it is saved, its photo still being moved: the photo stays with it', async () => {
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => goOffline());
+    await fill('12,5');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Refaire');
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    await screen.unmount();
+    letGo();
+    await waitFor(() => expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/')]));
+  });
+
+  it('not saved for its photo: said, and the photo goes when the form is left', async () => {
+    await open();
+    await screen.findByText('RN7 nord');
+    await act(async () => goOffline());
+    await fill('12,5');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Prendre'));
+    await screen.findByText('Refaire');
+    const move = jest.spyOn(File.prototype, 'move').mockRejectedValue(new Error('disk is full'));
+    await fireEvent.press(screen.getByText('Enregistrer la dépense'));
+    expect(await screen.findByText('La dépense n’a pas été enregistrée. Réessayez.')).toBeTruthy();
+    move.mockRestore();
+    expect([...files.keys()]).toHaveLength(1);
+    await screen.unmount();
     expect([...files.keys()]).toEqual([]);
   });
 

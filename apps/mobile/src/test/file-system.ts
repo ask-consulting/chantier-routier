@@ -40,6 +40,23 @@ export class File {
   }
 }
 
+/** Every move of a file waits from now on, until the test lets them go — and back to normal then. */
+export function holdMoves(): () => void {
+  const move = File.prototype.move;
+  let open = () => {};
+  const passed = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  File.prototype.move = async function (this: File, target: File) {
+    await passed;
+    return move.call(this, target);
+  };
+  return () => {
+    File.prototype.move = move;
+    open();
+  };
+}
+
 export class Directory {
   readonly uri: string;
   constructor(...parts: (string | { uri: string })[]) {

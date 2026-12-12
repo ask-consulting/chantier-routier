@@ -9,7 +9,7 @@ import { SessionProvider } from '@/features/session/session-provider';
 import { apiClient, sessionClient } from '@/shared/api/http-client';
 import { I18nProvider } from '@/shared/i18n/i18n-provider';
 import { pendingWrites, resumeWrites } from '@/shared/offline/outbox';
-import { files } from '@/test/file-system';
+import { files, File, holdMoves } from '@/test/file-system';
 import { holdPreparation, manipulator, picked, resetMocks } from '@/test/mocks';
 import { goOffline, goOnline } from '@/test/network';
 import { fillPhone } from '@/test/phone-full';
@@ -204,6 +204,40 @@ describe('the site journal, a note', () => {
     await fireEvent.press(screen.getByText('Ajouter une photo'));
     expect(await screen.findByText('La photo n’a pas pu être préparée. Reprenez-la.')).toBeTruthy();
     expect(files.has('file:///camera/a.jpg')).toBe(false);
+  });
+
+  it('left right after it is saved, its photo still being moved: the photo stays with it', async () => {
+    await open();
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    const letGo = holdMoves();
+    await fireEvent.press(screen.getByText('Garder la note'));
+    await screen.unmount();
+    letGo();
+    await waitFor(() => expect([...files.keys()]).toEqual([expect.stringContaining('/chantia-photos/')]));
+  });
+
+  it('not saved for its photo: said, and the photo goes when the form is left', async () => {
+    await open();
+    await fireEvent.press(await screen.findByText('Incident'));
+    await act(async () => goOffline());
+    await fireEvent.changeText(screen.getByLabelText('Texte de la note'), 'Canalisation touchée.');
+    picked.photos = [{ uri: 'file:///camera/a.jpg', name: 'a.jpg' }];
+    files.set('file:///camera/a.jpg', { modificationTime: 0 });
+    await fireEvent.press(screen.getByText('Ajouter une photo'));
+    await screen.findByLabelText('Photo 1');
+    const move = jest.spyOn(File.prototype, 'move').mockRejectedValue(new Error('disk is full'));
+    await fireEvent.press(screen.getByText('Garder la note'));
+    expect(await screen.findByText(/^La note n’a pas pu être gardée/)).toBeTruthy();
+    move.mockRestore();
+    expect([...files.keys()]).toHaveLength(1);
+    await screen.unmount();
+    expect([...files.keys()]).toEqual([]);
   });
 
   it('left while its photo is made ready: no copy stays on the phone', async () => {
