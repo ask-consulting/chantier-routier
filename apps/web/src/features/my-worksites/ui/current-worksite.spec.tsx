@@ -16,9 +16,10 @@ import { CurrentWorksite, OpenWorksite } from './current-worksite';
 import { WorksiteSwitcher } from './worksite-switcher';
 
 let signedIn = true;
+let loading = false;
 let granted = new Set<Permission>();
 vi.mock('@/features/auth', () => ({
-  useSession: () => ({ user: signedIn ? { id: 'me' } : null }),
+  useSession: () => ({ user: signedIn ? { id: 'me' } : null, loading }),
   // Granted means granted on every worksite, here.
   usePermissionEverywhere: (permission: Permission) => granted.has(permission),
 }));
@@ -69,6 +70,7 @@ const mount = (initialId: string | null = null, ui = <Page />) =>
 let mock: MockAdapter;
 beforeEach(() => {
   signedIn = true;
+  loading = false;
   granted = new Set();
   replace.mockReset();
   document.cookie = `${WORKSITE_COOKIE}=; path=/; max-age=0`;
@@ -247,6 +249,24 @@ describe('the current worksite', () => {
     mount(null, <Chosen />);
     expect(screen.getByText('none')).toBeTruthy();
     expect(mock.history.get).toHaveLength(0);
+  });
+
+  it.each([
+    ['once nobody is signed in, the worksite of the one before is not kept for the next', false, A],
+    ['while the session is still being read, it is', true, B],
+  ])('%s', async (_, reading, shown) => {
+    signedIn = false;
+    loading = reading;
+    const tree = () => (
+      <CurrentWorksiteProvider initialId={B}>
+        <Chosen />
+      </CurrentWorksiteProvider>
+    );
+    const { rerender } = renderWithProviders(tree());
+    signedIn = true;
+    loading = false;
+    rerender(tree());
+    expect(await screen.findByText(shown)).toBeTruthy();
   });
 
   it('makes the worksite of a link the current one, then opens its home', async () => {

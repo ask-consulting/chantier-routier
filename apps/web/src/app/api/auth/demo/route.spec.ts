@@ -43,6 +43,8 @@ describe('POST /api/auth/demo', () => {
     expect(await answer.json()).toEqual({ accessToken: 'demo-access', expiresIn: 300, user: SESSION.user, currency: 'TND' });
     expect(server.callApi).toHaveBeenCalledWith('/auth/demo', expect.objectContaining({ method: 'POST' }));
     expect(cookie.set).toEqual(['demo-refresh']);
+    // The last worksite of whoever was here before is forgotten.
+    expect(answer.headers.get('set-cookie')).toMatch(/chantia\.worksite=;/);
   });
 
   it('keeps the session of someone signed in: 409, the cookie not replaced, the API not asked', async () => {

@@ -232,7 +232,10 @@ describe('the cache, when a session opens or ends', () => {
     expect(await view.findByText('B-worksite')).toBeTruthy();
   });
 
-  it('empties it on a switch of company and on signing out', async () => {
+  it.each([
+    ['a switch of company', () => session!.switchAccount('b')],
+    ['signing out', () => session!.signOut()],
+  ])('empties it on %s', async (_, go) => {
     authApi.switchAccount.mockResolvedValue({ ...SESSION, user: { id: 'b' } });
     authApi.signOut.mockResolvedValue(undefined);
     render(
@@ -245,11 +248,7 @@ describe('the cache, when a session opens or ends', () => {
     await waitFor(() => expect(session?.loading).toBe(false));
 
     queryClient.setQueryData(['my-worksites'], ['A-worksite']);
-    await act(() => session!.switchAccount('b'));
-    expect(queryClient.getQueryData(['my-worksites'])).toBeUndefined();
-
-    queryClient.setQueryData(['my-worksites'], ['A-worksite']);
-    await act(() => session!.signOut());
+    await act(go);
     expect(queryClient.getQueryData(['my-worksites'])).toBeUndefined();
   });
 });

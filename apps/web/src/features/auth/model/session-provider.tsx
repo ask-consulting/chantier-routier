@@ -4,15 +4,18 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import type { IUser } from '@chantia/shared';
-import { ApiError, setAccessToken, setSessionRefresher } from '@/shared/api/http-client';
+import { ApiError, setAccessToken, setSessionRefresher, writesUnderWay } from '@/shared/api/http-client';
 import { setCurrency } from '@/shared/lib/currency';
 import * as authApi from '../api/auth.api';
 import type { SessionResponse } from '../api/auth.api';
-import { joinTabs, OTHER_ACCOUNT_URL, type AccountTabs } from './account-tabs';
+import { joinTabs, OTHER_ACCOUNT, OTHER_ACCOUNT_UNSURE, type AccountTabs } from './account-tabs';
 
 /** What the sign-in screen may say after a sign-out: a closed list. */
 export const SIGN_OUT_NOTICES = ['passwordChanged', 'passwordUnsure'] as const;
 export type SignOutNotice = (typeof SIGN_OUT_NOTICES)[number];
+
+/** The API refused the session itself. Anything else — a cut, a limit, a fault — says nothing of it. */
+const sessionRefused = (error: unknown): boolean => error instanceof ApiError && (error.status === 401 || error.status === 403);
 
 interface SessionContextValue {
   user: IUser | null;
@@ -129,6 +132,35 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [apply, queryClient],
   );
 
+  /**
+   * Another tab moved the browser to `account`, or signed out (null): this
+   * one starts again, and says so. An invitation being read shows nothing of
+   * the account: it stays, the account simply forgotten.
+   */
+  const accountGone = useCallback(
+    (account: string | null) => {
+      if (window.location.pathname.startsWith('/invitation')) {
+        ending.current.abort();
+        ending.current = new AbortController();
+        queryClient.clear();
+        apply(null);
+        held.current = null;
+        return;
+      }
+      if (account === null) {
+        startAgain('/login');
+      } else if (switching.current) {
+        // This tab's own switch of company, found by a renewal before its answer: nothing to say.
+        startAgain('/');
+      } else {
+        // Asked before the cache is emptied; the second counts what goes without react-query.
+        const unsure = queryClient.isMutating() > 0 || writesUnderWay();
+        startAgain(`/?notice=${unsure ? OTHER_ACCOUNT_UNSURE : OTHER_ACCOUNT}`);
+      }
+    },
+    [apply, startAgain, queryClient],
+  );
+
   const refresh = useCallback(async (): Promise<string | null> => {
     if (inFlight.current) {
       return inFlight.current;
@@ -145,13 +177,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           return null;
         }
         if (held.current !== null && held.current !== session.user.id) {
-          startAgain(OTHER_ACCOUNT_URL);
+          accountGone(session.user.id);
           return null;
         }
         apply(session);
         return session.accessToken;
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        // Not an answer about the session: the screen and what is typed on it
+        // stay, and the next call tries again.
+        if (!sessionRefused(error)) {
+          return null;
+        }
         // Leaving: the session ended at the API on purpose — kept here until
         // the sign-out, which says why. A session opened meanwhile stays.
         if (leaving.current === null && opened.current === before && !departing.current) {
@@ -165,7 +202,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         inFlight.current = null;
       });
     return inFlight.current;
-  }, [apply, startAgain, queryClient]);
+  }, [apply, accountGone, queryClient]);
 
   // Rebuild the session on load, then keep it alive. The access token lasts five
   // minutes; renewing a minute early means a call is never made with a token
@@ -188,7 +225,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const joined = joinTabs((account) => {
       if (held.current !== null && held.current !== account) {
-        startAgain(account === null ? '/login' : OTHER_ACCOUNT_URL);
+        accountGone(account);
       }
     });
     tabs.current = joined;
@@ -196,7 +233,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       tabs.current = null;
       joined.close();
     };
-  }, [startAgain]);
+  }, [accountGone]);
 
   // A page the browser kept whole and shows again (« back ») is the one of
   // then: its account, its figures. It starts again from the cookie.
@@ -317,6 +354,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async (options?: { notice?: SignOutNotice }) => {
+    // Starting again under another account: the cookie is that one's, not ours to end.
+    if (departing.current) {
+      return;
+    }
     // What was under way for this session stops first.
     ending.current.abort();
     ending.current = new AbortController();

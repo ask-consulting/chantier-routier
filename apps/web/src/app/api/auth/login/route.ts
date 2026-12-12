@@ -3,6 +3,7 @@ import { refuseCrossSite } from '@/shared/api/same-origin';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale } from '@/shared/i18n/config';
 import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
 import { setRefreshToken } from '@/shared/api/session-cookie';
+import { WORKSITE_COOKIE } from '@/features/my-worksites';
 
 /**
  * Signs in, and keeps the refresh token where the page cannot reach it.
@@ -33,6 +34,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       user: session.user,
       currency: session.currency,
     });
+    // The last worksite may be another company's: the new session starts without one.
+    response.cookies.delete(WORKSITE_COOKIE);
 
     // The interface follows the account, not the browser: somebody who set their
     // language on a desktop finds it again on a phone. Written here so the very

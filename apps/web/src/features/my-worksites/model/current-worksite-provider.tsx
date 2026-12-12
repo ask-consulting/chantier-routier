@@ -40,8 +40,12 @@ export function CurrentWorksiteProvider({
   initialId: string | null;
   children: ReactNode;
 }) {
-  const { user } = useSession();
+  const { user, loading } = useSession();
   const [chosen, setChosen] = useState(initialId);
+  // Nobody signed in: whoever is next, in this same page, may be of another company.
+  if (!loading && user === null && chosen !== null) {
+    setChosen(null);
+  }
   const list = useMyWorksites(user !== null);
   const id = user ? chooseWorksite(chosen, list.data) : null;
   const current = useMyWorksite(id);

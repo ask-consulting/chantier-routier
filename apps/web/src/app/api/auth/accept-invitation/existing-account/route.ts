@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { refuseCrossSite } from '@/shared/api/same-origin';
 import { ApiCallError, REFRESH_MAX_AGE, callApi, type AuthSession } from '@/shared/api/api-server';
 import { setRefreshToken } from '@/shared/api/session-cookie';
+import { WORKSITE_COOKIE } from '@/features/my-worksites';
 
 /**
  * Joins a company from its invitation with the password the person already
@@ -22,12 +23,15 @@ export async function POST(request: Request): Promise<NextResponse> {
       body: JSON.stringify(payload),
     });
     await setRefreshToken(session.refreshToken, REFRESH_MAX_AGE);
-    return NextResponse.json({
+    const response = NextResponse.json({
       accessToken: session.accessToken,
       expiresIn: session.expiresIn,
       user: session.user,
       currency: session.currency,
     });
+    // The last worksite may be another company's: the new session starts without one.
+    response.cookies.delete(WORKSITE_COOKIE);
+    return response;
   } catch (error) {
     if (error instanceof ApiCallError) {
       return NextResponse.json(error.body, { status: error.status });

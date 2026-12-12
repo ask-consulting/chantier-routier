@@ -86,3 +86,16 @@ describe('the session routes answer this app only', () => {
     expect(ask('application/json-patch+json')).not.toBeNull();
   });
 });
+
+describe('the last worksite, kept in the browser', () => {
+  const own = { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
+  it.each(['login', 'accept-invitation', 'accept-invitation/existing-account', 'switch'] as const)('%s: forgotten — it may be another company’s', async (name) => {
+    expect((await call(ROUTES[name], own)).headers.get('set-cookie')).toMatch(/chantia\.worksite=;/);
+  });
+
+  it('a session renewed, or a sign-in refused, keeps it', async () => {
+    expect((await call(refresh, own)).headers.get('set-cookie')).toBeNull();
+    server.callApi.mockRejectedValue(new server.ApiCallError(401));
+    expect((await call(login, own)).headers.get('set-cookie')).toBeNull();
+  });
+});

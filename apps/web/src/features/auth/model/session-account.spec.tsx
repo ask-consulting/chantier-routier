@@ -25,6 +25,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 const of = (id: string, expiresIn = 300) => ({ accessToken: `token-${id}`, expiresIn, user: { id }, currency: 'TND' });
 const KEY = ['my-worksites'];
 const AGAIN = '/?notice=otherAccount';
+/** Something was being sent. */
+const UNSURE = '/?notice=otherAccountUnsure';
 const assign = vi.fn();
 const reload = vi.fn();
 let queryClient: QueryClient;
@@ -82,7 +84,7 @@ beforeEach(() => {
   posted.length = 0;
   queryClient = new QueryClient();
   api = new MockAdapter(apiClient);
-  vi.stubGlobal('location', { ...window.location, assign, reload });
+  vi.stubGlobal('location', { ...window.location, pathname: '/', assign, reload });
   vi.stubGlobal('BroadcastChannel', FakeChannel);
 });
 afterEach(() => {
@@ -129,7 +131,7 @@ describe.each([
       await expect(apiFetch('/suppliers', { method: 'POST', data: { name: 'x' } })).rejects.toMatchObject({ status: 401 });
     });
     expect(bearers()).toEqual(['Bearer token-a']);
-    startedAgain(AGAIN);
+    startedAgain(UNSURE);
   });
 
   it('before a call whose token runs out: the supplier is not sent at all', async () => {
@@ -140,7 +142,7 @@ describe.each([
       await expect(apiFetch('/suppliers', { method: 'POST', data: { name: 'x' } })).rejects.toMatchObject({ status: 401 });
     });
     expect(bearers()).toEqual([]);
-    startedAgain(AGAIN);
+    startedAgain(UNSURE);
   });
 
   it('between a photo and its expense: the expense does not go', async () => {
@@ -213,6 +215,106 @@ describe('a session run out', () => {
     expect(assign).not.toHaveBeenCalled();
     expect(session.user).toEqual({ id: 'a' });
   });
+});
+
+describe('a renewal that says nothing of the session', () => {
+  it.each([
+    ['the network cut', new Error('Network Error')],
+    ['the API down', new ApiError(503, 'down')],
+    ['too long', new ApiError(408, 'late')],
+    ['a limit', new ApiError(429, 'later')],
+  ])('%s: the screen and what it read stay, and the next call tries again', async (_, failure) => {
+    await open(of('a', 30));
+    const signal = session.sessionSignal();
+    authApi.refreshSession.mockRejectedValueOnce(failure).mockResolvedValue({ ...of('a'), accessToken: 'token-a2' });
+    api.onPost('/suppliers').reply(201, {});
+    const supplier = () => apiFetch('/suppliers', { method: 'POST', data: {} });
+    await act(async () => {
+      await expect(supplier()).rejects.toBeTruthy();
+    });
+    expect([session.user, session.loading, signal.aborted]).toEqual([{ id: 'a' }, false, false]);
+    expect(queryClient.getQueryData(KEY)).toEqual(['read under a']);
+    await act(async () => {
+      await supplier();
+    });
+    expect(bearers()).toEqual(['Bearer token-a2']);
+  });
+
+  it.each([401, 403])('refused (%i): the session ends here', async (status) => {
+    await open(of('a', 30));
+    authApi.refreshSession.mockRejectedValueOnce(new ApiError(status, 'no'));
+    await act(async () => {
+      await apiFetch('/me').catch(() => undefined);
+    });
+    expect(session.user).toBeNull();
+    expect(queryClient.getQueryData(KEY)).toBeUndefined();
+  });
+});
+
+describe('something was being sent when the account changed', () => {
+  it('a mutation, sent or held for want of network: said', async () => {
+    await open();
+    queryClient.getMutationCache().build(queryClient, { mutationFn: () => new Promise(() => {}) }).execute(undefined).catch(() => undefined);
+    await otherTabSays({ account: 'b' });
+    startedAgain(UNSURE);
+  });
+
+  it('a send that does not go through react-query: said', async () => {
+    await open();
+    let answer!: (given: [number]) => void;
+    api.onPost('/expenses').reply(() => new Promise((done) => (answer = done)));
+    const sending = apiFetch('/expenses', { method: 'POST', data: {} });
+    await waitFor(() => expect(api.history.post).toHaveLength(1));
+    await otherTabSays({ account: 'b' });
+    startedAgain(UNSURE);
+    answer([201]);
+    await sending;
+  });
+
+  it('a page being read, or a send already over: nothing to say', async () => {
+    await open();
+    api.onPost('/expenses').reply(201, {}).onPost('/suppliers').reply(400).onGet('/feed').reply(() => new Promise(() => {}));
+    await apiFetch('/expenses', { method: 'POST', data: {} });
+    await apiFetch('/suppliers', { method: 'POST', data: {} }).catch(() => undefined);
+    void apiFetch('/feed');
+    await otherTabSays({ account: 'b' });
+    startedAgain(AGAIN);
+  });
+});
+
+it('signed out while the tab starts again: the other account’s session is not ended', async () => {
+  await open();
+  await otherTabSays({ account: 'b' });
+  await act(() => session.signOut());
+  expect(authApi.signOut).not.toHaveBeenCalled();
+  startedAgain(AGAIN);
+});
+
+it('this tab’s own switch of company, found by a renewal before its answer: nothing is said of another account', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await open();
+  authApi.switchAccount.mockImplementation(() => new Promise(() => {}));
+  void session.switchAccount('b');
+  authApi.refreshSession.mockResolvedValue(of('b'));
+  await act(() => vi.advanceTimersByTimeAsync(4 * 60_000));
+  startedAgain('/');
+});
+
+it.each([
+  ['signs out', null],
+  ['opens another account', 'b'],
+])('an invitation being read stays when another tab %s — and is accepted without a load', async (_, account) => {
+  vi.stubGlobal('location', { ...window.location, pathname: '/invitation', assign, reload });
+  await open();
+  const signal = session.sessionSignal();
+  await otherTabSays({ account });
+  expect(assign).not.toHaveBeenCalled();
+  expect([session.user, session.loading, signal.aborted]).toEqual([null, false, true]);
+  expect(queryClient.getQueryData(KEY)).toBeUndefined();
+  authApi.acceptInvitation.mockResolvedValue(of('c'));
+  await act(() => session.acceptInvitation('t', 'c', 'secret', { firstName: 'A', lastName: 'B' }));
+  expect(session.user).toEqual({ id: 'c' });
+  expect(assign).not.toHaveBeenCalled();
 });
 
 it('a renewal on its way while a session opens gives no token: the call it was for does not go again', async () => {
