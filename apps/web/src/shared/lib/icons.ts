@@ -28,6 +28,7 @@ export {
   StickyNote as NoteIcon,
   ShoppingCart as PurchaseIcon,
   Handshake as SubcontractIcon,
+  Gauge as EquipmentLogIcon,
   BrickWall as MaterialIcon,
   Receipt as ExpenseIcon,
   NotebookPen as JournalIcon,
