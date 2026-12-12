@@ -4,10 +4,10 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { formatQuantity, isMonth, monthOf, nextMonth, Permission, previousMonth, siteToday, type IEquipmentPeriodMachine } from '@chantia/shared';
-import { Alert, Badge, Card, CardBody, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
+import { Alert, Badge, Button, Card, CardBody, EmptyState, Skeleton, Table, TD, TH, THead, TRow } from '@/shared/ui';
 import { ChevronDownIcon, ChevronRightIcon } from '@/shared/lib/icons';
 import { formatDate } from '@/shared/lib/format';
-import { intlLocale, type Locale } from '@/shared/i18n/config';
+import type { Locale } from '@/shared/i18n/config';
 import { usePermission } from '@/features/auth';
 import { useEquipmentLogs } from '../api/equipment-logs.queries';
 import { logDays, logSummary, type LogDay, type LogSummary } from '../model/log-days';
@@ -35,7 +35,8 @@ export function EquipmentLogs({ worksiteId }: { worksiteId: string }) {
   if (!allowed) {
     return null;
   }
-  const label = new Intl.DateTimeFormat(intlLocale(locale), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
+  // The months as Tunisia names them (« نوفمبر »), in Latin digits like every figure here.
+  const label = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN-u-nu-latn' : 'fr-TN', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
   const href = (to: string) => `/equipment-logs?month=${to}`;
 
   return (
@@ -60,7 +61,12 @@ export function EquipmentLogs({ worksiteId }: { worksiteId: string }) {
       {logs.isPending ? (
         <Skeleton className="h-48" />
       ) : logs.isError ? (
-        <Alert tone="danger">{t('loadError')}</Alert>
+        <div className="flex flex-col items-start gap-3">
+          <Alert tone="danger">{t('loadError')}</Alert>
+          <Button variant="secondary" loading={logs.isFetching} onClick={() => void logs.refetch()}>
+            {t('retry')}
+          </Button>
+        </div>
       ) : logs.data.machines.length === 0 ? (
         <EmptyState title={t('empty')} />
       ) : (

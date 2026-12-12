@@ -1127,6 +1127,7 @@
     "previous": "Précédent",
     "next": "Suivant",
     "loadError": "Impossible de charger le carnet d'engins.",
+    "retry": "Réessayer",
     "empty": "Aucun engin sur ce chantier ce mois-ci.",
     "gapHint": "L'écart est ce que l'horomètre a compté en plus (+) ou en moins (-) des heures de marche notées depuis le relevé précédent. Il manque s'il y a un jour sans relevé entre les deux.",
     "missingDays": "{count, plural, one {# jour sans relevé} other {# jours sans relevé}}",

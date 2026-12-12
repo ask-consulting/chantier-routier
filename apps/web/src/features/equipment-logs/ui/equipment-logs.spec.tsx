@@ -1,9 +1,11 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
+import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IEquipmentLog, IEquipmentLogPeriod } from '@chantia/shared';
 import { apiClient } from '@/shared/api/http-client';
 import { renderWithProviders } from '@/test/render';
+import ar from '../../../../messages/ar.json';
 
 /** The rights held on this worksite only: another one's open nothing here. */
 const state = vi.hoisted(() => ({ held: new Set<string>(), month: null as string | null }));
@@ -106,6 +108,27 @@ describe('the equipment log of a worksite', () => {
     api.onGet(URL_NOVEMBER).reply(500);
     show();
     expect(await screen.findByText("Impossible de charger le carnet d'engins.")).toBeTruthy();
+  });
+
+  it('could not be read: « Réessayer » reads the same month again', async () => {
+    api.reset();
+    api.onGet(URL_NOVEMBER).replyOnce(500).onGet(URL_NOVEMBER).reply(200, november);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByRole('region', { name: /Niveleuse/ })).toBeTruthy();
+    expect(screen.queryByText("Impossible de charger le carnet d'engins.")).toBeNull();
+    expect(api.history.get.map((call) => call.url)).toEqual([URL_NOVEMBER, URL_NOVEMBER]);
+  });
+
+  it('in Arabic, names the month as Tunisia does, in Latin digits — and says when no gap is given', async () => {
+    renderWithProviders(
+      <NextIntlClientProvider locale="ar" messages={ar}>
+        <EquipmentLogs worksiteId="ws-1" />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByText('نوفمبر 2026')).toBeTruthy();
+    // « If a day in between was not logged »: not « it is missing ».
+    expect(await screen.findByText(/كي يبدا فمّا نهار ما تسجّلش بيناتهم، الفرق ما يظهرش\.$/)).toBeTruthy();
   });
 
   it('asks nothing without worksite:read here; taken back, what was read leaves the screen and the memory', async () => {
