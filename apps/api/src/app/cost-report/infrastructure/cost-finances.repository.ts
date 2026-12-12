@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { CostPost, EquipmentCostInput, ExpenseType, isPriced, PayMode, WorksiteFinanceInputs } from '@chantia/shared';
+import { CostPost, EquipmentCostInput, ExpenseType, isPriced, PayMode, WorksiteFinanceInputs, WorksiteStatus } from '@chantia/shared';
+import { COUNTED_EXPENSES, SubcontractCostRow, subcontractCosts } from '@shared/infrastructure/subcontract-costs/subcontract-costs';
 import { TENANT_PRISMA, TenantPrismaClient } from '@shared/prisma/tenant-prisma.client';
 import { CostFinancesPort } from '../domain/cost-finances.port';
 
@@ -30,12 +31,12 @@ export class CostFinancesRepository implements CostFinancesPort {
   /** The same, for several worksites: one read per source, whatever their number (docs/20, question 9). */
   async inputsOf(worksiteIds: readonly string[]): Promise<Map<string, Omit<WorksiteFinanceInputs, 'today' | 'progress' | 'gaps'>>> {
     const worksiteId = { in: [...worksiteIds] };
-    const [worksites, timesheets, expenses, purchases, openLines, assignments, items, done, budgets] = await Promise.all([
-      this.prisma.worksite.findMany({ where: { id: worksiteId }, select: { id: true, totalBudget: true } }),
+    const [worksites, timesheets, expenses, purchases, openLines, assignments, items, done, budgets, subcontracts] = await Promise.all([
+      this.prisma.worksite.findMany({ where: { id: worksiteId }, select: { id: true, totalBudget: true, status: true } }),
       // The rate frozen on each day, never today's.
       this.prisma.timesheet.findMany({ where: { worksiteId }, select: { worksiteId: true, present: true, hoursWorked: true, payMode: true, rate: true, taskId: true } }),
       // A cancelled expense stays, with its reason, and costs nothing.
-      this.prisma.expense.findMany({ where: { worksiteId, cancelledAt: null }, select: { worksiteId: true, type: true, amount: true, taskId: true } }),
+      this.prisma.expense.findMany({ where: { worksiteId, ...COUNTED_EXPENSES }, select: { worksiteId: true, type: true, amount: true, taskId: true } }),
       this.prisma.deliveryLine.findMany({
         where: { delivery: { worksiteId } },
         select: { quantity: true, delivery: { select: { worksiteId: true } }, orderLine: { select: { unitPrice: true } } },
@@ -54,6 +55,7 @@ export class CostFinancesRepository implements CostFinancesPort {
       // Each entry holds its quantity as corrected: the sum is what was done.
       this.prisma.quantityEntry.findMany({ where: { worksiteId, share: { contractItem: { origin: { not: 'task' } } } }, select: { quantity: true, share: { select: { contractItemId: true } } } }),
       this.prisma.taskBudget.findMany({ where: { task: { worksiteId } }, include: { task: { select: { worksiteId: true } } } }),
+      subcontractCosts(this.prisma, worksiteIds),
     ]);
     const doneByItem = new Map<string, number>();
     for (const entry of done) {
@@ -69,6 +71,7 @@ export class CostFinancesRepository implements CostFinancesPort {
       assignments: byWorksite(assignments, (row) => row.worksiteId),
       items: byWorksite(items, (item) => item.worksiteId),
       budgets: byWorksite(budgets, (row) => row.task.worksiteId),
+      subcontracts: byWorksite(subcontracts, (row) => row.worksiteId),
     };
     return new Map(
       worksites.map((worksite) => {
@@ -84,6 +87,7 @@ export class CostFinancesRepository implements CostFinancesPort {
             of.assignments.get(id) ?? [],
             of.items.get(id) ?? [],
             of.budgets.get(id) ?? [],
+            of.subcontracts.get(id) ?? [],
             doneByItem,
           ),
         ];
@@ -100,7 +104,7 @@ export class CostFinancesRepository implements CostFinancesPort {
   }
 
   private assemble(
-    worksite: { id: string; totalBudget: bigint | null },
+    worksite: { id: string; totalBudget: bigint | null; status: string },
     timesheets: { present: boolean; hoursWorked: Prisma.Decimal; payMode: string | null; rate: bigint | null; taskId: string | null }[],
     expenses: { type: string; amount: bigint; taskId: string | null }[],
     purchases: { quantity: Prisma.Decimal; orderLine: { unitPrice: bigint } }[],
@@ -108,6 +112,7 @@ export class CostFinancesRepository implements CostFinancesPort {
     assignments: { pricing: Prisma.JsonValue; startDate: Date; endDate: Date; cost: bigint; taskLinks: { worksiteTaskId: string }[] }[],
     items: { id: string; contractQuantity: Prisma.Decimal; unitPrice: bigint }[],
     budgets: ({ taskId: string; version: number } & Record<CostPost, bigint | null>)[],
+    subcontracts: SubcontractCostRow[],
     doneByItem: Map<string, number>,
   ): Omit<WorksiteFinanceInputs, 'today' | 'progress' | 'gaps'> {
     return {
@@ -121,6 +126,8 @@ export class CostFinancesRepository implements CostFinancesPort {
         taskId: row.taskId,
       })),
       expenses: expenses.map((row) => ({ type: row.type as ExpenseType, amount: Number(row.amount), taskId: row.taskId })),
+      subcontracts: subcontracts.map(({ amount, certified, taskIds }) => ({ amount, certified, taskIds })),
+      completed: worksite.status === WorksiteStatus.COMPLETED,
       purchases: purchases.map((row) => ({ quantity: row.quantity.toNumber(), unitPrice: Number(row.orderLine.unitPrice) })),
       openOrderLines: openLines.map((line) => ({
         ordered: line.quantity.toNumber(),

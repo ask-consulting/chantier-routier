@@ -7,7 +7,7 @@ import type { IWorksiteTask } from '../interfaces/worksite-plan.interface';
 import { rollUpSchedule } from '../planning/schedule';
 import { rollUpProgress } from '../planning/summary';
 import { dayCost, type PaidDay } from '../pay/rates';
-import { equipmentCostToDate, financeAlerts, FRAGILE_PROGRESS, postOfExpense, purchasesCommitted } from './cost-rules';
+import { equipmentCostToDate, financeAlerts, FRAGILE_PROGRESS, postOfExpense, purchasesCommitted, subcontractCostToDate } from './cost-rules';
 import { calculatePurchasesCost, type PurchaseCost } from './worksite-costs';
 
 /** What the finances of a worksite are made of (docs/20), as the API reads it. */
@@ -20,8 +20,12 @@ export interface WorksiteFinanceInputs {
   totalBudget: number | null;
   /** Every day of the roll call, validated or not — the unvalidated are counted, and said. */
   timesheets: readonly (PaidDay & { taskId?: string | null })[];
-  /** Not cancelled. */
+  /** Not cancelled, and paying no subcontract: that one costs what is certified, below. */
   expenses: readonly { type: ExpenseType; amount: number; taskId?: string | null }[];
+  /** `certified`: the last statement's amount, 0 without one. `taskIds`: the lines it covers — its cost goes to one only when there is exactly one. */
+  subcontracts?: readonly { amount: number; certified: number; taskIds: readonly string[] }[];
+  /** The worksite is completed: its subcontracts commit nothing more. */
+  completed?: boolean;
   /** Delivery lines received. */
   purchases: readonly PurchaseCost[];
   /** Lines of the orders neither cancelled nor closed. */
@@ -62,8 +66,22 @@ export function budgetOfTasks(budgets: readonly TaskBudget[]): Record<CostPost, 
   return POSTS.some((post) => sum[post] !== null) ? sum : null;
 }
 
-/** A forecast never below what is spent already: at 0 %, the budget — but not less than the cost to date. */
-const atLeastSpent = (forecast: number | null, costToDate: number): number | null => (forecast === null ? null : Math.max(forecast, costToDate));
+/** Of a cost to date, the part certified on subcontracts, and what those are forecast to cost. */
+interface ContractPart {
+  certified: number;
+  forecast: number;
+}
+
+/**
+ * The cost forecast: at the current pace, but for the subcontracts, whose
+ * price is fixed. With no progress, the budget. Never below what is spent
+ * already and what the subcontracts still commit.
+ */
+function forecastOf(progress: number, costToDate: number, budget: number | null, contracts: ContractPart): number | null {
+  const rest = costToDate - contracts.certified;
+  const forecast = progress > 0 ? Math.round((rest * 100) / progress) + contracts.forecast : budget;
+  return forecast === null ? null : Math.max(forecast, rest + contracts.forecast);
+}
 
 const total = (posts: Record<CostPost, number | null>): number | null => POSTS.reduce<number | null>((sum, post) => plus(sum, posts[post]), null);
 
@@ -91,6 +109,14 @@ export function worksiteFinances(input: WorksiteFinanceInputs): IWorksiteFinance
     cost.equipment += split.costToDate;
     committed.equipment += split.committed;
   }
+  const contracts: ContractPart = { certified: 0, forecast: 0 };
+  for (const contract of input.subcontracts ?? []) {
+    const split = subcontractCostToDate(contract, input.completed ?? false);
+    cost.subcontracting += split.costToDate;
+    committed.subcontracting += split.committed;
+    contracts.certified += split.costToDate;
+    contracts.forecast += split.forecast;
+  }
 
   const byTasks = budgetOfTasks(input.taskBudgets ?? []);
   const posts: IPostFinance[] = POSTS.map((post) => ({ post, costToDate: cost[post], committed: committed[post], budget: byTasks?.[post] ?? null }));
@@ -99,7 +125,7 @@ export function worksiteFinances(input: WorksiteFinanceInputs): IWorksiteFinance
   const hasContract = input.contractItems.length > 0;
   const producedValue = hasContract ? input.contractItems.reduce((sum, item) => sum + lineValue(item.done, item.unitPrice), 0) : null;
   const contractAmount = hasContract ? input.contractItems.reduce((sum, item) => sum + lineValue(item.contractQuantity, item.unitPrice), 0) : null;
-  const forecastCost = atLeastSpent(input.progress > 0 ? Math.round((costToDate * 100) / input.progress) : budget, costToDate);
+  const forecastCost = forecastOf(input.progress, costToDate, budget, contracts);
 
   return {
     worksiteId: input.worksiteId,
@@ -134,16 +160,17 @@ export function worksiteFinances(input: WorksiteFinanceInputs): IWorksiteFinance
  * the « unassigned » line: what has no task. A line counts its own and its
  * children's. The materials are the worksite's (question 4): on a task, only
  * their budget shows, their cost is on the unassigned line — as is a machine
- * assigned to several tasks, or to none. The lines add up to the worksite.
+ * assigned to several tasks, or to none, and a subcontract covering several
+ * lines. The lines add up to the worksite.
  */
 export function taskFinances(input: WorksiteFinanceInputs & { tree: readonly IWorksiteTask[] }): ITaskFinance[] {
   const known = new Set<string>();
   const walk = (lines: readonly IWorksiteTask[]) => lines.forEach((line) => (known.add(line.id), walk(line.children)));
   walk(input.tree);
-  const own = new Map<string | null, { cost: ByPost; committed: ByPost }>();
+  const own = new Map<string | null, { cost: ByPost; committed: ByPost; contracts: ContractPart }>();
   const of = (taskId: string | null | undefined) => {
     const key = taskId !== null && taskId !== undefined && known.has(taskId) ? taskId : null;
-    const found = own.get(key) ?? { cost: zero(), committed: zero() };
+    const found = own.get(key) ?? { cost: zero(), committed: zero(), contracts: { certified: 0, forecast: 0 } };
     own.set(key, found);
     return found;
   };
@@ -165,14 +192,22 @@ export function taskFinances(input: WorksiteFinanceInputs & { tree: readonly IWo
     line.cost.equipment += split.costToDate;
     line.committed.equipment += split.committed;
   }
+  for (const contract of input.subcontracts ?? []) {
+    const split = subcontractCostToDate(contract, input.completed ?? false);
+    const line = of(contract.taskIds.length === 1 ? contract.taskIds[0] : null);
+    line.cost.subcontracting += split.costToDate;
+    line.committed.subcontracting += split.committed;
+    line.contracts.certified += split.costToDate;
+    line.contracts.forecast += split.forecast;
+  }
   const budgets = new Map((input.taskBudgets ?? []).map((budget) => [budget.taskId, budget]));
 
   const rows: ITaskFinance[] = [];
-  const build = (line: IWorksiteTask, parentId: string | null): { cost: ByPost; committed: ByPost; budget: Record<CostPost, number | null> } => {
+  const build = (line: IWorksiteTask, parentId: string | null): { cost: ByPost; committed: ByPost; contracts: ContractPart; budget: Record<CostPost, number | null> } => {
     const index = rows.length;
     rows.push(undefined as unknown as ITaskFinance);
     const mine = own.get(line.id);
-    const sum = { cost: { ...(mine?.cost ?? zero()) }, committed: { ...(mine?.committed ?? zero()) }, budget: { ...(budgets.get(line.id)?.posts ?? noBudget()) } };
+    const sum = { cost: { ...(mine?.cost ?? zero()) }, committed: { ...(mine?.committed ?? zero()) }, contracts: { certified: mine?.contracts.certified ?? 0, forecast: mine?.contracts.forecast ?? 0 }, budget: { ...(budgets.get(line.id)?.posts ?? noBudget()) } };
     for (const child of line.children) {
       const part = build(child, line.id);
       for (const post of POSTS) {
@@ -180,6 +215,8 @@ export function taskFinances(input: WorksiteFinanceInputs & { tree: readonly IWo
         sum.committed[post] += part.committed[post];
         sum.budget[post] = plus(sum.budget[post], part.budget[post]);
       }
+      sum.contracts.certified += part.contracts.certified;
+      sum.contracts.forecast += part.contracts.forecast;
     }
     const costToDate = POSTS.reduce((all, post) => all + sum.cost[post], 0);
     // Materials apart: their budget shows in the posts, their cost is the worksite's.
@@ -193,7 +230,7 @@ export function taskFinances(input: WorksiteFinanceInputs & { tree: readonly IWo
       costToDate,
       budget,
       variance: budget === null ? null : budget - costToDate,
-      forecastCost: atLeastSpent(line.progress > 0 ? Math.round((costToDate * 100) / line.progress) : budget, costToDate),
+      forecastCost: forecastOf(line.progress, costToDate, budget, sum.contracts),
       version: budgets.get(line.id)?.version ?? 0,
       budgetOnParent: line.children.length > 0 && budgets.has(line.id) && total(budgets.get(line.id)!.posts) !== null,
     };
