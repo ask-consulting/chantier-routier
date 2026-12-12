@@ -172,6 +172,24 @@ describe('the month of a worker paid by the month, through HTTP', () => {
     expect(lineOf(await c.month('2026-11'), worker.id)).toMatchObject({ gross: 2_500_000, untypedAbsences: 1, absencesRemovedByPresence: 1, presentDays: 1, unvalidatedDays: 0 });
   });
 
+  it('works out the example of the pull request: 1 000 DT, a paid leave, an unpaid one, a half day unjustified, an absence taken off', async () => {
+    const c = await aCompany();
+    const worker = await c.monthly('Ghada', '2026-01-01');
+    await h.base.worker.update({ where: { id: worker.id }, data: { rate: 1_000_000n } });
+    await h.base.workerRateChange.updateMany({ where: { workerId: worker.id }, data: { rate: 1_000_000n } });
+    const worked = { present: true, payMode: 'month', rate: 1_000_000n };
+    await c.day(worker.id, '2026-11-03', { absence: 'paid_leave', absencePart: 'full' });
+    await c.day(worker.id, '2026-11-04', { absence: 'unpaid_leave', absencePart: 'full' });
+    await c.day(worker.id, '2026-11-05', { ...worked, hoursWorked: 4, absence: 'unjustified', absencePart: 'half' });
+    const present = await c.day(worker.id, '2026-11-09', { ...worked, hoursWorked: 8 });
+    await h.base.timesheetCorrection.create({
+      data: { organizationId: c.organizationId, timesheetId: present.id, correctedById: randomUUID(), correctedByLabel: 'x', previousPresent: false, previousHours: 0, previousAbsence: 'unjustified', previousAbsencePart: 'full', present: true, hours: 8, reason: 'attendance.reasons.presentOnAbsence' },
+    });
+
+    // 1.5 days of 26 withheld: 57.6923 DT, rounded to the millime.
+    expect(lineOf(await c.month('2026-11'), worker.id)).toMatchObject({ gross: 942_308, net: 942_308, presentDays: 2, untypedAbsences: 0, absencesRemovedByPresence: 1 });
+  });
+
   it('reads a closed month again with the rule frozen with it — changing the company’s rule since shows no gap', async () => {
     const c = await aCompany();
     const worker = await c.monthly('Faten', '2026-01-01');
