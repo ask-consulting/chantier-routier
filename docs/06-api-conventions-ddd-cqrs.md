@@ -142,12 +142,33 @@ Trois règles à appliquer dans **tout** nouveau module :
 
 Détail complet : `09-multi-tenant.md`.
 
+## 8 ter. Une création envoyée deux fois
+
+Une réponse perdue fait renvoyer la même création. La règle, pour toute nouvelle création :
+
+- le client choisit une clé (`clientId` ou `requestId`), une fois par saisie ;
+- même clé, même auteur, même chantier, **même contenu** : 200 et ce qui est déjà enregistré ;
+- tout autre usage de la clé : 409, sans id, et rien n'est écrit. Un contenu corrigé puis renvoyé
+  n'est jamais annoncé comme enregistré ;
+- la clé est regardée après les droits et avant les règles du métier.
+
+Le contenu est comparé par son empreinte (`digestOf`), gardée dans une colonne `request_digest`.
+Une seule exception, la commande : son id vient de la clé (`keyedId`) et son contenu ne change
+jamais, elle est donc comparée à elle-même.
+
+**Pas encore de clé** : l'ouvrier (une colonne, à son tour dans la file des migrations), puis les
+phases et les tâches ajoutées à la main. **Après le MVP** : le fournisseur, l'engin, le client et
+le plan de l'entreprise. En attendant, le §8 quater les couvre en partie.
+
 ## 8 quater. Une requête que le navigateur renvoie seul
 
 Quand une connexion casse sans réponse, un navigateur (et Android) peut renvoyer la même requête :
 un seul appui arrive plusieurs fois. Une création qui a sa clé ne s'en soucie pas. Celles qui n'en
 ont pas encore portent `@RunOnce()` : l'ouvrier, le client, le fournisseur, l'engin, le plan de
 l'entreprise et la ligne de planning ajoutée à la main. Un test fixe cette liste.
+
+**Une route n'y entre que si un refus 4xx garantit que rien n'a été écrit** : après un 4xx, l'arrivée
+suivante s'exécute.
 
 Le client tire un UUID **par appel** et l'envoie dans l'en-tête `x-send-id`. Il garde le même
 quand il rejoue lui-même l'appel, après un 401 par exemple. Sans en-tête, ou s'il n'est pas un UUID,
